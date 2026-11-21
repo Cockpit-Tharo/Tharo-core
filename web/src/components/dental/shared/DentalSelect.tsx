@@ -31,6 +31,7 @@ export interface DentalSelectProps {
   align?: 'left' | 'right';
   size?: 'sm' | 'md';
   emptyText?: string;
+  required?: boolean;
 }
 
 interface MenuCoords {
@@ -63,7 +64,8 @@ export const DentalSelect: React.FC<DentalSelectProps> = ({
   minMenuWidth,
   align = 'left',
   size = 'md',
-  emptyText = 'No options found'
+  emptyText = 'No options found',
+  required = false
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
@@ -239,6 +241,9 @@ export const DentalSelect: React.FC<DentalSelectProps> = ({
         type="button"
         role="combobox"
         disabled={disabled}
+        data-dental-select-required={required ? 'true' : undefined}
+        data-dental-select-value={value}
+        aria-required={required || undefined}
         aria-expanded={isOpen}
         aria-haspopup="listbox"
         aria-controls={listboxId}
@@ -289,7 +294,7 @@ export const DentalSelect: React.FC<DentalSelectProps> = ({
                     left: `${coords.left}px`,
                     width: `${coords.width}px`
                   }}
-                  className="dental-os-root fixed z-[140] p-1.5 rounded-2xl bg-white/95 dark:bg-[#1E1E24]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_16px_38px_rgba(0,0,0,0.52)] select-none flex flex-col overflow-hidden"
+                  className="dental-os-root fixed z-[140] p-1.5 rounded-2xl salon-liquid-glass select-none flex flex-col overflow-hidden"
                 >
                   {shouldSearch && (
                     <div className="p-1 pb-1.5 shrink-0">

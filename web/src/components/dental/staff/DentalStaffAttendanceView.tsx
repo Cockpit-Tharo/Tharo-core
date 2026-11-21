@@ -11,8 +11,24 @@ import { DENTAL_INPUT_CLASS, downloadCsvFile } from '../shared/DentalMotionAndUI
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
 import { DentalSelect } from '../shared/DentalSelect';
+import { DentalKpiCard, DentalKpiStrip } from '../shared/DentalKpiStrip';
+import { DentalPagedForm, DentalPagedFormBlock } from '../shared/DentalPagedForm';
 import {
-  Search,
+  DentalAdaptiveFilterDrawer,
+  DentalFilterDisclosureSection,
+  DentalFiltersToggleButton,
+  DentalListPagination,
+  DentalToolbarBar,
+  DentalToolbarIconButton,
+  DentalToolbarPrimaryButton,
+  DentalToolbarSearch,
+  DentalViewMode,
+  DentalViewModeToggle,
+  paginateDentalItems,
+  useDentalDynamicPageSize,
+  useDentalFilterController
+} from '../shared/DentalToolbarPrimitives';
+import {
   Calendar,
   CheckCircle2,
   X,
@@ -26,13 +42,15 @@ import {
   Check,
   Upload,
   LogOut,
-  Edit2
+  Edit2,
+  PanelLeftClose
 } from 'lucide-react';
 
 interface DentalStaffAttendanceViewProps {
   tenant?: Tenant | null;
   isDarkMode?: boolean;
   branchId?: string;
+  showKpiWidgets?: boolean;
 }
 
 const FALLBACK_DENTAL_ROLES = [
@@ -66,7 +84,8 @@ function getCurrentTimeHHMM(): string {
 }
 
 export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps> = ({
-  branchId: propBranchId
+  branchId: propBranchId,
+  showKpiWidgets = true
 }) => {
   const { selectedBranchId, branches, staff, roles, inviteStaff, refreshStaff } = useBranch();
   const activeBranchId = propBranchId || selectedBranchId || 'branch_calicut';
@@ -75,6 +94,17 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
   const [records, setRecords] = useState<DentalAttendanceRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<
+    'all' | 'present' | 'late' | 'half_day' | 'off'
+  >('all');
+  const [sortBy, setSortBy] = useState<'name_az' | 'checkin_asc' | 'hours_desc'>('name_az');
+  const [viewMode, setViewMode] = useState<DentalViewMode>('table');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [openSections, setOpenSections] = useState({
+    date: true,
+    status: true,
+    sort: true
+  });
 
   // Inspector & CSV Import Modal State
   const [inspectorMode, setInspectorMode] = useState<'clock' | 'invite' | null>(null);
@@ -364,6 +394,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
   const totalCount = records.length;
   const presentCount = records.filter(r => r.status === 'present').length;
   const lateCount = records.filter(r => r.status === 'late').length;
+  const halfDayCount = records.filter(r => r.status === 'half_day').length;
   const leaveCount = records.filter(r => r.status === 'on_leave' || r.status === 'absent').length;
 
   const handleExportCSV = () => {
@@ -392,14 +423,57 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
     showNotice('success', `Exported ${records.length} attendance records to CSV`);
   };
 
-  const filteredRecords = records.filter(rec => {
+  const filteredRecords = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    return (
-      !q ||
-      rec.staffName.toLowerCase().includes(q) ||
-      rec.role.toLowerCase().includes(q)
-    );
+    const list = records.filter(rec => {
+      const matchesSearch =
+        !q ||
+        rec.staffName.toLowerCase().includes(q) ||
+        rec.role.toLowerCase().includes(q);
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'off'
+          ? rec.status === 'on_leave' || rec.status === 'absent'
+          : rec.status === statusFilter);
+      return matchesSearch && matchesStatus;
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === 'checkin_asc') {
+        return (a.checkInTime || '99:99').localeCompare(b.checkInTime || '99:99');
+      }
+      if (sortBy === 'hours_desc') {
+        return Number(b.totalHours || 0) - Number(a.totalHours || 0);
+      }
+      return a.staffName.localeCompare(b.staffName);
+    });
+  }, [records, searchQuery, statusFilter, sortBy]);
+
+  const filterController = useDentalFilterController(
+    'tharo_dental_staff_rail_open',
+    true,
+    inspectorMode !== null
+  );
+  const dynamicPageSize = useDentalDynamicPageSize({
+    viewMode,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: inspectorMode !== null,
+    hasKpiRow: showKpiWidgets
   });
+  const { pagedItems: pagedRecords, safePage: safeStaffPage } = paginateDentalItems(
+    filteredRecords,
+    currentPage,
+    dynamicPageSize
+  );
+
+  const activeFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) + (sortBy !== 'name_az' ? 1 : 0);
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setSortBy('name_az');
+    setCurrentPage(1);
+  };
 
   const branchStaff = staff.filter(
     s => activeBranchId === 'all' || s.branchId === activeBranchId || s.branchId === 'all'
@@ -409,154 +483,579 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
 
   const inputClass = DENTAL_INPUT_CLASS;
 
-  return (
-    <MotionConfig reducedMotion="user">
-      <div className="flex items-start">
-        <div className="flex-1 min-w-0">
-          <div className="@container w-full min-w-0 space-y-4">
-          {/* Inline Notice Banner */}
-          <AnimatePresence>
-            {notice && (
-              <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
-                  notice.type === 'success'
-                    ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  {notice.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{notice.text}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setNotice(null)}
-                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                  aria-label="Dismiss message"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Metrics Row */}
-          <div className="grid grid-cols-2 @[560px]:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
-                Total Staff
-              </span>
-              <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-zinc-100 mt-1">
-                {totalCount}
+  const clockFormBlocks: DentalPagedFormBlock[] = [
+    ...(!selectedStaffRecord && branchStaff.length > 0
+      ? [
+          {
+            id: 'clock-roster',
+            content: (
+              <div>
+                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Select Staff Member
+                </label>
+                <DentalSelect
+                  value={clockForm.staffId}
+                  onChange={handleSelectRosterMember}
+                  searchable
+                  searchPlaceholder="Search staff member"
+                  placeholder="Select staff member"
+                  className="w-full"
+                  options={branchStaff.map(member => {
+                    const id = member.staffId || member.id;
+                    return {
+                      value: id,
+                      label: member.name,
+                      sublabel: member.designation || member.roleName || undefined
+                    };
+                  })}
+                />
               </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 block">
-                Present in Clinic
-              </span>
-              <div className="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-                {presentCount}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-              <span className="text-xs font-medium text-amber-600 dark:text-amber-400 block">
-                Late Arrivals
-              </span>
-              <div className="text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-                {lateCount}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-              <span className="text-xs font-medium text-rose-600 dark:text-rose-400 block">
-                On Leave or Absent
-              </span>
-              <div className="text-xl font-semibold tabular-nums text-rose-600 dark:text-rose-400 mt-1">
-                {leaveCount}
-              </div>
-            </div>
-          </div>
-
-          {/* Date, Search & Action Toolbar */}
-          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex flex-col @[560px]:flex-row @[560px]:items-center gap-2.5 flex-1 min-w-0">
-              <div className="relative flex-1 min-w-[160px] @[560px]:max-w-sm">
-                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+            )
+          }
+        ]
+      : []),
+    ...(!selectedStaffRecord
+      ? [
+          {
+            id: 'clock-name',
+            content: (
+              <div>
+                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Staff Name *
+                </label>
                 <input
                   type="text"
+                  required
+                  value={clockForm.staffName}
+                  onChange={e => setClockForm({ ...clockForm, staffName: e.target.value })}
+                  placeholder="Staff full name"
+                  className={inputClass}
+                />
+              </div>
+            )
+          }
+        ]
+      : []),
+    {
+      id: 'clock-status',
+      content: (
+        <div>
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+            Status
+          </label>
+          <DentalSelect
+            value={clockForm.status}
+            onChange={val =>
+              setClockForm({
+                ...clockForm,
+                status: val as DentalAttendanceRecord['status']
+              })
+            }
+            searchable={false}
+            className="w-full"
+            options={[
+              { value: 'present', label: 'Present (Full Day)' },
+              { value: 'late', label: 'Late Arrival' },
+              { value: 'half_day', label: 'Half Day' },
+              { value: 'on_leave', label: 'Approved Leave' },
+              { value: 'absent', label: 'Absent' }
+            ]}
+          />
+        </div>
+      )
+    },
+    ...(!isOffStatus
+      ? [
+          {
+            id: 'clock-times',
+            content: (
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Clock In Time
+                  </label>
+                  <input
+                    type="time"
+                    value={clockForm.checkInTime}
+                    onChange={e =>
+                      setClockForm({ ...clockForm, checkInTime: e.target.value })
+                    }
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Clock Out Time
+                  </label>
+                  <input
+                    type="time"
+                    value={clockForm.checkOutTime}
+                    onChange={e =>
+                      setClockForm({ ...clockForm, checkOutTime: e.target.value })
+                    }
+                    className={`${inputClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+            )
+          }
+        ]
+      : []),
+    {
+      id: 'clock-notes',
+      content: (
+        <div>
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+            Notes
+          </label>
+          <textarea
+            rows={2}
+            value={clockForm.notes}
+            onChange={e => setClockForm({ ...clockForm, notes: e.target.value })}
+            placeholder="e.g. Overtime for emergency procedure"
+            className={`${inputClass} resize-none`}
+          />
+        </div>
+      )
+    }
+  ];
+
+  const inviteFormBlocks: DentalPagedFormBlock[] = [
+    {
+      id: 'invite-name',
+      content: (
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            Full Name *
+          </label>
+          <input
+            type="text"
+            required
+            placeholder="Dr. Kavya Menon"
+            value={inviteForm.name}
+            onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })}
+            className={inputClass}
+          />
+        </div>
+      )
+    },
+    {
+      id: 'invite-contact',
+      content: (
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Email Address *
+            </label>
+            <input
+              type="email"
+              required
+              placeholder="kavya@clinic.in"
+              value={inviteForm.email}
+              onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              WhatsApp Phone
+            </label>
+            <input
+              type="tel"
+              value={inviteForm.mobile}
+              onChange={e => setInviteForm({ ...inviteForm, mobile: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'invite-designation',
+      content: (
+        <div>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+            Designation
+          </label>
+          <input
+            type="text"
+            placeholder="e.g. Endodontist, Front Desk Executive"
+            value={inviteForm.designation}
+            onChange={e => setInviteForm({ ...inviteForm, designation: e.target.value })}
+            className={inputClass}
+          />
+        </div>
+      )
+    },
+    {
+      id: 'invite-role-branch',
+      content: (
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Role
+            </label>
+            <DentalSelect
+              value={inviteForm.roleId}
+              onChange={nextRoleId => {
+                const matched = inviteRoleOptions.find(r => r.roleId === nextRoleId);
+                setInviteForm({
+                  ...inviteForm,
+                  roleId: nextRoleId,
+                  roleName: matched?.name || inviteForm.roleName
+                });
+              }}
+              searchable={false}
+              className="w-full"
+              options={inviteRoleOptions.map(role => ({
+                value: role.roleId,
+                label: role.name
+              }))}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Branch
+            </label>
+            <DentalSelect
+              value={inviteForm.branchId}
+              onChange={val => setInviteForm({ ...inviteForm, branchId: val })}
+              searchable={branches.length > 6}
+              className="w-full"
+              options={
+                branches.length === 0
+                  ? [{ value: 'branch_calicut', label: 'Primary Clinic Branch' }]
+                  : branches.map(b => ({
+                      value: b.id,
+                      label: b.name
+                    }))
+              }
+            />
+          </div>
+        </div>
+      )
+    }
+  ];
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col">
+        {/* Inline Notice Banner */}
+        <AnimatePresence>
+          {notice && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className={`mb-3 px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 shrink-0 ${
+                notice.type === 'success'
+                  ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {notice.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{notice.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                aria-label="Dismiss message"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Collapsible Executive KPI Strip */}
+        <DentalKpiStrip visible={showKpiWidgets}>
+          <DentalKpiCard
+            label="Total Staff"
+            value={totalCount}
+            subtext={`Roster date ${selectedDate}`}
+            onClick={() => {
+              setStatusFilter('all');
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'all'}
+          />
+          <DentalKpiCard
+            label="Present in Clinic"
+            value={presentCount}
+            labelClassName="text-emerald-600 dark:text-emerald-400"
+            valueClassName="text-emerald-600 dark:text-emerald-400"
+            onClick={() => {
+              setStatusFilter(prev => (prev === 'present' ? 'all' : 'present'));
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'present'}
+          />
+          <DentalKpiCard
+            label="Late Arrivals"
+            value={lateCount}
+            labelClassName="text-amber-600 dark:text-amber-400"
+            valueClassName="text-amber-600 dark:text-amber-400"
+            onClick={() => {
+              setStatusFilter(prev => (prev === 'late' ? 'all' : 'late'));
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'late'}
+          />
+          <DentalKpiCard
+            label="On Leave or Absent"
+            value={leaveCount}
+            labelClassName="text-rose-600 dark:text-rose-400"
+            valueClassName="text-rose-600 dark:text-rose-400"
+            onClick={() => {
+              setStatusFilter(prev => (prev === 'off' ? 'all' : 'off'));
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'off'}
+          />
+        </DentalKpiStrip>
+
+        {/* Split Workspace: Adaptive Left Filter Rail + Toolbar/List + Right Split Inspector */}
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+          <DentalAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Staff & Attendance Filters"
+          >
+            <div className="flex flex-col h-full min-h-0 overflow-hidden">
+              <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
+                    Filters
+                  </h3>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={filterController.toggleFilters}
+                      title="Close Filters Sidebar"
+                      aria-label="Close Filters Sidebar"
+                      className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                    >
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <DentalToolbarSearch
                   value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search by doctor or staff name"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
+                  onChange={val => {
+                    setSearchQuery(val);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Search doctor or staff..."
+                  enableSlashShortcut={
+                    filterController.isFilterVisible && filterController.mode !== 'mobile'
+                  }
+                  className="w-full"
                 />
               </div>
 
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs shrink-0 self-start @[560px]:self-auto">
-                <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={e => setSelectedDate(e.target.value)}
-                  className="bg-transparent text-slate-900 dark:text-zinc-100 focus:outline-none cursor-pointer tabular-nums"
-                />
+              <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                <DentalFilterDisclosureSection
+                  title="Attendance Date"
+                  summary={selectedDate}
+                  isOpen={openSections.date}
+                  onToggle={() => setOpenSections(prev => ({ ...prev, date: !prev.date }))}
+                >
+                  <div className="px-1 py-1">
+                    <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/90 dark:bg-[#24242B] text-xs">
+                      <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                      <input
+                        type="date"
+                        value={selectedDate}
+                        onChange={e => {
+                          setSelectedDate(e.target.value);
+                          setCurrentPage(1);
+                        }}
+                        aria-label="Select attendance date"
+                        className="w-full bg-transparent text-slate-900 dark:text-zinc-100 focus:outline-none cursor-pointer tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </DentalFilterDisclosureSection>
+
+                <DentalFilterDisclosureSection
+                  title="Attendance Status"
+                  summary={
+                    statusFilter === 'off'
+                      ? 'Leave / Absent'
+                      : statusFilter !== 'all'
+                      ? formatAttendanceStatus(statusFilter)
+                      : undefined
+                  }
+                  isOpen={openSections.status}
+                  onToggle={() => setOpenSections(prev => ({ ...prev, status: !prev.status }))}
+                >
+                  <div className="space-y-0.5">
+                    {(
+                      [
+                        { value: 'all', label: 'All Staff', count: totalCount },
+                        { value: 'present', label: 'Present', count: presentCount },
+                        { value: 'late', label: 'Late Arrivals', count: lateCount },
+                        { value: 'half_day', label: 'Half Day', count: halfDayCount },
+                        { value: 'off', label: 'On Leave or Absent', count: leaveCount }
+                      ] as const
+                    ).map(opt => {
+                      const active = statusFilter === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter(opt.value);
+                            setCurrentPage(1);
+                          }}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            active
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          <span className="text-[11px] tabular-nums opacity-70">{opt.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </DentalFilterDisclosureSection>
+
+                <DentalFilterDisclosureSection
+                  title="Sort"
+                  summary={
+                    sortBy === 'checkin_asc'
+                      ? 'Clock-In'
+                      : sortBy === 'hours_desc'
+                      ? 'Hours'
+                      : undefined
+                  }
+                  isOpen={openSections.sort}
+                  onToggle={() => setOpenSections(prev => ({ ...prev, sort: !prev.sort }))}
+                >
+                  <div className="space-y-0.5">
+                    {(
+                      [
+                        { value: 'name_az', label: 'Staff Name (A–Z)' },
+                        { value: 'checkin_asc', label: 'Earliest Clock-In' },
+                        { value: 'hours_desc', label: 'Most Hours Worked' }
+                      ] as const
+                    ).map(opt => {
+                      const active = sortBy === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setSortBy(opt.value)}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            active
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </DentalFilterDisclosureSection>
               </div>
             </div>
+          </DentalAdaptiveFilterDrawer>
 
-            <div className="flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleExportCSV}
-                disabled={records.length === 0}
-                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                <span>Export Attendance CSV</span>
-              </button>
+          {/* Center Main List Column */}
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
+            <DentalToolbarBar className="shrink-0 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+                <DentalFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  compact={filterController.isToolbarCompact}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeFilterCount}
+                />
 
-              <button
-                type="button"
-                onClick={() => setIsImportModalOpen(true)}
-                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span>Import Staff CSV</span>
-              </button>
+                {!filterController.isInlineDocked && (
+                  <DentalToolbarSearch
+                    value={searchQuery}
+                    onChange={val => {
+                      setSearchQuery(val);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Search doctor or staff..."
+                    compact={filterController.isToolbarCompact}
+                    enableSlashShortcut={false}
+                    className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                  />
+                )}
 
-              <button
-                type="button"
-                onClick={fetchAttendance}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
-                title="Refresh Attendance"
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              </button>
+                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                  {filteredRecords.length}{' '}
+                  {filteredRecords.length === 1 ? 'member' : 'members'}
+                </span>
 
-              <button
-                type="button"
-                onClick={handleOpenInviteInspector}
-                className="hidden @[840px]:inline-flex px-3.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 hover:bg-slate-50 dark:hover:bg-[#2C2C35] bg-white dark:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <UserPlus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span>Invite Staff</span>
-              </button>
+                {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
 
-              <div className="@[840px]:hidden shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                <DentalListPagination
+                  totalItems={filteredRecords.length}
+                  currentPage={safeStaffPage}
+                  pageSize={dynamicPageSize}
+                  onPageChange={setCurrentPage}
+                />
+
+                <DentalToolbarIconButton
+                  icon={
+                    <RefreshCw
+                      className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                    />
+                  }
+                  label="Refresh"
+                  title="Refresh Attendance"
+                  onClick={fetchAttendance}
+                />
+
+                <DentalViewModeToggle
+                  layoutId="dental-staff-view-mode"
+                  value={viewMode}
+                  onChange={setViewMode}
+                />
+
                 <DentalActionMenu
                   ariaLabel="Staff and attendance tools"
-                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
                   items={[
                     {
                       id: 'invite-staff',
-                      label: 'Invite Staff',
+                      label: 'Invite Staff Member',
                       icon: <UserPlus className="w-3.5 h-3.5" />,
                       onClick: handleOpenInviteInspector
                     },
@@ -575,146 +1074,317 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                     }
                   ]}
                 />
+
+                <DentalToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Clock Staff Shift"
+                  mobileLabel="Clock"
+                  compact={filterController.isToolbarCompact || inspectorMode !== null}
+                  onClick={handleOpenNewShiftInspector}
+                  isActive={inspectorMode === 'clock' && !selectedStaffRecord}
+                />
               </div>
+            </DentalToolbarBar>
 
-              <button
-                type="button"
-                onClick={handleOpenNewShiftInspector}
-                className="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>Clock Staff Shift</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Desktop Attendance Table */}
-          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-            <div className="overflow-x-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
-                  <tr>
-                    <th className="py-3 px-3 @[760px]:px-4 font-semibold">Staff Member</th>
-                    <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">Shift In</th>
-                    <th className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 font-semibold whitespace-nowrap">Shift Out</th>
-                    <th className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">Total Hours</th>
-                    <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">Status</th>
-                    <th className="hidden @[860px]:table-cell py-3 px-4 font-semibold">Clinical Notes</th>
-                    <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
-                  {loading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <tr key={i} className="animate-pulse">
-                        <td className="py-3 px-3 @[760px]:px-4">
-                          <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-28 mb-1" />
-                          <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-16" />
-                        </td>
-                        <td className="py-3 px-3 @[760px]:px-4">
-                          <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-12" />
-                        </td>
-                        <td className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4">
-                          <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-12" />
-                        </td>
-                        <td className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4">
-                          <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-10" />
-                        </td>
-                        <td className="py-3 px-3 @[760px]:px-4">
-                          <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
-                        </td>
-                        <td className="hidden @[860px]:table-cell py-3 px-4">
-                          <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-32" />
-                        </td>
-                        <td className="py-3 pr-4 pl-2 text-right">
-                          <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-8 ml-auto" />
-                        </td>
-                      </tr>
-                    ))
-                  ) : filteredRecords.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-10 text-center text-slate-500 dark:text-zinc-400">
-                        No attendance records logged for {selectedDate}
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredRecords.map(rec => {
-                      const isSelected =
-                        inspectorMode === 'clock' && selectedStaffRecord?._id === rec._id;
-
-                      return (
-                        <tr
-                          key={rec._id || rec.staffId}
-                          onClick={() => handleOpenClockInspector(rec)}
-                          className={`transition cursor-pointer ${
-                            isSelected
-                              ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                              : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
-                          }`}
-                        >
-                          <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[200px] @[860px]:max-w-none">
-                            <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+            {/* Scrollable List / Grid Body */}
+            <div className="flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+              {loading ? (
+                <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[880px]:grid-cols-3 gap-3">
+                  {Array.from({ length: 6 }).map((_, i) => (
+                    <div
+                      key={i}
+                      className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2.5 animate-pulse"
+                    >
+                      <div className="h-4 w-36 bg-slate-200 dark:bg-[#24242B] rounded" />
+                      <div className="h-3 w-28 bg-slate-100 dark:bg-[#24242B] rounded" />
+                      <div className="h-6 w-20 bg-slate-100 dark:bg-[#24242B] rounded" />
+                    </div>
+                  ))}
+                </div>
+              ) : pagedRecords.length === 0 ? (
+                <div className="p-10 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center space-y-2">
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    No attendance records logged for {selectedDate}
+                  </p>
+                  {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="text-xs font-semibold text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                    >
+                      Reset Filters
+                    </button>
+                  )}
+                </div>
+              ) : viewMode === 'grid' ? (
+                <div className="grid grid-cols-1 @[540px]:grid-cols-2 @[860px]:grid-cols-3 gap-3">
+                  {pagedRecords.map(rec => {
+                    const isSelected =
+                      inspectorMode === 'clock' && selectedStaffRecord?._id === rec._id;
+                    return (
+                      <div
+                        key={rec._id || rec.staffId}
+                        onClick={() => handleOpenClockInspector(rec)}
+                        className={`p-3.5 rounded-2xl border flex flex-col justify-between gap-2.5 cursor-pointer transition ${
+                          isSelected
+                            ? 'bg-teal-50/70 dark:bg-teal-950/30 border-[#0f766e]/70 dark:border-teal-500/70 ring-1 ring-[#0f766e]/20'
+                            : 'bg-white dark:bg-[#1C1C22] border-slate-200/80 dark:border-white/[0.08] hover:border-slate-300 dark:hover:border-white/20'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="font-semibold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
                               <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                               <span className="truncate">{rec.staffName}</span>
                             </div>
                             <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
                               {rec.role}
                             </div>
-                            {rec.notes && (
-                              <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
-                                {rec.notes}
-                              </div>
-                            )}
-                          </td>
-
-                          <td className="py-3 px-3 @[760px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
-                            <div>
-                              <span>{rec.checkInTime || '--:--'}</span>
-                              <span className="@[680px]:hidden text-slate-400 dark:text-zinc-500 font-normal">
-                                {' '}
-                                → {rec.checkOutTime || '--:--'}
-                              </span>
-                            </div>
-                            {rec.totalHours ? (
-                              <div className="@[780px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 font-normal mt-0.5">
-                                {rec.totalHours} hrs
-                              </div>
-                            ) : null}
-                          </td>
-
-                          <td className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
-                            {rec.checkOutTime || '--:--'}
-                          </td>
-
-                          <td className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 tabular-nums text-slate-600 dark:text-zinc-300 whitespace-nowrap">
-                            {rec.totalHours ? `${rec.totalHours} hrs` : '--'}
-                          </td>
-
-                          <td className="py-3 px-3 @[760px]:px-4 whitespace-nowrap">
-                            <span
-                              className={`text-xs font-semibold ${
-                                rec.status === 'present'
-                                  ? 'text-emerald-600 dark:text-emerald-400'
-                                  : rec.status === 'late'
-                                  ? 'text-amber-600 dark:text-amber-400'
-                                  : rec.status === 'half_day'
-                                  ? 'text-sky-600 dark:text-sky-400'
-                                  : 'text-rose-600 dark:text-rose-400'
-                              }`}
-                            >
-                              {formatAttendanceStatus(rec.status)}
-                            </span>
-                          </td>
-
-                          <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 truncate max-w-xs text-[11px]">
-                            {rec.notes || 'No notes'}
-                          </td>
-
-                          <td
-                            className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
-                            onClick={e => e.stopPropagation()}
+                          </div>
+                          <span
+                            className={`text-xs font-semibold shrink-0 ${
+                              rec.status === 'present'
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : rec.status === 'late'
+                                ? 'text-amber-600 dark:text-amber-400'
+                                : rec.status === 'half_day'
+                                ? 'text-sky-600 dark:text-sky-400'
+                                : 'text-rose-600 dark:text-rose-400'
+                            }`}
                           >
-                            <div className="inline-flex justify-end">
+                            {formatAttendanceStatus(rec.status)}
+                          </span>
+                        </div>
+
+                        {rec.notes && (
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                            {rec.notes}
+                          </div>
+                        )}
+
+                        <div
+                          className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400 pt-2 border-t border-slate-100 dark:border-white/[0.06]"
+                          onClick={e => e.stopPropagation()}
+                        >
+                          <span className="tabular-nums truncate">
+                            In {rec.checkInTime || '--:--'} · Out {rec.checkOutTime || '--:--'}
+                            {rec.totalHours ? ` (${rec.totalHours}h)` : ''}
+                          </span>
+                          <DentalActionMenu
+                            ariaLabel={`Actions for ${rec.staffName}`}
+                            items={[
+                              {
+                                id: 'mark_present',
+                                label: 'Mark Present',
+                                icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                                hidden: rec.status === 'present',
+                                onClick: () => handleQuickClockAction(rec, 'mark_present')
+                              },
+                              {
+                                id: 'clock_out',
+                                label: 'Clock Out',
+                                icon: <LogOut className="w-3.5 h-3.5" />,
+                                onClick: () => handleQuickClockAction(rec, 'clock_out')
+                              },
+                              {
+                                id: 'update',
+                                label: 'Update Timecard',
+                                icon: <Edit2 className="w-3.5 h-3.5" />,
+                                onClick: () => handleOpenClockInspector(rec)
+                              }
+                            ]}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <>
+                  {/* Desktop Attendance Table */}
+                  <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+                    <div className="overflow-x-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
+                          <tr>
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold">Staff Member</th>
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">
+                              Shift In
+                            </th>
+                            <th className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 font-semibold whitespace-nowrap">
+                              Shift Out
+                            </th>
+                            <th className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">
+                              Total Hours
+                            </th>
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">
+                              Status
+                            </th>
+                            <th className="hidden @[860px]:table-cell py-3 px-4 font-semibold">
+                              Clinical Notes
+                            </th>
+                            <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
+                          {pagedRecords.map(rec => {
+                            const isSelected =
+                              inspectorMode === 'clock' && selectedStaffRecord?._id === rec._id;
+
+                            return (
+                              <tr
+                                key={rec._id || rec.staffId}
+                                onClick={() => handleOpenClockInspector(rec)}
+                                className={`transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                                    : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
+                                }`}
+                              >
+                                <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[200px] @[860px]:max-w-none">
+                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                    <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                    <span className="truncate">{rec.staffName}</span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                    {rec.role}
+                                  </div>
+                                  {rec.notes && (
+                                    <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
+                                      {rec.notes}
+                                    </div>
+                                  )}
+                                </td>
+
+                                <td className="py-3 px-3 @[760px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
+                                  <div>
+                                    <span>{rec.checkInTime || '--:--'}</span>
+                                    <span className="@[680px]:hidden text-slate-400 dark:text-zinc-500 font-normal">
+                                      {' '}
+                                      → {rec.checkOutTime || '--:--'}
+                                    </span>
+                                  </div>
+                                  {rec.totalHours ? (
+                                    <div className="@[780px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 font-normal mt-0.5">
+                                      {rec.totalHours} hrs
+                                    </div>
+                                  ) : null}
+                                </td>
+
+                                <td className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
+                                  {rec.checkOutTime || '--:--'}
+                                </td>
+
+                                <td className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 tabular-nums text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                                  {rec.totalHours ? `${rec.totalHours} hrs` : '--'}
+                                </td>
+
+                                <td className="py-3 px-3 @[760px]:px-4 whitespace-nowrap">
+                                  <span
+                                    className={`text-xs font-semibold ${
+                                      rec.status === 'present'
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : rec.status === 'late'
+                                        ? 'text-amber-600 dark:text-amber-400'
+                                        : rec.status === 'half_day'
+                                        ? 'text-sky-600 dark:text-sky-400'
+                                        : 'text-rose-600 dark:text-rose-400'
+                                    }`}
+                                  >
+                                    {formatAttendanceStatus(rec.status)}
+                                  </span>
+                                </td>
+
+                                <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 truncate max-w-xs text-[11px]">
+                                  {rec.notes || 'No notes'}
+                                </td>
+
+                                <td
+                                  className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                                  onClick={e => e.stopPropagation()}
+                                >
+                                  <div className="inline-flex justify-end">
+                                    <DentalActionMenu
+                                      ariaLabel={`Actions for ${rec.staffName}`}
+                                      items={[
+                                        {
+                                          id: 'mark_present',
+                                          label: 'Mark Present',
+                                          icon: <CheckCircle2 className="w-3.5 h-3.5" />,
+                                          hidden: rec.status === 'present',
+                                          onClick: () => handleQuickClockAction(rec, 'mark_present')
+                                        },
+                                        {
+                                          id: 'clock_out',
+                                          label: 'Clock Out',
+                                          icon: <LogOut className="w-3.5 h-3.5" />,
+                                          onClick: () => handleQuickClockAction(rec, 'clock_out')
+                                        },
+                                        {
+                                          id: 'update',
+                                          label: 'Update Timecard',
+                                          icon: <Edit2 className="w-3.5 h-3.5" />,
+                                          onClick: () => handleOpenClockInspector(rec)
+                                        }
+                                      ]}
+                                    />
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+
+                  {/* Mobile Attendance Cards */}
+                  <div className="@[560px]:hidden space-y-2.5">
+                    {pagedRecords.map(rec => {
+                      const isSelected =
+                        inspectorMode === 'clock' && selectedStaffRecord?._id === rec._id;
+
+                      return (
+                        <div
+                          key={rec._id || rec.staffId}
+                          onClick={() => handleOpenClockInspector(rec)}
+                          className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
+                            isSelected
+                              ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
+                              : 'border-slate-200/80 dark:border-white/[0.08]'
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0 flex-1">
+                              <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                <span className="truncate">{rec.staffName}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                {rec.role}
+                              </div>
+                            </div>
+
+                            <div
+                              className="flex items-center gap-2 shrink-0"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <span
+                                className={`text-xs font-semibold ${
+                                  rec.status === 'present'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : rec.status === 'late'
+                                    ? 'text-amber-600 dark:text-amber-400'
+                                    : rec.status === 'half_day'
+                                    ? 'text-sky-600 dark:text-sky-400'
+                                    : 'text-rose-600 dark:text-rose-400'
+                                }`}
+                              >
+                                {formatAttendanceStatus(rec.status)}
+                              </span>
+
                               <DentalActionMenu
                                 ariaLabel={`Actions for ${rec.staffName}`}
                                 items={[
@@ -740,441 +1410,114 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                                 ]}
                               />
                             </div>
-                          </td>
-                        </tr>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums pt-0.5">
+                            <span>
+                              In {rec.checkInTime || '--:--'} · Out {rec.checkOutTime || '--:--'}
+                            </span>
+                            <span className="font-medium text-slate-500 dark:text-zinc-400">
+                              {rec.totalHours ? `${rec.totalHours} hrs` : '--'}
+                            </span>
+                          </div>
+
+                          {rec.notes && (
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                              {rec.notes}
+                            </div>
+                          )}
+                        </div>
                       );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Mobile Attendance Cards */}
-          <div className="@[560px]:hidden space-y-2.5">
-            {loading ? (
-              Array.from({ length: 3 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
-                >
-                  <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-1/2" />
-                  <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/3" />
-                </div>
-              ))
-            ) : filteredRecords.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
-                No attendance records logged for {selectedDate}
-              </div>
-            ) : (
-              filteredRecords.map(rec => {
-                const isSelected =
-                  inspectorMode === 'clock' && selectedStaffRecord?._id === rec._id;
-
-                return (
-                  <div
-                    key={rec._id || rec.staffId}
-                    onClick={() => handleOpenClockInspector(rec)}
-                    className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
-                      isSelected
-                        ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
-                        : 'border-slate-200/80 dark:border-white/[0.08]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span className="truncate">{rec.staffName}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                          {rec.role}
-                        </div>
-                      </div>
-
-                      <div
-                        className="flex items-center gap-2 shrink-0"
-                        onClick={e => e.stopPropagation()}
-                      >
-                        <span
-                          className={`text-xs font-semibold ${
-                            rec.status === 'present'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : rec.status === 'late'
-                              ? 'text-amber-600 dark:text-amber-400'
-                              : rec.status === 'half_day'
-                              ? 'text-sky-600 dark:text-sky-400'
-                              : 'text-rose-600 dark:text-rose-400'
-                          }`}
-                        >
-                          {formatAttendanceStatus(rec.status)}
-                        </span>
-
-                        <DentalActionMenu
-                          ariaLabel={`Actions for ${rec.staffName}`}
-                          items={[
-                            {
-                              id: 'mark_present',
-                              label: 'Mark Present',
-                              icon: <CheckCircle2 className="w-3.5 h-3.5" />,
-                              hidden: rec.status === 'present',
-                              onClick: () => handleQuickClockAction(rec, 'mark_present')
-                            },
-                            {
-                              id: 'clock_out',
-                              label: 'Clock Out',
-                              icon: <LogOut className="w-3.5 h-3.5" />,
-                              onClick: () => handleQuickClockAction(rec, 'clock_out')
-                            },
-                            {
-                              id: 'update',
-                              label: 'Update Timecard',
-                              icon: <Edit2 className="w-3.5 h-3.5" />,
-                              onClick: () => handleOpenClockInspector(rec)
-                            }
-                          ]}
-                        />
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums pt-0.5">
-                      <span>
-                        In {rec.checkInTime || '--:--'} · Out {rec.checkOutTime || '--:--'}
-                      </span>
-                      <span className="font-medium text-slate-500 dark:text-zinc-400">
-                        {rec.totalHours ? `${rec.totalHours} hrs` : '--'}
-                      </span>
-                    </div>
-
-                    {rec.notes && (
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                        {rec.notes}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
-            )}
-          </div>
-          </div>
-        </div>
-
-        {/* Non-blocking Split Inspector for Clock / Update Shift & Invite Staff */}
-        <DentalSplitInspector
-          isOpen={inspectorMode !== null}
-          onClose={() => setInspectorMode(null)}
-          title={
-            inspectorMode === 'invite'
-              ? 'Invite Staff Member'
-              : selectedStaffRecord
-              ? `Update Timecard: ${selectedStaffRecord.staffName}`
-              : 'Clock Staff Shift'
-          }
-          subtitle={
-            inspectorMode === 'invite'
-              ? 'Generate an onboarding invite link bound to branch and role'
-              : `Attendance Date ${selectedDate}`
-          }
-          panelKey={
-            inspectorMode === 'invite'
-              ? 'staff-invite'
-              : selectedStaffRecord
-              ? `clock-${selectedStaffRecord._id}`
-              : 'clock-new'
-          }
-          footer={
-            inspectorMode === 'invite' ? (
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setInspectorMode(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-xs font-medium text-slate-600 dark:text-zinc-300 cursor-pointer"
-                >
-                  Close
-                </button>
-                <button
-                  type="submit"
-                  form="staff-invite-form"
-                  disabled={isInviting}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {isInviting ? 'Sending Invite...' : 'Create Invite Link'}
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setInspectorMode(null)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-xs text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  form="staff-clock-form"
-                  disabled={isSubmitting}
-                  className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
-                >
-                  {isSubmitting ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>Save Attendance</span>
-                </button>
-              </div>
-            )
-          }
-        >
-          {inspectorMode === 'clock' && (
-            <form id="staff-clock-form" onSubmit={handleClockSubmit} className="space-y-3.5">
-              {!selectedStaffRecord && (
-                <>
-                  {branchStaff.length > 0 && (
-                    <div>
-                      <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                        Select Staff Member
-                      </label>
-                      <DentalSelect
-                        value={clockForm.staffId}
-                        onChange={handleSelectRosterMember}
-                        searchable
-                        searchPlaceholder="Search staff member"
-                        placeholder="Select staff member"
-                        className="w-full"
-                        options={branchStaff.map(member => {
-                          const id = member.staffId || member.id;
-                          return {
-                            value: id,
-                            label: member.name,
-                            sublabel: member.designation || member.roleName || undefined
-                          };
-                        })}
-                      />
-                    </div>
-                  )}
-                  <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                      Staff Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={clockForm.staffName}
-                      onChange={e =>
-                        setClockForm({ ...clockForm, staffName: e.target.value })
-                      }
-                      placeholder="Staff full name"
-                      className={inputClass}
-                    />
+                    })}
                   </div>
                 </>
               )}
+            </div>
+          </div>
 
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Status
-                </label>
-                <DentalSelect
-                  value={clockForm.status}
-                  onChange={val =>
-                    setClockForm({
-                      ...clockForm,
-                      status: val as DentalAttendanceRecord['status']
-                    })
-                  }
-                  searchable={false}
-                  className="w-full"
-                  options={[
-                    { value: 'present', label: 'Present (Full Day)' },
-                    { value: 'late', label: 'Late Arrival' },
-                    { value: 'half_day', label: 'Half Day' },
-                    { value: 'on_leave', label: 'Approved Leave' },
-                    { value: 'absent', label: 'Absent' }
-                  ]}
-                />
-              </div>
+          {/* Non-blocking Split Inspector for Paged Clock / Update Shift & Invite Staff */}
+          <DentalSplitInspector
+            isOpen={inspectorMode !== null}
+            onClose={() => setInspectorMode(null)}
+            flushBody
+            heightClassName="h-full max-h-full"
+            title={
+              inspectorMode === 'invite'
+                ? 'Invite Staff Member'
+                : selectedStaffRecord
+                ? `Update Timecard: ${selectedStaffRecord.staffName}`
+                : 'Clock Staff Shift'
+            }
+            subtitle={
+              inspectorMode === 'invite'
+                ? 'Generate an onboarding invite link bound to branch and role'
+                : `Attendance Date ${selectedDate}`
+            }
+            panelKey={
+              inspectorMode === 'invite'
+                ? 'staff-invite'
+                : selectedStaffRecord
+                ? `clock-${selectedStaffRecord._id}`
+                : 'clock-new'
+            }
+          >
+            {inspectorMode === 'clock' && (
+              <DentalPagedForm
+                blocks={clockFormBlocks}
+                onSubmit={handleClockSubmit}
+                onCancel={() => setInspectorMode(null)}
+                resetKey={
+                  selectedStaffRecord ? `clock-${selectedStaffRecord._id}` : 'clock-new'
+                }
+                submitLabel="Save Attendance"
+                submittingLabel="Saving..."
+                isSubmitting={isSubmitting}
+              />
+            )}
 
-              {!isOffStatus && (
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                      Clock In Time
-                    </label>
-                    <input
-                      type="time"
-                      value={clockForm.checkInTime}
-                      onChange={e =>
-                        setClockForm({ ...clockForm, checkInTime: e.target.value })
-                      }
-                      className={`${inputClass} tabular-nums`}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                      Clock Out Time
-                    </label>
-                    <input
-                      type="time"
-                      value={clockForm.checkOutTime}
-                      onChange={e =>
-                        setClockForm({ ...clockForm, checkOutTime: e.target.value })
-                      }
-                      className={`${inputClass} tabular-nums`}
-                    />
-                  </div>
-                </div>
-              )}
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Notes
-                </label>
-                <textarea
-                  rows={2}
-                  value={clockForm.notes}
-                  onChange={e => setClockForm({ ...clockForm, notes: e.target.value })}
-                  placeholder="e.g. Overtime for emergency procedure"
-                  className={`${inputClass} resize-none`}
-                />
-              </div>
-            </form>
-          )}
-
-          {inspectorMode === 'invite' && (
-            <form id="staff-invite-form" onSubmit={handleInviteSubmit} className="space-y-3.5">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Full Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Dr. Kavya Menon"
-                  value={inviteForm.name}
-                  onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Email Address *
-                  </label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="kavya@clinic.in"
-                    value={inviteForm.email}
-                    onChange={e => setInviteForm({ ...inviteForm, email: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    WhatsApp Phone
-                  </label>
-                  <input
-                    type="tel"
-                    value={inviteForm.mobile}
-                    onChange={e => setInviteForm({ ...inviteForm, mobile: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Designation
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. Endodontist, Front Desk Executive"
-                  value={inviteForm.designation}
-                  onChange={e => setInviteForm({ ...inviteForm, designation: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Role
-                  </label>
-                  <DentalSelect
-                    value={inviteForm.roleId}
-                    onChange={nextRoleId => {
-                      const matched = inviteRoleOptions.find(r => r.roleId === nextRoleId);
-                      setInviteForm({
-                        ...inviteForm,
-                        roleId: nextRoleId,
-                        roleName: matched?.name || inviteForm.roleName
-                      });
-                    }}
-                    searchable={false}
-                    className="w-full"
-                    options={inviteRoleOptions.map(role => ({
-                      value: role.roleId,
-                      label: role.name
-                    }))}
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Branch
-                  </label>
-                  <DentalSelect
-                    value={inviteForm.branchId}
-                    onChange={val => setInviteForm({ ...inviteForm, branchId: val })}
-                    searchable={branches.length > 6}
-                    className="w-full"
-                    options={
-                      branches.length === 0
-                        ? [{ value: 'branch_calicut', label: 'Primary Clinic Branch' }]
-                        : branches.map(b => ({
-                            value: b.id,
-                            label: b.name
-                          }))
-                    }
-                  />
-                </div>
-              </div>
-
-              {inviteResultUrl && (
-                <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-500/30 space-y-2 text-xs">
-                  <div className="font-semibold text-teal-800 dark:text-teal-200">
-                    Onboarding Link Ready
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-teal-700 dark:text-teal-300">
-                      {inviteResultUrl}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(inviteResultUrl);
-                        setCopiedInvite(true);
-                        setTimeout(() => setCopiedInvite(false), 2000);
-                      }}
-                      className="px-2.5 py-1 rounded-lg bg-teal-600 text-white font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
-                    >
-                      {copiedInvite ? (
-                        <Check className="w-3 h-3" />
-                      ) : (
-                        <Copy className="w-3 h-3" />
-                      )}
-                      <span>{copiedInvite ? 'Copied' : 'Copy'}</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-            </form>
-          )}
-        </DentalSplitInspector>
+            {inspectorMode === 'invite' && (
+              <DentalPagedForm
+                blocks={inviteFormBlocks}
+                onSubmit={handleInviteSubmit}
+                onCancel={() => setInspectorMode(null)}
+                resetKey="staff-invite"
+                submitLabel="Create Invite Link"
+                submittingLabel="Sending Invite..."
+                isSubmitting={isInviting}
+                topBanner={
+                  inviteResultUrl ? (
+                    <div className="p-3 rounded-xl bg-teal-50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-500/30 space-y-2 text-xs">
+                      <div className="font-semibold text-teal-800 dark:text-teal-200">
+                        Onboarding Link Ready
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-teal-700 dark:text-teal-300">
+                          {inviteResultUrl}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await navigator.clipboard.writeText(inviteResultUrl);
+                            setCopiedInvite(true);
+                            setTimeout(() => setCopiedInvite(false), 2000);
+                          }}
+                          className="px-2.5 py-1 rounded-lg bg-teal-600 text-white font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+                        >
+                          {copiedInvite ? (
+                            <Check className="w-3 h-3" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                          <span>{copiedInvite ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : undefined
+                }
+              />
+            )}
+          </DentalSplitInspector>
+        </div>
 
         {/* Bulk CSV Importer Modal for Staff */}
         <BulkCsvImporterModal

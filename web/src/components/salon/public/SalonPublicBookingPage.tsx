@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   SalonValidationPopover,
   SalonValidationError,
@@ -348,10 +349,11 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                 Select Service *
               </label>
-              <select
+              <SalonSelect
                 value={selectedServiceId}
                 onChange={e => setSelectedServiceId(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none"
+                required
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
               >
                 {services.map(srv => {
                   const id = srv._id || srv.id || srv.name;
@@ -361,7 +363,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                     </option>
                   );
                 })}
-              </select>
+              </SalonSelect>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -369,17 +371,18 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   Select Stylist *
                 </label>
-                <select
+                <SalonSelect
                   value={selectedStylist}
                   onChange={e => setSelectedStylist(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none"
+                  required
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
                 >
                   {stylists.map(st => (
                     <option key={st._id || st.id || st.name} value={st.name} disabled={st.status === 'off_duty'}>
                       {st.name} {st.status === 'off_duty' ? '(Absent Today)' : `(${st.role})`}
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
               <div>
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">

@@ -2914,9 +2914,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             <div
                               role="menu"
                               aria-label={`Set availability for ${stylist.name}`}
-                              className="absolute right-0 top-full mt-1 w-36 rounded-xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_32px_rgba(15,23,42,0.14)] dark:shadow-[0_14px_36px_rgba(0,0,0,0.5)] p-1 text-left z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
+                              className="absolute right-0 top-full mt-1 w-40 rounded-2xl salon-liquid-glass p-1.5 text-left z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
                             >
-                              <div className="px-2 py-1 text-[10.5px] font-medium text-slate-400 dark:text-slate-500">
+                              <div className="px-2.5 py-1 text-[10.5px] font-medium text-slate-400 dark:text-zinc-500">
                                 Availability
                               </div>
                               {(
@@ -2943,14 +2943,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                       }
                                       handleUpdateStylistStatus(stylist, opt.value);
                                     }}
-                                    className={`w-full px-2 py-1.5 rounded-lg text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                                    className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
                                       isSelected
-                                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 font-semibold'
-                                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 font-medium'
+                                        ? 'bg-slate-900/[0.07] dark:bg-white/[0.11] text-slate-950 dark:text-white font-semibold'
+                                        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] font-medium'
                                     }`}
                                   >
                                     <span>{opt.label}</span>
-                                    {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                                    {isSelected && <Check className="w-3.5 h-3.5 text-slate-900 dark:text-white shrink-0" />}
                                   </button>
                                 );
                               })}

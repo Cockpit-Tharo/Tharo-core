@@ -11,6 +11,7 @@ interface DentalInspectorShellProps {
   subtitle?: string;
   headerActions?: React.ReactNode;
   footer?: React.ReactNode;
+  flushBody?: boolean;
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -24,18 +25,19 @@ export const DentalInspectorShell: React.FC<DentalInspectorShellProps> = ({
   subtitle,
   headerActions,
   footer,
+  flushBody = false,
   onClose,
   children
 }) => {
   return (
     <div className="flex flex-col h-full overflow-hidden">
-      <div className="flex items-start justify-between gap-3 px-5 pt-4 pb-3 shrink-0">
+      <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 shrink-0">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[15px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+          <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
             {title}
           </h3>
           {subtitle && (
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
               {subtitle}
             </p>
           )}
@@ -53,12 +55,16 @@ export const DentalInspectorShell: React.FC<DentalInspectorShellProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto px-5 pb-5 space-y-4">
-        {children}
-      </div>
+      {flushBody ? (
+        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
+      ) : (
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-5 space-y-4">
+          {children}
+        </div>
+      )}
 
       {footer && (
-        <div className="px-5 py-3.5 shrink-0 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-[#141418]/70">
+        <div className="px-4 py-3 shrink-0 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/85 dark:bg-[#141418]/85">
           {footer}
         </div>
       )}
@@ -73,6 +79,9 @@ interface DentalSplitInspectorProps {
   subtitle?: string;
   headerActions?: React.ReactNode;
   footer?: React.ReactNode;
+  flushBody?: boolean;
+  widthClassName?: string;
+  heightClassName?: string;
   panelKey?: string;
   children: React.ReactNode;
 }
@@ -94,6 +103,9 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
   subtitle,
   headerActions,
   footer,
+  flushBody = false,
+  widthClassName = 'w-[348px] xl:w-[392px] max-w-[44vw]',
+  heightClassName = 'max-h-[calc(100dvh-9.5rem)]',
   panelKey = 'inspector',
   children
 }) => {
@@ -176,17 +188,17 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
               key="dental-right-inspector"
               aria-label={title}
               initial={{ width: 0, opacity: 0, marginLeft: 0 }}
-              animate={{ width: 'auto', opacity: 1, marginLeft: 14 }}
+              animate={{ width: 'auto', opacity: 1, marginLeft: 12 }}
               exit={{ width: 0, opacity: 0, marginLeft: 0 }}
               transition={INSPECTOR_SPRING}
-              className="hidden lg:block shrink-0 overflow-hidden sticky top-0 z-30"
+              className={`hidden lg:flex lg:flex-col shrink-0 overflow-hidden sticky top-0 z-30 ${heightClassName}`}
             >
               <motion.div
                 initial={{ x: 24, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
                 exit={{ x: 24, opacity: 0 }}
                 transition={INSPECTOR_SPRING}
-                className="w-[376px] xl:w-[416px] max-h-[calc(100dvh-9.5rem)] flex flex-col rounded-2xl bg-white/95 dark:bg-[#16161B]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_16px_42px_rgba(0,0,0,0.45)] overflow-hidden"
+                className={`${widthClassName} ${heightClassName} flex flex-col flex-1 min-h-0 rounded-2xl bg-white/95 dark:bg-[#16161B]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_16px_42px_rgba(0,0,0,0.45)] overflow-hidden`}
               >
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
@@ -195,13 +207,14 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
                     animate={{ opacity: 1, y: 0 }}
                     exit={{ opacity: 0, y: -4 }}
                     transition={{ duration: 0.14 }}
-                    className="flex flex-col flex-1 min-h-0 max-h-[calc(100dvh-9.5rem)] overflow-hidden"
+                    className={`flex flex-col flex-1 min-h-0 ${heightClassName} overflow-hidden`}
                   >
                     <DentalInspectorShell
                       title={title}
                       subtitle={subtitle}
                       headerActions={headerActions}
                       footer={footer}
+                      flushBody={flushBody}
                       onClose={onClose}
                     >
                       {children}
@@ -253,6 +266,7 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
                       subtitle={subtitle}
                       headerActions={headerActions}
                       footer={footer}
+                      flushBody={flushBody}
                       onClose={onClose}
                     >
                       {children}
@@ -320,6 +334,7 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
                     subtitle={subtitle}
                     headerActions={headerActions}
                     footer={footer}
+                    flushBody={flushBody}
                     onClose={onClose}
                   >
                     {children}

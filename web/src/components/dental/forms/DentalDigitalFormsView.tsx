@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Image from 'next/image';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import { Tenant } from '@/types';
@@ -22,9 +22,25 @@ import {
   DentalActionMenu,
   DentalActionMenuItem
 } from '@/components/dental/shared/DentalActionPopover';
+import { DentalKpiCard, DentalKpiStrip } from '@/components/dental/shared/DentalKpiStrip';
+import { DentalPagedForm, DentalPagedFormBlock } from '@/components/dental/shared/DentalPagedForm';
+import {
+  DentalAdaptiveFilterDrawer,
+  DentalFilterDisclosureSection,
+  DentalFiltersToggleButton,
+  DentalListPagination,
+  DentalToolbarBar,
+  DentalToolbarIconButton,
+  DentalToolbarPrimaryButton,
+  DentalToolbarSearch,
+  DentalViewMode,
+  DentalViewModeToggle,
+  paginateDentalItems,
+  useDentalDynamicPageSize,
+  useDentalFilterController
+} from '@/components/dental/shared/DentalToolbarPrimitives';
 import {
   Plus,
-  Search,
   CheckCircle2,
   Clock,
   X,
@@ -41,13 +57,15 @@ import {
   Download,
   Pencil,
   Trash2,
-  Eye
+  Eye,
+  PanelLeftClose
 } from 'lucide-react';
 
 interface DentalDigitalFormsViewProps {
   tenant?: Tenant | null;
   isDarkMode?: boolean;
   branchId?: string;
+  showKpiWidgets?: boolean;
   patients?: DentalPatientEMR[];
   activePatient?: {
     customerId: string;
@@ -117,6 +135,7 @@ function formatFormStatus(status: string): string {
 export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
   tenant,
   branchId: propBranchId,
+  showKpiWidgets = true,
   patients: propPatients,
   activePatient,
   onOpenWhatsApp
@@ -133,6 +152,10 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterType, setFilterType] = useState('All');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'signed' | 'pending_signature'>('all');
+  const [viewMode, setViewMode] = useState<DentalViewMode>('table');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [openFilterSections, setOpenFilterSections] = useState({ status: true, template: true });
 
   const patients = propPatients && propPatients.length > 0 ? propPatients : fetchedPatients;
 
@@ -563,17 +586,48 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
   const totalCount = forms.length;
   const signedCount = forms.filter(f => f.status === 'signed').length;
   const pendingCount = forms.filter(f => f.status === 'pending_signature').length;
+  const dispatchedCount = forms.filter(f => f.dispatchedViaWhatsApp).length;
 
-  const filteredForms = forms.filter(f => {
-    const matchesFilter = filterType === 'All' || f.formType === filterType;
+  const filteredForms = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    const matchesSearch =
-      !q ||
-      f.patientName.toLowerCase().includes(q) ||
-      f.title.toLowerCase().includes(q) ||
-      (f.doctorName && f.doctorName.toLowerCase().includes(q));
-    return matchesFilter && matchesSearch;
+    return forms.filter(f => {
+      if (filterType !== 'All' && f.formType !== filterType) return false;
+      if (statusFilter !== 'all' && f.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        f.patientName.toLowerCase().includes(q) ||
+        f.title.toLowerCase().includes(q) ||
+        (f.doctorName && f.doctorName.toLowerCase().includes(q))
+      );
+    });
+  }, [forms, filterType, statusFilter, searchQuery]);
+
+  const filterController = useDentalFilterController(
+    'tharo_dental_forms_rail_open',
+    true,
+    inspectorMode !== null
+  );
+  const dynamicPageSize = useDentalDynamicPageSize({
+    viewMode,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: inspectorMode !== null,
+    hasKpiRow: showKpiWidgets,
+    gridCardHeight: 205
   });
+  const { pagedItems: pagedForms, safePage: safeFormPage } = paginateDentalItems(
+    filteredForms,
+    currentPage,
+    dynamicPageSize
+  );
+  const activeFormFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) + (filterType !== 'All' ? 1 : 0);
+
+  const handleResetFormFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setFilterType('All');
+    setCurrentPage(1);
+  };
 
   const handleExportFormsCsv = () => {
     const headers = [
@@ -690,34 +744,7 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
       : undefined;
 
   const inspectorFooter =
-    inspectorMode === 'create' || inspectorMode === 'edit' ? (
-      <div className="flex items-center justify-end gap-2">
-        <button
-          type="button"
-          disabled={isSubmitting}
-          onClick={() => {
-            setInspectorMode(null);
-            setEditingForm(null);
-          }}
-          className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-xs text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
-        >
-          Cancel
-        </button>
-        <button
-          type="submit"
-          form="dental-consent-form"
-          disabled={isSubmitting}
-          className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
-        >
-          {isSubmitting ? (
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-          ) : (
-            <CheckCircle2 className="w-3.5 h-3.5" />
-          )}
-          <span>{inspectorMode === 'edit' ? 'Save Changes' : 'Generate & Dispatch'}</span>
-        </button>
-      </div>
-    ) : inspectorMode === 'view' && viewingForm ? (
+    inspectorMode === 'view' && viewingForm ? (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           {viewingForm.status !== 'signed' && (
@@ -800,345 +827,517 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
       </div>
     ) : undefined;
 
-  return (
-    <MotionConfig reducedMotion="user">
-      <div className="flex items-start gap-4">
-        <div className="flex-1 min-w-0">
-          <div className="@container w-full min-w-0 space-y-4">
-          {/* Inline Notice Banner */}
-          <AnimatePresence>
-            {notice && (
-              <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
-                  notice.type === 'success'
-                    ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  {notice.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{notice.text}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setNotice(null)}
-                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                  aria-label="Dismiss message"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Metrics Row */}
-          <div className="grid grid-cols-2 @[560px]:grid-cols-3 gap-3">
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-              <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 block">
-                Total Clinical Forms
-              </span>
-              <div className="text-xl font-semibold tabular-nums text-slate-900 dark:text-zinc-100 mt-1">
-                {totalCount} Forms
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08]">
-              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>Digitally Signed</span>
-              </span>
-              <div className="text-xl font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
-                {signedCount} Completed
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] col-span-2 @[560px]:col-span-1">
-              <span className="text-xs font-medium text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                <span>Pending Patient Signature</span>
-              </span>
-              <div className="text-xl font-semibold tabular-nums text-amber-600 dark:text-amber-400 mt-1">
-                {pendingCount} Awaiting
-              </div>
-            </div>
-          </div>
-
-          {/* Action & Search Bar */}
-          <div className="flex flex-col @[920px]:flex-row @[920px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-4 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="relative flex-1 w-full @[920px]:max-w-md min-w-0">
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search forms by patient, procedure, or doctor"
-                className={`${DENTAL_INPUT_CLASS} pl-9`}
-              />
-            </div>
-
-            <div className="flex flex-wrap @[920px]:flex-nowrap items-center gap-2 min-w-0 shrink-0">
-              <DentalSelect
-                value={filterType}
-                onChange={setFilterType}
-                ariaLabel="Filter by consent template"
-                searchable={false}
-                minMenuWidth={240}
-                triggerClassName="max-w-[200px]"
-                options={[
-                  { value: 'All', label: 'All Templates' },
-                  ...FORM_TEMPLATES.map(t => ({ value: t.type, label: t.label }))
-                ]}
-              />
-
-              <button
-                type="button"
-                onClick={fetchForms}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
-                title="Refresh Forms"
-              >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportFormsCsv}
-                disabled={filteredForms.length === 0}
-                className="hidden @[820px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-[#24242B] disabled:opacity-45 text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export Forms CSV</span>
-              </button>
-
-              <div className="@[820px]:hidden shrink-0">
-                <DentalActionMenu
-                  ariaLabel="Digital consent form tools"
-                  buttonClassName="w-8 h-8 rounded-xl bg-slate-50 dark:bg-[#24242B]"
-                  items={[
-                    {
-                      id: 'export-forms-csv',
-                      label: 'Export Forms CSV',
-                      icon: <Download className="w-3.5 h-3.5" />,
-                      disabled: filteredForms.length === 0,
-                      onClick: handleExportFormsCsv
-                    }
+  const consentFormBlocks: DentalPagedFormBlock[] = [
+    ...(inspectorMode === 'create' && patients.length > 0
+      ? [
+          {
+            id: 'consent-patient-lookup',
+            content: (
+              <div className="text-xs">
+                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Existing Patient (Optional)
+                </label>
+                <DentalSelect
+                  value={selectedPatientId}
+                  onChange={handleSelectPatient}
+                  searchable
+                  searchPlaceholder="Search patient by name or phone"
+                  placeholder="Select from patient directory or enter manually"
+                  ariaLabel="Select existing patient"
+                  triggerClassName="w-full"
+                  options={[
+                    { value: '', label: 'Enter patient details manually' },
+                    ...patients.map(pat => ({
+                      value: pat._id || pat.customerId,
+                      label: pat.name,
+                      sublabel: pat.phone || 'No phone'
+                    }))
                   ]}
                 />
               </div>
+            )
+          }
+        ]
+      : []),
+    {
+      id: 'consent-patient-identity',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Patient Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={newFormData.patientName}
+              onChange={e =>
+                setNewFormData({ ...newFormData, patientName: e.target.value })
+              }
+              placeholder="Patient full name"
+              className={inputClass}
+            />
+          </div>
 
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              WhatsApp Phone *
+            </label>
+            <input
+              type="text"
+              data-dental-phone="true"
+              required
+              value={newFormData.patientPhone}
+              onChange={e =>
+                setNewFormData({ ...newFormData, patientPhone: e.target.value })
+              }
+              placeholder="+91 98765 43210"
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'consent-template-doctor',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Form Template *
+            </label>
+            <DentalSelect
+              value={newFormData.formType}
+              required
+              onChange={handleTemplateChange}
+              searchable={false}
+              ariaLabel="Consent form template"
+              triggerClassName="w-full"
+              options={FORM_TEMPLATES.map(t => ({
+                value: t.type,
+                label: t.label
+              }))}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Attending Doctor *
+            </label>
+            <input
+              type="text"
+              required
+              list="dental-form-doctors"
+              value={newFormData.doctorName}
+              onChange={e =>
+                setNewFormData({ ...newFormData, doctorName: e.target.value })
+              }
+              placeholder="Select or enter doctor name"
+              className={inputClass}
+            />
+            <datalist id="dental-form-doctors">
+              {branchDoctors.map(doc => (
+                <option key={doc.id || doc.staffId} value={doc.name} />
+              ))}
+            </datalist>
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'consent-title',
+      content: (
+        <div className="text-xs">
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+            Consent Title *
+          </label>
+          <input
+            type="text"
+            required
+            value={newFormData.title}
+            onChange={e => setNewFormData({ ...newFormData, title: e.target.value })}
+            className={inputClass}
+          />
+        </div>
+      )
+    },
+    {
+      id: 'consent-body',
+      content: (
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Legal Informed Consent Body *
+            </label>
+            <textarea
+              rows={5}
+              required
+              value={newFormData.content}
+              onChange={e => setNewFormData({ ...newFormData, content: e.target.value })}
+              className={`${inputClass} resize-none leading-relaxed`}
+            />
+          </div>
+
+          {inspectorMode === 'create' && (
+            <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={newFormData.sendWhatsApp}
+                onChange={e =>
+                  setNewFormData({ ...newFormData, sendWhatsApp: e.target.checked })
+                }
+                className={DENTAL_CHECKBOX_CLASS}
+              />
+              <div className="min-w-0">
+                <span className="font-semibold text-slate-900 dark:text-zinc-100 text-xs block">
+                  Dispatch WhatsApp Notification
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
+                  Sends secure e-signing link to{' '}
+                  {newFormData.patientPhone || 'patient WhatsApp number'}
+                </span>
+              </div>
+            </label>
+          )}
+        </div>
+      )
+    }
+  ];
+
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col gap-3.5">
+        {/* Inline Notice Banner */}
+        <AnimatePresence>
+          {notice && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className={`shrink-0 px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
+                notice.type === 'success'
+                  ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {notice.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{notice.text}</span>
+              </div>
               <button
                 type="button"
-                onClick={handleOpenAddModal}
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
+                onClick={() => setNotice(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                aria-label="Dismiss message"
               >
-                <Plus className="w-4 h-4" />
-                <span>Dispatch Consent Form</span>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Collapsible Executive Consent KPI Strip */}
+        <DentalKpiStrip visible={showKpiWidgets} columns={4}>
+          <DentalKpiCard
+            label="Total Clinical Forms"
+            value={totalCount}
+            subtext="Paperless consent registry"
+            onClick={handleResetFormFilters}
+            isActive={statusFilter === 'all' && filterType === 'All'}
+          />
+          <DentalKpiCard
+            label="Digitally Signed"
+            value={signedCount}
+            icon={<ShieldCheck className="w-4 h-4 text-emerald-500" />}
+            labelClassName="text-emerald-600 dark:text-emerald-400"
+            valueClassName="text-emerald-600 dark:text-emerald-400"
+            subtext="Verified IT Act signatures"
+            onClick={() => {
+              setStatusFilter(prev => (prev === 'signed' ? 'all' : 'signed'));
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'signed'}
+          />
+          <DentalKpiCard
+            label="Pending Signature"
+            value={pendingCount}
+            icon={<Clock className="w-4 h-4 text-amber-500" />}
+            labelClassName="text-amber-600 dark:text-amber-400"
+            valueClassName="text-amber-600 dark:text-amber-400"
+            subtext="Awaiting chairside or WhatsApp sign"
+            onClick={() => {
+              setStatusFilter(prev =>
+                prev === 'pending_signature' ? 'all' : 'pending_signature'
+              );
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'pending_signature'}
+          />
+          <DentalKpiCard
+            label="WhatsApp Dispatched"
+            value={dispatchedCount}
+            icon={<MessageCircle className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+            labelClassName="text-teal-700 dark:text-teal-400"
+            valueClassName="text-teal-700 dark:text-teal-300"
+            subtext="Sent via remote patient link"
+          />
+        </DentalKpiStrip>
+
+        {/* Split Workspace: Adaptive Filter Drawer + Forms List/Grid + Paged Consent Inspector */}
+        <div className="relative flex items-stretch flex-1 min-h-0 min-w-0">
+          <DentalAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Digital consent form filters"
+          >
+            <div className="px-3.5 py-2.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                Filters
+              </span>
+              <button
+                type="button"
+                onClick={
+                  filterController.mode === 'docked'
+                    ? filterController.toggleFilters
+                    : filterController.closeOverlay
+                }
+                aria-label="Close filters panel"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-white/70 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+              >
+                {filterController.mode === 'docked' ? (
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                ) : (
+                  <X className="w-3.5 h-3.5" />
+                )}
               </button>
             </div>
-          </div>
 
-          {/* Mobile Cards List (@[560px]:hidden) */}
-          <div className="@[560px]:hidden space-y-2.5">
-            {loading ? (
-              Array.from({ length: 3 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
-                >
-                  <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-1/2" />
-                  <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-3/4" />
-                  <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/3" />
-                </div>
-              ))
-            ) : filteredForms.length === 0 ? (
-              <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
-                No digital consent forms found
-              </div>
-            ) : (
-              filteredForms.map(form => {
-                const isActive = viewingForm?._id === form._id || editingForm?._id === form._id;
-                return (
-                  <div
-                    key={form._id}
-                    className={`p-3.5 rounded-2xl border space-y-2.5 transition ${
-                      isActive
-                        ? 'bg-teal-50/50 dark:bg-teal-950/20 border-teal-500/50'
-                        : 'bg-white dark:bg-[#1C1C22] border-slate-200/80 dark:border-white/[0.08]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
-                          <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span className="truncate">{form.patientName}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
-                          {form.patientPhone || 'No phone recorded'}
-                        </div>
-                      </div>
-                      <span
-                        className={`text-xs font-semibold shrink-0 ${
-                          form.status === 'signed'
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-amber-600 dark:text-amber-400'
-                        }`}
-                      >
-                        {formatFormStatus(form.status)}
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-3">
+              <DentalToolbarSearch
+                value={searchQuery}
+                onChange={val => {
+                  setSearchQuery(val);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search patient, title, doctor..."
+              />
+
+              <DentalFilterDisclosureSection
+                title="Signature Status"
+                isOpen={openFilterSections.status}
+                onToggle={() =>
+                  setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))
+                }
+                summary={statusFilter === 'all' ? 'All Forms' : formatFormStatus(statusFilter)}
+                headerAction={
+                  activeFormFilterCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={handleResetFormFilters}
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  ) : undefined
+                }
+              >
+                {(
+                  [
+                    { id: 'all', label: 'All Forms', count: totalCount },
+                    { id: 'pending_signature', label: 'Pending Signature', count: pendingCount },
+                    { id: 'signed', label: 'Digitally Signed', count: signedCount }
+                  ] as const
+                ).map(opt => {
+                  const active = statusFilter === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter(opt.id);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-between transition cursor-pointer ${
+                        active
+                          ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                        {opt.count}
                       </span>
-                    </div>
+                    </button>
+                  );
+                })}
+              </DentalFilterDisclosureSection>
 
-                    <div className="text-xs space-y-0.5">
-                      <div className="font-medium text-slate-800 dark:text-zinc-200">
-                        {form.title}
+              <DentalFilterDisclosureSection
+                title="Consent Template"
+                isOpen={openFilterSections.template}
+                onToggle={() =>
+                  setOpenFilterSections(prev => ({ ...prev, template: !prev.template }))
+                }
+                summary={
+                  filterType === 'All'
+                    ? 'All Templates'
+                    : FORM_TEMPLATES.find(t => t.type === filterType)?.label || filterType
+                }
+              >
+                {[
+                  { type: 'All', label: 'All Templates' },
+                  ...FORM_TEMPLATES.map(t => ({ type: t.type, label: t.label }))
+                ].map(opt => {
+                  const active = filterType === opt.type;
+                  const count =
+                    opt.type === 'All'
+                      ? forms.length
+                      : forms.filter(f => f.formType === opt.type).length;
+                  return (
+                    <button
+                      key={opt.type}
+                      type="button"
+                      onClick={() => {
+                        setFilterType(opt.type);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-between gap-2 transition cursor-pointer ${
+                        active
+                          ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                      <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums shrink-0">
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </DentalFilterDisclosureSection>
+            </div>
+          </DentalAdaptiveFilterDrawer>
+
+          {/* Center Main Area */}
+          <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
+            <DentalToolbarBar className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <DentalFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeFormFilterCount}
+                  compact={filterController.isToolbarCompact}
+                />
+
+                {!filterController.isFilterVisible && (
+                  <DentalToolbarSearch
+                    compact={filterController.isToolbarCompact}
+                    value={searchQuery}
+                    onChange={val => {
+                      setSearchQuery(val);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Search forms..."
+                    className="w-40 @[640px]:w-52"
+                  />
+                )}
+
+                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                  {filteredForms.length} {filteredForms.length === 1 ? 'form' : 'forms'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <DentalListPagination
+                  totalItems={filteredForms.length}
+                  currentPage={safeFormPage}
+                  pageSize={dynamicPageSize}
+                  onPageChange={setCurrentPage}
+                />
+
+                <DentalToolbarIconButton
+                  icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+                  label="Refresh"
+                  onClick={fetchForms}
+                />
+
+                <DentalToolbarIconButton
+                  icon={<Download className="w-3.5 h-3.5" />}
+                  label="Export Forms CSV"
+                  disabled={filteredForms.length === 0}
+                  onClick={handleExportFormsCsv}
+                />
+
+                <DentalViewModeToggle
+                  value={viewMode}
+                  onChange={next => {
+                    setViewMode(next);
+                    setCurrentPage(1);
+                  }}
+                  layoutId="dental-forms-view-mode"
+                />
+
+                <DentalToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Dispatch Form"
+                  compact={filterController.isToolbarCompact}
+                  onClick={handleOpenAddModal}
+                />
+              </div>
+            </DentalToolbarBar>
+
+            {/* Scrollable Body (Grid or Table + Mobile) */}
+            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+              {viewMode === 'grid' ? (
+                loading ? (
+                  <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 pb-2">
+                    {Array.from({ length: 4 }).map((_, idx) => (
+                      <div
+                        key={idx}
+                        className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
+                      >
+                        <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-1/2" />
+                        <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-3/4" />
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                        {form.doctorName} ·{' '}
-                        {form.signedAt
-                          ? `Signed ${new Date(form.signedAt).toLocaleDateString('en-IN', {
-                              day: '2-digit',
-                              month: 'short',
-                              year: 'numeric'
-                            })}`
-                          : form.dispatchedViaWhatsApp
-                          ? 'WhatsApp signing link dispatched'
-                          : 'In-clinic paperless intake'}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/10">
-                      {form.status !== 'signed' ? (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSignModal(form)}
-                          className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer flex items-center gap-1.5"
-                        >
-                          <PenTool className="w-3.5 h-3.5" />
-                          <span>Sign Now</span>
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenViewInspector(form)}
-                          className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-100 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs cursor-pointer flex items-center gap-1.5"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>View</span>
-                        </button>
-                      )}
-
-                      <DentalActionMenu
-                        items={buildFormActionMenu(form)}
-                        ariaLabel={`Actions for ${form.patientName} consent form`}
-                      />
-                    </div>
+                    ))}
                   </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Forms Desktop Table (hidden @[560px]:block) */}
-          <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-            <div className="overflow-x-hidden">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
-                  <tr>
-                    <th className="py-3 px-3 @[760px]:px-4 font-semibold">Patient & Phone</th>
-                    <th className="py-3 px-3 @[760px]:px-4 font-semibold">Consent Form & Dispatch</th>
-                    <th className="hidden @[820px]:table-cell py-3 px-4 font-semibold">Attending Doctor</th>
-                    <th className="py-3 px-3 @[760px]:px-4 font-semibold">Status</th>
-                    <th className="hidden @[820px]:table-cell py-3 px-4 font-semibold">Signed Date</th>
-                    <th className="py-3 px-3 @[760px]:px-4 text-right font-semibold whitespace-nowrap">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
-                  {loading ? (
-                    Array.from({ length: 4 }).map((_, i) => (
-                      <tr key={i} className="animate-pulse">
-                        <td className="py-3 px-3 @[760px]:px-4">
-                          <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-28 mb-1" />
-                          <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-20" />
-                        </td>
-                        <td className="py-3 px-3 @[760px]:px-4">
-                          <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-40" />
-                        </td>
-                        <td className="hidden @[820px]:table-cell py-3 px-4">
-                          <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-24" />
-                        </td>
-                        <td className="py-3 px-3 @[760px]:px-4">
-                          <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
-                        </td>
-                        <td className="hidden @[820px]:table-cell py-3 px-4">
-                          <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
-                        </td>
-                        <td className="py-3 px-3 @[760px]:px-4 text-right">
-                          <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-20 ml-auto" />
-                        </td>
-                      </tr>
-                    ))
-                  ) : filteredForms.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="py-8 text-center text-slate-500 dark:text-zinc-400">
-                        No digital consent forms found
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredForms.map(form => {
+                ) : pagedForms.length === 0 ? (
+                  <div className="p-10 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                    No digital consent forms found
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 pb-2">
+                    {pagedForms.map(form => {
                       const isActive =
                         viewingForm?._id === form._id || editingForm?._id === form._id;
-                      const signedLabel = form.signedAt
-                        ? new Date(form.signedAt).toLocaleDateString('en-IN', {
-                            day: '2-digit',
-                            month: 'short',
-                            year: 'numeric'
-                          })
-                        : 'Pending';
                       return (
-                        <tr
+                        <div
                           key={form._id}
-                          className={`transition ${
+                          onClick={() => handleOpenViewInspector(form)}
+                          className={`p-3.5 rounded-2xl border transition flex flex-col justify-between gap-2.5 cursor-pointer shadow-2xs ${
                             isActive
-                              ? 'bg-teal-50/70 dark:bg-teal-950/25'
-                              : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
+                              ? 'bg-teal-50/40 dark:bg-teal-950/20 border-teal-600 dark:border-teal-500 ring-1 ring-teal-500/20'
+                              : 'bg-white dark:bg-[#1C1C22] border-slate-200/80 dark:border-white/[0.08] hover:border-slate-300 dark:hover:border-white/20'
                           }`}
                         >
-                          <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[180px]">
-                            <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5 min-w-0">
-                              <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                              <span className="truncate">{form.patientName}</span>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                <span className="truncate">{form.patientName}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                {form.patientPhone || 'No phone recorded'}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
-                              {form.patientPhone || 'No phone recorded'}
-                            </div>
-                          </td>
-
-                          <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[240px]">
-                            <div className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                              {form.title}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                              {form.dispatchedViaWhatsApp
-                                ? 'WhatsApp signing link dispatched'
-                                : 'In-clinic paperless intake'}
-                            </div>
-                            <div className="@[820px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
-                              {form.doctorName} · {signedLabel}
-                            </div>
-                          </td>
-
-                          <td className="hidden @[820px]:table-cell py-3 px-4 font-medium text-slate-700 dark:text-zinc-300">
-                            {form.doctorName}
-                          </td>
-
-                          <td className="py-3 px-3 @[760px]:px-4 whitespace-nowrap">
                             <span
-                              className={`text-xs font-semibold ${
+                              className={`text-xs font-semibold shrink-0 ${
                                 form.status === 'signed'
                                   ? 'text-emerald-600 dark:text-emerald-400'
                                   : 'text-amber-600 dark:text-amber-400'
@@ -1146,30 +1345,148 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                             >
                               {formatFormStatus(form.status)}
                             </span>
-                          </td>
+                          </div>
 
-                          <td className="hidden @[820px]:table-cell py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px] whitespace-nowrap">
-                            {signedLabel}
-                          </td>
+                          <div className="text-xs space-y-0.5">
+                            <div className="font-medium text-slate-800 dark:text-zinc-200 truncate">
+                              {form.title}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                              {form.doctorName} ·{' '}
+                              {form.signedAt
+                                ? `Signed ${new Date(form.signedAt).toLocaleDateString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric'
+                                  })}`
+                                : form.dispatchedViaWhatsApp
+                                ? 'WhatsApp signing link dispatched'
+                                : 'In-clinic paperless intake'}
+                            </div>
+                          </div>
 
-                          <td className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap">
-                            <div className="flex items-center justify-end gap-1.5">
+                          <div
+                            className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/[0.06]"
+                            onClick={e => e.stopPropagation()}
+                          >
+                            {form.status !== 'signed' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSignModal(form)}
+                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                              >
+                                <PenTool className="w-3 h-3" />
+                                <span>Sign Now</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenViewInspector(form)}
+                                className={DENTAL_ROW_CTA_CLASS}
+                              >
+                                <Eye className="w-3 h-3" />
+                                <span>View</span>
+                              </button>
+                            )}
+
+                            <DentalActionMenu
+                              items={buildFormActionMenu(form)}
+                              ariaLabel={`Actions for ${form.patientName} consent form`}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )
+              ) : (
+                <>
+                  {/* Mobile Cards List (@[560px]:hidden) */}
+                  <div className="@[560px]:hidden space-y-2.5">
+                    {loading ? (
+                      Array.from({ length: 3 }).map((_, idx) => (
+                        <div
+                          key={idx}
+                          className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2 animate-pulse"
+                        >
+                          <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-1/2" />
+                          <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-3/4" />
+                          <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/3" />
+                        </div>
+                      ))
+                    ) : pagedForms.length === 0 ? (
+                      <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-zinc-400">
+                        No digital consent forms found
+                      </div>
+                    ) : (
+                      pagedForms.map(form => {
+                        const isActive =
+                          viewingForm?._id === form._id || editingForm?._id === form._id;
+                        return (
+                          <div
+                            key={form._id}
+                            className={`p-3.5 rounded-2xl border space-y-2.5 transition ${
+                              isActive
+                                ? 'bg-teal-50/50 dark:bg-teal-950/20 border-teal-500/50'
+                                : 'bg-white dark:bg-[#1C1C22] border-slate-200/80 dark:border-white/[0.08]'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
+                                  <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                  <span className="truncate">{form.patientName}</span>
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                                  {form.patientPhone || 'No phone recorded'}
+                                </div>
+                              </div>
+                              <span
+                                className={`text-xs font-semibold shrink-0 ${
+                                  form.status === 'signed'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-amber-600 dark:text-amber-400'
+                                }`}
+                              >
+                                {formatFormStatus(form.status)}
+                              </span>
+                            </div>
+
+                            <div className="text-xs space-y-0.5">
+                              <div className="font-medium text-slate-800 dark:text-zinc-200">
+                                {form.title}
+                              </div>
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                {form.doctorName} ·{' '}
+                                {form.signedAt
+                                  ? `Signed ${new Date(form.signedAt).toLocaleDateString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      year: 'numeric'
+                                    })}`
+                                  : form.dispatchedViaWhatsApp
+                                  ? 'WhatsApp signing link dispatched'
+                                  : 'In-clinic paperless intake'}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-white/10">
                               {form.status !== 'signed' ? (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenSignModal(form)}
-                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                                  className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs cursor-pointer flex items-center gap-1.5"
                                 >
-                                  <PenTool className="w-3 h-3" />
+                                  <PenTool className="w-3.5 h-3.5" />
                                   <span>Sign Now</span>
                                 </button>
                               ) : (
                                 <button
                                   type="button"
                                   onClick={() => handleOpenViewInspector(form)}
-                                  className={DENTAL_ROW_CTA_CLASS}
+                                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-slate-100 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs cursor-pointer flex items-center gap-1.5"
                                 >
-                                  <Eye className="w-3 h-3" />
+                                  <Eye className="w-3.5 h-3.5" />
                                   <span>View</span>
                                 </button>
                               )}
@@ -1179,290 +1496,310 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                                 ariaLabel={`Actions for ${form.patientName} consent form`}
                               />
                             </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          </div>
-        </div>
-
-        {/* Non-blocking Split Inspector (Create / Edit / View Consent Form) */}
-        <DentalSplitInspector
-          isOpen={inspectorMode !== null}
-          onClose={() => {
-            if (!isSubmitting) {
-              setInspectorMode(null);
-              setEditingForm(null);
-              setViewingForm(null);
-              setConfirmDeleteInView(false);
-            }
-          }}
-          title={inspectorTitle}
-          subtitle={inspectorSubtitle}
-          panelKey={inspectorPanelKey}
-          footer={inspectorFooter}
-        >
-          {inspectorMode === 'create' || inspectorMode === 'edit' ? (
-            <form
-              id="dental-consent-form"
-              onSubmit={handleSaveForm}
-              className="space-y-3.5 text-xs"
-            >
-              {inspectorMode === 'create' && patients.length > 0 && (
-                <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                    Existing Patient (Optional)
-                  </label>
-                  <DentalSelect
-                    value={selectedPatientId}
-                    onChange={handleSelectPatient}
-                    searchable
-                    searchPlaceholder="Search patient by name or phone"
-                    placeholder="Select from patient directory or enter manually"
-                    ariaLabel="Select existing patient"
-                    triggerClassName="w-full"
-                    options={[
-                      { value: '', label: 'Enter patient details manually' },
-                      ...patients.map(pat => ({
-                        value: pat._id || pat.customerId,
-                        label: pat.name,
-                        sublabel: pat.phone || 'No phone'
-                      }))
-                    ]}
-                  />
-                </div>
-              )}
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                    Patient Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newFormData.patientName}
-                    onChange={e =>
-                      setNewFormData({ ...newFormData, patientName: e.target.value })
-                    }
-                    placeholder="Patient full name"
-                    className={inputClass}
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                    WhatsApp Phone *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newFormData.patientPhone}
-                    onChange={e =>
-                      setNewFormData({ ...newFormData, patientPhone: e.target.value })
-                    }
-                    placeholder="+91 98765 43210"
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                    Form Template *
-                  </label>
-                  <DentalSelect
-                    value={newFormData.formType}
-                    onChange={handleTemplateChange}
-                    searchable={false}
-                    ariaLabel="Consent form template"
-                    triggerClassName="w-full"
-                    options={FORM_TEMPLATES.map(t => ({
-                      value: t.type,
-                      label: t.label
-                    }))}
-                  />
-                </div>
-
-                <div>
-                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                    Attending Doctor *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    list="dental-form-doctors"
-                    value={newFormData.doctorName}
-                    onChange={e =>
-                      setNewFormData({ ...newFormData, doctorName: e.target.value })
-                    }
-                    placeholder="Select or enter doctor name"
-                    className={inputClass}
-                  />
-                  <datalist id="dental-form-doctors">
-                    {branchDoctors.map(doc => (
-                      <option key={doc.id || doc.staffId} value={doc.name} />
-                    ))}
-                  </datalist>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Consent Title *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newFormData.title}
-                  onChange={e => setNewFormData({ ...newFormData, title: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Legal Informed Consent Body *
-                </label>
-                <textarea
-                  rows={5}
-                  required
-                  value={newFormData.content}
-                  onChange={e => setNewFormData({ ...newFormData, content: e.target.value })}
-                  className={`${inputClass} resize-none leading-relaxed`}
-                />
-              </div>
-
-              {inspectorMode === 'create' && (
-                <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={newFormData.sendWhatsApp}
-                    onChange={e =>
-                      setNewFormData({ ...newFormData, sendWhatsApp: e.target.checked })
-                    }
-                    className={DENTAL_CHECKBOX_CLASS}
-                  />
-                  <div className="min-w-0">
-                    <span className="font-semibold text-slate-900 dark:text-zinc-100 text-xs block">
-                      Dispatch WhatsApp Notification
-                    </span>
-                    <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
-                      Sends secure e-signing link to{' '}
-                      {newFormData.patientPhone || 'patient WhatsApp number'}
-                    </span>
+                          </div>
+                        );
+                      })
+                    )}
                   </div>
-                </label>
-              )}
-            </form>
-          ) : inspectorMode === 'view' && viewingForm ? (
-            <div className="space-y-4 text-xs">
-              {/* Public Signing Link Strip */}
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2 no-print">
-                <div className="min-w-0">
-                  <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
-                    Public Patient Signing Link
-                  </span>
-                  <span className="text-xs text-teal-700 dark:text-teal-300 truncate block">
-                    /consent/{viewingForm._id}
-                  </span>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleCopySigningLink(viewingForm)}
-                    className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-white dark:hover:bg-[#24242B] text-xs font-medium text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer"
-                  >
-                    <Copy className="w-3 h-3" />
-                    <span>Copy</span>
-                  </button>
-                  <a
-                    href={`/consent/${viewingForm._id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    <span>Open</span>
-                  </a>
-                </div>
-              </div>
 
-              {/* Clean Printable Consent Slip */}
-              <div className="bg-white text-slate-900 rounded-2xl border border-slate-200 p-5 space-y-4 dental-print-sheet">
-                <div className="border-b-2 border-teal-700 pb-3 space-y-1">
-                  <div className="text-xs font-semibold text-teal-700">
-                    {tenant?.name || 'Dental Clinic'}
-                  </div>
-                  <h4 className="text-base font-bold text-slate-900">{viewingForm.title}</h4>
-                </div>
+                  {/* Forms Desktop Table (hidden @[560px]:block) */}
+                  <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+                    <div className="overflow-x-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
+                          <tr>
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold">
+                              Patient &amp; Phone
+                            </th>
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold">
+                              Consent Form &amp; Dispatch
+                            </th>
+                            <th className="hidden @[820px]:table-cell py-3 px-4 font-semibold">
+                              Attending Doctor
+                            </th>
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold">Status</th>
+                            <th className="hidden @[820px]:table-cell py-3 px-4 font-semibold">
+                              Signed Date
+                            </th>
+                            <th className="py-3 px-3 @[760px]:px-4 text-right font-semibold whitespace-nowrap">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
+                          {loading ? (
+                            Array.from({ length: 4 }).map((_, i) => (
+                              <tr key={i} className="animate-pulse">
+                                <td className="py-3 px-3 @[760px]:px-4">
+                                  <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-28 mb-1" />
+                                  <div className="h-2.5 bg-slate-100 dark:bg-[#24242B] rounded w-20" />
+                                </td>
+                                <td className="py-3 px-3 @[760px]:px-4">
+                                  <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-40" />
+                                </td>
+                                <td className="hidden @[820px]:table-cell py-3 px-4">
+                                  <div className="h-3.5 bg-slate-200 dark:bg-[#24242B] rounded w-24" />
+                                </td>
+                                <td className="py-3 px-3 @[760px]:px-4">
+                                  <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-16" />
+                                </td>
+                                <td className="hidden @[820px]:table-cell py-3 px-4">
+                                  <div className="h-3 bg-slate-200 dark:bg-[#24242B] rounded w-20" />
+                                </td>
+                                <td className="py-3 px-3 @[760px]:px-4 text-right">
+                                  <div className="h-6 bg-slate-200 dark:bg-[#24242B] rounded w-20 ml-auto" />
+                                </td>
+                              </tr>
+                            ))
+                          ) : pagedForms.length === 0 ? (
+                            <tr>
+                              <td
+                                colSpan={6}
+                                className="py-8 text-center text-slate-500 dark:text-zinc-400"
+                              >
+                                No digital consent forms found
+                              </td>
+                            </tr>
+                          ) : (
+                            pagedForms.map(form => {
+                              const isActive =
+                                viewingForm?._id === form._id || editingForm?._id === form._id;
+                              const signedLabel = form.signedAt
+                                ? new Date(form.signedAt).toLocaleDateString('en-IN', {
+                                    day: '2-digit',
+                                    month: 'short',
+                                    year: 'numeric'
+                                  })
+                                : 'Pending';
+                              return (
+                                <tr
+                                  key={form._id}
+                                  className={`transition ${
+                                    isActive
+                                      ? 'bg-teal-50/70 dark:bg-teal-950/25'
+                                      : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
+                                  }`}
+                                >
+                                  <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[180px]">
+                                    <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5 min-w-0">
+                                      <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                      <span className="truncate">{form.patientName}</span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                      {form.patientPhone || 'No phone recorded'}
+                                    </div>
+                                  </td>
 
-                <div className="grid grid-cols-2 gap-3 text-xs border-b border-slate-200 pb-3">
-                  <div>
-                    <span className="text-slate-500 text-[11px] block">Patient</span>
-                    <span className="font-semibold text-slate-900 block">
-                      {viewingForm.patientName}
-                    </span>
-                    <span className="text-[11px] text-slate-500 tabular-nums">
-                      {viewingForm.patientPhone}
-                    </span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-slate-500 text-[11px] block">Attending Doctor</span>
-                    <span className="font-semibold text-slate-900 block">
-                      {viewingForm.doctorName}
-                    </span>
-                    <span
-                      className={`text-[11px] font-semibold ${
-                        viewingForm.status === 'signed' ? 'text-emerald-700' : 'text-amber-700'
-                      }`}
-                    >
-                      {formatFormStatus(viewingForm.status)}
-                    </span>
-                  </div>
-                </div>
+                                  <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[240px]">
+                                    <div className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                                      {form.title}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                      {form.dispatchedViaWhatsApp
+                                        ? 'WhatsApp signing link dispatched'
+                                        : 'In-clinic paperless intake'}
+                                    </div>
+                                    <div className="@[820px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                      {form.doctorName} · {signedLabel}
+                                    </div>
+                                  </td>
 
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-500">
-                    Informed Clinical Statement
-                  </div>
-                  <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
-                    {viewingForm.content}
-                  </p>
-                </div>
+                                  <td className="hidden @[820px]:table-cell py-3 px-4 font-medium text-slate-700 dark:text-zinc-300">
+                                    {form.doctorName}
+                                  </td>
 
-                {viewingForm.signatureDataUrl ? (
-                  <div className="pt-3 border-t border-slate-200 flex flex-col items-center justify-center">
-                    <Image
-                      src={viewingForm.signatureDataUrl}
-                      alt="Patient Electronic Signature"
-                      width={380}
-                      height={64}
-                      unoptimized
-                      className="h-16 w-auto object-contain"
-                    />
-                    <div className="text-[11px] tabular-nums text-slate-500 mt-2">
-                      Signed{' '}
-                      {viewingForm.signedAt
-                        ? new Date(viewingForm.signedAt).toLocaleString('en-IN')
-                        : 'Verified'}
+                                  <td className="py-3 px-3 @[760px]:px-4 whitespace-nowrap">
+                                    <span
+                                      className={`text-xs font-semibold ${
+                                        form.status === 'signed'
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : 'text-amber-600 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      {formatFormStatus(form.status)}
+                                    </span>
+                                  </td>
+
+                                  <td className="hidden @[820px]:table-cell py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px] whitespace-nowrap">
+                                    {signedLabel}
+                                  </td>
+
+                                  <td className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap">
+                                    <div className="flex items-center justify-end gap-1.5">
+                                      {form.status !== 'signed' ? (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenSignModal(form)}
+                                          className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                                        >
+                                          <PenTool className="w-3 h-3" />
+                                          <span>Sign Now</span>
+                                        </button>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => handleOpenViewInspector(form)}
+                                          className={DENTAL_ROW_CTA_CLASS}
+                                        >
+                                          <Eye className="w-3 h-3" />
+                                          <span>View</span>
+                                        </button>
+                                      )}
+
+                                      <DentalActionMenu
+                                        items={buildFormActionMenu(form)}
+                                        ariaLabel={`Actions for ${form.patientName} consent form`}
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })
+                          )}
+                        </tbody>
+                      </table>
                     </div>
                   </div>
-                ) : (
-                  <div className="pt-6 border-t border-slate-200 text-[11px] text-slate-500">
-                    Awaiting patient digital signature
-                  </div>
-                )}
-              </div>
+                </>
+              )}
             </div>
-          ) : null}
-        </DentalSplitInspector>
+          </div>
+
+          {/* Non-blocking Split Inspector (Create / Edit / View Consent Form) */}
+          <DentalSplitInspector
+            isOpen={inspectorMode !== null}
+            onClose={() => {
+              if (!isSubmitting) {
+                setInspectorMode(null);
+                setEditingForm(null);
+                setViewingForm(null);
+                setConfirmDeleteInView(false);
+              }
+            }}
+            title={inspectorTitle}
+            subtitle={inspectorSubtitle}
+            flushBody={inspectorMode === 'create' || inspectorMode === 'edit'}
+            heightClassName="h-full max-h-full"
+            panelKey={inspectorPanelKey}
+            footer={inspectorFooter}
+          >
+            {inspectorMode === 'create' || inspectorMode === 'edit' ? (
+              <DentalPagedForm
+                blocks={consentFormBlocks}
+                resetKey={inspectorPanelKey}
+                onSubmit={handleSaveForm}
+                onCancel={() => {
+                  setInspectorMode(null);
+                  setEditingForm(null);
+                }}
+                submitLabel={inspectorMode === 'edit' ? 'Save Changes' : 'Generate & Dispatch'}
+                submittingLabel="Saving..."
+                isSubmitting={isSubmitting}
+                submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+              />
+            ) : inspectorMode === 'view' && viewingForm ? (
+              <div className="space-y-4 text-xs">
+                {/* Public Signing Link Strip */}
+                <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2 no-print">
+                  <div className="min-w-0">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block">
+                      Public Patient Signing Link
+                    </span>
+                    <span className="text-xs text-teal-700 dark:text-teal-300 truncate block">
+                      /consent/{viewingForm._id}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleCopySigningLink(viewingForm)}
+                      className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.1] hover:bg-white dark:hover:bg-[#24242B] text-xs font-medium text-slate-700 dark:text-zinc-200 flex items-center gap-1 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Copy</span>
+                    </button>
+                    <a
+                      href={`/consent/${viewingForm._id}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold flex items-center gap-1"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Open</span>
+                    </a>
+                  </div>
+                </div>
+
+                {/* Clean Printable Consent Slip */}
+                <div className="bg-white text-slate-900 rounded-2xl border border-slate-200 p-5 space-y-4 dental-print-sheet">
+                  <div className="border-b-2 border-teal-700 pb-3 space-y-1">
+                    <div className="text-xs font-semibold text-teal-700">
+                      {tenant?.name || 'Dental Clinic'}
+                    </div>
+                    <h4 className="text-base font-bold text-slate-900">{viewingForm.title}</h4>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3 text-xs border-b border-slate-200 pb-3">
+                    <div>
+                      <span className="text-slate-500 text-[11px] block">Patient</span>
+                      <span className="font-semibold text-slate-900 block">
+                        {viewingForm.patientName}
+                      </span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        {viewingForm.patientPhone}
+                      </span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-500 text-[11px] block">Attending Doctor</span>
+                      <span className="font-semibold text-slate-900 block">
+                        {viewingForm.doctorName}
+                      </span>
+                      <span
+                        className={`text-[11px] font-semibold ${
+                          viewingForm.status === 'signed' ? 'text-emerald-700' : 'text-amber-700'
+                        }`}
+                      >
+                        {formatFormStatus(viewingForm.status)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-semibold text-slate-500">
+                      Informed Clinical Statement
+                    </div>
+                    <p className="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">
+                      {viewingForm.content}
+                    </p>
+                  </div>
+
+                  {viewingForm.signatureDataUrl ? (
+                    <div className="pt-3 border-t border-slate-200 flex flex-col items-center justify-center">
+                      <Image
+                        src={viewingForm.signatureDataUrl}
+                        alt="Patient Electronic Signature"
+                        width={380}
+                        height={64}
+                        unoptimized
+                        className="h-16 w-auto object-contain"
+                      />
+                      <div className="text-[11px] tabular-nums text-slate-500 mt-2">
+                        Signed{' '}
+                        {viewingForm.signedAt
+                          ? new Date(viewingForm.signedAt).toLocaleString('en-IN')
+                          : 'Verified'}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="pt-6 border-t border-slate-200 text-[11px] text-slate-500">
+                      Awaiting patient digital signature
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : null}
+          </DentalSplitInspector>
+        </div>
 
         {/* Focused Dimmed Centered Signature Pad Modal */}
         <AnimatePresence>

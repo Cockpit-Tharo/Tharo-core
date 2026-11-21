@@ -1,6 +1,13 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useRef,
+  useMemo,
+  useSyncExternalStore
+} from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import { Tenant, Customer } from '@/types';
 import {
@@ -39,8 +46,9 @@ import { DentalDigitalFormsView } from './forms/DentalDigitalFormsView';
 import { SterilizationLogView } from './sterilization/SterilizationLogView';
 import { BillingInvoicesView } from './billing/BillingInvoicesView';
 import { DentalLabTrackerView, DentalLabOrderPrefill } from './lab/DentalLabTrackerView';
-import { SHEET_SPRING, TAB_SPRING } from './shared/DentalMotionAndUI';
+import { SHEET_SPRING } from './shared/DentalMotionAndUI';
 import { DentalSelect } from './shared/DentalSelect';
+import { DentalSegmentedControl } from './shared/DentalSegmentedControl';
 import {
   Building,
   CalendarDays,
@@ -63,7 +71,9 @@ import {
   UserCheck,
   FileSignature,
   ExternalLink,
-  Stethoscope
+  Stethoscope,
+  PanelTopClose,
+  PanelTopOpen
 } from 'lucide-react';
 
 interface DentalHubViewProps {
@@ -120,6 +130,18 @@ function resolveSubTab(tab?: string): DentalSubTab {
   return 'pos';
 }
 
+const DENTAL_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_dental_widgets_visible';
+const DENTAL_WIDGETS_STORAGE_EVENT = 'tharo-dental-widgets-storage';
+const subscribeDentalWidgetsStorage = (callback: () => void) => {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  window.addEventListener(DENTAL_WIDGETS_STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener(DENTAL_WIDGETS_STORAGE_EVENT, callback);
+  };
+};
+
 interface SegmentedSubNavProps<T extends string> {
   layoutId: string;
   value: T;
@@ -134,32 +156,15 @@ function SegmentedSubNav<T extends string>({
   onChange
 }: SegmentedSubNavProps<T>) {
   return (
-    <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100/90 dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 max-w-full overflow-x-auto scrollbar-none">
-      {options.map(tab => {
-        const isActive = value === tab.id;
-        return (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => onChange(tab.id)}
-            className={`relative px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-              isActive
-                ? 'text-slate-900 dark:text-white'
-                : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-            }`}
-          >
-            {isActive && (
-              <motion.span
-                layoutId={layoutId}
-                transition={TAB_SPRING}
-                className="absolute inset-0 rounded-lg bg-white dark:bg-[#24242B] shadow-2xs"
-              />
-            )}
-            <span className="relative z-10 whitespace-nowrap">{tab.label}</span>
-          </button>
-        );
-      })}
-    </div>
+    <DentalSegmentedControl<T>
+      layoutId={layoutId}
+      ariaLabel="Section navigation"
+      equalWidth={false}
+      className="w-fit max-w-full overflow-x-auto scrollbar-none shrink-0 self-start"
+      value={value}
+      onChange={onChange}
+      options={options.map(opt => ({ value: opt.id, label: opt.label }))}
+    />
   );
 }
 
@@ -411,6 +416,25 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     typeof window !== 'undefined'
       ? shouldMaskPatientPii(localStorage.getItem('tharo_user_role') || undefined)
       : false;
+
+  const showKpiWidgets = useSyncExternalStore(
+    subscribeDentalWidgetsStorage,
+    () => {
+      try {
+        return window.localStorage.getItem(DENTAL_WIDGETS_VISIBLE_STORAGE_KEY) !== 'false';
+      } catch {
+        return true;
+      }
+    },
+    () => true
+  );
+  const toggleKpiWidgets = () => {
+    const next = !showKpiWidgets;
+    try {
+      window.localStorage.setItem(DENTAL_WIDGETS_VISIBLE_STORAGE_KEY, String(next));
+      window.dispatchEvent(new Event(DENTAL_WIDGETS_STORAGE_EVENT));
+    } catch {}
+  };
 
   const [hubBanner, setHubBanner] = useState<{
     type: 'success' | 'error';
@@ -1152,6 +1176,30 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 </div>
               )}
 
+              {activeSubTab !== 'dashboard' && (
+                <button
+                  type="button"
+                  onClick={toggleKpiWidgets}
+                  aria-pressed={showKpiWidgets}
+                  title={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
+                  aria-label={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
+                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 whitespace-nowrap ${
+                    showKpiWidgets
+                      ? 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200'
+                      : 'border-teal-600/35 dark:border-teal-500/40 bg-teal-50/70 dark:bg-teal-950/35 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-teal-700 dark:text-teal-300'
+                  }`}
+                >
+                  {showKpiWidgets ? (
+                    <PanelTopClose className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+                  ) : (
+                    <PanelTopOpen className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  )}
+                  <span className="hidden md:inline">
+                    {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                  </span>
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={fetchDashboardData}
@@ -1290,44 +1338,56 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
             />
           </div>
         ) : (
-          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
+          <div
+            className={
+              activeSubTab === 'dashboard' || activeSubTab === 'odontogram' || activeSubTab === 'pos'
+                ? 'flex-1 min-h-0 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5 scrollbar-none'
+                : 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col p-3 sm:p-5 space-y-4 lg:space-y-0 scrollbar-none'
+            }
+          >
             {(activeSubTab === 'prescriptions' || activeSubTab === 'forms') && (
-              <SegmentedSubNav
-                layoutId="dental-subtab-clinical"
-                value={activeSubTab}
-                options={[
-                  { id: 'prescriptions', label: 'Prescriptions (Rx)' },
-                  { id: 'forms', label: 'Digital Consent Forms' }
-                ]}
-                onChange={handleSetTab}
-              />
+              <div className="mb-3 shrink-0">
+                <SegmentedSubNav
+                  layoutId="dental-subtab-clinical"
+                  value={activeSubTab}
+                  options={[
+                    { id: 'prescriptions', label: 'Prescriptions (Rx)' },
+                    { id: 'forms', label: 'Digital Consent Forms' }
+                  ]}
+                  onChange={handleSetTab}
+                />
+              </div>
             )}
 
             {(activeSubTab === 'invoices' ||
               activeSubTab === 'insurance' ||
               activeSubTab === 'expenses') && (
-              <SegmentedSubNav
-                layoutId="dental-subtab-billing"
-                value={activeSubTab}
-                options={[
-                  { id: 'invoices', label: 'Invoices & Treatment Plans' },
-                  { id: 'insurance', label: 'Insurance & TPA Claims' },
-                  { id: 'expenses', label: 'Clinic Expenses' }
-                ]}
-                onChange={handleSetTab}
-              />
+              <div className="mb-3 shrink-0">
+                <SegmentedSubNav
+                  layoutId="dental-subtab-billing"
+                  value={activeSubTab}
+                  options={[
+                    { id: 'invoices', label: 'Invoices & Treatment Plans' },
+                    { id: 'insurance', label: 'Insurance & TPA Claims' },
+                    { id: 'expenses', label: 'Clinic Expenses' }
+                  ]}
+                  onChange={handleSetTab}
+                />
+              </div>
             )}
 
             {(activeSubTab === 'staff' || activeSubTab === 'payroll') && (
-              <SegmentedSubNav
-                layoutId="dental-subtab-staff"
-                value={activeSubTab}
-                options={[
-                  { id: 'staff', label: 'Staff & Attendance' },
-                  { id: 'payroll', label: 'Payroll & Commissions' }
-                ]}
-                onChange={handleSetTab}
-              />
+              <div className="mb-3 shrink-0">
+                <SegmentedSubNav
+                  layoutId="dental-subtab-staff"
+                  value={activeSubTab}
+                  options={[
+                    { id: 'staff', label: 'Staff & Attendance' },
+                    { id: 'payroll', label: 'Payroll & Commissions' }
+                  ]}
+                  onChange={handleSetTab}
+                />
+              </div>
             )}
 
             {activeSubTab === 'dashboard' && (
@@ -1355,6 +1415,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 patients={patients}
                 branchId={activeBranchSelection}
                 loading={loading}
+                showKpiWidgets={showKpiWidgets}
                 onRefresh={fetchDashboardData}
                 onSelectPatientChart={p => {
                   handleSelectChartPatient({
@@ -1427,6 +1488,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 clinicName={tenant?.name || currentBranchName}
                 branchId={activeBranchSelection}
                 loading={loading}
+                showKpiWidgets={showKpiWidgets}
                 onRefresh={fetchDashboardData}
                 onCreatePrescription={handleCreatePrescription}
                 activePatient={activeChartPatient}
@@ -1441,6 +1503,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 branchId={activeBranchSelection}
                 patients={patients}
                 activePatient={activeChartPatient}
+                showKpiWidgets={showKpiWidgets}
                 onOpenWhatsApp={handleOpenInAppChat}
               />
             )}
@@ -1493,6 +1556,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 invoices={allInvoices}
                 treatmentPlans={treatmentPlans}
                 loading={loading}
+                showKpiWidgets={showKpiWidgets}
                 onRefresh={fetchDashboardData}
                 onOpenPosWithPrefill={handleOpenPosWithPrefill}
                 onNavigateToPos={() => handleSetTab('pos')}
@@ -1506,6 +1570,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 claims={insuranceClaims}
                 branchId={activeBranchSelection}
                 invoices={allInvoices}
+                showKpiWidgets={showKpiWidgets}
                 onUpdateStatus={async (claimId, status, refNo, extras) => {
                   await apiClient(`/api/dental/insurance-claims/${claimId}/status`, {
                     method: 'PATCH',
@@ -1526,6 +1591,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 tenant={tenant}
                 isDarkMode={isDarkMode}
                 branchId={activeBranchSelection}
+                showKpiWidgets={showKpiWidgets}
               />
             )}
 
@@ -1536,6 +1602,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 vendors={vendors}
                 patients={patients}
                 loading={loading}
+                showKpiWidgets={showKpiWidgets}
                 prefillOrder={labOrderPrefill}
                 onClearPrefill={() => setLabOrderPrefill(null)}
                 onRefresh={fetchDashboardData}
@@ -1549,6 +1616,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 isDarkMode={isDarkMode}
                 services={dentalServices}
                 selectedBranch={activeBranchSelection}
+                showKpiWidgets={showKpiWidgets}
                 onServicesChanged={setDentalServices}
                 onRefresh={fetchDashboardData}
               />
@@ -1560,11 +1628,16 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 isDarkMode={isDarkMode}
                 branchId={activeBranchSelection}
                 branches={branches}
+                showKpiWidgets={showKpiWidgets}
               />
             )}
 
             {activeSubTab === 'sterilization' && (
-              <SterilizationLogView branchId={activeBranchSelection} branches={branches} />
+              <SterilizationLogView
+                branchId={activeBranchSelection}
+                branches={branches}
+                showKpiWidgets={showKpiWidgets}
+              />
             )}
 
             {activeSubTab === 'staff' && (
@@ -1572,6 +1645,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 tenant={tenant}
                 isDarkMode={isDarkMode}
                 branchId={activeBranchSelection}
+                showKpiWidgets={showKpiWidgets}
               />
             )}
 
@@ -1580,6 +1654,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 tenant={tenant}
                 isDarkMode={isDarkMode}
                 branchId={activeBranchSelection}
+                showKpiWidgets={showKpiWidgets}
               />
             )}
           </div>

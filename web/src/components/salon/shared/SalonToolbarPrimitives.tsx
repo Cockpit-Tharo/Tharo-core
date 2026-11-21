@@ -649,7 +649,7 @@ export const SalonFilterPopover: React.FC<SalonFilterPopoverProps> = ({
           aria-label={label}
           className={`absolute top-full mt-2 ${
             align === 'right' ? 'right-0' : 'left-0'
-          } bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_14px_38px_rgba(15,23,42,0.12)] dark:shadow-[0_16px_42px_rgba(0,0,0,0.5)] rounded-2xl p-3.5 w-72 max-w-[calc(100vw-2rem)] z-50 space-y-3`}
+          } salon-liquid-glass rounded-2xl p-3.5 w-72 max-w-[calc(100vw-2rem)] z-50 space-y-3`}
         >
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-900 dark:text-white">

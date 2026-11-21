@@ -132,6 +132,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     defaultValue !== undefined ? String(defaultValue) : ''
   );
   const [isOpen, setIsOpen] = useState(false);
+  const [isDark, setIsDark] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
   const [menuPosition, setMenuPosition] = useState<{
     top?: number;
@@ -262,6 +263,11 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
 
   const openMenu = useCallback(() => {
     if (disabled || options.length === 0) return;
+    const darkDetected = Boolean(
+      triggerRef.current?.closest('.dark') ||
+        (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
+    );
+    setIsDark(darkDetected);
     setHighlightedIdx(selectedIndex >= 0 ? selectedIndex : 0);
     setIsOpen(true);
   }, [disabled, options.length, selectedIndex]);
@@ -419,73 +425,75 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     menuPosition &&
     typeof document !== 'undefined' &&
     createPortal(
-      <div
-        ref={menuRef}
-        role="listbox"
-        aria-label={ariaLabel || title || 'Options'}
-        style={{
-          position: 'fixed',
-          ...(menuPosition.top !== undefined ? { top: `${menuPosition.top}px` } : {}),
-          ...(menuPosition.bottom !== undefined
-            ? { bottom: `${menuPosition.bottom}px` }
-            : {}),
-          left: `${menuPosition.left}px`,
-          width: `${menuPosition.width}px`,
-          maxWidth: 'calc(100vw - 24px)',
-          maxHeight: `${menuPosition.maxHeight}px`,
-        }}
-        className={`z-[220] rounded-[14px] p-1.5 overflow-y-auto overscroll-contain bg-[#343438]/95 dark:bg-[#26262b]/96 backdrop-blur-2xl backdrop-saturate-150 text-white border border-white/15 shadow-[0_18px_44px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.14)] animate-in fade-in duration-100 ${menuClassName}`}
-      >
-        {renderedEntries.map((entry) => {
-          if (entry.kind === 'group') {
+      <div className={isDark ? 'dark' : ''}>
+        <div
+          ref={menuRef}
+          role="listbox"
+          aria-label={ariaLabel || title || 'Options'}
+          style={{
+            position: 'fixed',
+            ...(menuPosition.top !== undefined ? { top: `${menuPosition.top}px` } : {}),
+            ...(menuPosition.bottom !== undefined
+              ? { bottom: `${menuPosition.bottom}px` }
+              : {}),
+            left: `${menuPosition.left}px`,
+            width: `${menuPosition.width}px`,
+            maxWidth: 'calc(100vw - 24px)',
+            maxHeight: `${menuPosition.maxHeight}px`,
+          }}
+          className={`z-[220] rounded-2xl p-1.5 overflow-y-auto overscroll-contain salon-liquid-glass select-none space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}
+        >
+          {renderedEntries.map((entry) => {
+            if (entry.kind === 'group') {
+              return (
+                <div
+                  key={entry.key}
+                  className={`px-2.5 pb-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500 select-none ${
+                    entry.isFirst
+                      ? 'pt-1'
+                      : 'mt-1 pt-2 border-t border-slate-200/70 dark:border-white/10'
+                  }`}
+                >
+                  {entry.label}
+                </div>
+              );
+            }
+
+            const { option, index } = entry;
+            const isSelected = option.value === activeValue;
+            const isHighlighted = index === highlightedIdx;
+
             return (
-              <div
+              <button
                 key={entry.key}
-                className={`px-2.5 pb-1 text-[11px] font-semibold text-white/55 select-none ${
-                  entry.isFirst
-                    ? 'pt-1'
-                    : 'mt-1 pt-2 border-t border-white/10'
+                type="button"
+                role="option"
+                title={option.label}
+                aria-selected={isSelected}
+                disabled={option.disabled}
+                data-option-index={index}
+                onMouseEnter={() => {
+                  if (!option.disabled) setHighlightedIdx(index);
+                }}
+                onClick={() => commitSelection(option)}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs text-left transition-colors select-none ${
+                  option.disabled
+                    ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
+                    : isSelected
+                    ? 'bg-slate-900/[0.07] dark:bg-white/[0.11] text-slate-950 dark:text-white font-semibold cursor-pointer'
+                    : isHighlighted
+                    ? 'bg-slate-900/[0.04] dark:bg-white/[0.06] text-slate-900 dark:text-zinc-100 font-medium cursor-pointer'
+                    : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] font-medium cursor-pointer'
                 }`}
               >
-                {entry.label}
-              </div>
-            );
-          }
-
-          const { option, index } = entry;
-          const isSelected = option.value === activeValue;
-          const isHighlighted = index === highlightedIdx;
-
-          return (
-            <button
-              key={entry.key}
-              type="button"
-              role="option"
-              title={option.label}
-              aria-selected={isSelected}
-              disabled={option.disabled}
-              data-option-index={index}
-              onMouseEnter={() => {
-                if (!option.disabled) setHighlightedIdx(index);
-              }}
-              onClick={() => commitSelection(option)}
-              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-[9px] text-[13px] md:text-[12.5px] font-medium text-left transition-colors duration-75 select-none ${
-                option.disabled
-                  ? 'opacity-40 cursor-not-allowed text-white/60'
-                  : isHighlighted
-                  ? 'bg-white/18 text-white cursor-pointer'
-                  : 'text-white/90 hover:bg-white/14 cursor-pointer'
-              }`}
-            >
-              <span className="w-4 shrink-0 flex items-center justify-center">
+                <span className="truncate flex-1">{option.label}</span>
                 {isSelected && (
-                  <Check className="w-3.5 h-3.5 text-white stroke-[2.5]" />
+                  <Check className="w-3.5 h-3.5 text-slate-900 dark:text-white shrink-0" />
                 )}
-              </span>
-              <span className="truncate flex-1">{option.label}</span>
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </div>,
       document.body
     );

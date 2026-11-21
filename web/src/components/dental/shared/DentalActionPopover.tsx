@@ -3,12 +3,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronDown, MoreHorizontal } from 'lucide-react';
 import { POPOVER_SPRING, useEscapeKey } from './DentalMotionAndUI';
 
 export interface DentalActionMenuItem {
   id: string;
   label: string;
+  sublabel?: string;
   icon?: React.ReactNode;
   onClick: () => void;
   variant?: 'default' | 'danger';
@@ -22,6 +23,10 @@ interface DentalActionMenuProps {
   items: DentalActionMenuItem[];
   ariaLabel?: string;
   buttonClassName?: string;
+  triggerLabel?: string;
+  triggerIcon?: React.ReactNode;
+  disabled?: boolean;
+  menuWidth?: number;
 }
 
 /**
@@ -30,7 +35,11 @@ interface DentalActionMenuProps {
 export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
   items,
   ariaLabel = 'More actions',
-  buttonClassName = ''
+  buttonClassName = '',
+  triggerLabel,
+  triggerIcon,
+  disabled = false,
+  menuWidth = 208
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
@@ -81,6 +90,7 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
 
   const handleToggle = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (disabled) return;
     if (isOpen) {
       setIsOpen(false);
       setConfirmingId(null);
@@ -99,8 +109,8 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
     const maxHeight = openUp
       ? Math.min(320, Math.max(120, spaceAbove - 8))
       : Math.min(320, Math.max(96, spaceBelow - 4));
-    const menuWidth = 208;
-    const left = Math.max(12, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 12));
+    const effectiveWidth = Math.max(180, menuWidth);
+    const left = Math.max(12, Math.min(rect.right - effectiveWidth, window.innerWidth - effectiveWidth - 12));
     setMenuPos({
       top: openUp ? undefined : rect.bottom + 4,
       bottom: openUp ? window.innerHeight - rect.top + 4 : undefined,
@@ -122,12 +132,29 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
       <button
         ref={triggerRef}
         type="button"
+        disabled={disabled}
         onClick={handleToggle}
         aria-label={ariaLabel}
         aria-expanded={isOpen}
-        className={`w-7 h-7 rounded-lg flex items-center justify-center border border-slate-200 dark:border-white/10 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0 ${buttonClassName}`}
+        className={
+          triggerLabel
+            ? `h-8 px-3 rounded-xl inline-flex items-center gap-1.5 border border-slate-200 dark:border-white/12 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 text-xs font-semibold transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${buttonClassName}`
+            : `w-7 h-7 rounded-lg flex items-center justify-center border border-slate-200 dark:border-white/10 text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0 disabled:opacity-55 disabled:cursor-not-allowed ${buttonClassName}`
+        }
       >
-        <MoreHorizontal className="w-4 h-4" />
+        {triggerLabel ? (
+          <>
+            {triggerIcon}
+            <span className="whitespace-nowrap">{triggerLabel}</span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 transition-transform duration-150 ${
+                isOpen ? 'rotate-180' : ''
+              }`}
+            />
+          </>
+        ) : (
+          <MoreHorizontal className="w-4 h-4" />
+        )}
       </button>
 
       {typeof document !== 'undefined' &&
@@ -147,9 +174,10 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
                     top: menuPos.top !== undefined ? `${menuPos.top}px` : undefined,
                     bottom: menuPos.bottom !== undefined ? `${menuPos.bottom}px` : undefined,
                     left: `${menuPos.left}px`,
+                    width: `${Math.max(180, menuWidth)}px`,
                     maxHeight: `${menuPos.maxHeight}px`
                   }}
-                  className="dental-os-root fixed z-[140] w-52 p-1.5 rounded-2xl bg-white/95 dark:bg-[#1E1E24]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_16px_38px_rgba(0,0,0,0.52)] select-none overflow-y-auto overscroll-contain"
+                  className="dental-os-root fixed z-[140] p-1.5 rounded-2xl salon-liquid-glass select-none overflow-y-auto overscroll-contain"
                 >
                 <div className="space-y-0.5">
                   {normalItems.map((item) => (
@@ -163,12 +191,19 @@ export const DentalActionMenu: React.FC<DentalActionMenuProps> = ({
                         setConfirmingId(null);
                         item.onClick();
                       }}
-                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs font-medium text-left text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/10 disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                      className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-medium text-left text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.07] dark:hover:bg-white/[0.11] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
                     >
-                      {item.icon && (
-                        <span className="text-slate-400 dark:text-zinc-400 shrink-0">{item.icon}</span>
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        {item.icon && (
+                          <span className="text-slate-400 dark:text-zinc-400 shrink-0">{item.icon}</span>
+                        )}
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.sublabel && (
+                        <span className="text-[10.5px] font-semibold text-slate-400 dark:text-zinc-400 shrink-0 tabular-nums">
+                          {item.sublabel}
+                        </span>
                       )}
-                      <span className="truncate">{item.label}</span>
                     </button>
                   ))}
                 </div>

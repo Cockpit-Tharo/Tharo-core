@@ -4,7 +4,6 @@ import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import {
   Truck,
-  Search,
   Plus,
   RefreshCw,
   Trash2,
@@ -16,21 +15,39 @@ import {
   AlertCircle,
   X,
   Star,
-  PackageCheck
+  PackageCheck,
+  PanelLeftClose
 } from 'lucide-react';
 import { DentalLabOrder, DentalVendor, DentalPatientEMR } from '@/types/dental';
 import { apiClient } from '@/lib/api';
 import {
-  SHEET_SPRING,
   DENTAL_INPUT_CLASS,
   DENTAL_CHECKBOX_CLASS,
   DENTAL_ROW_CTA_CLASS,
-  downloadCsvFile,
-  useEscapeKey
+  downloadCsvFile
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalKpiCard, DentalKpiStrip } from '@/components/dental/shared/DentalKpiStrip';
+import { DentalSegmentedControl } from '@/components/dental/shared/DentalSegmentedControl';
+import { DentalPagedForm, DentalPagedFormBlock } from '@/components/dental/shared/DentalPagedForm';
+import { DentalConfirmDialog } from '@/components/dental/shared/DentalConfirmPopover';
+import {
+  DentalAdaptiveFilterDrawer,
+  DentalFilterDisclosureSection,
+  DentalFiltersToggleButton,
+  DentalListPagination,
+  DentalToolbarBar,
+  DentalToolbarIconButton,
+  DentalToolbarPrimaryButton,
+  DentalToolbarSearch,
+  DentalViewMode,
+  DentalViewModeToggle,
+  paginateDentalItems,
+  useDentalDynamicPageSize,
+  useDentalFilterController
+} from '@/components/dental/shared/DentalToolbarPrimitives';
 import { BulkCsvImporterModal } from '@/components/dental/migration/BulkCsvImporterModal';
 
 export interface DentalLabOrderPrefill {
@@ -48,6 +65,7 @@ export interface DentalLabTrackerViewProps {
   vendors: DentalVendor[];
   patients: DentalPatientEMR[];
   loading?: boolean;
+  showKpiWidgets?: boolean;
   prefillOrder?: DentalLabOrderPrefill | null;
   onClearPrefill?: () => void;
   onRefresh: () => void;
@@ -114,6 +132,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
   vendors,
   patients,
   loading = false,
+  showKpiWidgets = true,
   prefillOrder = null,
   onClearPrefill,
   onRefresh,
@@ -138,10 +157,14 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
     [onShowNotice]
   );
 
-  // Section & Filters
+  // Section, Filters, Pagination & View Mode
   const [activeSection, setActiveSection] = useState<LabSectionTab>('orders');
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<LabStatusFilter>('all');
+  const [sortBy, setSortBy] = useState<'expected' | 'cost_desc' | 'patient_az'>('expected');
+  const [viewMode, setViewMode] = useState<DentalViewMode>('table');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [openFilterSections, setOpenFilterSections] = useState({ stage: true, sort: true });
 
   // Importer Modal & Batch Delete Confirmation Modal
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
@@ -193,10 +216,6 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
     notes: '',
     logExpense: true
   });
-
-  useEscapeKey(() => {
-    if (!isBatchDeleting) setIsBatchDeleteOpen(false);
-  }, isBatchDeleteOpen);
 
   // Consume prefillOrder safely
   useEffect(() => {
@@ -718,796 +737,299 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
     }
   ];
 
-  const totalVendorPayables = useMemo(
-    () => vendors.reduce((sum, v) => sum + Number(v.outstandingPayables || 0), 0),
-    [vendors]
+  const labStats = useMemo(() => {
+    const activeOrders = labOrders.filter(
+      o => o.status === 'sent_to_lab' || o.status === 'in_fabrication'
+    ).length;
+    const readyCount = labOrders.filter(o => o.status === 'received_at_clinic').length;
+    const fittedCount = labOrders.filter(o => o.status === 'cemented_fitted').length;
+    const totalVendorPayables = vendors.reduce(
+      (sum, v) => sum + Number(v.outstandingPayables || 0),
+      0
+    );
+    return { activeOrders, readyCount, fittedCount, totalVendorPayables };
+  }, [labOrders, vendors]);
+
+  const sortedOrders = useMemo(() => {
+    return [...filteredOrders].sort((a, b) => {
+      if (sortBy === 'cost_desc') return Number(b.cost || 0) - Number(a.cost || 0);
+      if (sortBy === 'patient_az') return (a.patientName || '').localeCompare(b.patientName || '');
+      return new Date(a.expectedDate || 0).getTime() - new Date(b.expectedDate || 0).getTime();
+    });
+  }, [filteredOrders, sortBy]);
+
+  const sortedVendors = useMemo(() => {
+    return [...filteredVendors].sort((a, b) => {
+      if (sortBy === 'cost_desc') {
+        return Number(b.outstandingPayables || 0) - Number(a.outstandingPayables || 0);
+      }
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }, [filteredVendors, sortBy]);
+
+  const filterController = useDentalFilterController(
+    'tharo_dental_lab_rail_open',
+    true,
+    inspectorMode !== null
+  );
+  const dynamicPageSize = useDentalDynamicPageSize({
+    viewMode,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: inspectorMode !== null,
+    hasKpiRow: showKpiWidgets,
+    gridCardHeight: 205
+  });
+  const { pagedItems: pagedOrders, safePage: safeOrderPage } = paginateDentalItems(
+    sortedOrders,
+    currentPage,
+    dynamicPageSize
+  );
+  const { pagedItems: pagedVendors, safePage: safeVendorPage } = paginateDentalItems(
+    sortedVendors,
+    currentPage,
+    dynamicPageSize
   );
 
+  const activeLabFilterCount =
+    (activeSection === 'orders' && statusFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'expected' ? 1 : 0);
+
+  const handleResetLabFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+    setSortBy('expected');
+    setCurrentPage(1);
+  };
+
+  const totalVendorPayables = labStats.totalVendorPayables;
   const inputClass = DENTAL_INPUT_CLASS;
 
-  return (
-    <MotionConfig reducedMotion="user">
-      <div className="flex items-start">
-        <div className="flex-1 min-w-0">
-          <div className="@container w-full min-w-0 space-y-4">
-          {/* Local fallback notice */}
-          <AnimatePresence>
-            {localNotice && (
-              <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
-                  localNotice.type === 'success'
-                    ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  {localNotice.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                  )}
-                  <span className="truncate">{localNotice.text}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setLocalNotice(null)}
-                  className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
-                  aria-label="Dismiss message"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Header */}
-          <div className="flex flex-col @[840px]:flex-row @[840px]:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <h3 className="font-bold text-sm text-slate-900 dark:text-white flex items-center gap-2">
-                <Truck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                <span className="truncate">Dental Lab Orders and Prosthetics Logistics</span>
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                  ({labOrders.length})
-                </span>
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Zirconia crowns, PFM, aligners, Vita shade verification, and lab vendor payables
-              </p>
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="hidden @[840px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>Export CSV</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsImportModalOpen(true)}
-                className="hidden @[840px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span>Import Partners CSV</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleOpenAddVendor}
-                className="hidden @[840px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 font-semibold text-xs items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span>Add Lab Partner</span>
-              </button>
-
-              <div className="@[840px]:hidden shrink-0">
-                <DentalActionMenu
-                  ariaLabel="Lab tracker actions"
-                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
-                  items={[
-                    {
-                      id: 'add-vendor',
-                      label: 'Add Lab Partner',
-                      icon: <Plus className="w-3.5 h-3.5" />,
-                      onClick: handleOpenAddVendor
-                    },
-                    {
-                      id: 'import-partners',
-                      label: 'Import Partners CSV',
-                      icon: <Upload className="w-3.5 h-3.5" />,
-                      onClick: () => setIsImportModalOpen(true)
-                    },
-                    {
-                      id: 'export-csv',
-                      label: 'Export CSV',
-                      icon: <Download className="w-3.5 h-3.5" />,
-                      onClick: handleExportCsv
-                    }
-                  ]}
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={handleOpenNewOrder}
-                className="px-3.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>New Lab Order</span>
-              </button>
-            </div>
+  const newOrderBlocks: DentalPagedFormBlock[] = [
+    {
+      id: 'lab-new-patient',
+      content: (
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Select Registered Patient
+            </label>
+            <DentalSelect
+              value={newOrderForm.customerId}
+              onChange={val => {
+                const cust = patients.find(p => p.customerId === val);
+                if (cust) {
+                  setNewOrderForm(prev => ({
+                    ...prev,
+                    customerId: cust.customerId,
+                    patientName: cust.name,
+                    patientPhone: cust.phone
+                  }));
+                } else {
+                  setNewOrderForm(prev => ({ ...prev, customerId: '' }));
+                }
+              }}
+              searchable
+              searchPlaceholder="Search patient by name or phone"
+              placeholder="Select patient or enter name below"
+              emptyText="No registered patients found"
+              className="w-full"
+              options={[
+                ...(newOrderForm.customerId
+                  ? [{ value: '', label: 'Manual entry (clear selection)' }]
+                  : []),
+                ...patients.map(p => ({
+                  value: p.customerId,
+                  label: p.name,
+                  sublabel: p.phone || undefined
+                }))
+              ]}
+            />
           </div>
 
-          {/* Crisp Switcher, Search & Status Filter Toolbar */}
-          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-3 p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
-            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center gap-2.5 flex-1 min-w-0">
-              <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl max-w-full overflow-x-auto scrollbar-none shrink-0 self-start @[640px]:self-auto">
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('orders')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                    activeSection === 'orders'
-                      ? 'bg-white dark:bg-[#121216] text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Lab Orders ({labOrders.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveSection('vendors')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                    activeSection === 'vendors'
-                      ? 'bg-white dark:bg-[#121216] text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  Lab Partners and Payables ({vendors.length})
-                </button>
-              </div>
-
-              <div className="relative flex-1 min-w-[180px] @[640px]:max-w-sm">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder={
-                    activeSection === 'orders'
-                      ? 'Search patient, lab, shade, or prosthetic'
-                      : 'Search lab partner, city, or specialty'
-                  }
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
-                />
-              </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Patient Name *
+              </label>
+              <input
+                type="text"
+                required
+                value={newOrderForm.patientName}
+                onChange={e =>
+                  setNewOrderForm(prev => ({ ...prev, patientName: e.target.value }))
+                }
+                placeholder="Patient full name"
+                className={inputClass}
+              />
             </div>
-
-            <div className="flex items-center justify-between @[940px]:justify-end gap-2 min-w-0">
-              {activeSection === 'orders' && (
-                <div className="inline-flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-1 rounded-xl max-w-full overflow-x-auto scrollbar-none min-w-0">
-                  {(
-                    [
-                      { id: 'all', label: 'All' },
-                      { id: 'sent_to_lab', label: 'Sent' },
-                      { id: 'in_fabrication', label: 'Fabricating' },
-                      { id: 'received_at_clinic', label: 'Ready' },
-                      { id: 'cemented_fitted', label: 'Fitted' }
-                    ] as const
-                  ).map(tab => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      onClick={() => setStatusFilter(tab.id)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition cursor-pointer whitespace-nowrap shrink-0 ${
-                        statusFilter === tab.id
-                          ? 'bg-white dark:bg-[#121216] text-teal-700 dark:text-teal-300 shadow-2xs font-semibold'
-                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={onRefresh}
-                className="p-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-600 dark:text-zinc-300 transition cursor-pointer shrink-0"
-                title="Refresh Lab Data"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              </button>
+            <div>
+              <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                FDI Tooth # *
+              </label>
+              <input
+                type="text"
+                required
+                value={newOrderForm.toothNumbers}
+                onChange={e =>
+                  setNewOrderForm(prev => ({ ...prev, toothNumbers: e.target.value }))
+                }
+                placeholder="e.g. 16, 21, 36"
+                className={`${inputClass} tabular-nums`}
+              />
             </div>
-          </div>
-
-          {/* SECTION 1: LAB ORDERS */}
-          {activeSection === 'orders' && (
-            <div className="space-y-3">
-              {selectedOrderIds.length > 0 && (
-                <div className="p-3 bg-slate-100 dark:bg-[#24242B] text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <span className="text-teal-600 dark:text-teal-400 font-bold text-xs tabular-nums">
-                      {selectedOrderIds.length} Selected
-                    </span>
-                    <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
-                      {selectedOrderIds.length} of {filteredOrders.length} orders
-                    </span>
-                    <button
-                      type="button"
-                      onClick={toggleSelectAllOrders}
-                      className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
-                    >
-                      {isAllOrdersSelected
-                        ? 'Deselect All'
-                        : `Select All (${filteredOrders.length})`}
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedOrderIds([])}
-                      className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-white/10 hover:bg-slate-200 dark:hover:bg-white/5 text-xs text-slate-600 dark:text-slate-300 font-medium transition cursor-pointer"
-                    >
-                      Clear Selection
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsBatchDeleteOpen(true)}
-                      className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete Selected ({selectedOrderIds.length})</span>
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Desktop Table */}
-              <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                <div className="overflow-x-hidden">
-                  <table className="w-full text-left text-xs border-collapse">
-                    <thead>
-                      <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                        <th className="py-3 pl-4 pr-1 w-9">
-                          <input
-                            type="checkbox"
-                            checked={isAllOrdersSelected}
-                            ref={el => {
-                              if (el) el.indeterminate = isSomeOrdersSelected;
-                            }}
-                            onChange={toggleSelectAllOrders}
-                            className={DENTAL_CHECKBOX_CLASS}
-                            title={isAllOrdersSelected ? 'Deselect all' : 'Select all'}
-                          />
-                        </th>
-                        <th className="hidden @[980px]:table-cell py-3 px-3">Order ID</th>
-                        <th className="py-3 px-3">Patient</th>
-                        <th className="hidden @[780px]:table-cell py-3 px-3">FDI Tooth #</th>
-                        <th className="py-3 px-3">Prosthetic and Shade</th>
-                        <th className="hidden @[860px]:table-cell py-3 px-3">Lab Partner</th>
-                        <th className="py-3 px-3 text-right whitespace-nowrap">Lab Cost (₹)</th>
-                        <th className="hidden @[920px]:table-cell py-3 px-3 whitespace-nowrap">Expected</th>
-                        <th className="py-3 pr-4 pl-2 text-right whitespace-nowrap">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-                      {filteredOrders.length === 0 ? (
-                        <tr>
-                          <td colSpan={9} className="py-10 text-center text-slate-400 dark:text-zinc-500">
-                            No lab orders match the current filter
-                          </td>
-                        </tr>
-                      ) : (
-                        filteredOrders.map(order => {
-                          const orderId = getOrderId(order);
-                          const isSelected = Boolean(orderId) && selectedOrderIds.includes(orderId);
-                          const isInspecting =
-                            inspectorMode === 'edit_order' &&
-                            editingOrder &&
-                            getOrderId(editingOrder) === orderId;
-                          return (
-                            <tr
-                              key={orderId}
-                              onClick={() => handleOpenEditOrder(order)}
-                              className={`transition cursor-pointer ${
-                                isInspecting
-                                  ? 'bg-teal-50/70 dark:bg-teal-950/30'
-                                  : isSelected
-                                  ? 'bg-teal-50/40 dark:bg-teal-950/15'
-                                  : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/50'
-                              }`}
-                            >
-                              <td className="py-3 pl-4 pr-1 w-9" onClick={e => e.stopPropagation()}>
-                                <input
-                                  type="checkbox"
-                                  disabled={!orderId}
-                                  checked={isSelected}
-                                  onChange={() => orderId && toggleSelectOrder(orderId)}
-                                  className={DENTAL_CHECKBOX_CLASS}
-                                />
-                              </td>
-                              <td className="hidden @[980px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap">
-                                {String(orderId).slice(-8)}
-                              </td>
-                              <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 min-w-0 max-w-[190px] @[860px]:max-w-none">
-                                <div className="truncate">{order.patientName}</div>
-                                <div className="text-[11px] text-slate-400 truncate tabular-nums">
-                                  <span>{getStatusLabel(order.status)}</span>
-                                  {order.labName && (
-                                    <span className="@[860px]:hidden"> · {order.labName}</span>
-                                  )}
-                                  {order.expectedDate && (
-                                    <span className="@[920px]:hidden">
-                                      {' '}
-                                      · Due {formatIsoDate(order.expectedDate)}
-                                    </span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="hidden @[780px]:table-cell py-3 px-3 tabular-nums text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap">
-                                #{(order.toothNumbers || []).join(', #')}
-                              </td>
-                              <td className="py-3 px-3 min-w-0 max-w-[180px] @[780px]:max-w-none">
-                                <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-                                  {order.itemType}
-                                </div>
-                                <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate tabular-nums">
-                                  <span>Shade {order.shade}</span>
-                                  <span className="@[780px]:hidden ml-1.5 text-teal-600 dark:text-teal-400">
-                                    · #{(order.toothNumbers || []).join(', #')}
-                                  </span>
-                                </div>
-                              </td>
-                              <td className="hidden @[860px]:table-cell py-3 px-3 text-slate-600 dark:text-slate-400">
-                                {order.labName}
-                              </td>
-                              <td className="py-3 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
-                                ₹{Number(order.cost || 0).toLocaleString('en-IN')}
-                              </td>
-                              <td className="hidden @[920px]:table-cell py-3 px-3 tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
-                                {formatIsoDate(order.expectedDate)}
-                              </td>
-                              <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap" onClick={e => e.stopPropagation()}>
-                                <div className="inline-flex items-center justify-end gap-1.5">
-                                  {renderOrderStageCta(order)}
-                                  <DentalActionMenu
-                                    items={renderOrderMenu(order)}
-                                    ariaLabel={`Actions for lab order ${order.patientName}`}
-                                  />
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })
-                      )}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Mobile Lab Orders Cards */}
-              <div className="@[560px]:hidden space-y-2.5">
-                {filteredOrders.length === 0 ? (
-                  <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
-                    No lab orders match the current filter
-                  </div>
-                ) : (
-                  filteredOrders.map(order => {
-                    const orderId = getOrderId(order);
-                    const isSelected = Boolean(orderId) && selectedOrderIds.includes(orderId);
-                    return (
-                      <div
-                        key={orderId}
-                        onClick={() => handleOpenEditOrder(order)}
-                        className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
-                          isSelected
-                            ? 'border-slate-400 dark:border-white/30 bg-slate-50/80 dark:bg-white/[0.04]'
-                            : 'border-slate-200/80 dark:border-white/10'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex items-start gap-2.5 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onClick={e => e.stopPropagation()}
-                              onChange={() => orderId && toggleSelectOrder(orderId)}
-                              className={`mt-0.5 shrink-0 ${DENTAL_CHECKBOX_CLASS}`}
-                            />
-                            <div className="min-w-0">
-                              <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
-                                {order.patientName} · #{(order.toothNumbers || []).join(', #')}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                                {order.itemType} · Shade {order.shade}
-                              </div>
-                              <div className="text-[11px] text-slate-400 tabular-nums truncate">
-                                {order.labName} · Due {formatIsoDate(order.expectedDate)}
-                              </div>
-                            </div>
-                          </div>
-                          <span className="tabular-nums text-xs font-bold text-slate-900 dark:text-white shrink-0">
-                            ₹{Number(order.cost || 0).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-
-                        <div
-                          className="flex items-center justify-between gap-2 pt-1"
-                          onClick={e => e.stopPropagation()}
-                        >
-                          <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
-                            {getStatusLabel(order.status)}
-                          </span>
-                          <div className="flex items-center gap-1.5">
-                            {renderOrderStageCta(order)}
-                            <DentalActionMenu
-                              items={renderOrderMenu(order)}
-                              ariaLabel={`Actions for lab order ${order.patientName}`}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* SECTION 2: LAB PARTNERS & PAYABLES */}
-          {activeSection === 'vendors' && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-zinc-400">
-                <span>
-                  {filteredVendors.length} registered lab and supply partners
-                </span>
-                <span className="tabular-nums">
-                  Total Outstanding Payables:{' '}
-                  <strong className="text-rose-600 dark:text-rose-400 font-bold">
-                    ₹{totalVendorPayables.toLocaleString('en-IN')}
-                  </strong>
-                </span>
-              </div>
-
-              {filteredVendors.length === 0 ? (
-                <div className="p-10 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
-                  No lab partners found
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[920px]:grid-cols-3 gap-3">
-                  {filteredVendors.map(ven => {
-                    const venId = getVendorId(ven);
-                    const isInspecting =
-                      (inspectorMode === 'vendor_form' && editingVendor && getVendorId(editingVendor) === venId) ||
-                      (inspectorMode === 'settle_payable' && payingVendor && getVendorId(payingVendor) === venId);
-                    return (
-                      <div
-                        key={venId}
-                        onClick={() => handleOpenEditVendor(ven)}
-                        className={`p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2.5 cursor-pointer transition ${
-                          isInspecting
-                            ? 'border-slate-400 dark:border-white/30 bg-slate-50/70 dark:bg-white/[0.04]'
-                            : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2 text-xs">
-                          <div className="min-w-0">
-                            <div className="font-bold text-slate-900 dark:text-white truncate">
-                              {ven.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
-                              {formatVendorCategory(ven.category)} · {ven.city || 'Clinic Partner'}
-                              {ven.turnaroundDays ? ` · ${ven.turnaroundDays}d TAT` : ''}
-                            </div>
-                          </div>
-
-                          <span className="text-[11px] text-amber-500 font-semibold flex items-center gap-0.5 shrink-0 tabular-nums">
-                            <Star className="w-3 h-3 fill-amber-500" />
-                            <span>{ven.rating ?? 4.8}</span>
-                          </span>
-                        </div>
-
-                        {ven.specialties && ven.specialties.length > 0 && (
-                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                            {ven.specialties.join(', ')}
-                          </div>
-                        )}
-
-                        <div className="flex items-center justify-between text-[11px] pt-1">
-                          <span className="text-slate-400 tabular-nums">
-                            {ven.contactPerson || 'Operations'} · {ven.phone || 'No phone'}
-                          </span>
-                          <span className="tabular-nums font-bold text-rose-600 dark:text-rose-400">
-                            Due ₹{Number(ven.outstandingPayables || 0).toLocaleString('en-IN')}
-                          </span>
-                        </div>
-
-                        <div
-                          className="flex items-center justify-between gap-2 pt-1"
-                          onClick={e => e.stopPropagation()}
-                        >
-                          <button
-                            type="button"
-                            onClick={() => handleOpenSettlePayable(ven)}
-                            className="px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <Wallet className="w-3 h-3" />
-                            <span>Settle Payable</span>
-                          </button>
-
-                          <DentalActionMenu
-                            items={renderVendorMenu(ven)}
-                            ariaLabel={`Actions for ${ven.name}`}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          )}
           </div>
         </div>
+      )
+    },
+    {
+      id: 'lab-new-spec',
+      content: (
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Prosthetic Type
+            </label>
+            <DentalSelect
+              value={newOrderForm.itemType}
+              onChange={val => setNewOrderForm(prev => ({ ...prev, itemType: val }))}
+              searchable={false}
+              className="w-full"
+              options={[
+                { value: 'Zirconia Crown', label: 'Zirconia Crown' },
+                { value: 'PFM Crown', label: 'PFM Crown' },
+                { value: 'Implant Abutment', label: 'Implant Abutment' },
+                { value: 'Clear Aligner Set', label: 'Clear Aligner Set' },
+                { value: 'Complete Denture', label: 'Complete Denture' }
+              ]}
+            />
+          </div>
 
-        {/* Right Split Inspector */}
-        <DentalSplitInspector
-          isOpen={inspectorMode !== null}
-          onClose={closeInspector}
-          title={
-            inspectorMode === 'new_order'
-              ? 'New Lab Order'
-              : inspectorMode === 'edit_order'
-              ? `Edit Order: ${editingOrder?.patientName || ''}`
-              : inspectorMode === 'vendor_form'
-              ? editingVendor
-                ? 'Edit Lab Partner'
-                : 'Add Lab Partner'
-              : inspectorMode === 'settle_payable'
-              ? `Settle Payable: ${payingVendor?.name || ''}`
-              : 'Lab Details'
-          }
-          subtitle={
-            inspectorMode === 'settle_payable' && payingVendor
-              ? `Outstanding ₹${Number(payingVendor.outstandingPayables || 0).toLocaleString('en-IN')}`
-              : inspectorMode === 'edit_order' && editingOrder
-              ? `${editingOrder.itemType} · Shade ${editingOrder.shade}`
-              : undefined
-          }
-          panelKey={`${inspectorMode || 'none'}-${
-            editingOrder ? getOrderId(editingOrder) : editingVendor ? getVendorId(editingVendor) : payingVendor ? getVendorId(payingVendor) : 'new'
-          }`}
-        >
-          {/* MODE 1: NEW LAB ORDER */}
-          {inspectorMode === 'new_order' && (
-            <form onSubmit={handleCreateOrder} className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Select Registered Patient
-                </label>
-                <DentalSelect
-                  value={newOrderForm.customerId}
-                  onChange={val => {
-                    const cust = patients.find(p => p.customerId === val);
-                    if (cust) {
-                      setNewOrderForm(prev => ({
-                        ...prev,
-                        customerId: cust.customerId,
-                        patientName: cust.name,
-                        patientPhone: cust.phone
-                      }));
-                    } else {
-                      setNewOrderForm(prev => ({ ...prev, customerId: '' }));
-                    }
-                  }}
-                  searchable
-                  searchPlaceholder="Search patient by name or phone"
-                  placeholder="Select patient or enter name below"
-                  emptyText="No registered patients found"
-                  className="w-full"
-                  options={[
-                    ...(newOrderForm.customerId
-                      ? [{ value: '', label: 'Manual entry (clear selection)' }]
-                      : []),
-                    ...patients.map(p => ({
-                      value: p.customerId,
-                      label: p.name,
-                      sublabel: p.phone || undefined
-                    }))
-                  ]}
-                />
-              </div>
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Vita Shade
+            </label>
+            <DentalSelect
+              value={newOrderForm.shade}
+              onChange={val => setNewOrderForm(prev => ({ ...prev, shade: val }))}
+              searchable={false}
+              className="w-full"
+              options={[
+                { value: 'A1', label: 'A1 (Light Natural)' },
+                { value: 'A2', label: 'A2 (Universal Natural)' },
+                { value: 'A3', label: 'A3 (Medium Natural)' },
+                { value: 'A3.5', label: 'A3.5 (Dark Natural)' },
+                { value: 'B1', label: 'B1 (Bright)' },
+                { value: 'B2', label: 'B2 (Warm)' },
+                { value: 'Bleach', label: 'Bleach Shade' }
+              ]}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'lab-new-partner-cost',
+      content: (
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Dental Lab Partner
+            </label>
+            {vendors.length > 0 ? (
+              <DentalSelect
+                value={newOrderForm.labName}
+                onChange={val => setNewOrderForm(prev => ({ ...prev, labName: val }))}
+                searchable
+                searchPlaceholder="Search lab partner or city"
+                placeholder="Select dental lab partner"
+                className="w-full"
+                options={vendors.map(v => ({
+                  value: v.name,
+                  label: v.name,
+                  sublabel:
+                    [v.city, v.turnaroundDays ? `${v.turnaroundDays}d TAT` : '']
+                      .filter(Boolean)
+                      .join(' · ') || undefined
+                }))}
+              />
+            ) : (
+              <input
+                type="text"
+                required
+                value={newOrderForm.labName}
+                onChange={e =>
+                  setNewOrderForm(prev => ({ ...prev, labName: e.target.value }))
+                }
+                placeholder="Lab Partner Name"
+                className={inputClass}
+              />
+            )}
+          </div>
 
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Lab Cost (₹) *
+            </label>
+            <input
+              type="number"
+              min={0}
+              required
+              value={newOrderForm.cost}
+              onChange={e =>
+                setNewOrderForm(prev => ({ ...prev, cost: Number(e.target.value) || 0 }))
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'lab-new-date-notes',
+      content: (
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Expected Delivery Date *
+            </label>
+            <input
+              type="date"
+              required
+              value={newOrderForm.expectedDate}
+              onChange={e =>
+                setNewOrderForm(prev => ({ ...prev, expectedDate: e.target.value }))
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Technician Notes
+            </label>
+            <textarea
+              rows={2}
+              value={newOrderForm.notes}
+              onChange={e => setNewOrderForm(prev => ({ ...prev, notes: e.target.value }))}
+              placeholder="Lingual relief, margin specifications, bite check notes"
+              className={`${inputClass} resize-none`}
+            />
+          </div>
+        </div>
+      )
+    }
+  ];
+
+  const editOrderBlocks: DentalPagedFormBlock[] = editingOrder
+    ? [
+        {
+          id: 'lab-edit-spec',
+          content: (
+            <div className="space-y-3 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Patient Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newOrderForm.patientName}
-                    onChange={e =>
-                      setNewOrderForm(prev => ({ ...prev, patientName: e.target.value }))
-                    }
-                    placeholder="Patient full name"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    FDI Tooth # *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newOrderForm.toothNumbers}
-                    onChange={e =>
-                      setNewOrderForm(prev => ({ ...prev, toothNumbers: e.target.value }))
-                    }
-                    placeholder="e.g. 16, 21, 36"
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Prosthetic Type
-                  </label>
-                  <DentalSelect
-                    value={newOrderForm.itemType}
-                    onChange={val => setNewOrderForm(prev => ({ ...prev, itemType: val }))}
-                    searchable={false}
-                    className="w-full"
-                    options={[
-                      { value: 'Zirconia Crown', label: 'Zirconia Crown' },
-                      { value: 'PFM Crown', label: 'PFM Crown' },
-                      { value: 'Implant Abutment', label: 'Implant Abutment' },
-                      { value: 'Clear Aligner Set', label: 'Clear Aligner Set' },
-                      { value: 'Complete Denture', label: 'Complete Denture' }
-                    ]}
-                  />
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Vita Shade
-                  </label>
-                  <DentalSelect
-                    value={newOrderForm.shade}
-                    onChange={val => setNewOrderForm(prev => ({ ...prev, shade: val }))}
-                    searchable={false}
-                    className="w-full"
-                    options={[
-                      { value: 'A1', label: 'A1 (Light Natural)' },
-                      { value: 'A2', label: 'A2 (Universal Natural)' },
-                      { value: 'A3', label: 'A3 (Medium Natural)' },
-                      { value: 'A3.5', label: 'A3.5 (Dark Natural)' },
-                      { value: 'B1', label: 'B1 (Bright)' },
-                      { value: 'B2', label: 'B2 (Warm)' },
-                      { value: 'Bleach', label: 'Bleach Shade' }
-                    ]}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Dental Lab Partner
-                  </label>
-                  {vendors.length > 0 ? (
-                    <DentalSelect
-                      value={newOrderForm.labName}
-                      onChange={val => setNewOrderForm(prev => ({ ...prev, labName: val }))}
-                      searchable
-                      searchPlaceholder="Search lab partner or city"
-                      placeholder="Select dental lab partner"
-                      className="w-full"
-                      options={vendors.map(v => ({
-                        value: v.name,
-                        label: v.name,
-                        sublabel:
-                          [v.city, v.turnaroundDays ? `${v.turnaroundDays}d TAT` : '']
-                            .filter(Boolean)
-                            .join(' · ') || undefined
-                      }))}
-                    />
-                  ) : (
-                    <input
-                      type="text"
-                      required
-                      value={newOrderForm.labName}
-                      onChange={e =>
-                        setNewOrderForm(prev => ({ ...prev, labName: e.target.value }))
-                      }
-                      placeholder="Lab Partner Name"
-                      className={inputClass}
-                    />
-                  )}
-                </div>
-
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Lab Cost (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={newOrderForm.cost}
-                    onChange={e =>
-                      setNewOrderForm(prev => ({ ...prev, cost: Number(e.target.value) || 0 }))
-                    }
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Expected Delivery Date
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={newOrderForm.expectedDate}
-                  onChange={e =>
-                    setNewOrderForm(prev => ({ ...prev, expectedDate: e.target.value }))
-                  }
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Technician Notes
-                </label>
-                <textarea
-                  rows={2}
-                  value={newOrderForm.notes}
-                  onChange={e => setNewOrderForm(prev => ({ ...prev, notes: e.target.value }))}
-                  placeholder="Lingual relief, margin specifications, bite check notes"
-                  className={`${inputClass} resize-none`}
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeInspector}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Sending...' : 'Send Work to Lab'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* MODE 2: EDIT LAB ORDER */}
-          {inspectorMode === 'edit_order' && editingOrder && (
-            <form onSubmit={handleSaveOrderEdit} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Prosthetic Type
+                    Prosthetic Type *
                   </label>
                   <input
                     type="text"
@@ -1542,260 +1064,258 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   className={`${inputClass} tabular-nums`}
                 />
               </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Lab Partner
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editingOrder.labName}
-                    onChange={e => setEditingOrder({ ...editingOrder, labName: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Lab Cost (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={editingOrder.cost}
-                    onChange={e =>
-                      setEditingOrder({ ...editingOrder, cost: Number(e.target.value || 0) })
-                    }
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Expected Date
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={formatIsoDate(editingOrder.expectedDate)}
-                    onChange={e =>
-                      setEditingOrder({ ...editingOrder, expectedDate: e.target.value })
-                    }
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Stage
-                  </label>
-                  <DentalSelect
-                    value={editingOrder.status}
-                    onChange={val =>
-                      setEditingOrder({
-                        ...editingOrder,
-                        status: val as DentalLabOrder['status']
-                      })
-                    }
-                    searchable={false}
-                    className="w-full"
-                    options={[
-                      { value: 'sent_to_lab', label: 'Sent to Lab' },
-                      { value: 'in_fabrication', label: 'In Fabrication' },
-                      { value: 'received_at_clinic', label: 'Received at Clinic' },
-                      { value: 'cemented_fitted', label: 'Fitted and Cemented' }
-                    ]}
-                  />
-                </div>
-              </div>
-
+            </div>
+          )
+        },
+        {
+          id: 'lab-edit-partner-cost',
+          content: (
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Technician Notes
-                </label>
-                <textarea
-                  rows={2}
-                  value={editingOrder.notes || ''}
-                  onChange={e => setEditingOrder({ ...editingOrder, notes: e.target.value })}
-                  placeholder="Shade, contour, or delivery notes"
-                  className={`${inputClass} resize-none`}
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeInspector}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Saving...' : 'Update Lab Order'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* MODE 3: ADD / EDIT LAB PARTNER */}
-          {inspectorMode === 'vendor_form' && (
-            <form onSubmit={handleSaveVendor} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Partner Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={vendorForm.name}
-                    onChange={e => setVendorForm({ ...vendorForm, name: e.target.value })}
-                    placeholder="e.g. DentCare Dental Lab"
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Category
-                  </label>
-                  <DentalSelect
-                    value={vendorForm.category}
-                    onChange={val =>
-                      setVendorForm({
-                        ...vendorForm,
-                        category: val as DentalVendor['category']
-                      })
-                    }
-                    searchable={false}
-                    className="w-full"
-                    options={[
-                      { value: 'dental_lab', label: 'Dental Lab' },
-                      { value: 'dental_materials', label: 'Dental Materials' },
-                      { value: 'pharma', label: 'Pharma' },
-                      { value: 'equipment', label: 'Equipment' }
-                    ]}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Contact Person
-                  </label>
-                  <input
-                    type="text"
-                    value={vendorForm.contactPerson}
-                    onChange={e => setVendorForm({ ...vendorForm, contactPerson: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Phone
-                  </label>
-                  <input
-                    type="text"
-                    value={vendorForm.phone}
-                    onChange={e => setVendorForm({ ...vendorForm, phone: e.target.value })}
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    City
-                  </label>
-                  <input
-                    type="text"
-                    value={vendorForm.city}
-                    onChange={e => setVendorForm({ ...vendorForm, city: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    TAT (Days)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={vendorForm.turnaroundDays}
-                    onChange={e =>
-                      setVendorForm({
-                        ...vendorForm,
-                        turnaroundDays: Number(e.target.value || 0)
-                      })
-                    }
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Payable (₹)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={vendorForm.outstandingPayables}
-                    onChange={e =>
-                      setVendorForm({
-                        ...vendorForm,
-                        outstandingPayables: Number(e.target.value || 0)
-                      })
-                    }
-                    className={`${inputClass} tabular-nums`}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Specialties (comma separated)
+                  Lab Partner *
                 </label>
                 <input
                   type="text"
-                  value={vendorForm.specialties}
-                  onChange={e => setVendorForm({ ...vendorForm, specialties: e.target.value })}
-                  placeholder="Zirconia Crowns, Aligners, Implant Prosthetics"
+                  required
+                  value={editingOrder.labName}
+                  onChange={e => setEditingOrder({ ...editingOrder, labName: e.target.value })}
                   className={inputClass}
                 />
               </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeInspector}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Saving...' : editingVendor ? 'Update Partner' : 'Add Partner'}
-                </button>
-              </div>
-            </form>
-          )}
-
-          {/* MODE 4: SETTLE VENDOR PAYABLE */}
-          {inspectorMode === 'settle_payable' && payingVendor && (
-            <form onSubmit={handleSettlePayable} className="space-y-3.5 text-xs">
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Settlement Amount (₹)
+                  Lab Cost (₹) *
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  required
+                  value={editingOrder.cost}
+                  onChange={e =>
+                    setEditingOrder({ ...editingOrder, cost: Number(e.target.value || 0) })
+                  }
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+            </div>
+          )
+        },
+        {
+          id: 'lab-edit-stage-date',
+          content: (
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Expected Date *
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={formatIsoDate(editingOrder.expectedDate)}
+                  onChange={e =>
+                    setEditingOrder({ ...editingOrder, expectedDate: e.target.value })
+                  }
+                  className={`${inputClass} tabular-nums`}
+                />
+              </div>
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Stage
+                </label>
+                <DentalSelect
+                  value={editingOrder.status}
+                  onChange={val =>
+                    setEditingOrder({
+                      ...editingOrder,
+                      status: val as DentalLabOrder['status']
+                    })
+                  }
+                  searchable={false}
+                  className="w-full"
+                  options={[
+                    { value: 'sent_to_lab', label: 'Sent to Lab' },
+                    { value: 'in_fabrication', label: 'In Fabrication' },
+                    { value: 'received_at_clinic', label: 'Received at Clinic' },
+                    { value: 'cemented_fitted', label: 'Fitted and Cemented' }
+                  ]}
+                />
+              </div>
+            </div>
+          )
+        },
+        {
+          id: 'lab-edit-notes',
+          content: (
+            <div className="text-xs">
+              <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Technician Notes
+              </label>
+              <textarea
+                rows={2}
+                value={editingOrder.notes || ''}
+                onChange={e => setEditingOrder({ ...editingOrder, notes: e.target.value })}
+                placeholder="Shade, contour, or delivery notes"
+                className={`${inputClass} resize-none`}
+              />
+            </div>
+          )
+        }
+      ]
+    : [];
+
+  const vendorFormBlocks: DentalPagedFormBlock[] = [
+    {
+      id: 'lab-ven-identity',
+      content: (
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Partner Name *
+            </label>
+            <input
+              type="text"
+              required
+              value={vendorForm.name}
+              onChange={e => setVendorForm({ ...vendorForm, name: e.target.value })}
+              placeholder="e.g. DentCare Dental Lab"
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Category
+            </label>
+            <DentalSelect
+              value={vendorForm.category}
+              onChange={val =>
+                setVendorForm({
+                  ...vendorForm,
+                  category: val as DentalVendor['category']
+                })
+              }
+              searchable={false}
+              className="w-full"
+              options={[
+                { value: 'dental_lab', label: 'Dental Lab' },
+                { value: 'dental_materials', label: 'Dental Materials' },
+                { value: 'pharma', label: 'Pharma' },
+                { value: 'equipment', label: 'Equipment' }
+              ]}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'lab-ven-contact',
+      content: (
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Contact Person
+            </label>
+            <input
+              type="text"
+              value={vendorForm.contactPerson}
+              onChange={e => setVendorForm({ ...vendorForm, contactPerson: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Phone
+            </label>
+            <input
+              type="text"
+              value={vendorForm.phone}
+              onChange={e => setVendorForm({ ...vendorForm, phone: e.target.value })}
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'lab-ven-terms',
+      content: (
+        <div className="grid grid-cols-3 gap-2.5 text-xs">
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              City
+            </label>
+            <input
+              type="text"
+              value={vendorForm.city}
+              onChange={e => setVendorForm({ ...vendorForm, city: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              TAT (Days)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={vendorForm.turnaroundDays}
+              onChange={e =>
+                setVendorForm({
+                  ...vendorForm,
+                  turnaroundDays: Number(e.target.value || 0)
+                })
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              Payable (₹)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={vendorForm.outstandingPayables}
+              onChange={e =>
+                setVendorForm({
+                  ...vendorForm,
+                  outstandingPayables: Number(e.target.value || 0)
+                })
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'lab-ven-spec',
+      content: (
+        <div className="text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+            Specialties (comma separated)
+          </label>
+          <input
+            type="text"
+            value={vendorForm.specialties}
+            onChange={e => setVendorForm({ ...vendorForm, specialties: e.target.value })}
+            placeholder="Zirconia Crowns, Aligners, Implant Prosthetics"
+            className={inputClass}
+          />
+        </div>
+      )
+    }
+  ];
+
+  const settlePayableBlocks: DentalPagedFormBlock[] = payingVendor
+    ? [
+        {
+          id: 'lab-pay-amount',
+          content: (
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Settlement Amount (₹) *
                 </label>
                 <input
                   type="number"
@@ -1811,10 +1331,11 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
 
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Payment Mode
+                  Payment Mode *
                 </label>
                 <DentalSelect
                   value={payForm.mode}
+                  required
                   onChange={val =>
                     setPayForm({
                       ...payForm,
@@ -1831,7 +1352,13 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   ]}
                 />
               </div>
-
+            </div>
+          )
+        },
+        {
+          id: 'lab-pay-ref',
+          content: (
+            <div className="space-y-3 text-xs">
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Transaction Reference
@@ -1888,86 +1415,990 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   ))}
                 </div>
               )}
+            </div>
+          )
+        }
+      ]
+    : [];
 
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={closeInspector}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold cursor-pointer disabled:opacity-50"
-                >
-                  {isSubmitting ? 'Recording...' : 'Record Settlement'}
-                </button>
+  return (
+    <MotionConfig reducedMotion="user">
+      <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col gap-3.5">
+        {/* Local fallback notice */}
+        <AnimatePresence>
+          {localNotice && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className={`shrink-0 px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
+                localNotice.type === 'success'
+                  ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                {localNotice.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span className="truncate">{localNotice.text}</span>
               </div>
-            </form>
+              <button
+                type="button"
+                onClick={() => setLocalNotice(null)}
+                className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
+                aria-label="Dismiss message"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
           )}
-        </DentalSplitInspector>
+        </AnimatePresence>
+
+        {/* Collapsible Executive Lab KPI Strip */}
+        <DentalKpiStrip visible={showKpiWidgets} columns={4}>
+          <DentalKpiCard
+            label="Total Lab Orders"
+            value={labOrders.length}
+            icon={<Truck className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+            subtext={`${labStats.activeOrders} active in lab`}
+            onClick={() => {
+              setActiveSection('orders');
+              setStatusFilter('all');
+              setCurrentPage(1);
+            }}
+            isActive={activeSection === 'orders' && statusFilter === 'all'}
+          />
+          <DentalKpiCard
+            label="In Fabrication"
+            value={labStats.activeOrders}
+            labelClassName="text-amber-600 dark:text-amber-400"
+            valueClassName="text-amber-600 dark:text-amber-400"
+            subtext="Sent or fabricating cases"
+            onClick={() => {
+              setActiveSection('orders');
+              setStatusFilter(prev => (prev === 'in_fabrication' ? 'all' : 'in_fabrication'));
+              setCurrentPage(1);
+            }}
+            isActive={activeSection === 'orders' && statusFilter === 'in_fabrication'}
+          />
+          <DentalKpiCard
+            label="Ready at Clinic"
+            value={labStats.readyCount}
+            labelClassName="text-teal-700 dark:text-teal-400"
+            valueClassName="text-teal-700 dark:text-teal-300"
+            subtext={`${labStats.fittedCount} cemented & fitted`}
+            onClick={() => {
+              setActiveSection('orders');
+              setStatusFilter(prev =>
+                prev === 'received_at_clinic' ? 'all' : 'received_at_clinic'
+              );
+              setCurrentPage(1);
+            }}
+            isActive={activeSection === 'orders' && statusFilter === 'received_at_clinic'}
+          />
+          <DentalKpiCard
+            label="Partner Payables"
+            value={`₹${totalVendorPayables.toLocaleString('en-IN')}`}
+            icon={<Wallet className="w-4 h-4 text-rose-500" />}
+            labelClassName="text-rose-600 dark:text-rose-400"
+            valueClassName="text-rose-600 dark:text-rose-400"
+            subtext={`${vendors.length} registered lab partners`}
+            onClick={() => {
+              setActiveSection('vendors');
+              setCurrentPage(1);
+            }}
+            isActive={activeSection === 'vendors'}
+          />
+        </DentalKpiStrip>
+
+        {/* Split Workspace: Adaptive Filter Drawer + Orders/Vendors List + Paged Split Inspector */}
+        <div className="relative flex items-stretch flex-1 min-h-0 min-w-0">
+          <DentalAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Lab tracker filters"
+          >
+            <div className="px-3.5 py-2.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                Filters
+              </span>
+              <button
+                type="button"
+                onClick={
+                  filterController.mode === 'docked'
+                    ? filterController.toggleFilters
+                    : filterController.closeOverlay
+                }
+                aria-label="Close filters panel"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-white/70 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+              >
+                {filterController.mode === 'docked' ? (
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                ) : (
+                  <X className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-3">
+              <DentalToolbarSearch
+                value={searchQuery}
+                onChange={val => {
+                  setSearchQuery(val);
+                  setCurrentPage(1);
+                }}
+                placeholder={
+                  activeSection === 'orders'
+                    ? 'Search patient, lab, shade...'
+                    : 'Search lab partner, city...'
+                }
+              />
+
+              {activeSection === 'orders' && (
+                <DentalFilterDisclosureSection
+                  title="Prosthetic Stage"
+                  isOpen={openFilterSections.stage}
+                  onToggle={() =>
+                    setOpenFilterSections(prev => ({ ...prev, stage: !prev.stage }))
+                  }
+                  summary={statusFilter === 'all' ? 'All Stages' : getStatusLabel(statusFilter)}
+                  headerAction={
+                    activeLabFilterCount > 0 ? (
+                      <button
+                        type="button"
+                        onClick={handleResetLabFilters}
+                        className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    ) : undefined
+                  }
+                >
+                  {(
+                    [
+                      { id: 'all', label: 'All Stages', count: labOrders.length },
+                      {
+                        id: 'sent_to_lab',
+                        label: 'Sent to Lab',
+                        count: labOrders.filter(o => o.status === 'sent_to_lab').length
+                      },
+                      {
+                        id: 'in_fabrication',
+                        label: 'Fabricating',
+                        count: labOrders.filter(o => o.status === 'in_fabrication').length
+                      },
+                      {
+                        id: 'received_at_clinic',
+                        label: 'Ready at Clinic',
+                        count: labOrders.filter(o => o.status === 'received_at_clinic').length
+                      },
+                      {
+                        id: 'cemented_fitted',
+                        label: 'Fitted',
+                        count: labOrders.filter(o => o.status === 'cemented_fitted').length
+                      }
+                    ] as const
+                  ).map(opt => {
+                    const active = statusFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setStatusFilter(opt.id);
+                          setCurrentPage(1);
+                        }}
+                        className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-between transition cursor-pointer ${
+                          active
+                            ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
+                            : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                          {opt.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </DentalFilterDisclosureSection>
+              )}
+
+              <DentalFilterDisclosureSection
+                title="Sort"
+                isOpen={openFilterSections.sort}
+                onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                summary={
+                  sortBy === 'cost_desc'
+                    ? activeSection === 'orders'
+                      ? 'Highest Lab Cost'
+                      : 'Highest Payable'
+                    : sortBy === 'patient_az'
+                    ? 'Name (A-Z)'
+                    : activeSection === 'orders'
+                    ? 'Expected Date'
+                    : 'Name (A-Z)'
+                }
+              >
+                {(
+                  [
+                    {
+                      id: 'expected',
+                      label: activeSection === 'orders' ? 'Expected Date' : 'Partner Name (A-Z)'
+                    },
+                    {
+                      id: 'cost_desc',
+                      label: activeSection === 'orders' ? 'Highest Lab Cost' : 'Highest Payable'
+                    },
+                    ...(activeSection === 'orders'
+                      ? [{ id: 'patient_az' as const, label: 'Patient (A-Z)' }]
+                      : [])
+                  ] as const
+                ).map(opt => {
+                  const active = sortBy === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSortBy(opt.id);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </DentalFilterDisclosureSection>
+            </div>
+          </DentalAdaptiveFilterDrawer>
+
+          {/* Center Main Area */}
+          <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
+            <DentalToolbarBar className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <DentalFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeLabFilterCount}
+                  compact={filterController.isToolbarCompact}
+                />
+
+                <DentalSegmentedControl<LabSectionTab>
+                  layoutId="dental-lab-section-mode"
+                  ariaLabel="Lab section"
+                  equalWidth={false}
+                  value={activeSection}
+                  onChange={next => {
+                    setActiveSection(next);
+                    setCurrentPage(1);
+                  }}
+                  options={[
+                    { value: 'orders', label: `Lab Orders (${labOrders.length})` },
+                    { value: 'vendors', label: `Lab Partners (${vendors.length})` }
+                  ]}
+                />
+
+                {!filterController.isFilterVisible && (
+                  <DentalToolbarSearch
+                    compact={filterController.isToolbarCompact}
+                    value={searchQuery}
+                    onChange={val => {
+                      setSearchQuery(val);
+                      setCurrentPage(1);
+                    }}
+                    placeholder={activeSection === 'orders' ? 'Search order...' : 'Search partner...'}
+                    className="w-36 @[640px]:w-44"
+                  />
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <DentalListPagination
+                  totalItems={
+                    activeSection === 'orders' ? sortedOrders.length : sortedVendors.length
+                  }
+                  currentPage={activeSection === 'orders' ? safeOrderPage : safeVendorPage}
+                  pageSize={dynamicPageSize}
+                  onPageChange={setCurrentPage}
+                />
+
+                <DentalToolbarIconButton
+                  icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+                  label="Refresh"
+                  onClick={onRefresh}
+                />
+
+                <DentalToolbarIconButton
+                  icon={<Download className="w-3.5 h-3.5" />}
+                  label="Export CSV"
+                  onClick={handleExportCsv}
+                />
+
+                <DentalToolbarIconButton
+                  icon={<Upload className="w-3.5 h-3.5" />}
+                  label="Import Partners"
+                  onClick={() => setIsImportModalOpen(true)}
+                />
+
+                {activeSection === 'orders' && (
+                  <DentalToolbarIconButton
+                    icon={<Wallet className="w-3.5 h-3.5" />}
+                    label="Add Lab Partner"
+                    onClick={handleOpenAddVendor}
+                  />
+                )}
+
+                <DentalViewModeToggle
+                  value={viewMode}
+                  onChange={next => {
+                    setViewMode(next);
+                    setCurrentPage(1);
+                  }}
+                  layoutId="dental-lab-view-mode"
+                />
+
+                {activeSection === 'orders' ? (
+                  <DentalToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="New Lab Order"
+                    compact={filterController.isToolbarCompact}
+                    onClick={handleOpenNewOrder}
+                  />
+                ) : (
+                  <DentalToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Add Partner"
+                    compact={filterController.isToolbarCompact}
+                    onClick={handleOpenAddVendor}
+                  />
+                )}
+              </div>
+            </DentalToolbarBar>
+
+            {/* Batch Selection Bar */}
+            {activeSection === 'orders' && selectedOrderIds.length > 0 && (
+              <div className="shrink-0 p-3 bg-slate-100 dark:bg-[#24242B] text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-teal-600 dark:text-teal-400 font-bold text-xs tabular-nums">
+                    {selectedOrderIds.length} Selected
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
+                    {selectedOrderIds.length} of {filteredOrders.length} orders
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllOrders}
+                    className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                  >
+                    {isAllOrdersSelected
+                      ? 'Deselect All'
+                      : `Select All (${filteredOrders.length})`}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedOrderIds([])}
+                    className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-white/10 hover:bg-slate-200 dark:hover:bg-white/5 text-xs text-slate-600 dark:text-slate-300 font-medium transition cursor-pointer"
+                  >
+                    Clear Selection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsBatchDeleteOpen(true)}
+                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Selected ({selectedOrderIds.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Scrollable Body */}
+            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+              {/* SECTION 1: LAB ORDERS */}
+              {activeSection === 'orders' &&
+                (viewMode === 'grid' ? (
+                  pagedOrders.length === 0 ? (
+                    <div className="p-10 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
+                      No lab orders match the current filter
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 pb-2">
+                      {pagedOrders.map(order => {
+                        const orderId = getOrderId(order);
+                        const isSelected = Boolean(orderId) && selectedOrderIds.includes(orderId);
+                        const isInspecting =
+                          inspectorMode === 'edit_order' &&
+                          editingOrder &&
+                          getOrderId(editingOrder) === orderId;
+                        return (
+                          <div
+                            key={orderId}
+                            onClick={() => handleOpenEditOrder(order)}
+                            className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border transition cursor-pointer flex flex-col justify-between gap-2.5 shadow-2xs ${
+                              isInspecting
+                                ? 'border-teal-600 dark:border-teal-500 ring-1 ring-teal-500/20'
+                                : isSelected
+                                ? 'border-teal-500/70 bg-teal-50/30 dark:bg-teal-950/15'
+                                : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2 min-w-0">
+                                <input
+                                  type="checkbox"
+                                  disabled={!orderId}
+                                  checked={isSelected}
+                                  onClick={e => e.stopPropagation()}
+                                  onChange={() => orderId && toggleSelectOrder(orderId)}
+                                  className={`mt-0.5 shrink-0 ${DENTAL_CHECKBOX_CLASS}`}
+                                />
+                                <div className="min-w-0">
+                                  <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                                    {order.patientName} · #{(order.toothNumbers || []).join(', #')}
+                                  </div>
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate mt-0.5">
+                                    {order.itemType} · Shade {order.shade}
+                                  </div>
+                                  <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                                    {order.labName} · Due {formatIsoDate(order.expectedDate)}
+                                  </div>
+                                </div>
+                              </div>
+                              <span className="tabular-nums text-xs font-bold text-slate-900 dark:text-white shrink-0">
+                                ₹{Number(order.cost || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+
+                            <div
+                              className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.06]"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                                {getStatusLabel(order.status)}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                {renderOrderStageCta(order)}
+                                <DentalActionMenu
+                                  items={renderOrderMenu(order)}
+                                  ariaLabel={`Actions for lab order ${order.patientName}`}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )
+                ) : (
+                  <>
+                    {/* Desktop Table */}
+                    <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+                      <div className="overflow-x-hidden">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
+                              <th className="py-3 pl-4 pr-1 w-9">
+                                <input
+                                  type="checkbox"
+                                  checked={isAllOrdersSelected}
+                                  ref={el => {
+                                    if (el) el.indeterminate = isSomeOrdersSelected;
+                                  }}
+                                  onChange={toggleSelectAllOrders}
+                                  className={DENTAL_CHECKBOX_CLASS}
+                                  title={isAllOrdersSelected ? 'Deselect all' : 'Select all'}
+                                />
+                              </th>
+                              <th className="hidden @[980px]:table-cell py-3 px-3">Order ID</th>
+                              <th className="py-3 px-3">Patient</th>
+                              <th className="hidden @[780px]:table-cell py-3 px-3">FDI Tooth #</th>
+                              <th className="py-3 px-3">Prosthetic and Shade</th>
+                              <th className="hidden @[860px]:table-cell py-3 px-3">Lab Partner</th>
+                              <th className="py-3 px-3 text-right whitespace-nowrap">
+                                Lab Cost (₹)
+                              </th>
+                              <th className="hidden @[920px]:table-cell py-3 px-3 whitespace-nowrap">
+                                Expected
+                              </th>
+                              <th className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
+                                Actions
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                            {pagedOrders.length === 0 ? (
+                              <tr>
+                                <td
+                                  colSpan={9}
+                                  className="py-10 text-center text-slate-400 dark:text-zinc-500"
+                                >
+                                  No lab orders match the current filter
+                                </td>
+                              </tr>
+                            ) : (
+                              pagedOrders.map(order => {
+                                const orderId = getOrderId(order);
+                                const isSelected =
+                                  Boolean(orderId) && selectedOrderIds.includes(orderId);
+                                const isInspecting =
+                                  inspectorMode === 'edit_order' &&
+                                  editingOrder &&
+                                  getOrderId(editingOrder) === orderId;
+                                return (
+                                  <tr
+                                    key={orderId}
+                                    onClick={() => handleOpenEditOrder(order)}
+                                    className={`transition cursor-pointer ${
+                                      isInspecting
+                                        ? 'bg-teal-50/70 dark:bg-teal-950/30'
+                                        : isSelected
+                                        ? 'bg-teal-50/40 dark:bg-teal-950/15'
+                                        : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/50'
+                                    }`}
+                                  >
+                                    <td
+                                      className="py-3 pl-4 pr-1 w-9"
+                                      onClick={e => e.stopPropagation()}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        disabled={!orderId}
+                                        checked={isSelected}
+                                        onChange={() => orderId && toggleSelectOrder(orderId)}
+                                        className={DENTAL_CHECKBOX_CLASS}
+                                      />
+                                    </td>
+                                    <td className="hidden @[980px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                                      {String(orderId).slice(-8)}
+                                    </td>
+                                    <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 min-w-0 max-w-[190px] @[860px]:max-w-none">
+                                      <div className="truncate">{order.patientName}</div>
+                                      <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                                        <span>{getStatusLabel(order.status)}</span>
+                                        {order.labName && (
+                                          <span className="@[860px]:hidden"> · {order.labName}</span>
+                                        )}
+                                        {order.expectedDate && (
+                                          <span className="@[920px]:hidden">
+                                            {' '}
+                                            · Due {formatIsoDate(order.expectedDate)}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </td>
+                                    <td className="hidden @[780px]:table-cell py-3 px-3 tabular-nums text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap">
+                                      #{(order.toothNumbers || []).join(', #')}
+                                    </td>
+                                    <td className="py-3 px-3 min-w-0 max-w-[180px] @[780px]:max-w-none">
+                                      <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                        {order.itemType}
+                                      </div>
+                                      <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate tabular-nums">
+                                        <span>Shade {order.shade}</span>
+                                        <span className="@[780px]:hidden ml-1.5 text-teal-600 dark:text-teal-400">
+                                          · #{(order.toothNumbers || []).join(', #')}
+                                        </span>
+                                      </div>
+                                    </td>
+                                    <td className="hidden @[860px]:table-cell py-3 px-3 text-slate-600 dark:text-slate-400">
+                                      {order.labName}
+                                    </td>
+                                    <td className="py-3 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                                      ₹{Number(order.cost || 0).toLocaleString('en-IN')}
+                                    </td>
+                                    <td className="hidden @[920px]:table-cell py-3 px-3 tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                      {formatIsoDate(order.expectedDate)}
+                                    </td>
+                                    <td
+                                      className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                                      onClick={e => e.stopPropagation()}
+                                    >
+                                      <div className="inline-flex items-center justify-end gap-1.5">
+                                        {renderOrderStageCta(order)}
+                                        <DentalActionMenu
+                                          items={renderOrderMenu(order)}
+                                          ariaLabel={`Actions for lab order ${order.patientName}`}
+                                        />
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+
+                    {/* Mobile Lab Orders Cards */}
+                    <div className="@[560px]:hidden space-y-2.5">
+                      {pagedOrders.length === 0 ? (
+                        <div className="p-8 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
+                          No lab orders match the current filter
+                        </div>
+                      ) : (
+                        pagedOrders.map(order => {
+                          const orderId = getOrderId(order);
+                          const isSelected = Boolean(orderId) && selectedOrderIds.includes(orderId);
+                          return (
+                            <div
+                              key={orderId}
+                              onClick={() => handleOpenEditOrder(order)}
+                              className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2 cursor-pointer ${
+                                isSelected
+                                  ? 'border-slate-400 dark:border-white/30 bg-slate-50/80 dark:bg-white/[0.04]'
+                                  : 'border-slate-200/80 dark:border-white/10'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start gap-2.5 min-w-0">
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onClick={e => e.stopPropagation()}
+                                    onChange={() => orderId && toggleSelectOrder(orderId)}
+                                    className={`mt-0.5 shrink-0 ${DENTAL_CHECKBOX_CLASS}`}
+                                  />
+                                  <div className="min-w-0">
+                                    <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                                      {order.patientName} · #{(order.toothNumbers || []).join(', #')}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                                      {order.itemType} · Shade {order.shade}
+                                    </div>
+                                    <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                                      {order.labName} · Due {formatIsoDate(order.expectedDate)}
+                                    </div>
+                                  </div>
+                                </div>
+                                <span className="tabular-nums text-xs font-bold text-slate-900 dark:text-white shrink-0">
+                                  ₹{Number(order.cost || 0).toLocaleString('en-IN')}
+                                </span>
+                              </div>
+
+                              <div
+                                className="flex items-center justify-between gap-2 pt-1"
+                                onClick={e => e.stopPropagation()}
+                              >
+                                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                                  {getStatusLabel(order.status)}
+                                </span>
+                                <div className="flex items-center gap-1.5">
+                                  {renderOrderStageCta(order)}
+                                  <DentalActionMenu
+                                    items={renderOrderMenu(order)}
+                                    ariaLabel={`Actions for lab order ${order.patientName}`}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </>
+                ))}
+
+              {/* SECTION 2: LAB PARTNERS & PAYABLES */}
+              {activeSection === 'vendors' && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-zinc-400">
+                    <span>{sortedVendors.length} registered lab and supply partners</span>
+                    <span className="tabular-nums">
+                      Total Outstanding Payables:{' '}
+                      <strong className="text-rose-600 dark:text-rose-400 font-bold">
+                        ₹{totalVendorPayables.toLocaleString('en-IN')}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {pagedVendors.length === 0 ? (
+                    <div className="p-10 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
+                      No lab partners found
+                    </div>
+                  ) : viewMode === 'table' ? (
+                    <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+                      <div className="overflow-x-hidden">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
+                              <th className="py-3 px-4">Partner</th>
+                              <th className="hidden @[760px]:table-cell py-3 px-3">Specialties</th>
+                              <th className="hidden @[860px]:table-cell py-3 px-3">Contact</th>
+                              <th className="py-3 px-3 text-right whitespace-nowrap">
+                                Payable (₹)
+                              </th>
+                              <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                            {pagedVendors.map(ven => {
+                              const venId = getVendorId(ven);
+                              const isInspecting =
+                                (inspectorMode === 'vendor_form' &&
+                                  editingVendor &&
+                                  getVendorId(editingVendor) === venId) ||
+                                (inspectorMode === 'settle_payable' &&
+                                  payingVendor &&
+                                  getVendorId(payingVendor) === venId);
+                              return (
+                                <tr
+                                  key={venId}
+                                  onClick={() => handleOpenEditVendor(ven)}
+                                  className={`transition cursor-pointer ${
+                                    isInspecting
+                                      ? 'bg-teal-50/70 dark:bg-teal-950/30'
+                                      : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/50'
+                                  }`}
+                                >
+                                  <td className="py-3 px-4">
+                                    <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                                      <span className="truncate">{ven.name}</span>
+                                      <span className="text-[11px] text-amber-500 inline-flex items-center gap-0.5 tabular-nums">
+                                        <Star className="w-3 h-3 fill-amber-500" />
+                                        {ven.rating ?? 4.8}
+                                      </span>
+                                    </div>
+                                    <div className="text-[11px] text-slate-400">
+                                      {formatVendorCategory(ven.category)} ·{' '}
+                                      {ven.city || 'Clinic Partner'}
+                                      {ven.turnaroundDays ? ` · ${ven.turnaroundDays}d TAT` : ''}
+                                    </div>
+                                  </td>
+                                  <td className="hidden @[760px]:table-cell py-3 px-3 max-w-[200px] truncate text-slate-500 dark:text-zinc-400">
+                                    {(ven.specialties || []).join(', ') || 'General prosthetics'}
+                                  </td>
+                                  <td className="hidden @[860px]:table-cell py-3 px-3 text-slate-500 dark:text-zinc-400 tabular-nums">
+                                    {ven.contactPerson || 'Operations'} ·{' '}
+                                    {ven.phone || 'No phone'}
+                                  </td>
+                                  <td className="py-3 px-3 text-right font-bold tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                                    ₹{Number(ven.outstandingPayables || 0).toLocaleString('en-IN')}
+                                  </td>
+                                  <td
+                                    className="py-3 px-4 text-right whitespace-nowrap"
+                                    onClick={e => e.stopPropagation()}
+                                  >
+                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => handleOpenSettlePayable(ven)}
+                                        className={DENTAL_ROW_CTA_CLASS}
+                                      >
+                                        Settle
+                                      </button>
+                                      <DentalActionMenu
+                                        items={renderVendorMenu(ven)}
+                                        ariaLabel={`Actions for ${ven.name}`}
+                                      />
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[920px]:grid-cols-3 gap-3 pb-2">
+                      {pagedVendors.map(ven => {
+                        const venId = getVendorId(ven);
+                        const isInspecting =
+                          (inspectorMode === 'vendor_form' &&
+                            editingVendor &&
+                            getVendorId(editingVendor) === venId) ||
+                          (inspectorMode === 'settle_payable' &&
+                            payingVendor &&
+                            getVendorId(payingVendor) === venId);
+                        return (
+                          <div
+                            key={venId}
+                            onClick={() => handleOpenEditVendor(ven)}
+                            className={`p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border space-y-2.5 cursor-pointer transition ${
+                              isInspecting
+                                ? 'border-teal-600 dark:border-teal-500 ring-1 ring-teal-500/20'
+                                : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <div className="font-bold text-slate-900 dark:text-white truncate">
+                                  {ven.name}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                  {formatVendorCategory(ven.category)} ·{' '}
+                                  {ven.city || 'Clinic Partner'}
+                                  {ven.turnaroundDays ? ` · ${ven.turnaroundDays}d TAT` : ''}
+                                </div>
+                              </div>
+
+                              <span className="text-[11px] text-amber-500 font-semibold flex items-center gap-0.5 shrink-0 tabular-nums">
+                                <Star className="w-3 h-3 fill-amber-500" />
+                                <span>{ven.rating ?? 4.8}</span>
+                              </span>
+                            </div>
+
+                            {ven.specialties && ven.specialties.length > 0 && (
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                                {ven.specialties.join(', ')}
+                              </div>
+                            )}
+
+                            <div className="flex items-center justify-between text-[11px] pt-1">
+                              <span className="text-slate-400 tabular-nums">
+                                {ven.contactPerson || 'Operations'} · {ven.phone || 'No phone'}
+                              </span>
+                              <span className="tabular-nums font-bold text-rose-600 dark:text-rose-400">
+                                Due ₹{Number(ven.outstandingPayables || 0).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+
+                            <div
+                              className="flex items-center justify-between gap-2 pt-1"
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSettlePayable(ven)}
+                                className="px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] flex items-center gap-1.5 cursor-pointer"
+                              >
+                                <Wallet className="w-3 h-3" />
+                                <span>Settle Payable</span>
+                              </button>
+
+                              <DentalActionMenu
+                                items={renderVendorMenu(ven)}
+                                ariaLabel={`Actions for ${ven.name}`}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Right Paged Split Inspector */}
+          <DentalSplitInspector
+            isOpen={inspectorMode !== null}
+            onClose={closeInspector}
+            flushBody
+            heightClassName="h-full max-h-full"
+            title={
+              inspectorMode === 'new_order'
+                ? 'New Lab Order'
+                : inspectorMode === 'edit_order'
+                ? `Edit Order: ${editingOrder?.patientName || ''}`
+                : inspectorMode === 'vendor_form'
+                ? editingVendor
+                  ? 'Edit Lab Partner'
+                  : 'Add Lab Partner'
+                : inspectorMode === 'settle_payable'
+                ? `Settle Payable: ${payingVendor?.name || ''}`
+                : 'Lab Details'
+            }
+            subtitle={
+              inspectorMode === 'settle_payable' && payingVendor
+                ? `Outstanding ₹${Number(payingVendor.outstandingPayables || 0).toLocaleString('en-IN')}`
+                : inspectorMode === 'edit_order' && editingOrder
+                ? `${editingOrder.itemType} · Shade ${editingOrder.shade}`
+                : undefined
+            }
+            panelKey={`${inspectorMode || 'none'}-${
+              editingOrder
+                ? getOrderId(editingOrder)
+                : editingVendor
+                ? getVendorId(editingVendor)
+                : payingVendor
+                ? getVendorId(payingVendor)
+                : 'new'
+            }`}
+          >
+            {inspectorMode === 'new_order' && (
+              <DentalPagedForm
+                blocks={newOrderBlocks}
+                resetKey="lab-new-order"
+                onSubmit={handleCreateOrder}
+                onCancel={closeInspector}
+                submitLabel="Send Work to Lab"
+                submittingLabel="Sending..."
+                isSubmitting={isSubmitting}
+                submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+              />
+            )}
+
+            {inspectorMode === 'edit_order' && editingOrder && (
+              <DentalPagedForm
+                blocks={editOrderBlocks}
+                resetKey={`lab-edit-${getOrderId(editingOrder)}`}
+                onSubmit={handleSaveOrderEdit}
+                onCancel={closeInspector}
+                submitLabel="Update Lab Order"
+                submittingLabel="Saving..."
+                isSubmitting={isSubmitting}
+                submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+              />
+            )}
+
+            {inspectorMode === 'vendor_form' && (
+              <DentalPagedForm
+                blocks={vendorFormBlocks}
+                resetKey={editingVendor ? `ven-${getVendorId(editingVendor)}` : 'ven-new'}
+                onSubmit={handleSaveVendor}
+                onCancel={closeInspector}
+                submitLabel={editingVendor ? 'Update Partner' : 'Add Partner'}
+                submittingLabel="Saving..."
+                isSubmitting={isSubmitting}
+                submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+              />
+            )}
+
+            {inspectorMode === 'settle_payable' && payingVendor && (
+              <DentalPagedForm
+                blocks={settlePayableBlocks}
+                resetKey={`pay-${getVendorId(payingVendor)}`}
+                onSubmit={handleSettlePayable}
+                onCancel={closeInspector}
+                submitLabel="Record Settlement"
+                submittingLabel="Recording..."
+                isSubmitting={isSubmitting}
+                submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+              />
+            )}
+          </DentalSplitInspector>
+        </div>
       </div>
 
-      {/* Batch Delete Lab Orders Confirmation Modal */}
-      <AnimatePresence>
-        {isBatchDeleteOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-xs"
-            onClick={() => !isBatchDeleting && setIsBatchDeleteOpen(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.96, y: 12 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 12 }}
-              transition={SHEET_SPRING}
-              onClick={e => e.stopPropagation()}
-              className="bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-2xl rounded-2xl max-w-md w-full border border-slate-200 dark:border-white/10 shadow-2xl p-6 space-y-4"
-            >
-              <div className="flex items-center gap-3">
-                <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
-                  <Trash2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                    Delete {selectedOrderIds.length} Selected Lab Orders
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Permanently remove these commercial lab and prosthetics records
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  disabled={isBatchDeleting}
-                  onClick={() => setIsBatchDeleteOpen(false)}
-                  className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={isBatchDeleting}
-                  onClick={handleBatchDeleteOrders}
-                  className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  {isBatchDeleting ? (
-                    <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <Trash2 className="w-3.5 h-3.5" />
-                  )}
-                  <span>
-                    {isBatchDeleting ? 'Deleting...' : `Confirm Delete (${selectedOrderIds.length})`}
-                  </span>
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+      {/* Unified Tahoe Batch Delete Confirmation Dialog */}
+      <DentalConfirmDialog
+        open={isBatchDeleteOpen}
+        title={`Delete ${selectedOrderIds.length} Selected Lab Orders`}
+        description="Permanently remove these commercial lab and prosthetics records"
+        confirmLabel={`Confirm Delete (${selectedOrderIds.length})`}
+        tone="danger"
+        isBusy={isBatchDeleting}
+        onConfirm={handleBatchDeleteOrders}
+        onCancel={() => !isBatchDeleting && setIsBatchDeleteOpen(false)}
+      />
 
       {/* Bulk CSV Import Modal for Lab Partners */}
       <BulkCsvImporterModal

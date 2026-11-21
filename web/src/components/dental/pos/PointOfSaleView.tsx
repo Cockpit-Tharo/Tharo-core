@@ -51,6 +51,7 @@ import {
   printDentalDocument
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalSegmentedControl } from '@/components/dental/shared/DentalSegmentedControl';
 
 interface PointOfSaleViewProps {
   tenant: Tenant | null;
@@ -1529,22 +1530,24 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               </div>
 
               {patientSearch.trim().length > 0 && (
-                <div className="absolute top-full left-0 right-0 mt-1 bg-white dark:bg-[#1C1C22] border border-slate-200 dark:border-white/10 rounded-xl shadow-lg z-30 max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
+                <div className="absolute top-full left-0 right-0 mt-1.5 salon-liquid-glass rounded-2xl p-1.5 z-30 max-h-52 overflow-y-auto overscroll-contain scrollbar-none space-y-0.5 text-xs">
                   {filteredPatients.length === 0 ? (
-                    <div className="p-3 text-slate-400 text-center">No registered patients match search</div>
+                    <div className="p-3 text-slate-400 dark:text-zinc-500 text-center">
+                      No registered patients match search
+                    </div>
                   ) : (
                     filteredPatients.map(p => (
                       <button
                         key={p._id}
                         type="button"
                         onClick={() => handleSelectPatient(p)}
-                        className="w-full text-left p-2.5 hover:bg-slate-50 dark:hover:bg-[#24242B] transition cursor-pointer flex items-center justify-between gap-2"
+                        className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.09] transition-colors cursor-pointer flex items-center justify-between gap-2"
                       >
                         <div className="min-w-0">
                           <div className="font-semibold text-slate-900 dark:text-white truncate">{p.name}</div>
-                          <div className="text-[11px] text-slate-400 tabular-nums">{p.phone}</div>
+                          <div className="text-[11px] text-slate-400 dark:text-zinc-400 tabular-nums">{p.phone}</div>
                         </div>
-                        <span className="text-[11px] text-slate-400 shrink-0">
+                        <span className="text-[11px] text-slate-400 dark:text-zinc-400 shrink-0">
                           {p.age ? `${p.age}y` : ''} {p.gender || ''}
                         </span>
                       </button>
@@ -3329,31 +3332,40 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
 
           {/* COMPACT / 2-STEP POS WORKFLOW (< 840px container width) */}
           <div className="@[840px]:hidden flex flex-col space-y-3.5 w-full max-w-2xl mx-auto pb-6 pt-1">
-            <div className="sticky top-0 z-20 bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-md p-1 rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xs flex items-center gap-1.5 max-w-full overflow-x-auto scrollbar-none">
-              <button
-                type="button"
-                onClick={() => setMobileStep('cart')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  mobileStep === 'cart'
-                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400'
-                }`}
-              >
-                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                <span>1. Catalog & Cart ({cartItems.length})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setMobileStep('pay')}
-                className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                  mobileStep === 'pay'
-                    ? 'bg-teal-600 text-white shadow-2xs'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400'
-                }`}
-              >
-                <CreditCard className="w-3.5 h-3.5 shrink-0" />
-                <span className="tabular-nums">2. Collect (₹{grandTotal.toLocaleString('en-IN')})</span>
-              </button>
+            <div className="sticky top-0 z-20">
+              <DentalSegmentedControl
+                equalWidth
+                layoutId="dental-pos-mobile-step"
+                ariaLabel="POS workflow step"
+                value={mobileStep}
+                onChange={setMobileStep}
+                className="w-full shadow-xs"
+                buttonClassName="py-2 text-xs font-bold"
+                options={[
+                  {
+                    value: 'cart',
+                    ariaLabel: `Catalog & Cart (${cartItems.length})`,
+                    label: (
+                      <>
+                        <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                        <span>1. Catalog & Cart ({cartItems.length})</span>
+                      </>
+                    )
+                  },
+                  {
+                    value: 'pay',
+                    ariaLabel: `Collect ₹${grandTotal.toLocaleString('en-IN')}`,
+                    label: (
+                      <>
+                        <CreditCard className="w-3.5 h-3.5 shrink-0" />
+                        <span className="tabular-nums">
+                          2. Collect (₹{grandTotal.toLocaleString('en-IN')})
+                        </span>
+                      </>
+                    )
+                  }
+                ]}
+              />
             </div>
 
             {mobileStep === 'cart' && (

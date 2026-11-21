@@ -31,12 +31,28 @@ import {
   DentalActionMenu,
   DentalActionMenuItem
 } from '@/components/dental/shared/DentalActionPopover';
+import { DentalSegmentedControl } from '@/components/dental/shared/DentalSegmentedControl';
+import { DentalConfirmDialog } from '@/components/dental/shared/DentalConfirmPopover';
+import { DentalPagedForm, DentalPagedFormBlock } from '@/components/dental/shared/DentalPagedForm';
+import {
+  DentalAdaptiveFilterDrawer,
+  DentalFilterDisclosureSection,
+  DentalFiltersToggleButton,
+  DentalListPagination,
+  DentalToolbarBar,
+  DentalToolbarIconButton,
+  DentalToolbarSearch,
+  DentalViewMode,
+  DentalViewModeToggle,
+  paginateDentalItems,
+  useDentalDynamicPageSize,
+  useDentalFilterController
+} from '@/components/dental/shared/DentalToolbarPrimitives';
 import {
   Table as TableIcon,
   Calendar as CalendarIcon,
   CalendarDays,
   Clock,
-  Search,
   RefreshCw,
   Plus,
   CheckCircle2,
@@ -62,7 +78,8 @@ import {
   CalendarOff,
   CreditCard,
   Pill,
-  Download
+  Download,
+  PanelLeftClose
 } from 'lucide-react';
 
 interface AppointmentsViewProps {
@@ -509,6 +526,14 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<string>('all');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
   const [doctorFilter, setDoctorFilter] = useState<string>('all');
+  const [tableViewMode, setTableViewMode] = useState<DentalViewMode>('table');
+  const [tablePage, setTablePage] = useState<number>(1);
+  const [recallsPage, setRecallsPage] = useState<number>(1);
+  const [openFilterSections, setOpenFilterSections] = useState({
+    date: true,
+    status: true,
+    doctor: true
+  });
 
   // Mobile UI Customization & Filtering States
   const [mobileCardDensity, setMobileCardDensity] = useState<'detailed' | 'compact'>('detailed');
@@ -1409,6 +1434,48 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     }
   };
 
+  const filterController = useDentalFilterController(
+    'tharo_dental_appointments_rail_open',
+    true,
+    activeInspectorMode !== null
+  );
+  const appointmentsPageSize = useDentalDynamicPageSize({
+    viewMode: tableViewMode,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: activeInspectorMode !== null,
+    hasKpiRow: false,
+    extraTopOffset: 96
+  });
+  const recallsPageSize = useDentalDynamicPageSize({
+    viewMode: 'table',
+    isFilterRailDocked: false,
+    isRightInspectorOpen: activeInspectorMode !== null,
+    hasKpiRow: false,
+    extraTopOffset: 120
+  });
+  const { pagedItems: pagedAppointments, safePage: safeAppointmentsPage } = paginateDentalItems(
+    filteredAppointments,
+    tablePage,
+    appointmentsPageSize
+  );
+  const { pagedItems: pagedRecalls, safePage: safeRecallsPage } = paginateDentalItems(
+    recalls,
+    recallsPage,
+    recallsPageSize
+  );
+  const activeTableFilterCount =
+    (statusFilter !== 'all' ? 1 : 0) +
+    (selectedDateFilter !== '' ? 1 : 0) +
+    (doctorFilter !== 'all' ? 1 : 0);
+
+  const handleResetTableFilters = () => {
+    setSearchTerm('');
+    setStatusFilter('all');
+    setSelectedDateFilter('');
+    setDoctorFilter('all');
+    setTablePage(1);
+  };
+
   // Calendar Helpers (Day View)
   const dayHeadingLabel = useMemo(() => {
     const todayIso = new Date().toISOString().split('T')[0];
@@ -2087,260 +2154,297 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       }
     };
 
-    return (
-      <form
-        id={isEdit ? 'edit-appointment-form' : 'new-booking-form'}
-        onSubmit={isEdit ? handleUpdateAppointment : handleCreateBooking}
-        className="space-y-3.5 text-xs"
-      >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="space-y-1">
+    const formBlocks: DentalPagedFormBlock[] = [
+      {
+        id: 'appt-patient',
+        content: (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700 dark:text-slate-300">
+                Patient Name *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder={isEdit ? undefined : 'e.g. Ayesha Khan'}
+                value={formState.patientName}
+                onChange={e => updateFields({ patientName: e.target.value })}
+                className={DENTAL_INPUT_CLASS}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="font-semibold text-slate-700 dark:text-slate-300">
+                WhatsApp Phone *
+              </label>
+              <input
+                type="text"
+                required
+                placeholder={isEdit ? undefined : '+91 97693 74464'}
+                value={formState.patientPhone}
+                onChange={e => updateFields({ patientPhone: e.target.value })}
+                className={`${DENTAL_INPUT_CLASS} tabular-nums`}
+              />
+            </div>
+          </div>
+        )
+      },
+      {
+        id: 'appt-service',
+        content: (
+          <div className="space-y-1.5 text-xs">
             <label className="font-semibold text-slate-700 dark:text-slate-300">
-              Patient Name *
+              Service / Treatment *
             </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(clinicServices && clinicServices.length > 0
+                ? clinicServices.filter(s => s.isActive).map(s => s.name)
+                : COMMON_SERVICES
+              )
+                .slice(0, 6)
+                .map(s => (
+                  <button
+                    key={s}
+                    type="button"
+                    onClick={() => {
+                      const matched = clinicServices.find(srv => srv.name === s);
+                      updateFields({
+                        service: s,
+                        durationMinutes: matched?.durationMinutes || formState.durationMinutes || 30
+                      });
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer text-left truncate ${
+                      formState.service === s
+                        ? 'bg-teal-600 text-white'
+                        : 'bg-slate-100 dark:bg-[#24242B] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    {s}
+                  </button>
+                ))}
+            </div>
             <input
               type="text"
               required
-              placeholder={isEdit ? undefined : 'e.g. Ayesha Khan'}
-              value={formState.patientName}
-              onChange={e => updateFields({ patientName: e.target.value })}
+              placeholder="Or enter custom service"
+              value={formState.service}
+              onChange={e => updateFields({ service: e.target.value })}
               className={DENTAL_INPUT_CLASS}
             />
           </div>
-
-          <div className="space-y-1">
-            <label className="font-semibold text-slate-700 dark:text-slate-300">
-              WhatsApp Phone *
-            </label>
-            <input
-              type="text"
-              required
-              placeholder={isEdit ? undefined : '+91 97693 74464'}
-              value={formState.patientPhone}
-              onChange={e => updateFields({ patientPhone: e.target.value })}
-              className={`${DENTAL_INPUT_CLASS} tabular-nums`}
-            />
-          </div>
-        </div>
-
-        <div className="space-y-1.5">
-          <label className="font-semibold text-slate-700 dark:text-slate-300">
-            Service / Treatment *
-          </label>
-          <div className="grid grid-cols-2 gap-1.5">
-            {(clinicServices && clinicServices.length > 0
-              ? clinicServices.filter(s => s.isActive).map(s => s.name)
-              : COMMON_SERVICES
-            )
-              .slice(0, 6)
-              .map(s => (
-                <button
-                  key={s}
-                  type="button"
-                  onClick={() => {
-                    const matched = clinicServices.find(srv => srv.name === s);
-                    updateFields({
-                      service: s,
-                      durationMinutes: matched?.durationMinutes || formState.durationMinutes || 30
-                    });
-                  }}
-                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer text-left truncate ${
-                    formState.service === s
-                      ? 'bg-teal-600 text-white'
-                      : 'bg-slate-100 dark:bg-[#24242B] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
-                  }`}
-                >
-                  {s}
-                </button>
-              ))}
-          </div>
-          <input
-            type="text"
-            required
-            placeholder="Or enter custom service"
-            value={formState.service}
-            onChange={e => updateFields({ service: e.target.value })}
-            className={DENTAL_INPUT_CLASS}
-          />
-        </div>
-
-        <div className="grid grid-cols-3 gap-2">
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Date</label>
-            <input
-              type="date"
-              required
-              value={formState.date}
-              onChange={e => updateFields({ date: e.target.value })}
-              className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">Time</label>
-            <input
-              type="time"
-              required
-              value={formState.time}
-              onChange={e => updateFields({ time: e.target.value })}
-              className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
-            />
-          </div>
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Duration
-            </label>
-            <DentalSelect
-              value={String(formState.durationMinutes)}
-              onChange={val => updateFields({ durationMinutes: Number(val) })}
-              searchable={false}
-              ariaLabel="Appointment duration"
-              triggerClassName="w-full"
-              options={[
-                { value: '15', label: '15 mins' },
-                { value: '30', label: '30 mins' },
-                { value: '45', label: '45 mins' },
-                { value: '60', label: '60 mins' },
-                { value: '90', label: '90 mins' }
-              ]}
-            />
-          </div>
-        </div>
-
-        <div className={`grid grid-cols-1 ${isEdit ? 'sm:grid-cols-2' : ''} gap-3`}>
-          {isEdit && (
+        )
+      },
+      {
+        id: 'appt-datetime',
+        content: (
+          <div className="grid grid-cols-3 gap-2 text-xs">
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Status
+                Date
+              </label>
+              <input
+                type="date"
+                required
+                value={formState.date}
+                onChange={e => updateFields({ date: e.target.value })}
+                className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Time
+              </label>
+              <input
+                type="time"
+                required
+                value={formState.time}
+                onChange={e => updateFields({ time: e.target.value })}
+                className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Duration
               </label>
               <DentalSelect
-                value={editForm.status}
-                onChange={val =>
-                  setEditForm(prev => ({
-                    ...prev,
-                    status: val as DentalAppointmentStatus
-                  }))
-                }
+                value={String(formState.durationMinutes)}
+                onChange={val => updateFields({ durationMinutes: Number(val) })}
                 searchable={false}
-                ariaLabel="Appointment status"
+                ariaLabel="Appointment duration"
                 triggerClassName="w-full"
                 options={[
-                  { value: 'requested', label: 'Slot Requested' },
-                  { value: 'pending', label: 'Booked (Pending)' },
-                  { value: 'confirmed', label: 'Confirmed' },
-                  { value: 'checked_in', label: 'Checked In (Lobby)' },
-                  { value: 'in_process', label: 'In Chair (Active Treatment)' },
-                  { value: 'completed', label: 'Completed' },
-                  { value: 'cancelled', label: 'Cancelled' }
+                  { value: '15', label: '15 mins' },
+                  { value: '30', label: '30 mins' },
+                  { value: '45', label: '45 mins' },
+                  { value: '60', label: '60 mins' },
+                  { value: '90', label: '90 mins' }
                 ]}
               />
             </div>
-          )}
-
-          <div className="space-y-1">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-              Attending Doctor
-            </label>
-            <DentalSelect
-              value={formState.doctorId}
-              onChange={val => {
-                const doc = liveDoctors.find(d => d.id === val);
-                updateFields({
-                  doctorId: val,
-                  doctorName: doc?.name || formState.doctorName
-                });
-              }}
-              searchable={liveDoctors.length > 5}
-              searchPlaceholder="Search doctors"
-              ariaLabel="Attending doctor"
-              triggerClassName="w-full"
-              options={
-                liveDoctors.length === 0
-                  ? [{ value: defaultDoctor.id, label: defaultDoctor.name }]
-                  : liveDoctors.map(doc => ({
-                      value: doc.id,
-                      label: doc.name,
-                      sublabel: doc.specialty
+          </div>
+        )
+      },
+      {
+        id: 'appt-doctor-status',
+        content: (
+          <div className={`grid grid-cols-1 ${isEdit ? 'sm:grid-cols-2' : ''} gap-3 text-xs`}>
+            {isEdit && (
+              <div className="space-y-1">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Status
+                </label>
+                <DentalSelect
+                  value={editForm.status}
+                  onChange={val =>
+                    setEditForm(prev => ({
+                      ...prev,
+                      status: val as DentalAppointmentStatus
                     }))
-              }
-            />
-          </div>
-        </div>
+                  }
+                  searchable={false}
+                  ariaLabel="Appointment status"
+                  triggerClassName="w-full"
+                  options={[
+                    { value: 'requested', label: 'Slot Requested' },
+                    { value: 'pending', label: 'Booked (Pending)' },
+                    { value: 'confirmed', label: 'Confirmed' },
+                    { value: 'checked_in', label: 'Checked In (Lobby)' },
+                    { value: 'in_process', label: 'In Chair (Active Treatment)' },
+                    { value: 'completed', label: 'Completed' },
+                    { value: 'cancelled', label: 'Cancelled' }
+                  ]}
+                />
+              </div>
+            )}
 
-        <div className="space-y-2 pt-1">
-          <div className="flex items-center justify-between">
-            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-              <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-              <span>Operatory Room</span>
-            </label>
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-              {availableRooms.length} of {dayGridChairs.length} available
-            </span>
-          </div>
-
-          {availableRooms.length > 0 ? (
-            <div className="grid grid-cols-2 gap-2">
-              {dayGridChairs.map(room => {
-                const isAvailable = availableRooms.some(r => r.id === room.id);
-                const isSelected = formState.chairId === room.id;
-                if (!isAvailable && !(isEdit && isSelected)) return null;
-
-                return (
-                  <button
-                    key={room.id}
-                    type="button"
-                    onClick={() =>
-                      updateFields({
-                        chairId: room.id,
-                        doctorId: room.doctorId,
-                        doctorName: room.doctor
-                      })
-                    }
-                    className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
-                      isSelected
-                        ? 'border-slate-900/40 dark:border-white/40 bg-slate-100/90 dark:bg-white/[0.08]'
-                        : 'border-slate-200 dark:border-white/15 bg-slate-50/40 dark:bg-[#24242B]/40 hover:border-slate-300'
-                    }`}
-                  >
-                    <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
-                      {room.name}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                      {room.doctor}
-                    </div>
-                  </button>
-                );
-              })}
+            <div className="space-y-1">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Attending Doctor
+              </label>
+              <DentalSelect
+                value={formState.doctorId}
+                onChange={val => {
+                  const doc = liveDoctors.find(d => d.id === val);
+                  updateFields({
+                    doctorId: val,
+                    doctorName: doc?.name || formState.doctorName
+                  });
+                }}
+                searchable={liveDoctors.length > 5}
+                searchPlaceholder="Search doctors"
+                ariaLabel="Attending doctor"
+                triggerClassName="w-full"
+                options={
+                  liveDoctors.length === 0
+                    ? [{ value: defaultDoctor.id, label: defaultDoctor.name }]
+                    : liveDoctors.map(doc => ({
+                        value: doc.id,
+                        label: doc.name,
+                        sublabel: doc.specialty
+                      }))
+                }
+              />
             </div>
-          ) : (
-            <div className="p-3 rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
-              <XCircle className="w-4 h-4 shrink-0 text-rose-500" />
-              <span>
-                All {dayGridChairs.length} operatory rooms are occupied at {formState.time}. Select
-                another time or date
+          </div>
+        )
+      },
+      {
+        id: 'appt-room',
+        content: (
+          <div className="space-y-2 pt-1 text-xs">
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                <span>Operatory Room</span>
+              </label>
+              <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {availableRooms.length} of {dayGridChairs.length} available
               </span>
             </div>
-          )}
-        </div>
 
-        <div className="space-y-1">
-          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-            {isEdit ? 'Notes / Clinical Instructions' : 'Clinical Notes'}
-          </label>
-          <textarea
-            rows={2}
-            value={formState.notes}
-            onChange={e => updateFields({ notes: e.target.value })}
-            placeholder={
-              isEdit
-                ? 'Patient requests local anesthesia, allergies, or prep notes'
-                : 'Chief complaint or prep instructions'
-            }
-            className={DENTAL_INPUT_CLASS}
-          />
-        </div>
-      </form>
+            {availableRooms.length > 0 ? (
+              <div className="grid grid-cols-2 gap-2">
+                {dayGridChairs.map(room => {
+                  const isAvailable = availableRooms.some(r => r.id === room.id);
+                  const isSelected = formState.chairId === room.id;
+                  if (!isAvailable && !(isEdit && isSelected)) return null;
+
+                  return (
+                    <button
+                      key={room.id}
+                      type="button"
+                      onClick={() =>
+                        updateFields({
+                          chairId: room.id,
+                          doctorId: room.doctorId,
+                          doctorName: room.doctor
+                        })
+                      }
+                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                        isSelected
+                          ? 'border-slate-900/40 dark:border-white/40 bg-slate-100/90 dark:bg-white/[0.08]'
+                          : 'border-slate-200 dark:border-white/15 bg-slate-50/40 dark:bg-[#24242B]/40 hover:border-slate-300'
+                      }`}
+                    >
+                      <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                        {room.name}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                        {room.doctor}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="p-3 rounded-xl bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                <XCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                <span>
+                  All {dayGridChairs.length} operatory rooms are occupied at {formState.time}. Select
+                  another time or date
+                </span>
+              </div>
+            )}
+          </div>
+        )
+      },
+      {
+        id: 'appt-notes',
+        content: (
+          <div className="space-y-1 text-xs">
+            <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {isEdit ? 'Notes / Clinical Instructions' : 'Clinical Notes'}
+            </label>
+            <textarea
+              rows={2}
+              value={formState.notes}
+              onChange={e => updateFields({ notes: e.target.value })}
+              placeholder={
+                isEdit
+                  ? 'Patient requests local anesthesia, allergies, or prep notes'
+                  : 'Chief complaint or prep instructions'
+              }
+              className={DENTAL_INPUT_CLASS}
+            />
+          </div>
+        )
+      }
+    ];
+
+    return (
+      <DentalPagedForm
+        blocks={formBlocks}
+        onSubmit={isEdit ? handleUpdateAppointment : handleCreateBooking}
+        onCancel={() => (isEdit ? setEditingAppointment(null) : setIsNewBookingOpen(false))}
+        resetKey={isEdit && editingAppointment ? `edit-${editingAppointment._id}` : 'new-booking'}
+        submitLabel={isEdit ? 'Save Changes' : 'Confirm & Send WhatsApp'}
+        submittingLabel={isEdit ? 'Saving...' : 'Booking...'}
+        isSubmitting={isEdit ? isSubmittingEdit : isSubmittingBooking}
+        submitDisabled={availableRooms.length === 0}
+        submitIcon={isEdit ? <Edit2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+      />
     );
   };
 
@@ -2863,41 +2967,17 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         panelKey: `edit-${editingAppointment._id}`,
         title: 'Edit Appointment',
         subtitle: editingAppointment.patientName,
-        headerActions: undefined,
-        footer: (
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => handleDeleteAppointment(editingAppointment)}
-              className="px-3 py-1.5 rounded-xl text-rose-600 hover:bg-rose-500/10 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete</span>
-            </button>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setEditingAppointment(null)}
-                className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                form="edit-appointment-form"
-                disabled={isSubmittingEdit || availableOperatoryRoomsForEdit.length === 0}
-                className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold transition cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {isSubmittingEdit ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Edit2 className="w-3.5 h-3.5" />
-                )}
-                <span>{isSubmittingEdit ? 'Saving...' : 'Save Changes'}</span>
-              </button>
-            </div>
-          </div>
+        headerActions: (
+          <button
+            type="button"
+            onClick={() => handleDeleteAppointment(editingAppointment)}
+            className="px-2.5 py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Delete</span>
+          </button>
         ),
+        footer: undefined,
         content: renderAppointmentScheduleForm('edit')
       };
     }
@@ -2908,30 +2988,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         title: 'New Appointment Booking',
         subtitle: 'Schedule confirmed visit with attending doctor & chair',
         headerActions: undefined,
-        footer: (
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setIsNewBookingOpen(false)}
-              className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 hover:bg-slate-100 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer text-xs"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              form="new-booking-form"
-              disabled={isSubmittingBooking || availableOperatoryRooms.length === 0}
-              className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold transition cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {isSubmittingBooking ? (
-                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Plus className="w-3.5 h-3.5" />
-              )}
-              <span>{isSubmittingBooking ? 'Booking...' : 'Confirm & Send WhatsApp'}</span>
-            </button>
-          </div>
-        ),
+        footer: undefined,
         content: renderAppointmentScheduleForm('new')
       };
     }
@@ -3185,44 +3242,44 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
           <div className="flex flex-wrap items-center justify-between gap-2.5 w-full min-w-0">
             {/* View Mode Segmented Control: Table | Calendar | Recalls */}
-            <div className="flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
-                <button
-                  type="button"
-                  onClick={() => handleViewModeChange('table')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                    viewMode === 'table'
-                      ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  <TableIcon className="w-3.5 h-3.5 shrink-0" />
-                  <span>Table</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleViewModeChange('calendar')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                    viewMode === 'calendar'
-                      ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  <CalendarDays className="w-3.5 h-3.5 shrink-0" />
-                  <span>Calendar</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleViewModeChange('recalls')}
-                  className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 ${
-                    viewMode === 'recalls'
-                      ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                  }`}
-                >
-                  <BellRing className="w-3.5 h-3.5 shrink-0" />
-                  <span>Recalls</span>
-                </button>
-              </div>
+            <DentalSegmentedControl
+              layoutId="dental-appointments-view-mode"
+              ariaLabel="Appointments workspace view"
+              value={viewMode}
+              onChange={handleViewModeChange}
+              options={[
+                {
+                  value: 'table',
+                  ariaLabel: 'Table view',
+                  label: (
+                    <>
+                      <TableIcon className="w-3.5 h-3.5 shrink-0" />
+                      <span>Table</span>
+                    </>
+                  )
+                },
+                {
+                  value: 'calendar',
+                  ariaLabel: 'Calendar view',
+                  label: (
+                    <>
+                      <CalendarDays className="w-3.5 h-3.5 shrink-0" />
+                      <span>Calendar</span>
+                    </>
+                  )
+                },
+                {
+                  value: 'recalls',
+                  ariaLabel: 'Recalls view',
+                  label: (
+                    <>
+                      <BellRing className="w-3.5 h-3.5 shrink-0" />
+                      <span>Recalls</span>
+                    </>
+                  )
+                }
+              ]}
+            />
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {/* Send Booking Link Button + Portal Anchored Popover */}
@@ -3270,7 +3327,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             left: `${bookingPopoverPos.left}px`,
                             width: `${bookingPopoverPos.width}px`
                           }}
-                          className="dental-os-root fixed z-[140] p-3.5 rounded-2xl bg-white/98 dark:bg-[#1E1E24]/98 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[0_14px_34px_rgba(15,23,42,0.14)] dark:shadow-[0_16px_38px_rgba(0,0,0,0.5)] space-y-3"
+                          className="dental-os-root fixed z-[140] p-3.5 rounded-2xl salon-liquid-glass space-y-3"
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div>
@@ -3404,250 +3461,158 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             </div>
           )}
 
-          {/* Mode-Specific Filters & Navigation */}
-          {viewMode !== 'recalls' && (
+          {/* Calendar-Specific Navigation & Controls */}
+          {viewMode === 'calendar' && (
             <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              {viewMode === 'table' && (
-                <div className="flex flex-wrap items-center gap-2 w-full">
-                  <div className="relative flex-1 @[640px]:flex-initial @[640px]:w-52 min-w-[140px]">
-                    <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      placeholder="Search name or phone"
-                      value={searchTerm}
-                      onChange={e => setSearchTerm(e.target.value)}
-                      className={`${DENTAL_INPUT_CLASS} pl-8 pr-3 py-1.5 rounded-lg bg-white dark:bg-[#24242B]`}
-                    />
-                  </div>
+              <>
+                {/* Desktop Calendar Subheader */}
+                <div className="hidden @[760px]:flex items-center justify-between gap-2 w-full">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <button
+                      type="button"
+                      onClick={handleJumpToToday}
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition whitespace-nowrap shrink-0"
+                    >
+                      Today
+                    </button>
 
-                  <div className="flex items-center gap-1 px-2 py-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg text-xs text-slate-700 dark:text-slate-300">
-                    <input
-                      type="date"
-                      value={selectedDateFilter}
-                      onChange={e => setSelectedDateFilter(e.target.value)}
-                      className="bg-transparent focus:outline-none text-xs text-slate-700 dark:text-slate-200 cursor-pointer tabular-nums max-w-[125px]"
-                    />
-                    {selectedDateFilter && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDateFilter('')}
-                        className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer"
-                        title="Clear date filter"
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    )}
-                  </div>
-
-                  <DentalSelect
-                    value={statusFilter}
-                    onChange={setStatusFilter}
-                    searchable={false}
-                    size="sm"
-                    ariaLabel="Filter by appointment status"
-                    minMenuWidth={180}
-                    triggerClassName="bg-white dark:bg-[#24242B] rounded-lg whitespace-nowrap"
-                    options={[
-                      { value: 'all', label: 'All Status' },
-                      { value: 'requested', label: 'Slot Requested' },
-                      { value: 'booked', label: 'Booked' },
-                      { value: 'confirmed', label: 'Confirmed' },
-                      { value: 'checked_in', label: 'Checked In' },
-                      { value: 'in_process', label: 'In Chair' },
-                      { value: 'completed', label: 'Completed' },
-                      { value: 'cancelled', label: 'Cancelled' }
-                    ]}
-                  />
-
-                  <DentalSelect
-                    value={doctorFilter}
-                    onChange={setDoctorFilter}
-                    searchable={liveDoctors.length > 6}
-                    searchPlaceholder="Search doctors"
-                    size="sm"
-                    ariaLabel="Filter by doctor"
-                    minMenuWidth={180}
-                    className="hidden @[560px]:flex"
-                    triggerClassName="bg-white dark:bg-[#24242B] rounded-lg whitespace-nowrap max-w-[170px]"
-                    options={[
-                      { value: 'all', label: 'All Doctors' },
-                      ...liveDoctors.map(doc => ({
-                        value: doc.id,
-                        label: doc.name,
-                        sublabel: doc.specialty
-                      }))
-                    ]}
-                  />
-
-                  <button
-                    type="button"
-                    onClick={onRefresh}
-                    className="p-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/10 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 transition cursor-pointer shrink-0 ml-auto"
-                    title="Refresh Appointments"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                  </button>
-                </div>
-              )}
-
-              {viewMode === 'calendar' && (
-                <>
-                  {/* Desktop Calendar Subheader */}
-                  <div className="hidden @[760px]:flex items-center justify-between gap-2 w-full">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <button
-                        type="button"
-                        onClick={handleJumpToToday}
-                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#24242B] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer transition whitespace-nowrap shrink-0"
-                      >
-                        Today
-                      </button>
-
-                      <div className="flex items-center gap-0.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg p-0.5 min-w-0">
-                        <button
-                          type="button"
-                          onClick={() => handleShiftCalendar('prev')}
-                          className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
-                          title="Previous"
-                        >
-                          <ChevronLeft className="w-3.5 h-3.5" />
-                        </button>
-                        <span className="px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap min-w-32 text-center text-xs truncate">
-                          {calendarScale === 'day'
-                            ? dayHeadingLabel
-                            : calendarScale === 'week'
-                            ? weekHeadingLabel
-                            : monthHeadingLabel}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => handleShiftCalendar('next')}
-                          className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
-                          title="Next"
-                        >
-                          <ChevronRight className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="flex items-center p-0.5 rounded-lg bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
-                        {(['day', 'week', 'month'] as const).map(scale => (
-                          <button
-                            key={scale}
-                            type="button"
-                            onClick={() => handleCalendarScaleChange(scale)}
-                            className={`px-2.5 py-1 text-xs font-semibold rounded-md transition cursor-pointer capitalize whitespace-nowrap shrink-0 ${
-                              calendarScale === scale
-                                ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
-                                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                            }`}
-                          >
-                            {scale}
-                          </button>
-                        ))}
-                      </div>
-
-                      <DentalSelect
-                        value={doctorFilter}
-                        onChange={setDoctorFilter}
-                        searchable={liveDoctors.length > 6}
-                        searchPlaceholder="Search doctors"
-                        align="right"
-                        size="sm"
-                        ariaLabel="Filter calendar by doctor"
-                        minMenuWidth={180}
-                        triggerClassName="bg-white dark:bg-[#24242B] rounded-lg whitespace-nowrap max-w-[170px]"
-                        options={[
-                          { value: 'all', label: 'All Doctors' },
-                          ...liveDoctors.map(doc => ({
-                            value: doc.id,
-                            label: doc.name,
-                            sublabel: doc.specialty
-                          }))
-                        ]}
-                      />
-
-                      <button
-                        type="button"
-                        onClick={onRefresh}
-                        className="p-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/10 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 transition cursor-pointer shrink-0"
-                        title="Refresh Appointments"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Mobile Dedicated Calendar Subheader */}
-                  <div className="@[760px]:hidden flex flex-col gap-2 w-full">
-                    <div className="flex items-center gap-2">
-                      <div className="flex-1 grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-[#24242B] max-w-full overflow-x-auto scrollbar-none">
-                        {(['day', 'week', 'month'] as const).map(scale => (
-                          <button
-                            key={scale}
-                            type="button"
-                            onClick={() => handleCalendarScaleChange(scale)}
-                            className={`py-1 text-xs font-semibold rounded-lg transition text-center cursor-pointer capitalize whitespace-nowrap shrink-0 ${
-                              calendarScale === scale
-                                ? 'bg-white dark:bg-[#1C1C22] text-teal-700 dark:text-teal-300 shadow-2xs'
-                                : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                            }`}
-                          >
-                            {scale}
-                          </button>
-                        ))}
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={onRefresh}
-                        className="p-2 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 hover:bg-slate-50 rounded-xl text-slate-700 dark:text-slate-300 transition cursor-pointer shrink-0"
-                        title="Refresh Appointments"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                      </button>
-                    </div>
-
-                    <div className="flex items-center justify-between bg-white dark:bg-[#24242B] border border-slate-200/80 dark:border-white/10 rounded-xl p-1">
+                    <div className="flex items-center gap-0.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 rounded-lg p-0.5 min-w-0">
                       <button
                         type="button"
                         onClick={() => handleShiftCalendar('prev')}
-                        className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                        className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
                         title="Previous"
                       >
-                        <ChevronLeft className="w-4 h-4" />
+                        <ChevronLeft className="w-3.5 h-3.5" />
                       </button>
-
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-900 dark:text-white text-xs truncate max-w-[180px]">
-                          {calendarScale === 'day'
-                            ? dayHeadingLabel
-                            : calendarScale === 'week'
-                            ? weekHeadingLabel
-                            : monthHeadingLabel}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={handleJumpToToday}
-                          className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 cursor-pointer"
-                        >
-                          Today
-                        </button>
-                      </div>
-
+                      <span className="px-2 font-semibold text-slate-900 dark:text-white whitespace-nowrap min-w-32 text-center text-xs truncate">
+                        {calendarScale === 'day'
+                          ? dayHeadingLabel
+                          : calendarScale === 'week'
+                          ? weekHeadingLabel
+                          : monthHeadingLabel}
+                      </span>
                       <button
                         type="button"
                         onClick={() => handleShiftCalendar('next')}
-                        className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                        className="p-1 rounded text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
                         title="Next"
                       >
-                        <ChevronRight className="w-4 h-4" />
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
-                </>
-              )}
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <DentalSegmentedControl
+                      layoutId="dental-calendar-scale-desktop"
+                      ariaLabel="Calendar scale"
+                      value={calendarScale}
+                      onChange={handleCalendarScaleChange}
+                      options={[
+                        { value: 'day', label: 'Day' },
+                        { value: 'week', label: 'Week' },
+                        { value: 'month', label: 'Month' }
+                      ]}
+                    />
+
+                    <DentalSelect
+                      value={doctorFilter}
+                      onChange={setDoctorFilter}
+                      searchable={liveDoctors.length > 6}
+                      searchPlaceholder="Search doctors"
+                      align="right"
+                      size="sm"
+                      ariaLabel="Filter calendar by doctor"
+                      minMenuWidth={180}
+                      triggerClassName="bg-white dark:bg-[#24242B] rounded-lg whitespace-nowrap max-w-[170px]"
+                      options={[
+                        { value: 'all', label: 'All Doctors' },
+                        ...liveDoctors.map(doc => ({
+                          value: doc.id,
+                          label: doc.name,
+                          sublabel: doc.specialty
+                        }))
+                      ]}
+                    />
+
+                    <button
+                      type="button"
+                      onClick={onRefresh}
+                      className="p-1.5 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/10 rounded-lg text-xs font-medium text-slate-700 dark:text-slate-300 transition cursor-pointer shrink-0"
+                      title="Refresh Appointments"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mobile Dedicated Calendar Subheader */}
+                <div className="@[760px]:hidden flex flex-col gap-2 w-full">
+                  <div className="flex items-center gap-2">
+                    <div className="flex-1 min-w-0">
+                      <DentalSegmentedControl
+                        equalWidth
+                        layoutId="dental-calendar-scale-mobile"
+                        ariaLabel="Calendar scale"
+                        value={calendarScale}
+                        onChange={handleCalendarScaleChange}
+                        options={[
+                          { value: 'day', label: 'Day' },
+                          { value: 'week', label: 'Week' },
+                          { value: 'month', label: 'Month' }
+                        ]}
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={onRefresh}
+                      className="p-2 bg-white dark:bg-[#24242B] border border-slate-200 dark:border-white/10 hover:bg-slate-50 rounded-xl text-slate-700 dark:text-slate-300 transition cursor-pointer shrink-0"
+                      title="Refresh Appointments"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between bg-white dark:bg-[#24242B] border border-slate-200/80 dark:border-white/10 rounded-xl p-1">
+                    <button
+                      type="button"
+                      onClick={() => handleShiftCalendar('prev')}
+                      className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Previous"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-white text-xs truncate max-w-[180px]">
+                        {calendarScale === 'day'
+                          ? dayHeadingLabel
+                          : calendarScale === 'week'
+                          ? weekHeadingLabel
+                          : monthHeadingLabel}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleJumpToToday}
+                        className="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 cursor-pointer"
+                      >
+                        Today
+                      </button>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => handleShiftCalendar('next')}
+                      className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Next"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              </>
             </div>
           )}
         </div>
@@ -3660,250 +3625,493 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         >
           <div className="flex-1 min-w-0 flex flex-col overflow-hidden">
             <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col overflow-hidden">
-            {/* WORKSPACE VIEW 1: TABLE / MOBILE AGENDA */}
+            {/* WORKSPACE VIEW 1: TABLE / GRID / MOBILE AGENDA */}
             {viewMode === 'table' && (
-              <div className="flex-1 overflow-y-auto overflow-x-hidden p-3 @[640px]:p-6">
-                {selectedApptIds.length > 0 && (
-                  <div className="mb-3.5 p-3 bg-[#1C1C22] dark:bg-[#24242B] text-white rounded-2xl border border-slate-800 dark:border-white/15 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      <span className="text-teal-300 font-bold text-xs tabular-nums">
-                        {selectedApptIds.length} Selected
-                      </span>
-                      <span className="text-xs text-slate-300 hidden @[560px]:inline">
-                        {selectedApptIds.length} of {filteredAppointments.length} visible appointments
-                      </span>
-                      <button
-                        type="button"
-                        onClick={toggleSelectAllFiltered}
-                        className="text-xs font-semibold text-teal-400 hover:text-teal-300 underline cursor-pointer"
-                      >
-                        {isAllFilteredSelected
-                          ? 'Deselect All'
-                          : `Select All (${filteredAppointments.length})`}
-                      </button>
+              <div className="relative flex-1 min-h-0 flex items-stretch p-3 @[640px]:p-5 overflow-hidden">
+                <DentalAdaptiveFilterDrawer
+                  mode={filterController.mode}
+                  isDockedOpen={filterController.isDockedOpen}
+                  isOverlayOpen={filterController.isOverlayOpen}
+                  onCloseOverlay={filterController.closeOverlay}
+                  ariaLabel="Appointment Filters"
+                >
+                  <div className="flex flex-col h-full min-h-0 overflow-hidden">
+                    <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
+                      <div className="flex items-center justify-between gap-2 px-0.5">
+                        <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
+                          Filters
+                        </h3>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {(activeTableFilterCount > 0 || searchTerm.trim() !== '') && (
+                            <button
+                              type="button"
+                              onClick={handleResetTableFilters}
+                              className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                            >
+                              Reset
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={filterController.toggleFilters}
+                            title="Close Filters Sidebar"
+                            aria-label="Close Filters Sidebar"
+                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                          >
+                            <PanelLeftClose className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+
+                      <DentalToolbarSearch
+                        value={searchTerm}
+                        onChange={val => {
+                          setSearchTerm(val);
+                          setTablePage(1);
+                        }}
+                        placeholder="Search name or phone..."
+                        enableSlashShortcut={
+                          filterController.isFilterVisible && filterController.mode !== 'mobile'
+                        }
+                        className="w-full"
+                      />
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedApptIds([])}
-                        className="px-3 py-1.5 rounded-xl border border-white/15 hover:bg-white/10 text-xs text-slate-300 font-medium transition cursor-pointer"
+                    <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                      <DentalFilterDisclosureSection
+                        title="Visit Date"
+                        summary={selectedDateFilter || undefined}
+                        isOpen={openFilterSections.date}
+                        onToggle={() =>
+                          setOpenFilterSections(prev => ({ ...prev, date: !prev.date }))
+                        }
                       >
-                        Clear Selection
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setIsBatchDeleteModalOpen(true)}
-                        className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete Selected ({selectedApptIds.length})</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* Desktop Table View */}
-                <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                  <div className="overflow-x-hidden">
-                    <table className="w-full text-left text-xs border-collapse">
-                      <thead>
-                        <tr className="border-b border-slate-100 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 font-semibold bg-slate-50/70 dark:bg-[#121216]">
-                          <th className="py-3 pl-4 pr-1.5 w-9">
-                            <input
-                              type="checkbox"
-                              checked={isAllFilteredSelected}
-                              ref={el => {
-                                if (el) el.indeterminate = isSomeFilteredSelected;
+                        <div className="px-1 py-1 space-y-1.5">
+                          <input
+                            type="date"
+                            value={selectedDateFilter}
+                            onChange={e => {
+                              setSelectedDateFilter(e.target.value);
+                              setTablePage(1);
+                            }}
+                            aria-label="Filter appointments by date"
+                            className="w-full px-2.5 py-1.5 rounded-xl text-xs font-medium border border-slate-200/90 dark:border-white/12 bg-white/90 dark:bg-[#24242B] text-slate-700 dark:text-zinc-200 tabular-nums focus:outline-none"
+                          />
+                          {selectedDateFilter && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedDateFilter('');
+                                setTablePage(1);
                               }}
-                              onChange={toggleSelectAllFiltered}
-                              className={DENTAL_CHECKBOX_CLASS}
-                              title={isAllFilteredSelected ? 'Deselect all' : 'Select all'}
-                            />
-                          </th>
-                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Patient</th>
-                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Date & Time</th>
-                          <th className="hidden @[780px]:table-cell py-3 px-4 font-semibold">Slot</th>
-                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Service</th>
-                          <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">Status</th>
-                          <th className="py-3 px-3 @[780px]:px-5 text-right font-semibold whitespace-nowrap">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-                        {filteredAppointments.length === 0 ? (
-                          <tr>
-                            <td colSpan={7} className="py-14 text-center text-slate-400">
-                              <div className="flex flex-col items-center justify-center gap-2">
-                                <CalendarIcon className="w-8 h-8 text-slate-300 dark:text-slate-700 stroke-1" />
-                                <span className="font-medium text-xs">
-                                  No clinic appointments match your filter criteria
-                                </span>
-                                {selectedDateFilter && (
-                                  <button
-                                    type="button"
-                                    onClick={() => setSelectedDateFilter('')}
-                                    className="text-xs text-teal-600 font-semibold hover:underline mt-1 cursor-pointer"
-                                  >
-                                    Show all dates
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        ) : (
-                          filteredAppointments.map(appt => {
-                            const slot = getSlotLabel(appt.scheduledTime);
-                            const isSlotRequest = appt.status === 'requested' || !appt.slotAssigned;
-                            const isSelected = selectedApptIds.includes(appt._id);
-                            const isInspected = liveSelectedAppointment?._id === appt._id;
-                            const statusInfo = getStatusPresentation(appt);
-                            const slotLabel =
-                              isSlotRequest && appt.preferredSlot
-                                ? appt.preferredSlot.charAt(0).toUpperCase() +
-                                  appt.preferredSlot.slice(1)
-                                : slot;
+                              className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline cursor-pointer"
+                            >
+                              Show All Dates
+                            </button>
+                          )}
+                        </div>
+                      </DentalFilterDisclosureSection>
 
+                      <DentalFilterDisclosureSection
+                        title="Status"
+                        summary={statusFilter !== 'all' ? statusFilter : undefined}
+                        isOpen={openFilterSections.status}
+                        onToggle={() =>
+                          setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))
+                        }
+                      >
+                        <div className="space-y-0.5">
+                          {[
+                            { value: 'all', label: 'All Status' },
+                            { value: 'requested', label: 'Slot Requested' },
+                            { value: 'booked', label: 'Booked' },
+                            { value: 'confirmed', label: 'Confirmed' },
+                            { value: 'checked_in', label: 'Checked In' },
+                            { value: 'in_process', label: 'In Chair' },
+                            { value: 'completed', label: 'Completed' },
+                            { value: 'cancelled', label: 'Cancelled' }
+                          ].map(opt => {
+                            const count = uniqueAppointments.filter(a => {
+                              if (opt.value === 'all') return true;
+                              if (opt.value === 'booked')
+                                return a.status === 'pending' || a.status === 'booked';
+                              return a.status === opt.value;
+                            }).length;
+                            const active = statusFilter === opt.value;
                             return (
-                              <tr
-                                key={appt._id}
-                                onClick={() => openDetailsInspector(appt)}
-                                className={`transition cursor-pointer ${
-                                  isInspected
-                                    ? 'bg-teal-50/80 dark:bg-teal-950/30'
-                                    : isSelected
-                                    ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                    : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.03]'
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => {
+                                  setStatusFilter(opt.value);
+                                  setTablePage(1);
+                                }}
+                                className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                  active
+                                    ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
                                 }`}
                               >
-                                <td className="py-3 pl-4 pr-1.5 w-9" onClick={e => e.stopPropagation()}>
-                                  <input
-                                    type="checkbox"
-                                    checked={isSelected}
-                                    onChange={() => toggleSelectAppt(appt._id)}
-                                    className={DENTAL_CHECKBOX_CLASS}
-                                  />
-                                </td>
-
-                                <td className="py-3 px-2.5 @[780px]:px-4 min-w-0 max-w-[165px]">
-                                  <div className="font-semibold text-slate-900 dark:text-white text-xs truncate">
-                                    {appt.patientName}
-                                  </div>
-                                  <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 truncate">
-                                    {formatPatientPhone(appt.patientPhone, maskPatientPii)}
-                                  </div>
-                                </td>
-
-                                <td className="py-3 px-2.5 @[780px]:px-4 whitespace-nowrap">
-                                  <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium tabular-nums">
-                                    <CalendarIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                    <span>{formatDateDisplay(appt.scheduledTime)}</span>
-                                  </div>
-                                  <div className="flex items-center gap-1.5 text-slate-400 tabular-nums text-[11px] mt-0.5">
-                                    <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                    <span>
-                                      {isSlotRequest
-                                        ? appt.preferredSlot
-                                          ? `${appt.preferredSlot} Slot`
-                                          : 'Slot Request'
-                                        : formatTimeDisplay(appt.scheduledTime)}
-                                      <span className="@[780px]:hidden"> · {slotLabel}</span>
-                                    </span>
-                                  </div>
-                                </td>
-
-                                <td className="hidden @[780px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">
-                                  {slotLabel}
-                                </td>
-
-                                <td className="py-3 px-2.5 @[780px]:px-4 text-slate-700 dark:text-slate-200 font-medium min-w-0 max-w-[190px]">
-                                  <div className="truncate">{appt.reasonForVisit || 'Consultation'}</div>
-                                  <div className="text-[11px] text-slate-400 truncate">
-                                    {getChairDisplayName(appt.chairId)} ·{' '}
-                                    {appt.doctorName || defaultDoctor.name}
-                                  </div>
-                                </td>
-
-                                <td className="py-3 px-2.5 @[780px]:px-4">
-                                  <span className={`text-xs font-semibold ${statusInfo.textClass}`}>
-                                    {statusInfo.label}
-                                  </span>
-                                </td>
-
-                                <td
-                                  className="py-3 px-3 @[780px]:px-5 text-right whitespace-nowrap"
-                                  onClick={e => e.stopPropagation()}
-                                >
-                                  <div className="flex items-center justify-end gap-1.5">
-                                    {renderPrimaryAppointmentCta(appt)}
-                                    <DentalActionMenu
-                                      ariaLabel={`Actions for ${appt.patientName}`}
-                                      items={buildAppointmentMenuItems(appt)}
-                                    />
-                                  </div>
-                                </td>
-                              </tr>
+                                <span className="truncate">{opt.label}</span>
+                                <span className="text-[11px] tabular-nums opacity-70">{count}</span>
+                              </button>
                             );
-                          })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
+                          })}
+                        </div>
+                      </DentalFilterDisclosureSection>
 
-                {/* Mobile Single Blocks View */}
-                <div className="@[560px]:hidden space-y-3">
-                  <div className="flex items-center justify-between pb-1">
-                    <span className="font-semibold text-slate-500 dark:text-slate-400 text-xs tabular-nums">
-                      {filteredAppointments.length} Appointments
-                    </span>
-
-                    <div className="flex items-center gap-1 bg-slate-100 dark:bg-[#24242B] p-0.5 rounded-lg max-w-full overflow-x-auto scrollbar-none">
-                      <button
-                        type="button"
-                        onClick={() => setMobileCardDensity('detailed')}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                          mobileCardDensity === 'detailed'
-                            ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
-                            : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                        }`}
+                      <DentalFilterDisclosureSection
+                        title="Doctor"
+                        summary={
+                          doctorFilter !== 'all'
+                            ? liveDoctors.find(d => d.id === doctorFilter)?.name || doctorFilter
+                            : undefined
+                        }
+                        isOpen={openFilterSections.doctor}
+                        onToggle={() =>
+                          setOpenFilterSections(prev => ({ ...prev, doctor: !prev.doctor }))
+                        }
                       >
-                        Detailed
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setMobileCardDensity('compact')}
-                        className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                          mobileCardDensity === 'compact'
-                            ? 'bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white shadow-2xs'
-                            : 'text-slate-500 hover:text-slate-900 dark:text-slate-400'
-                        }`}
-                      >
-                        Compact
-                      </button>
+                        <div className="space-y-0.5">
+                          {[
+                            { value: 'all', label: 'All Doctors' },
+                            ...liveDoctors.map(doc => ({ value: doc.id, label: doc.name }))
+                          ].map(opt => {
+                            const count =
+                              opt.value === 'all'
+                                ? uniqueAppointments.length
+                                : uniqueAppointments.filter(
+                                    a => a.doctorId === opt.value || a.doctorName === opt.label
+                                  ).length;
+                            const active = doctorFilter === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                onClick={() => {
+                                  setDoctorFilter(opt.value);
+                                  setTablePage(1);
+                                }}
+                                className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                  active
+                                    ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span className="truncate">{opt.label}</span>
+                                <span className="text-[11px] tabular-nums opacity-70">{count}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </DentalFilterDisclosureSection>
                     </div>
                   </div>
+                </DentalAdaptiveFilterDrawer>
 
-                  {filteredAppointments.length === 0 ? (
-                    <div className="py-12 text-center text-slate-400 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-6 flex flex-col items-center justify-center gap-2">
-                      <CalendarIcon className="w-8 h-8 text-slate-300 dark:text-slate-700 stroke-1" />
-                      <span className="font-medium text-xs">
-                        No clinic appointments match your filter criteria
+                <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3">
+                  <DentalToolbarBar className="shrink-0 flex-wrap">
+                    <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+                      <DentalFiltersToggleButton
+                        isOpen={filterController.isFilterVisible}
+                        compact={filterController.isToolbarCompact}
+                        onClick={filterController.toggleFilters}
+                        activeCount={activeTableFilterCount}
+                      />
+
+                      {!filterController.isInlineDocked && (
+                        <DentalToolbarSearch
+                          value={searchTerm}
+                          onChange={val => {
+                            setSearchTerm(val);
+                            setTablePage(1);
+                          }}
+                          placeholder="Search name or phone..."
+                          compact={filterController.isToolbarCompact}
+                          enableSlashShortcut={false}
+                          className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                        />
+                      )}
+
+                      <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                        {filteredAppointments.length}{' '}
+                        {filteredAppointments.length === 1 ? 'appointment' : 'appointments'}
                       </span>
-                      {selectedDateFilter && (
+
+                      {(activeTableFilterCount > 0 || searchTerm.trim() !== '') && (
                         <button
                           type="button"
-                          onClick={() => setSelectedDateFilter('')}
-                          className="text-xs text-teal-600 font-semibold hover:underline cursor-pointer"
+                          onClick={handleResetTableFilters}
+                          className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
                         >
-                          Show all dates
+                          Clear
                         </button>
                       )}
                     </div>
-                  ) : (
-                    filteredAppointments.map(appt =>
-                      renderAppointmentBlock(appt, mobileCardDensity === 'compact')
-                    )
+
+                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                      <DentalListPagination
+                        totalItems={filteredAppointments.length}
+                        currentPage={safeAppointmentsPage}
+                        pageSize={appointmentsPageSize}
+                        onPageChange={setTablePage}
+                      />
+
+                      <DentalToolbarIconButton
+                        icon={
+                          <RefreshCw
+                            className={`w-4 h-4 shrink-0 ${
+                              loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''
+                            }`}
+                          />
+                        }
+                        label="Refresh"
+                        title="Refresh Appointments"
+                        onClick={onRefresh}
+                      />
+
+                      <DentalViewModeToggle
+                        layoutId="dental-appointments-list-mode"
+                        value={tableViewMode}
+                        onChange={setTableViewMode}
+                      />
+                    </div>
+                  </DentalToolbarBar>
+
+                  {selectedApptIds.length > 0 && (
+                    <div className="p-3 bg-[#1C1C22] dark:bg-[#24242B] text-white rounded-2xl border border-slate-800 dark:border-white/15 flex flex-wrap items-center justify-between gap-3 shrink-0">
+                      <div className="flex items-center gap-3">
+                        <span className="text-teal-300 font-bold text-xs tabular-nums">
+                          {selectedApptIds.length} Selected
+                        </span>
+                        <span className="text-xs text-slate-300 hidden @[560px]:inline">
+                          {selectedApptIds.length} of {filteredAppointments.length} visible
+                          appointments
+                        </span>
+                        <button
+                          type="button"
+                          onClick={toggleSelectAllFiltered}
+                          className="text-xs font-semibold text-teal-400 hover:text-teal-300 underline cursor-pointer"
+                        >
+                          {isAllFilteredSelected
+                            ? 'Deselect All'
+                            : `Select All (${filteredAppointments.length})`}
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedApptIds([])}
+                          className="px-3 py-1.5 rounded-xl border border-white/15 hover:bg-white/10 text-xs text-slate-300 font-medium transition cursor-pointer"
+                        >
+                          Clear Selection
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIsBatchDeleteModalOpen(true)}
+                          className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Delete Selected ({selectedApptIds.length})</span>
+                        </button>
+                      </div>
+                    </div>
                   )}
+
+                  <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none @container pb-2">
+                    {pagedAppointments.length === 0 ? (
+                      <div className="py-12 text-center text-slate-400 bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 p-6 flex flex-col items-center justify-center gap-2">
+                        <CalendarIcon className="w-8 h-8 text-slate-300 dark:text-slate-700 stroke-1" />
+                        <span className="font-medium text-xs">
+                          No clinic appointments match your filter criteria
+                        </span>
+                        {selectedDateFilter && (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedDateFilter('')}
+                            className="text-xs text-teal-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            Show all dates
+                          </button>
+                        )}
+                      </div>
+                    ) : tableViewMode === 'grid' ? (
+                      <div className="grid grid-cols-1 @[540px]:grid-cols-2 @[860px]:grid-cols-3 gap-3">
+                        {pagedAppointments.map(appt => renderAppointmentBlock(appt, false))}
+                      </div>
+                    ) : (
+                      <>
+                        {/* Desktop Table View */}
+                        <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+                          <div className="overflow-x-hidden">
+                            <table className="w-full text-left text-xs border-collapse">
+                              <thead>
+                                <tr className="border-b border-slate-100 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 font-semibold bg-slate-50/70 dark:bg-[#121216]">
+                                  <th className="py-3 pl-4 pr-1.5 w-9">
+                                    <input
+                                      type="checkbox"
+                                      checked={isAllFilteredSelected}
+                                      ref={el => {
+                                        if (el) el.indeterminate = isSomeFilteredSelected;
+                                      }}
+                                      onChange={toggleSelectAllFiltered}
+                                      className={DENTAL_CHECKBOX_CLASS}
+                                      title={isAllFilteredSelected ? 'Deselect all' : 'Select all'}
+                                    />
+                                  </th>
+                                  <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">
+                                    Patient
+                                  </th>
+                                  <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">
+                                    Date & Time
+                                  </th>
+                                  <th className="hidden @[780px]:table-cell py-3 px-4 font-semibold">
+                                    Slot
+                                  </th>
+                                  <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">
+                                    Service
+                                  </th>
+                                  <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">
+                                    Status
+                                  </th>
+                                  <th className="py-3 px-3 @[780px]:px-5 text-right font-semibold whitespace-nowrap">
+                                    Actions
+                                  </th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                                {pagedAppointments.map(appt => {
+                                  const slot = getSlotLabel(appt.scheduledTime);
+                                  const isSlotRequest =
+                                    appt.status === 'requested' || !appt.slotAssigned;
+                                  const isSelected = selectedApptIds.includes(appt._id);
+                                  const isInspected = liveSelectedAppointment?._id === appt._id;
+                                  const statusInfo = getStatusPresentation(appt);
+                                  const slotLabel =
+                                    isSlotRequest && appt.preferredSlot
+                                      ? appt.preferredSlot.charAt(0).toUpperCase() +
+                                        appt.preferredSlot.slice(1)
+                                      : slot;
+
+                                  return (
+                                    <tr
+                                      key={appt._id}
+                                      onClick={() => openDetailsInspector(appt)}
+                                      className={`transition cursor-pointer ${
+                                        isInspected
+                                          ? 'bg-teal-50/80 dark:bg-teal-950/30'
+                                          : isSelected
+                                          ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                                          : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.03]'
+                                      }`}
+                                    >
+                                      <td
+                                        className="py-3 pl-4 pr-1.5 w-9"
+                                        onClick={e => e.stopPropagation()}
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={isSelected}
+                                          onChange={() => toggleSelectAppt(appt._id)}
+                                          className={DENTAL_CHECKBOX_CLASS}
+                                        />
+                                      </td>
+
+                                      <td className="py-3 px-2.5 @[780px]:px-4 min-w-0 max-w-[165px]">
+                                        <div className="font-semibold text-slate-900 dark:text-white text-xs truncate">
+                                          {appt.patientName}
+                                        </div>
+                                        <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 truncate">
+                                          {formatPatientPhone(appt.patientPhone, maskPatientPii)}
+                                        </div>
+                                      </td>
+
+                                      <td className="py-3 px-2.5 @[780px]:px-4 whitespace-nowrap">
+                                        <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium tabular-nums">
+                                          <CalendarIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                          <span>{formatDateDisplay(appt.scheduledTime)}</span>
+                                        </div>
+                                        <div className="flex items-center gap-1.5 text-slate-400 tabular-nums text-[11px] mt-0.5">
+                                          <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                          <span>
+                                            {isSlotRequest
+                                              ? appt.preferredSlot
+                                                ? `${appt.preferredSlot} Slot`
+                                                : 'Slot Request'
+                                              : formatTimeDisplay(appt.scheduledTime)}
+                                            <span className="@[780px]:hidden"> · {slotLabel}</span>
+                                          </span>
+                                        </div>
+                                      </td>
+
+                                      <td className="hidden @[780px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">
+                                        {slotLabel}
+                                      </td>
+
+                                      <td className="py-3 px-2.5 @[780px]:px-4 text-slate-700 dark:text-slate-200 font-medium min-w-0 max-w-[190px]">
+                                        <div className="truncate">
+                                          {appt.reasonForVisit || 'Consultation'}
+                                        </div>
+                                        <div className="text-[11px] text-slate-400 truncate">
+                                          {getChairDisplayName(appt.chairId)} ·{' '}
+                                          {appt.doctorName || defaultDoctor.name}
+                                        </div>
+                                      </td>
+
+                                      <td className="py-3 px-2.5 @[780px]:px-4">
+                                        <span className={`text-xs font-semibold ${statusInfo.textClass}`}>
+                                          {statusInfo.label}
+                                        </span>
+                                      </td>
+
+                                      <td
+                                        className="py-3 px-3 @[780px]:px-5 text-right whitespace-nowrap"
+                                        onClick={e => e.stopPropagation()}
+                                      >
+                                        <div className="flex items-center justify-end gap-1.5">
+                                          {renderPrimaryAppointmentCta(appt)}
+                                          <DentalActionMenu
+                                            ariaLabel={`Actions for ${appt.patientName}`}
+                                            items={buildAppointmentMenuItems(appt)}
+                                          />
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+
+                        {/* Mobile Single Blocks View */}
+                        <div className="@[560px]:hidden space-y-3">
+                          <div className="flex items-center justify-between pb-1">
+                            <span className="font-semibold text-slate-500 dark:text-slate-400 text-xs tabular-nums">
+                              {filteredAppointments.length} Appointments
+                            </span>
+
+                            <DentalSegmentedControl
+                              layoutId="dental-appointments-mobile-density"
+                              ariaLabel="Card density"
+                              value={mobileCardDensity}
+                              onChange={setMobileCardDensity}
+                              buttonClassName="px-2.5 py-1 text-[11px]"
+                              options={[
+                                { value: 'detailed', label: 'Detailed' },
+                                { value: 'compact', label: 'Compact' }
+                              ]}
+                            />
+                          </div>
+
+                          {pagedAppointments.map(appt =>
+                            renderAppointmentBlock(appt, mobileCardDensity === 'compact')
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             )}
@@ -3926,6 +4134,13 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <DentalListPagination
+                      totalItems={recalls.length}
+                      currentPage={safeRecallsPage}
+                      pageSize={recallsPageSize}
+                      onPageChange={setRecallsPage}
+                    />
+
                     <button
                       type="button"
                       onClick={loadRecalls}
@@ -3982,7 +4197,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     <>
                     {/* Mobile Recall Cards (@[560px]:hidden) */}
                     <div className="@[560px]:hidden divide-y divide-slate-100 dark:divide-white/10">
-                      {recalls.map(rec => {
+                      {pagedRecalls.map(rec => {
                         const isSending = sendingRecallId === rec.customerId;
                         return (
                           <div key={rec.customerId} className="p-3.5 space-y-2 text-xs">
@@ -4055,7 +4270,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-                          {recalls.map(rec => {
+                          {pagedRecalls.map(rec => {
                             const isSending = sendingRecallId === rec.customerId;
                             return (
                               <tr
@@ -4842,6 +5057,8 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               if (pendingConfirmAction || isBatchDeleteModalOpen) return;
               closeAllInspectors();
             }}
+            flushBody={activeInspectorMode === 'edit' || activeInspectorMode === 'new_booking'}
+            heightClassName="h-full max-h-full"
             title={inspectorConfig?.title || ''}
             subtitle={inspectorConfig?.subtitle}
             headerActions={inspectorConfig?.headerActions}
@@ -4852,162 +5069,71 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           </DentalSplitInspector>
         </div>
 
-        {/* Batch Delete Appointments Confirmation Modal */}
-        <AnimatePresence>
-          {isBatchDeleteModalOpen && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 bg-black/25 backdrop-blur-xs flex items-center justify-center p-4"
-              onClick={() => !isSubmittingBatchDelete && setIsBatchDeleteModalOpen(false)}
-            >
-              <motion.div
-                role="dialog"
-                aria-modal="true"
-                aria-label="Batch Delete Appointments Confirmation"
-                initial={{ opacity: 0, scale: 0.96, y: 12 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: 12 }}
-                transition={SHEET_SPRING}
-                onClick={e => e.stopPropagation()}
-                className="bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-2xl rounded-2xl border border-slate-200 dark:border-white/10 max-w-md w-full p-5 space-y-4 shadow-2xl"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 shrink-0">
-                    <Trash2 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-base text-slate-900 dark:text-white">
-                      Delete {selectedApptIds.length} Appointment
-                      {selectedApptIds.length > 1 ? 's' : ''}?
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      This permanently removes the selected records and cancels pending reminders
-                    </p>
-                  </div>
+        {/* Batch Delete Appointments Confirmation Dialog */}
+        <DentalConfirmDialog
+          open={isBatchDeleteModalOpen}
+          title={`Delete ${selectedApptIds.length} Appointment${selectedApptIds.length > 1 ? 's' : ''}?`}
+          description="This permanently removes the selected records and cancels pending reminders."
+          confirmLabel={
+            isSubmittingBatchDelete
+              ? 'Deleting...'
+              : `Delete ${selectedApptIds.length} Appointment${selectedApptIds.length > 1 ? 's' : ''}`
+          }
+          tone="danger"
+          isBusy={isSubmittingBatchDelete}
+          onConfirm={handleBatchDeleteSubmit}
+          onCancel={() => setIsBatchDeleteModalOpen(false)}
+        >
+          <div className="p-3 bg-slate-50 dark:bg-[#121216] rounded-xl text-xs space-y-1.5 max-h-40 overflow-y-auto">
+            {filteredAppointments
+              .filter(a => selectedApptIds.includes(a._id))
+              .slice(0, 5)
+              .map(a => (
+                <div
+                  key={a._id}
+                  className="flex items-center justify-between text-slate-700 dark:text-slate-300"
+                >
+                  <span className="font-medium truncate">{a.patientName}</span>
+                  <span className="text-[11px] text-slate-400 tabular-nums shrink-0 ml-2">
+                    {formatDateDisplay(a.scheduledTime)}
+                  </span>
                 </div>
+              ))}
+            {selectedApptIds.length > 5 && (
+              <div className="text-[11px] text-slate-400 text-center pt-1">
+                + {selectedApptIds.length - 5} more appointment
+                {selectedApptIds.length - 5 > 1 ? 's' : ''}
+              </div>
+            )}
+          </div>
+        </DentalConfirmDialog>
 
-                <div className="p-3 bg-slate-50 dark:bg-[#121216] rounded-xl text-xs space-y-1.5 max-h-40 overflow-y-auto">
-                  {filteredAppointments
-                    .filter(a => selectedApptIds.includes(a._id))
-                    .slice(0, 5)
-                    .map(a => (
-                      <div
-                        key={a._id}
-                        className="flex items-center justify-between text-slate-700 dark:text-slate-300"
-                      >
-                        <span className="font-medium truncate">{a.patientName}</span>
-                        <span className="text-[11px] text-slate-400 tabular-nums shrink-0 ml-2">
-                          {formatDateDisplay(a.scheduledTime)}
-                        </span>
-                      </div>
-                    ))}
-                  {selectedApptIds.length > 5 && (
-                    <div className="text-[11px] text-slate-400 text-center pt-1">
-                      + {selectedApptIds.length - 5} more appointment
-                      {selectedApptIds.length - 5 > 1 ? 's' : ''}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setIsBatchDeleteModalOpen(false)}
-                    disabled={isSubmittingBatchDelete}
-                    className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/15 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 font-semibold cursor-pointer text-xs"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleBatchDeleteSubmit}
-                    disabled={isSubmittingBatchDelete}
-                    className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-semibold transition cursor-pointer flex items-center gap-1.5 text-xs disabled:opacity-40"
-                  >
-                    {isSubmittingBatchDelete ? (
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Trash2 className="w-3.5 h-3.5" />
-                    )}
-                    <span>
-                      {isSubmittingBatchDelete
-                        ? 'Deleting...'
-                        : `Delete ${selectedApptIds.length} Appointments`}
-                    </span>
-                  </button>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Single Appointment Cancel / Delete Confirmation Modal */}
-        <AnimatePresence>
-          {pendingConfirmAction && (
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[60] bg-black/25 backdrop-blur-xs flex items-center justify-center p-4"
-              onClick={() => !confirmBusy && setPendingConfirmAction(null)}
-            >
-              <motion.div
-                role="dialog"
-                aria-modal="true"
-                aria-label="Appointment Confirmation"
-                initial={{ opacity: 0, scale: 0.96, y: 12 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{ opacity: 0, scale: 0.96, y: 12 }}
-                transition={SHEET_SPRING}
-                onClick={e => e.stopPropagation()}
-                className="bg-white/95 dark:bg-[#1C1C22]/95 backdrop-blur-2xl rounded-2xl border border-slate-200 dark:border-white/10 max-w-md w-full p-5 space-y-4 shadow-2xl"
-              >
-                <div className="flex items-start gap-3">
-                  <div className="p-2 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 shrink-0">
-                    <AlertCircle className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                      {pendingConfirmAction.type === 'cancel'
-                        ? `Cancel Appointment for ${pendingConfirmAction.appt.patientName}`
-                        : `Delete Appointment for ${pendingConfirmAction.appt.patientName}`}
-                    </h3>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                      {pendingConfirmAction.type === 'cancel'
-                        ? 'The operatory slot will be released and marked as cancelled'
-                        : 'This permanently deletes the appointment record and pending reminders'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    disabled={confirmBusy}
-                    onClick={() => setPendingConfirmAction(null)}
-                    className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300 text-xs font-semibold cursor-pointer"
-                  >
-                    Keep Appointment
-                  </button>
-                  <button
-                    type="button"
-                    disabled={confirmBusy}
-                    onClick={executePendingConfirmAction}
-                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
-                  >
-                    {confirmBusy
-                      ? 'Processing...'
-                      : pendingConfirmAction.type === 'cancel'
-                      ? 'Confirm Cancel'
-                      : 'Confirm Delete'}
-                  </button>
-                </div>
-              </motion.div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        {/* Single Appointment Cancel / Delete Confirmation Dialog */}
+        <DentalConfirmDialog
+          open={Boolean(pendingConfirmAction)}
+          title={
+            pendingConfirmAction?.type === 'cancel'
+              ? `Cancel Appointment for ${pendingConfirmAction.appt.patientName}?`
+              : `Delete Appointment for ${pendingConfirmAction?.appt.patientName || ''}?`
+          }
+          description={
+            pendingConfirmAction?.type === 'cancel'
+              ? 'The operatory slot will be released and marked as cancelled.'
+              : 'This permanently deletes the appointment record and pending reminders.'
+          }
+          confirmLabel={
+            confirmBusy
+              ? 'Processing...'
+              : pendingConfirmAction?.type === 'cancel'
+              ? 'Confirm Cancel'
+              : 'Confirm Delete'
+          }
+          cancelLabel="Keep Appointment"
+          tone="danger"
+          isBusy={confirmBusy}
+          onConfirm={executePendingConfirmAction}
+          onCancel={() => setPendingConfirmAction(null)}
+        />
 
         {/* Floating Toast Notification */}
         {toastMessage && (

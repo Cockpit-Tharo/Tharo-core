@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import { Tenant } from '@/types';
 import { DentalInventoryItem, DentalService } from '@/types/dental';
@@ -8,7 +8,6 @@ import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
 import { BulkCsvImporterModal } from '../migration/BulkCsvImporterModal';
 import {
-  TAB_SPRING,
   DENTAL_INPUT_CLASS,
   DENTAL_CHECKBOX_CLASS,
   downloadCsvFile
@@ -16,9 +15,25 @@ import {
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
 import { DentalSelect } from '../shared/DentalSelect';
+import { DentalKpiCard, DentalKpiStrip } from '../shared/DentalKpiStrip';
+import { DentalPagedForm, DentalPagedFormBlock } from '../shared/DentalPagedForm';
+import {
+  DentalAdaptiveFilterDrawer,
+  DentalFilterDisclosureSection,
+  DentalFiltersToggleButton,
+  DentalListPagination,
+  DentalToolbarBar,
+  DentalToolbarIconButton,
+  DentalToolbarPrimaryButton,
+  DentalToolbarSearch,
+  DentalViewMode,
+  DentalViewModeToggle,
+  paginateDentalItems,
+  useDentalDynamicPageSize,
+  useDentalFilterController
+} from '../shared/DentalToolbarPrimitives';
 import {
   Plus,
-  Search,
   Clock,
   CheckCircle2,
   X,
@@ -30,9 +45,8 @@ import {
   Star,
   Upload,
   Download,
-  LayoutGrid,
-  Table2,
-  Power
+  Power,
+  PanelLeftClose
 } from 'lucide-react';
 
 export interface ServiceConsumableMapping {
@@ -52,6 +66,7 @@ interface DentalServicesViewProps {
   services?: DentalServiceWithConsumables[];
   onRefresh?: () => void;
   selectedBranch?: string;
+  showKpiWidgets?: boolean;
 }
 
 const DENTAL_SERVICE_CATEGORIES = [
@@ -71,7 +86,8 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
   onServicesChanged,
   services: controlledServices,
   onRefresh,
-  selectedBranch
+  selectedBranch,
+  showKpiWidgets = true
 }) => {
   const { selectedBranchId } = useBranch();
   const activeBranchId = selectedBranch || selectedBranchId || 'branch_calicut';
@@ -79,12 +95,23 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
   const [fetchedServices, setFetchedServices] = useState<DentalServiceWithConsumables[]>([]);
   const [inventoryItems, setInventoryItems] = useState<DentalInventoryItem[]>([]);
   const [isFetchingServices, setIsFetchingServices] = useState(controlledServices === undefined);
-  const services = controlledServices !== undefined ? controlledServices : fetchedServices;
+  const services = useMemo(
+    () => (controlledServices !== undefined ? controlledServices : fetchedServices),
+    [controlledServices, fetchedServices]
+  );
   const loading = controlledServices !== undefined ? false : isFetchingServices;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
-  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'disabled' | 'mapped'>('all');
+  const [sortBy, setSortBy] = useState<'name' | 'fee_desc' | 'fee_asc' | 'duration'>('name');
+  const [viewMode, setViewMode] = useState<DentalViewMode>('grid');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [openSections, setOpenSections] = useState({
+    category: true,
+    status: true,
+    sort: true
+  });
 
   // Inline notice banner
   const [notice, setNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
@@ -438,24 +465,83 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
     showNotice('success', `Exported ${services.length} services to CSV`);
   };
 
-  const filteredServices = services.filter(srv => {
-    const matchesCat = selectedCategory === 'All' || srv.category === selectedCategory;
+  const filteredServices = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    const matchesSearch =
-      !q ||
-      srv.name.toLowerCase().includes(q) ||
-      (srv.code && srv.code.toLowerCase().includes(q)) ||
-      (srv.description && srv.description.toLowerCase().includes(q));
-    return matchesCat && matchesSearch;
-  });
+    const list = services.filter(srv => {
+      const matchesCat = selectedCategory === 'All' || srv.category === selectedCategory;
+      const matchesStatus =
+        statusFilter === 'all' ||
+        (statusFilter === 'active' && srv.isActive) ||
+        (statusFilter === 'disabled' && !srv.isActive) ||
+        (statusFilter === 'mapped' &&
+          Array.isArray(srv.consumablesUsed) &&
+          srv.consumablesUsed.length > 0);
+      const matchesSearch =
+        !q ||
+        srv.name.toLowerCase().includes(q) ||
+        (srv.code && srv.code.toLowerCase().includes(q)) ||
+        (srv.description && srv.description.toLowerCase().includes(q));
+      return matchesCat && matchesStatus && matchesSearch;
+    });
 
-  const hasFilters = Boolean(searchQuery.trim() || selectedCategory !== 'All');
+    return [...list].sort((a, b) => {
+      if (sortBy === 'fee_desc') return b.price - a.price;
+      if (sortBy === 'fee_asc') return a.price - b.price;
+      if (sortBy === 'duration') return a.durationMinutes - b.durationMinutes;
+      return a.name.localeCompare(b.name);
+    });
+  }, [services, selectedCategory, statusFilter, searchQuery, sortBy]);
+
+  const filterController = useDentalFilterController(
+    'tharo_dental_services_rail_open',
+    true,
+    isInspectorOpen
+  );
+  const dynamicPageSize = useDentalDynamicPageSize({
+    viewMode,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: isInspectorOpen,
+    hasKpiRow: showKpiWidgets,
+    gridCardHeight: 200
+  });
+  const { pagedItems: pagedServices, safePage: safeServicesPage } = paginateDentalItems(
+    filteredServices,
+    currentPage,
+    dynamicPageSize
+  );
+
+  const activeFilterCount =
+    (selectedCategory !== 'All' ? 1 : 0) +
+    (statusFilter !== 'all' ? 1 : 0) +
+    (sortBy !== 'name' ? 1 : 0);
+  const hasFilters = Boolean(searchQuery.trim() || selectedCategory !== 'All' || statusFilter !== 'all');
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('All');
+    setStatusFilter('all');
+    setSortBy('name');
+    setCurrentPage(1);
+  };
+
+  const kpiStats = useMemo(() => {
+    const activeCount = services.filter(s => s.isActive).length;
+    const categoryCount = new Set(services.map(s => s.category)).size;
+    const mappedCount = services.filter(
+      s => Array.isArray(s.consumablesUsed) && s.consumablesUsed.length > 0
+    ).length;
+    const avgFee =
+      services.length > 0
+        ? Math.round(services.reduce((acc, s) => acc + Number(s.price || 0), 0) / services.length)
+        : 0;
+    return { activeCount, categoryCount, mappedCount, avgFee };
+  }, [services]);
 
   const inputClass = DENTAL_INPUT_CLASS;
 
   const renderServiceCardsGrid = () => (
-    <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[920px]:grid-cols-3 gap-3">
-      {filteredServices.map(srv => {
+    <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[860px]:grid-cols-3 gap-3">
+      {pagedServices.map(srv => {
         const consumables = Array.isArray(srv.consumablesUsed) ? srv.consumablesUsed : [];
         const consumablesCount = consumables.length;
         const isSelected = isInspectorOpen && editingService?._id === srv._id;
@@ -596,134 +682,593 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
     </div>
   );
 
+  const buildServiceFormBlocks = (): DentalPagedFormBlock[] => [
+    {
+      id: 'service-name',
+      content: (
+        <div>
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+            Procedure / Service Name *
+          </label>
+          <input
+            type="text"
+            required
+            value={formData.name}
+            onChange={e => setFormData({ ...formData, name: e.target.value })}
+            placeholder="e.g. Single Sitting Root Canal Treatment"
+            className={inputClass}
+          />
+        </div>
+      )
+    },
+    {
+      id: 'service-cat-code',
+      content: (
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Category *
+            </label>
+            <DentalSelect
+              value={formData.category}
+              required
+              onChange={val => setFormData({ ...formData, category: val })}
+              searchable={false}
+              className="w-full"
+              options={DENTAL_SERVICE_CATEGORIES.filter(c => c !== 'All').map(c => ({
+                value: c,
+                label: c
+              }))}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              ADA Procedure Code
+            </label>
+            <input
+              type="text"
+              value={formData.code}
+              onChange={e => setFormData({ ...formData, code: e.target.value })}
+              placeholder="e.g. D3330"
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'service-pricing',
+      content: (
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Standard Fee (₹) *
+            </label>
+            <input
+              type="number"
+              required
+              min={0}
+              value={formData.price}
+              onChange={e => setFormData({ ...formData, price: Number(e.target.value) })}
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Cost Price (₹)
+            </label>
+            <input
+              type="number"
+              min={0}
+              value={formData.costPrice}
+              onChange={e => setFormData({ ...formData, costPrice: Number(e.target.value) })}
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Duration (Minutes)
+            </label>
+            <input
+              type="number"
+              min={5}
+              step={5}
+              value={formData.durationMinutes}
+              onChange={e =>
+                setFormData({ ...formData, durationMinutes: Number(e.target.value) })
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+              Commission %
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={100}
+              value={formData.commissionRate}
+              onChange={e =>
+                setFormData({ ...formData, commissionRate: Number(e.target.value) })
+              }
+              className={`${inputClass} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'service-description',
+      content: (
+        <div>
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+            Procedure Description
+          </label>
+          <textarea
+            rows={2}
+            value={formData.description}
+            onChange={e => setFormData({ ...formData, description: e.target.value })}
+            placeholder="Clinical protocol notes, warranty details, or inclusions"
+            className={`${inputClass} resize-none`}
+          />
+        </div>
+      )
+    },
+    {
+      id: 'service-consumables',
+      content: (
+        <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5">
+              <Package className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+              <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                Consumables Auto-Deduction
+              </span>
+            </div>
+            <span className="text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
+              {formData.consumablesUsed.length} mapped
+            </span>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <DentalSelect
+              value={selectedInventoryId}
+              onChange={setSelectedInventoryId}
+              searchable
+              searchPlaceholder="Search inventory consumable"
+              placeholder="Select inventory consumable"
+              emptyText="No consumables found"
+              className="w-full"
+              triggerClassName="bg-white dark:bg-[#24242B]"
+              options={inventoryItems.map(item => ({
+                value: item._id,
+                label: item.name,
+                sublabel: `${item.currentStock} ${item.unit}`
+              }))}
+            />
+
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min={0.1}
+                step="any"
+                value={selectedQtyPerProcedure}
+                onChange={e => setSelectedQtyPerProcedure(Number(e.target.value))}
+                className="w-24 px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#24242B] text-xs tabular-nums text-slate-900 dark:text-zinc-100 focus:outline-none transition-[border-color,box-shadow]"
+                title="Quantity per procedure"
+              />
+              <button
+                type="button"
+                onClick={handleAddConsumableMapping}
+                disabled={!selectedInventoryId}
+                className="flex-1 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-xs font-semibold transition cursor-pointer"
+              >
+                Add Consumable
+              </button>
+            </div>
+          </div>
+
+          {formData.consumablesUsed.length > 0 ? (
+            <div className="space-y-1.5 pt-1">
+              {formData.consumablesUsed.map(mapped => (
+                <div
+                  key={mapped.inventoryItemId}
+                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/70 dark:border-white/[0.08]"
+                >
+                  <span className="text-xs font-medium text-slate-800 dark:text-zinc-200 truncate">
+                    {mapped.itemName}
+                  </span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <input
+                      type="number"
+                      min={0.1}
+                      step="any"
+                      value={mapped.quantityPerProcedure}
+                      onChange={e =>
+                        handleUpdateConsumableQty(
+                          mapped.inventoryItemId,
+                          Number(e.target.value)
+                        )
+                      }
+                      className="w-16 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs tabular-nums text-slate-900 dark:text-zinc-100 text-right focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveConsumableMapping(mapped.inventoryItemId)}
+                      className="p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                      title="Remove consumable"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+              Link consumables used per sitting to auto-deduct branch inventory when billed
+            </p>
+          )}
+        </div>
+      )
+    },
+    {
+      id: 'service-flags',
+      content: (
+        <div className="flex flex-col gap-2.5 pt-1">
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={formData.isActive}
+              onChange={e => setFormData({ ...formData, isActive: e.target.checked })}
+              className={DENTAL_CHECKBOX_CLASS}
+            />
+            <span>Active in clinic booking menu</span>
+          </label>
+
+          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={formData.isPopular}
+              onChange={e => setFormData({ ...formData, isPopular: e.target.checked })}
+              className={DENTAL_CHECKBOX_CLASS}
+            />
+            <span>Highlight as popular treatment</span>
+          </label>
+        </div>
+      )
+    }
+  ];
+
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex items-start">
-        <div className="flex-1 min-w-0">
-          <div className="@container w-full min-w-0 space-y-4">
-          {/* Inline Notice Banner */}
-          <AnimatePresence>
-            {notice && (
-              <motion.div
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-                className={`px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 ${
-                  notice.type === 'success'
-                    ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
-                    : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
-                }`}
+      <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col">
+        {/* Inline Notice Banner */}
+        <AnimatePresence>
+          {notice && (
+            <motion.div
+              initial={{ opacity: 0, y: -6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              className={`mb-3 px-4 py-2.5 rounded-2xl border text-xs font-medium flex items-center justify-between gap-2 shrink-0 ${
+                notice.type === 'success'
+                  ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-200'
+                  : 'bg-rose-50/90 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800/60 text-rose-800 dark:text-rose-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {notice.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{notice.text}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                aria-label="Dismiss message"
               >
-                <div className="flex items-center gap-2">
-                  {notice.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{notice.text}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setNotice(null)}
-                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
-                  aria-label="Dismiss message"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
-          {/* Consolidated Top Toolbar */}
-          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-3 bg-white dark:bg-[#1C1C22] p-3.5 rounded-2xl border border-slate-200/80 dark:border-white/[0.08]">
-            <div className="flex flex-col @[640px]:flex-row @[640px]:items-center gap-2.5 flex-1 min-w-0">
-              <div className="flex flex-col @[460px]:flex-row @[460px]:items-center gap-2 flex-1 min-w-0">
-                <div className="relative flex-1 min-w-[160px] @[640px]:max-w-sm">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={e => setSearchQuery(e.target.value)}
-                    placeholder="Search by procedure name, code, or keyword"
-                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-slate-50/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none transition-[border-color,box-shadow]"
-                  />
+        {/* Collapsible 4-Widget Executive KPI Strip */}
+        <DentalKpiStrip visible={showKpiWidgets}>
+          <DentalKpiCard
+            label="Total Procedures"
+            value={services.length}
+            subtext={`₹${kpiStats.avgFee.toLocaleString('en-IN')} avg fee`}
+            onClick={() => {
+              setStatusFilter('all');
+              setSelectedCategory('All');
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'all' && selectedCategory === 'All'}
+          />
+          <DentalKpiCard
+            label="Active Menu"
+            value={kpiStats.activeCount}
+            subtext={`${services.length - kpiStats.activeCount} disabled`}
+            valueClassName="text-emerald-600 dark:text-emerald-400"
+            onClick={() => {
+              setStatusFilter(prev => (prev === 'active' ? 'all' : 'active'));
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'active'}
+          />
+          <DentalKpiCard
+            label="Specialties"
+            value={kpiStats.categoryCount}
+            subtext="Clinical departments"
+          />
+          <DentalKpiCard
+            label="BOM Consumable Linked"
+            value={kpiStats.mappedCount}
+            subtext="Auto-deducted at POS"
+            valueClassName="text-teal-700 dark:text-teal-300"
+            onClick={() => {
+              setStatusFilter(prev => (prev === 'mapped' ? 'all' : 'mapped'));
+              setCurrentPage(1);
+            }}
+            isActive={statusFilter === 'mapped'}
+          />
+        </DentalKpiStrip>
+
+        {/* Split Workspace: Adaptive Left Filter Rail + Toolbar/Catalog + Right Split Inspector */}
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+          <DentalAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Service Filters"
+          >
+            <div className="flex flex-col h-full min-h-0 overflow-hidden">
+              <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <h3 className="text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white truncate">
+                    Filters
+                  </h3>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={filterController.toggleFilters}
+                      title="Close Filters Sidebar"
+                      aria-label="Close Filters Sidebar"
+                      className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                    >
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
 
-                <DentalSelect
-                  value={selectedCategory}
-                  onChange={setSelectedCategory}
-                  ariaLabel="Filter services by category"
-                  searchable={false}
-                  minMenuWidth={190}
-                  className="w-full @[460px]:w-auto min-w-[155px]"
-                  options={[
-                    { value: 'All', label: 'All Categories' },
-                    ...DENTAL_SERVICE_CATEGORIES.filter(c => c !== 'All').map(cat => ({
-                      value: cat,
-                      label: cat
-                    }))
-                  ]}
+                <DentalToolbarSearch
+                  value={searchQuery}
+                  onChange={val => {
+                    setSearchQuery(val);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Search procedure, code..."
+                  enableSlashShortcut={
+                    filterController.isFilterVisible && filterController.mode !== 'mobile'
+                  }
+                  className="w-full"
                 />
               </div>
 
-              <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/70 dark:border-white/[0.08] max-w-full overflow-x-auto scrollbar-none shrink-0 self-start @[640px]:self-auto">
-                {(
-                  [
-                    { id: 'cards', label: 'Cards', Icon: LayoutGrid },
-                    { id: 'table', label: 'Table', Icon: Table2 }
-                  ] as const
-                ).map(({ id, label, Icon }) => {
-                  const active = viewMode === id;
-                  return (
-                    <button
-                      key={id}
-                      type="button"
-                      onClick={() => setViewMode(id)}
-                      className={`relative px-2.5 py-1.5 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
-                        active
-                          ? 'text-slate-900 dark:text-white'
-                          : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="services-view-toggle"
-                          transition={TAB_SPRING}
-                          className="absolute inset-0 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-xs"
-                        />
-                      )}
-                      <Icon className="w-3.5 h-3.5 relative z-10 shrink-0" />
-                      <span className="relative z-10">{label}</span>
-                    </button>
-                  );
-                })}
+              <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                <DentalFilterDisclosureSection
+                  title="Category"
+                  summary={selectedCategory !== 'All' ? selectedCategory : undefined}
+                  isOpen={openSections.category}
+                  onToggle={() => setOpenSections(prev => ({ ...prev, category: !prev.category }))}
+                >
+                  <div className="space-y-0.5">
+                    {DENTAL_SERVICE_CATEGORIES.map(cat => {
+                      const count =
+                        cat === 'All'
+                          ? services.length
+                          : services.filter(s => s.category === cat).length;
+                      const active = selectedCategory === cat;
+                      return (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => {
+                            setSelectedCategory(cat);
+                            setCurrentPage(1);
+                          }}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            active
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">{cat === 'All' ? 'All Categories' : cat}</span>
+                          <span className="text-[11px] tabular-nums opacity-70">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </DentalFilterDisclosureSection>
+
+                <DentalFilterDisclosureSection
+                  title="Status"
+                  summary={statusFilter !== 'all' ? statusFilter : undefined}
+                  isOpen={openSections.status}
+                  onToggle={() => setOpenSections(prev => ({ ...prev, status: !prev.status }))}
+                >
+                  <div className="space-y-0.5">
+                    {(
+                      [
+                        { value: 'all', label: 'All Procedures', count: services.length },
+                        { value: 'active', label: 'Active Only', count: kpiStats.activeCount },
+                        {
+                          value: 'disabled',
+                          label: 'Disabled',
+                          count: services.length - kpiStats.activeCount
+                        },
+                        {
+                          value: 'mapped',
+                          label: 'Consumables Mapped',
+                          count: kpiStats.mappedCount
+                        }
+                      ] as const
+                    ).map(opt => {
+                      const active = statusFilter === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter(opt.value);
+                            setCurrentPage(1);
+                          }}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            active
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          <span className="text-[11px] tabular-nums opacity-70">{opt.count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </DentalFilterDisclosureSection>
+
+                <DentalFilterDisclosureSection
+                  title="Sort"
+                  summary={
+                    sortBy === 'fee_desc'
+                      ? 'Fee High–Low'
+                      : sortBy === 'fee_asc'
+                      ? 'Fee Low–High'
+                      : sortBy === 'duration'
+                      ? 'Duration'
+                      : undefined
+                  }
+                  isOpen={openSections.sort}
+                  onToggle={() => setOpenSections(prev => ({ ...prev, sort: !prev.sort }))}
+                >
+                  <div className="space-y-0.5">
+                    {(
+                      [
+                        { value: 'name', label: 'Name (A–Z)' },
+                        { value: 'fee_desc', label: 'Fee: High to Low' },
+                        { value: 'fee_asc', label: 'Fee: Low to High' },
+                        { value: 'duration', label: 'Duration' }
+                      ] as const
+                    ).map(opt => {
+                      const active = sortBy === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          onClick={() => setSortBy(opt.value)}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            active
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </DentalFilterDisclosureSection>
               </div>
             </div>
+          </DentalAdaptiveFilterDrawer>
 
-            <div className="flex items-center justify-end gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                disabled={services.length === 0}
-                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs items-center gap-1.5 transition cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0"
-              >
-                <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                <span>Export CSV</span>
-              </button>
+          {/* Center Main Column */}
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
+            <DentalToolbarBar className="shrink-0 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+                <DentalFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  compact={filterController.isToolbarCompact}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeFilterCount}
+                />
 
-              <button
-                type="button"
-                onClick={() => setIsImportModalOpen(true)}
-                className="hidden @[840px]:inline-flex px-3 py-2 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-100 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Upload className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span>Import CSV</span>
-              </button>
+                {!filterController.isInlineDocked && (
+                  <DentalToolbarSearch
+                    value={searchQuery}
+                    onChange={val => {
+                      setSearchQuery(val);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Search procedure, code..."
+                    compact={filterController.isToolbarCompact}
+                    enableSlashShortcut={false}
+                    className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                  />
+                )}
 
-              <div className="@[840px]:hidden shrink-0">
+                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                  {filteredServices.length}{' '}
+                  {filteredServices.length === 1 ? 'service' : 'services'}
+                </span>
+
+                {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
+                  <button
+                    type="button"
+                    onClick={handleResetFilters}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                <DentalListPagination
+                  totalItems={filteredServices.length}
+                  currentPage={safeServicesPage}
+                  pageSize={dynamicPageSize}
+                  onPageChange={setCurrentPage}
+                />
+
+                <DentalToolbarIconButton
+                  icon={
+                    <RefreshCw
+                      className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                    />
+                  }
+                  label="Refresh"
+                  title="Refresh dental services"
+                  onClick={() => void fetchServices()}
+                />
+
+                <DentalViewModeToggle
+                  layoutId="dental-services-view-mode"
+                  value={viewMode}
+                  onChange={setViewMode}
+                />
+
                 <DentalActionMenu
                   ariaLabel="Services catalog tools"
-                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
                   items={[
                     {
                       id: 'import-csv',
@@ -740,473 +1285,240 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                     }
                   ]}
                 />
-              </div>
 
-              <button
-                type="button"
-                onClick={handleOpenAddInspector}
-                className="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-4 h-4 shrink-0" />
-                <span>Add Service</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Service Cards or Table */}
-          {loading ? (
-            <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[920px]:grid-cols-3 gap-3">
-              {Array.from({ length: 6 }).map((_, idx) => (
-                <div
-                  key={idx}
-                  className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-3 animate-pulse"
-                >
-                  <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-3/4" />
-                  <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/2" />
-                  <div className="h-8 bg-slate-100 dark:bg-[#24242B] rounded w-full" />
-                </div>
-              ))}
-            </div>
-          ) : filteredServices.length === 0 ? (
-            <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] py-12 px-4 text-center space-y-3">
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
-                {hasFilters
-                  ? 'No dental services match your current search or category filter'
-                  : 'No dental services configured in the catalog yet'}
-              </p>
-              {hasFilters && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedCategory('All');
-                  }}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-xs font-semibold text-teal-700 dark:text-teal-300 cursor-pointer"
-                >
-                  Reset Search & Filters
-                </button>
-              )}
-            </div>
-          ) : viewMode === 'cards' ? (
-            renderServiceCardsGrid()
-          ) : (
-            <>
-              <div className="@[560px]:hidden">{renderServiceCardsGrid()}</div>
-
-              <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                <div className="overflow-x-hidden">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
-                      <tr>
-                        <th className="py-3 px-3 @[780px]:px-4 font-semibold">Procedure</th>
-                        <th className="py-3 px-3 @[780px]:px-4 font-semibold">Category</th>
-                        <th className="py-3 px-3 @[780px]:px-4 font-semibold whitespace-nowrap">Fee & Cost</th>
-                        <th className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">Duration</th>
-                        <th className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">Commission</th>
-                        <th className="hidden @[960px]:table-cell py-3 px-4 font-semibold whitespace-nowrap">Consumables</th>
-                        <th className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4 font-semibold whitespace-nowrap">Status</th>
-                        <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">Actions</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
-                      {filteredServices.map(srv => {
-                        const consumablesCount = Array.isArray(srv.consumablesUsed)
-                          ? srv.consumablesUsed.length
-                          : 0;
-                        const isSelected = isInspectorOpen && editingService?._id === srv._id;
-
-                        return (
-                          <tr
-                            key={srv._id}
-                            onClick={() => handleOpenEditInspector(srv)}
-                            className={`transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
-                            }`}
-                          >
-                            <td className="py-3 px-3 @[780px]:px-4 min-w-0 max-w-[200px] @[880px]:max-w-none">
-                              <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
-                                <span className="truncate">{srv.name}</span>
-                                {srv.isPopular && (
-                                  <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
-                                )}
-                              </div>
-                              {srv.code && (
-                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
-                                  {srv.code}
-                                </div>
-                              )}
-                              <div className="@[960px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
-                                <span className="@[680px]:hidden">
-                                  {srv.isActive ? 'Active' : 'Disabled'}
-                                  <span className="@[780px]:hidden"> · </span>
-                                </span>
-                                <span className="@[780px]:hidden">
-                                  {srv.durationMinutes} min
-                                  <span className="@[880px]:hidden"> · </span>
-                                </span>
-                                <span className="@[880px]:hidden">
-                                  {srv.commissionRate ?? 15}% comm
-                                  {consumablesCount > 0 ? ' · ' : ''}
-                                </span>
-                                {consumablesCount > 0 && (
-                                  <span>
-                                    {consumablesCount} consumable{consumablesCount === 1 ? '' : 's'}
-                                  </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-3 px-3 @[780px]:px-4 text-slate-600 dark:text-zinc-300">
-                              {srv.category}
-                            </td>
-                            <td className="py-3 px-3 @[780px]:px-4 tabular-nums whitespace-nowrap">
-                              <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                                ₹{srv.price.toLocaleString('en-IN')}
-                              </div>
-                              {(srv.costPrice ?? 0) > 0 && (
-                                <div className="text-[11px] text-slate-400 dark:text-zinc-500">
-                                  Cost ₹{Number(srv.costPrice).toLocaleString('en-IN')}
-                                </div>
-                              )}
-                            </td>
-                            <td className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums whitespace-nowrap">
-                              {srv.durationMinutes} min
-                            </td>
-                            <td className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums font-semibold text-teal-700 dark:text-teal-300 whitespace-nowrap">
-                              {srv.commissionRate ?? 15}%
-                            </td>
-                            <td className="hidden @[960px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 whitespace-nowrap">
-                              {consumablesCount > 0 ? `${consumablesCount} mapped` : 'None'}
-                            </td>
-                            <td className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4 whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center gap-1 font-semibold text-[11px] ${
-                                  srv.isActive
-                                    ? 'text-emerald-600 dark:text-emerald-400'
-                                    : 'text-slate-400 dark:text-zinc-500'
-                                }`}
-                              >
-                                <CheckCircle2 className="w-3 h-3" />
-                                <span>{srv.isActive ? 'Active' : 'Disabled'}</span>
-                              </span>
-                            </td>
-                            <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
-                              <div className="inline-flex justify-end">
-                                <DentalActionMenu
-                                  ariaLabel={`Actions for ${srv.name}`}
-                                  items={[
-                                    {
-                                      id: 'edit',
-                                      label: 'Edit Service',
-                                      icon: <Edit2 className="w-3.5 h-3.5" />,
-                                      onClick: () => handleOpenEditInspector(srv)
-                                    },
-                                    {
-                                      id: 'toggle',
-                                      label: srv.isActive ? 'Disable Service' : 'Activate Service',
-                                      icon: <Power className="w-3.5 h-3.5" />,
-                                      onClick: () => handleToggleActive(srv)
-                                    },
-                                    {
-                                      id: 'delete',
-                                      label: 'Delete Service',
-                                      icon: <Trash2 className="w-3.5 h-3.5" />,
-                                      variant: 'danger',
-                                      requireConfirm: true,
-                                      confirmLabel: 'Confirm Delete',
-                                      onClick: () => handleDeleteService(srv)
-                                    }
-                                  ]}
-                                />
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </>
-          )}
-          </div>
-        </div>
-
-        {/* Non-blocking Split Inspector for Create / Edit Service */}
-        <DentalSplitInspector
-          isOpen={isInspectorOpen}
-          onClose={() => setIsInspectorOpen(false)}
-          title={editingService ? 'Edit Dental Service' : 'Add New Dental Service'}
-          subtitle={
-            editingService
-              ? editingService.name
-              : 'Configure pricing, cost, commission, and clinical consumables'
-          }
-          panelKey={editingService ? `service-${editingService._id}` : 'service-new'}
-          footer={
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsInspectorOpen(false)}
-                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-white/[0.1] text-xs text-slate-600 dark:text-zinc-300 font-medium cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                form="dental-service-form"
-                disabled={isSubmitting}
-                className="px-5 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
-              >
-                {isSubmitting ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                )}
-                <span>{editingService ? 'Save Changes' : 'Create Service'}</span>
-              </button>
-            </div>
-          }
-        >
-          <form id="dental-service-form" onSubmit={handleSubmit} className="space-y-3.5">
-            <div>
-              <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                Procedure / Service Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={formData.name}
-                onChange={e => setFormData({ ...formData, name: e.target.value })}
-                placeholder="e.g. Single Sitting Root Canal Treatment"
-                className={inputClass}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Category *
-                </label>
-                <DentalSelect
-                  value={formData.category}
-                  onChange={val => setFormData({ ...formData, category: val })}
-                  searchable={false}
-                  className="w-full"
-                  options={DENTAL_SERVICE_CATEGORIES.filter(c => c !== 'All').map(c => ({
-                    value: c,
-                    label: c
-                  }))}
+                <DentalToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Add Service"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || isInspectorOpen}
+                  onClick={handleOpenAddInspector}
+                  isActive={isInspectorOpen && !editingService}
                 />
               </div>
+            </DentalToolbarBar>
 
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  ADA Procedure Code
-                </label>
-                <input
-                  type="text"
-                  value={formData.code}
-                  onChange={e => setFormData({ ...formData, code: e.target.value })}
-                  placeholder="e.g. D3330"
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Standard Fee (₹) *
-                </label>
-                <input
-                  type="number"
-                  required
-                  min={0}
-                  value={formData.price}
-                  onChange={e => setFormData({ ...formData, price: Number(e.target.value) })}
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Cost Price (₹)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  value={formData.costPrice}
-                  onChange={e => setFormData({ ...formData, costPrice: Number(e.target.value) })}
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Duration (Minutes)
-                </label>
-                <input
-                  type="number"
-                  min={5}
-                  step={5}
-                  value={formData.durationMinutes}
-                  onChange={e =>
-                    setFormData({ ...formData, durationMinutes: Number(e.target.value) })
-                  }
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Commission %
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={formData.commissionRate}
-                  onChange={e =>
-                    setFormData({ ...formData, commissionRate: Number(e.target.value) })
-                  }
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                Procedure Description
-              </label>
-              <textarea
-                rows={2}
-                value={formData.description}
-                onChange={e => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Clinical protocol notes, warranty details, or inclusions"
-                className={`${inputClass} resize-none`}
-              />
-            </div>
-
-            {/* Consumables Auto-Deduction Mapping */}
-            <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Package className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                  <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
-                    Consumables Auto-Deduction
-                  </span>
-                </div>
-                <span className="text-[11px] tabular-nums text-slate-500 dark:text-zinc-400">
-                  {formData.consumablesUsed.length} mapped
-                </span>
-              </div>
-
-              <div className="flex flex-col gap-2">
-                <DentalSelect
-                  value={selectedInventoryId}
-                  onChange={setSelectedInventoryId}
-                  searchable
-                  searchPlaceholder="Search inventory consumable"
-                  placeholder="Select inventory consumable"
-                  emptyText="No consumables found"
-                  className="w-full"
-                  triggerClassName="bg-white dark:bg-[#24242B]"
-                  options={inventoryItems.map(item => ({
-                    value: item._id,
-                    label: item.name,
-                    sublabel: `${item.currentStock} ${item.unit}`
-                  }))}
-                />
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min={0.1}
-                    step="any"
-                    value={selectedQtyPerProcedure}
-                    onChange={e => setSelectedQtyPerProcedure(Number(e.target.value))}
-                    className="w-24 px-2.5 py-2 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#24242B] text-xs tabular-nums text-slate-900 dark:text-zinc-100 focus:outline-none transition-[border-color,box-shadow]"
-                    title="Quantity per procedure"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddConsumableMapping}
-                    disabled={!selectedInventoryId}
-                    className="flex-1 px-3 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-40 text-white text-xs font-semibold transition cursor-pointer"
-                  >
-                    Add Consumable
-                  </button>
-                </div>
-              </div>
-
-              {formData.consumablesUsed.length > 0 ? (
-                <div className="space-y-1.5 pt-1">
-                  {formData.consumablesUsed.map(mapped => (
+            {/* Service Cards or Table Viewport */}
+            <div className="flex-1 min-w-0 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+              {loading ? (
+                <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[860px]:grid-cols-3 gap-3">
+                  {Array.from({ length: 6 }).map((_, idx) => (
                     <div
-                      key={mapped.inventoryItemId}
-                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/70 dark:border-white/[0.08]"
+                      key={idx}
+                      className="p-4 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-3 animate-pulse"
                     >
-                      <span className="text-xs font-medium text-slate-800 dark:text-zinc-200 truncate">
-                        {mapped.itemName}
-                      </span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <input
-                          type="number"
-                          min={0.1}
-                          step="any"
-                          value={mapped.quantityPerProcedure}
-                          onChange={e =>
-                            handleUpdateConsumableQty(
-                              mapped.inventoryItemId,
-                              Number(e.target.value)
-                            )
-                          }
-                          className="w-16 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/[0.1] bg-slate-50 dark:bg-[#24242B] text-xs tabular-nums text-slate-900 dark:text-zinc-100 text-right focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => handleRemoveConsumableMapping(mapped.inventoryItemId)}
-                          className="p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                          title="Remove consumable"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <div className="h-4 bg-slate-200 dark:bg-[#24242B] rounded w-3/4" />
+                      <div className="h-3 bg-slate-100 dark:bg-[#24242B] rounded w-1/2" />
+                      <div className="h-8 bg-slate-100 dark:bg-[#24242B] rounded w-full" />
                     </div>
                   ))}
                 </div>
+              ) : pagedServices.length === 0 ? (
+                <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] py-12 px-4 text-center space-y-3">
+                  <p className="text-xs text-slate-500 dark:text-zinc-400">
+                    {hasFilters
+                      ? 'No dental services match your current search or category filter'
+                      : 'No dental services configured in the catalog yet'}
+                  </p>
+                  {hasFilters && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/[0.12] hover:bg-slate-50 dark:hover:bg-[#24242B] text-xs font-semibold text-teal-700 dark:text-teal-300 cursor-pointer"
+                    >
+                      Reset Search &amp; Filters
+                    </button>
+                  )}
+                </div>
+              ) : viewMode === 'grid' ? (
+                renderServiceCardsGrid()
               ) : (
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
-                  Link consumables used per sitting to auto-deduct branch inventory when billed
-                </p>
+                <>
+                  <div className="@[560px]:hidden">{renderServiceCardsGrid()}</div>
+
+                  <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
+                    <div className="overflow-x-hidden">
+                      <table className="w-full text-left text-xs">
+                        <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
+                          <tr>
+                            <th className="py-3 px-3 @[780px]:px-4 font-semibold">Procedure</th>
+                            <th className="py-3 px-3 @[780px]:px-4 font-semibold">Category</th>
+                            <th className="py-3 px-3 @[780px]:px-4 font-semibold whitespace-nowrap">
+                              Fee &amp; Cost
+                            </th>
+                            <th className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">
+                              Duration
+                            </th>
+                            <th className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">
+                              Commission
+                            </th>
+                            <th className="hidden @[960px]:table-cell py-3 px-4 font-semibold whitespace-nowrap">
+                              Consumables
+                            </th>
+                            <th className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4 font-semibold whitespace-nowrap">
+                              Status
+                            </th>
+                            <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-zinc-300">
+                          {pagedServices.map(srv => {
+                            const consumablesCount = Array.isArray(srv.consumablesUsed)
+                              ? srv.consumablesUsed.length
+                              : 0;
+                            const isSelected = isInspectorOpen && editingService?._id === srv._id;
+
+                            return (
+                              <tr
+                                key={srv._id}
+                                onClick={() => handleOpenEditInspector(srv)}
+                                className={`transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                                    : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
+                                }`}
+                              >
+                                <td className="py-3 px-3 @[780px]:px-4 min-w-0 max-w-[200px] @[880px]:max-w-none">
+                                  <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
+                                    <span className="truncate">{srv.name}</span>
+                                    {srv.isPopular && (
+                                      <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
+                                    )}
+                                  </div>
+                                  {srv.code && (
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                      {srv.code}
+                                    </div>
+                                  )}
+                                  <div className="@[960px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                    <span className="@[680px]:hidden">
+                                      {srv.isActive ? 'Active' : 'Disabled'}
+                                      <span className="@[780px]:hidden"> · </span>
+                                    </span>
+                                    <span className="@[780px]:hidden">
+                                      {srv.durationMinutes} min
+                                      <span className="@[880px]:hidden"> · </span>
+                                    </span>
+                                    <span className="@[880px]:hidden">
+                                      {srv.commissionRate ?? 15}% comm
+                                      {consumablesCount > 0 ? ' · ' : ''}
+                                    </span>
+                                    {consumablesCount > 0 && (
+                                      <span>
+                                        {consumablesCount} consumable
+                                        {consumablesCount === 1 ? '' : 's'}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="py-3 px-3 @[780px]:px-4 text-slate-600 dark:text-zinc-300">
+                                  {srv.category}
+                                </td>
+                                <td className="py-3 px-3 @[780px]:px-4 tabular-nums whitespace-nowrap">
+                                  <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                                    ₹{srv.price.toLocaleString('en-IN')}
+                                  </div>
+                                  {(srv.costPrice ?? 0) > 0 && (
+                                    <div className="text-[11px] text-slate-400 dark:text-zinc-500">
+                                      Cost ₹{Number(srv.costPrice).toLocaleString('en-IN')}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums whitespace-nowrap">
+                                  {srv.durationMinutes} min
+                                </td>
+                                <td className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums font-semibold text-teal-700 dark:text-teal-300 whitespace-nowrap">
+                                  {srv.commissionRate ?? 15}%
+                                </td>
+                                <td className="hidden @[960px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                  {consumablesCount > 0 ? `${consumablesCount} mapped` : 'None'}
+                                </td>
+                                <td className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4 whitespace-nowrap">
+                                  <span
+                                    className={`inline-flex items-center gap-1 font-semibold text-[11px] ${
+                                      srv.isActive
+                                        ? 'text-emerald-600 dark:text-emerald-400'
+                                        : 'text-slate-400 dark:text-zinc-500'
+                                    }`}
+                                  >
+                                    <CheckCircle2 className="w-3 h-3" />
+                                    <span>{srv.isActive ? 'Active' : 'Disabled'}</span>
+                                  </span>
+                                </td>
+                                <td
+                                  className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                                  onClick={e => e.stopPropagation()}
+                                >
+                                  <div className="inline-flex justify-end">
+                                    <DentalActionMenu
+                                      ariaLabel={`Actions for ${srv.name}`}
+                                      items={[
+                                        {
+                                          id: 'edit',
+                                          label: 'Edit Service',
+                                          icon: <Edit2 className="w-3.5 h-3.5" />,
+                                          onClick: () => handleOpenEditInspector(srv)
+                                        },
+                                        {
+                                          id: 'toggle',
+                                          label: srv.isActive
+                                            ? 'Disable Service'
+                                            : 'Activate Service',
+                                          icon: <Power className="w-3.5 h-3.5" />,
+                                          onClick: () => handleToggleActive(srv)
+                                        },
+                                        {
+                                          id: 'delete',
+                                          label: 'Delete Service',
+                                          icon: <Trash2 className="w-3.5 h-3.5" />,
+                                          variant: 'danger',
+                                          requireConfirm: true,
+                                          confirmLabel: 'Confirm Delete',
+                                          onClick: () => handleDeleteService(srv)
+                                        }
+                                      ]}
+                                    />
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
+          </div>
 
-            <div className="flex flex-col gap-2.5 pt-1">
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formData.isActive}
-                  onChange={e => setFormData({ ...formData, isActive: e.target.checked })}
-                  className={DENTAL_CHECKBOX_CLASS}
-                />
-                <span>Active in clinic booking menu</span>
-              </label>
-
-              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formData.isPopular}
-                  onChange={e => setFormData({ ...formData, isPopular: e.target.checked })}
-                  className={DENTAL_CHECKBOX_CLASS}
-                />
-                <span>Highlight as popular treatment</span>
-              </label>
-            </div>
-          </form>
-        </DentalSplitInspector>
+          {/* Non-blocking Right Split Inspector with Paged Form */}
+          <DentalSplitInspector
+            isOpen={isInspectorOpen}
+            onClose={() => setIsInspectorOpen(false)}
+            flushBody
+            heightClassName="h-full max-h-full"
+            title={editingService ? 'Edit Dental Service' : 'Add New Dental Service'}
+            subtitle={
+              editingService
+                ? editingService.name
+                : 'Configure pricing, cost, commission, and clinical consumables'
+            }
+            panelKey={editingService ? `service-${editingService._id}` : 'service-new'}
+          >
+            <DentalPagedForm
+              blocks={buildServiceFormBlocks()}
+              resetKey={editingService ? `service-${editingService._id}` : 'service-new'}
+              onSubmit={handleSubmit}
+              onCancel={() => setIsInspectorOpen(false)}
+              submitLabel={editingService ? 'Save Changes' : 'Create Service'}
+              submittingLabel="Saving..."
+              isSubmitting={isSubmitting}
+              submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+            />
+          </DentalSplitInspector>
+        </div>
 
         {/* Bulk CSV Importer Modal */}
         <BulkCsvImporterModal

@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { CheckCircle2, ClipboardCheck, Loader2, AlertTriangle, Scissors } from 'lucide-react';
+import { SalonSelect } from '../shared/SalonSelect';
 import {
   SalonValidationError,
   SalonValidationPopover,
@@ -301,7 +302,7 @@ export const SalonPublicFormPage: React.FC = () => {
                 )}
 
                 {field.type === 'select' && (
-                  <select
+                  <SalonSelect
                     required={field.required}
                     value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
                     onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
@@ -311,7 +312,7 @@ export const SalonPublicFormPage: React.FC = () => {
                     {(field.options || []).map((opt) => (
                       <option key={opt} value={opt}>{opt}</option>
                     ))}
-                  </select>
+                  </SalonSelect>
                 )}
 
                 {(field.type === 'text' || field.type === 'date') && (

@@ -24,9 +24,25 @@ import {
   DentalActionMenu,
   DentalActionMenuItem
 } from '@/components/dental/shared/DentalActionPopover';
+import { DentalKpiCard, DentalKpiStrip } from '@/components/dental/shared/DentalKpiStrip';
+import { DentalPagedForm, DentalPagedFormBlock } from '@/components/dental/shared/DentalPagedForm';
+import {
+  DentalAdaptiveFilterDrawer,
+  DentalFilterDisclosureSection,
+  DentalFiltersToggleButton,
+  DentalListPagination,
+  DentalToolbarBar,
+  DentalToolbarIconButton,
+  DentalToolbarPrimaryButton,
+  DentalToolbarSearch,
+  DentalViewMode,
+  DentalViewModeToggle,
+  paginateDentalItems,
+  useDentalDynamicPageSize,
+  useDentalFilterController
+} from '@/components/dental/shared/DentalToolbarPrimitives';
 import {
   Users,
-  Search,
   AlertTriangle,
   FileText,
   Calendar,
@@ -49,13 +65,15 @@ import {
   Maximize2,
   ExternalLink,
   AlertCircle,
-  CreditCard
+  CreditCard,
+  PanelLeftClose
 } from 'lucide-react';
 
 interface PatientDirectoryViewProps {
   patients: DentalPatientEMR[];
   branchId?: string;
   loading?: boolean;
+  showKpiWidgets?: boolean;
   onRefresh?: () => void;
   onSelectPatientChart: (patient: {
     customerId: string;
@@ -179,6 +197,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
   patients,
   branchId: propBranchId,
   loading = false,
+  showKpiWidgets = true,
   onRefresh,
   onSelectPatientChart,
   onNewPrescription,
@@ -193,6 +212,13 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFilter, setSelectedFilter] = useState<PatientFilterTab>('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'name' | 'dues' | 'visits'>('recent');
+  const [viewMode, setViewMode] = useState<DentalViewMode>('table');
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const [openFilterSections, setOpenFilterSections] = useState({
+    segment: true,
+    sort: true
+  });
 
   // Unified Right Split Inspector State
   const [inspectorMode, setInspectorMode] = useState<PatientInspectorMode>(null);
@@ -541,9 +567,9 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
     isDeleteModalOpen && !lightboxMedia
   );
 
-  // Filtered patients
+  // Filtered & sorted patients
   const filteredPatients = useMemo(() => {
-    return patients.filter(p => {
+    const list = patients.filter(p => {
       const matchSearch =
         p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         p.phone.includes(searchQuery) ||
@@ -564,7 +590,43 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
       }
       return true;
     });
-  }, [patients, searchQuery, selectedFilter]);
+
+    return [...list].sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'dues') return (b.pendingDue || 0) - (a.pendingDue || 0);
+      if (sortBy === 'visits') return (b.totalVisits || 0) - (a.totalVisits || 0);
+      const tA = a.lastVisitDate ? new Date(a.lastVisitDate).getTime() : 0;
+      const tB = b.lastVisitDate ? new Date(b.lastVisitDate).getTime() : 0;
+      return tB - tA;
+    });
+  }, [patients, searchQuery, selectedFilter, sortBy]);
+
+  const filterController = useDentalFilterController(
+    'tharo_dental_patients_rail_open',
+    true,
+    inspectorMode !== null
+  );
+  const dynamicPageSize = useDentalDynamicPageSize({
+    viewMode,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: inspectorMode !== null,
+    hasKpiRow: showKpiWidgets,
+    gridCardHeight: 205
+  });
+  const { pagedItems: pagedPatients, safePage: safePatientPage } = paginateDentalItems(
+    filteredPatients,
+    currentPage,
+    dynamicPageSize
+  );
+  const activePatientFilterCount =
+    (selectedFilter !== 'all' ? 1 : 0) + (sortBy !== 'recent' ? 1 : 0);
+
+  const handleResetPatientFilters = () => {
+    setSearchQuery('');
+    setSelectedFilter('all');
+    setSortBy('recent');
+    setCurrentPage(1);
+  };
 
   // Batch Multi-Select & Delete State
   const [selectedPatientIds, setSelectedPatientIds] = useState<string[]>([]);
@@ -782,125 +844,135 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
     }
   ];
 
-  const renderPatientFormFields = (
-    formId: string,
+  const buildPatientFormBlocks = (
     formState: PatientFormState,
     setFormState: React.Dispatch<React.SetStateAction<PatientFormState>>,
-    onSubmit: (e: React.FormEvent) => Promise<void>,
     notesLabel: string,
     notesPlaceholder: string
-  ) => (
-    <form id={formId} onSubmit={onSubmit} className="space-y-3.5 text-xs">
-      {formError && (
-        <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-300 text-xs font-medium">
-          {formError}
-        </div>
-      )}
+  ): DentalPagedFormBlock[] => [
+    {
+      id: 'patient-identity',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block">
+              Patient Full Name *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="e.g. Priya Nair"
+              value={formState.name}
+              onChange={e => setFormState(prev => ({ ...prev, name: e.target.value }))}
+              className={DENTAL_INPUT_CLASS}
+            />
+          </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <label className="font-semibold text-slate-700 dark:text-slate-300">
-            Patient Full Name <span className="text-rose-500">*</span>
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block">
+              WhatsApp Phone *
+            </label>
+            <input
+              type="tel"
+              data-dental-phone="true"
+              required
+              placeholder="+91 98765 43210"
+              value={formState.phone}
+              onChange={e => setFormState(prev => ({ ...prev, phone: e.target.value }))}
+              className={`${DENTAL_INPUT_CLASS} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'patient-demographics',
+      content: (
+        <div className="grid grid-cols-2 gap-3 text-xs">
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block">Age</label>
+            <input
+              type="number"
+              min="1"
+              max="120"
+              placeholder="e.g. 29"
+              value={formState.age}
+              onChange={e => setFormState(prev => ({ ...prev, age: e.target.value }))}
+              className={`${DENTAL_INPUT_CLASS} tabular-nums`}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block">Gender</label>
+            <DentalSelect
+              value={formState.gender}
+              onChange={val =>
+                setFormState(prev => ({ ...prev, gender: val as PatientFormState['gender'] }))
+              }
+              searchable={false}
+              ariaLabel="Patient gender"
+              triggerClassName="w-full"
+              options={[
+                { value: 'female', label: 'Female' },
+                { value: 'male', label: 'Male' },
+                { value: 'other', label: 'Other' }
+              ]}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'patient-alerts',
+      content: (
+        <div className="space-y-1.5 text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block">
+            Clinical Alerts &amp; Drug Allergies
           </label>
-          <input
-            type="text"
-            required
-            placeholder="e.g. Priya Nair"
-            value={formState.name}
-            onChange={e => setFormState(prev => ({ ...prev, name: e.target.value }))}
+          <div className="grid grid-cols-2 gap-1.5">
+            {CLINICAL_ALERT_OPTIONS.map(alertItem => {
+              const isSelected = formState.medicalAlerts.includes(alertItem);
+              const isPenicillin = alertItem === 'Penicillin Allergy';
+              return (
+                <button
+                  key={alertItem}
+                  type="button"
+                  onClick={() => toggleFormAlert(setFormState, alertItem)}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 text-left ${
+                    isSelected
+                      ? isPenicillin
+                        ? 'bg-rose-600 text-white'
+                        : 'bg-teal-600 text-white'
+                      : 'bg-slate-100 dark:bg-[#24242B] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
+                  }`}
+                >
+                  {isPenicillin && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
+                  <span className="truncate">{alertItem}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'patient-notes',
+      content: (
+        <div className="space-y-1 text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block">
+            {notesLabel}
+          </label>
+          <textarea
+            rows={3}
+            placeholder={notesPlaceholder}
+            value={formState.notes}
+            onChange={e => setFormState(prev => ({ ...prev, notes: e.target.value }))}
             className={DENTAL_INPUT_CLASS}
           />
         </div>
-
-        <div className="space-y-1">
-          <label className="font-semibold text-slate-700 dark:text-slate-300">
-            WhatsApp Phone <span className="text-rose-500">*</span>
-          </label>
-          <input
-            type="text"
-            required
-            placeholder="+91 98765 43210"
-            value={formState.phone}
-            onChange={e => setFormState(prev => ({ ...prev, phone: e.target.value }))}
-            className={`${DENTAL_INPUT_CLASS} tabular-nums`}
-          />
-        </div>
-      </div>
-
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <label className="font-semibold text-slate-700 dark:text-slate-300">Age</label>
-          <input
-            type="number"
-            min="1"
-            max="120"
-            placeholder="e.g. 29"
-            value={formState.age}
-            onChange={e => setFormState(prev => ({ ...prev, age: e.target.value }))}
-            className={`${DENTAL_INPUT_CLASS} tabular-nums`}
-          />
-        </div>
-
-        <div className="space-y-1">
-          <label className="font-semibold text-slate-700 dark:text-slate-300">Gender</label>
-          <DentalSelect
-            value={formState.gender}
-            onChange={val =>
-              setFormState(prev => ({ ...prev, gender: val as PatientFormState['gender'] }))
-            }
-            searchable={false}
-            ariaLabel="Patient gender"
-            triggerClassName="w-full"
-            options={[
-              { value: 'female', label: 'Female' },
-              { value: 'male', label: 'Male' },
-              { value: 'other', label: 'Other' }
-            ]}
-          />
-        </div>
-      </div>
-
-      <div className="space-y-1.5">
-        <label className="font-semibold text-slate-700 dark:text-slate-300 block">
-          Clinical Alerts & Drug Allergies
-        </label>
-        <div className="grid grid-cols-2 gap-1.5">
-          {CLINICAL_ALERT_OPTIONS.map(alertItem => {
-            const isSelected = formState.medicalAlerts.includes(alertItem);
-            const isPenicillin = alertItem === 'Penicillin Allergy';
-            return (
-              <button
-                key={alertItem}
-                type="button"
-                onClick={() => toggleFormAlert(setFormState, alertItem)}
-                className={`px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer flex items-center gap-1.5 text-left ${
-                  isSelected
-                    ? isPenicillin
-                      ? 'bg-rose-600 text-white'
-                      : 'bg-teal-600 text-white'
-                    : 'bg-slate-100 dark:bg-[#24242B] text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-white/10'
-                }`}
-              >
-                {isPenicillin && <AlertTriangle className="w-3.5 h-3.5 shrink-0" />}
-                <span className="truncate">{alertItem}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      <div className="space-y-1">
-        <label className="font-semibold text-slate-700 dark:text-slate-300">{notesLabel}</label>
-        <textarea
-          rows={3}
-          placeholder={notesPlaceholder}
-          value={formState.notes}
-          onChange={e => setFormState(prev => ({ ...prev, notes: e.target.value }))}
-          className={DENTAL_INPUT_CLASS}
-        />
-      </div>
-    </form>
-  );
+      )
+    }
+  ];
 
   const inspectorConfig = (() => {
     if (inspectorMode === 'add') {
@@ -909,46 +981,33 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
         title: 'Register New Dental Patient',
         subtitle: 'Auto-syncs to WhatsApp Line & Contacts',
         headerActions: undefined,
-        footer: (
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] text-slate-500 dark:text-slate-400">
-              Syncs to WhatsApp Line
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isSubmittingPatient}
-                onClick={() => {
-                  setInspectorMode(null);
-                  setInspectedPatient(null);
-                }}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                form="add-patient-form"
-                disabled={isSubmittingPatient}
-                className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
-              >
-                {isSubmittingPatient ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5" />
-                )}
-                <span>{isSubmittingPatient ? 'Registering...' : 'Save & Sync Patient'}</span>
-              </button>
-            </div>
-          </div>
-        ),
-        content: renderPatientFormFields(
-          'add-patient-form',
-          newPatient,
-          setNewPatient,
-          handleSavePatient,
-          'Chief Complaint & Notes',
-          'e.g. Sensitivity on quadrant 3, aligners assessment'
+        footer: undefined,
+        content: (
+          <DentalPagedForm
+            blocks={buildPatientFormBlocks(
+              newPatient,
+              setNewPatient,
+              'Chief Complaint & Notes',
+              'e.g. Sensitivity on quadrant 3, aligners assessment'
+            )}
+            resetKey="patient-new"
+            onSubmit={handleSavePatient}
+            onCancel={() => {
+              setInspectorMode(null);
+              setInspectedPatient(null);
+            }}
+            topBanner={
+              formError ? (
+                <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-300 text-xs font-medium">
+                  {formError}
+                </div>
+              ) : undefined
+            }
+            submitLabel="Save & Sync Patient"
+            submittingLabel="Registering..."
+            isSubmitting={isSubmittingPatient}
+            submitIcon={<Plus className="w-3.5 h-3.5" />}
+          />
         )
       };
     }
@@ -958,52 +1017,44 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
         panelKey: `edit-${activeInspectedPatient._id || activeInspectedPatient.customerId}`,
         title: 'Edit Patient Record',
         subtitle: formatPatientPhone(activeInspectedPatient.phone, maskPatientPii),
-        headerActions: undefined,
-        footer: (
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => handleOpenDeleteSingle(activeInspectedPatient)}
-              className="px-3 py-1.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 font-semibold text-xs cursor-pointer flex items-center gap-1.5 transition"
-            >
-              <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Patient</span>
-            </button>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={isSubmittingEdit}
-                onClick={() => {
-                  setInspectorMode(null);
-                  setInspectedPatient(null);
-                }}
-                className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-slate-300 font-semibold text-xs cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                form="edit-patient-form"
-                disabled={isSubmittingEdit}
-                className="px-4 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
-              >
-                {isSubmittingEdit ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                )}
-                <span>{isSubmittingEdit ? 'Saving...' : 'Update Patient'}</span>
-              </button>
-            </div>
-          </div>
+        headerActions: (
+          <button
+            type="button"
+            onClick={() => handleOpenDeleteSingle(activeInspectedPatient)}
+            title="Delete Patient"
+            aria-label="Delete Patient"
+            className="w-7 h-7 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition cursor-pointer"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+          </button>
         ),
-        content: renderPatientFormFields(
-          'edit-patient-form',
-          editForm,
-          setEditForm,
-          handleSaveEdit,
-          'Notes & History',
-          'Clinical notes'
+        footer: undefined,
+        content: (
+          <DentalPagedForm
+            blocks={buildPatientFormBlocks(
+              editForm,
+              setEditForm,
+              'Notes & History',
+              'Clinical notes'
+            )}
+            resetKey={`patient-edit-${activeInspectedPatient._id || activeInspectedPatient.customerId}`}
+            onSubmit={handleSaveEdit}
+            onCancel={() => {
+              setInspectorMode(null);
+              setInspectedPatient(null);
+            }}
+            topBanner={
+              formError ? (
+                <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-300 text-xs font-medium">
+                  {formError}
+                </div>
+              ) : undefined
+            }
+            submitLabel="Update Patient"
+            submittingLabel="Saving..."
+            isSubmitting={isSubmittingEdit}
+            submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+          />
         )
       };
     }
@@ -1521,252 +1572,353 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="flex items-start">
-        <div className="flex-1 min-w-0">
-          <div className="@container w-full min-w-0 space-y-3.5">
-          {/* Inline Status Banner */}
-          <AnimatePresence>
-            {statusBanner && (
-              <motion.div
-                initial={{ opacity: 0, y: -8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                className={`p-3 rounded-xl flex items-center justify-between gap-3 text-xs ${
-                  statusBanner.type === 'success'
-                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                    : 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                }`}
-              >
-                <div className="flex items-center gap-2 font-medium">
-                  {statusBanner.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{statusBanner.text}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setStatusBanner(null)}
-                  className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Toolbar */}
-          <div className="flex flex-col @[940px]:flex-row @[940px]:items-center justify-between gap-2.5">
-            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] overflow-x-auto text-xs scrollbar-none w-fit max-w-full">
-              {PATIENT_FILTER_TABS.map(filter => (
-                <button
-                  key={filter.id}
-                  type="button"
-                  onClick={() => setSelectedFilter(filter.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
-                    selectedFilter === filter.id
-                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  {filter.label}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex flex-wrap @[940px]:flex-nowrap items-center gap-2 min-w-0">
-              {onRefresh && (
-                <button
-                  type="button"
-                  onClick={onRefresh}
-                  className="p-2 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-500 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white transition cursor-pointer shrink-0"
-                  title="Refresh"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-                </button>
-              )}
-
-              <div className="relative flex-1 @[640px]:flex-initial min-w-[160px] @[940px]:w-52">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search patients"
-                  className={`${DENTAL_INPUT_CLASS} pl-8 pr-3 py-1.5 bg-white dark:bg-[#1C1C22]`}
-                />
+      <div className="@container w-full min-w-0 flex-1 min-h-0 flex flex-col gap-3.5">
+        {/* Inline Status Banner */}
+        <AnimatePresence>
+          {statusBanner && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              className={`shrink-0 p-3 rounded-xl flex items-center justify-between gap-3 text-xs ${
+                statusBanner.type === 'success'
+                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+              }`}
+            >
+              <div className="flex items-center gap-2 font-medium">
+                {statusBanner.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                ) : (
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                )}
+                <span>{statusBanner.text}</span>
               </div>
-
               <button
                 type="button"
-                onClick={handleExportPatientsCsv}
-                className="hidden @[820px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-slate-200 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-                title="Export Patients CSV"
+                onClick={() => setStatusBanner(null)}
+                className="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
               >
-                <Download className="w-3.5 h-3.5 text-teal-600" />
-                <span>Export CSV</span>
+                <X className="w-3.5 h-3.5" />
               </button>
-
-              <button
-                type="button"
-                onClick={() => setIsImportModalOpen(true)}
-                className="hidden @[820px]:inline-flex px-3 py-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-slate-200 font-semibold text-xs items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-                title="Import Patients from CSV"
-              >
-                <Upload className="w-3.5 h-3.5 text-teal-600" />
-                <span>Import CSV</span>
-              </button>
-
-              <div className="@[820px]:hidden shrink-0">
-                <DentalActionMenu
-                  ariaLabel="Patient directory utilities"
-                  buttonClassName="w-8 h-8 rounded-xl bg-white dark:bg-[#1C1C22]"
-                  items={[
-                    {
-                      id: 'export-patients-csv',
-                      label: 'Export CSV',
-                      icon: <Download className="w-3.5 h-3.5" />,
-                      onClick: handleExportPatientsCsv
-                    },
-                    {
-                      id: 'import-patients-csv',
-                      label: 'Import CSV',
-                      icon: <Upload className="w-3.5 h-3.5" />,
-                      onClick: () => setIsImportModalOpen(true)
-                    }
-                  ]}
-                />
-              </div>
-
-              <button
-                type="button"
-                onClick={handleOpenAddPatient}
-                className="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs inline-flex items-center gap-1.5 transition cursor-pointer whitespace-nowrap shrink-0"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Patient</span>
-              </button>
-            </div>
-          </div>
-
-          {/* 4 KPI Cards */}
-          <div className="grid grid-cols-2 @[640px]:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
-              <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                Total Patients
-              </div>
-              <div className="text-xl font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
-                {stats.total}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
-              <div className="text-[11px] font-semibold text-rose-500 flex items-center gap-1">
-                <ShieldAlert className="w-3.5 h-3.5" />
-                <span>Medical Alerts</span>
-              </div>
-              <div className="text-xl font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
-                {stats.withAllergies}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
-              <div className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 flex items-center gap-1">
-                <Activity className="w-3.5 h-3.5" />
-                <span>Active RCTs</span>
-              </div>
-              <div className="text-xl font-bold text-teal-600 dark:text-teal-400 mt-0.5 tabular-nums">
-                {stats.activeTreatments}
-              </div>
-            </div>
-
-            <div className="p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10">
-              <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                Pending Dues
-              </div>
-              <div className="text-xl font-bold text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
-                ₹{stats.totalDues.toLocaleString('en-IN')}
-              </div>
-            </div>
-          </div>
-
-          {/* Batch Selection Action Bar */}
-          {selectedPatientIds.length > 0 && (
-            <div className="p-3 bg-slate-100 dark:bg-[#24242B] text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <span className="text-teal-600 dark:text-teal-400 font-bold text-xs tabular-nums">
-                  {selectedPatientIds.length} Selected
-                </span>
-                <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
-                  {selectedPatientIds.length} of {filteredPatients.length} visible patients
-                </span>
-                <button
-                  type="button"
-                  onClick={toggleSelectAllPatients}
-                  className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
-                >
-                  {isAllPatientsSelected
-                    ? 'Deselect All'
-                    : `Select All (${filteredPatients.length})`}
-                </button>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setSelectedPatientIds([])}
-                  className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-white/10 hover:bg-slate-200 dark:hover:bg-white/5 text-xs text-slate-600 dark:text-slate-300 font-medium transition cursor-pointer"
-                >
-                  Clear Selection
-                </button>
-                <button
-                  type="button"
-                  onClick={handleOpenDeleteBatch}
-                  className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Selected ({selectedPatientIds.length})</span>
-                </button>
-              </div>
-            </div>
+            </motion.div>
           )}
+        </AnimatePresence>
 
-          {/* Patients Listing */}
-          <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-            <div className="hidden @[560px]:block w-full overflow-x-hidden">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
-                    <th className="py-2.5 pl-3 pr-1 w-9">
-                      <input
-                        type="checkbox"
-                        checked={isAllPatientsSelected}
-                        ref={el => {
-                          if (el) el.indeterminate = isSomePatientsSelected;
-                        }}
-                        onChange={toggleSelectAllPatients}
-                        className={DENTAL_CHECKBOX_CLASS}
-                        title={isAllPatientsSelected ? 'Deselect all' : 'Select all'}
-                      />
-                    </th>
-                    <th className="py-2.5 px-3">Patient</th>
-                    <th className="hidden @[720px]:table-cell py-2.5 px-3 whitespace-nowrap">Phone</th>
-                    <th className="py-2.5 px-3">Alerts</th>
-                    <th className="hidden @[880px]:table-cell py-2.5 px-3">Summary</th>
-                    <th className="py-2.5 px-3 text-right whitespace-nowrap">Due</th>
-                    <th className="py-2.5 px-3 text-right pr-3 whitespace-nowrap">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/10">
-                  {filteredPatients.length === 0 ? (
-                    <tr>
-                      <td colSpan={7} className="py-8 text-center text-slate-400">
-                        No matching patients found
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredPatients.map(patient => {
+        {/* Collapsible Executive KPI Strip */}
+        <DentalKpiStrip visible={showKpiWidgets} columns={4}>
+          <DentalKpiCard
+            label="Total Patients"
+            value={stats.total}
+            subtext={`${patients.length} registered charts`}
+            onClick={() => {
+              setSelectedFilter('all');
+              setCurrentPage(1);
+            }}
+            isActive={selectedFilter === 'all'}
+          />
+          <DentalKpiCard
+            label="Medical Alerts"
+            value={stats.withAllergies}
+            icon={<ShieldAlert className="w-4 h-4 text-rose-500" />}
+            labelClassName="text-rose-600 dark:text-rose-400"
+            valueClassName="text-rose-600 dark:text-rose-400"
+            subtext="Allergy or sensitivity flagged"
+            onClick={() => {
+              setSelectedFilter(prev => (prev === 'allergies' ? 'all' : 'allergies'));
+              setCurrentPage(1);
+            }}
+            isActive={selectedFilter === 'allergies'}
+          />
+          <DentalKpiCard
+            label="Active RCTs"
+            value={stats.activeTreatments}
+            icon={<Activity className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+            labelClassName="text-teal-700 dark:text-teal-400"
+            valueClassName="text-teal-700 dark:text-teal-400"
+            subtext="Ongoing treatment plans"
+            onClick={() => {
+              setSelectedFilter(prev =>
+                prev === 'active_treatment' ? 'all' : 'active_treatment'
+              );
+              setCurrentPage(1);
+            }}
+            isActive={selectedFilter === 'active_treatment'}
+          />
+          <DentalKpiCard
+            label="Pending Dues"
+            value={`₹${stats.totalDues.toLocaleString('en-IN')}`}
+            labelClassName="text-amber-700 dark:text-amber-400"
+            valueClassName="text-amber-700 dark:text-amber-400"
+            subtext="Click to filter open balances"
+            onClick={() => {
+              setSelectedFilter(prev => (prev === 'dues' ? 'all' : 'dues'));
+              setCurrentPage(1);
+            }}
+            isActive={selectedFilter === 'dues'}
+          />
+        </DentalKpiStrip>
+
+        {/* Split Workspace: Adaptive Filter Rail + Main Directory + Right Split Inspector */}
+        <div className="relative flex items-stretch flex-1 min-h-0 min-w-0">
+          <DentalAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Patient filters and sorting"
+          >
+            <div className="px-3.5 py-2.5 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+              <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                Filters
+              </span>
+              <button
+                type="button"
+                onClick={
+                  filterController.mode === 'docked'
+                    ? filterController.toggleFilters
+                    : filterController.closeOverlay
+                }
+                aria-label="Close filters panel"
+                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:bg-white/70 dark:hover:bg-white/10 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+              >
+                {filterController.mode === 'docked' ? (
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                ) : (
+                  <X className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-3">
+              <DentalToolbarSearch
+                value={searchQuery}
+                onChange={val => {
+                  setSearchQuery(val);
+                  setCurrentPage(1);
+                }}
+                placeholder="Search name, phone, tooth..."
+              />
+
+              <DentalFilterDisclosureSection
+                title="Clinical Segment"
+                isOpen={openFilterSections.segment}
+                onToggle={() =>
+                  setOpenFilterSections(prev => ({ ...prev, segment: !prev.segment }))
+                }
+                summary={
+                  PATIENT_FILTER_TABS.find(t => t.id === selectedFilter)?.label || 'All Patients'
+                }
+                headerAction={
+                  activePatientFilterCount > 0 ? (
+                    <button
+                      type="button"
+                      onClick={handleResetPatientFilters}
+                      className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                    >
+                      Reset
+                    </button>
+                  ) : undefined
+                }
+              >
+                {PATIENT_FILTER_TABS.map(tab => {
+                  const count =
+                    tab.id === 'all'
+                      ? patients.length
+                      : tab.id === 'allergies'
+                      ? stats.withAllergies
+                      : tab.id === 'active_treatment'
+                      ? patients.filter(p => p.activeTreatmentsCount > 0).length
+                      : patients.filter(p => p.pendingDue > 0).length;
+                  const active = selectedFilter === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedFilter(tab.id);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center justify-between transition cursor-pointer ${
+                        active
+                          ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      <span className="truncate">{tab.label}</span>
+                      <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                        {count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </DentalFilterDisclosureSection>
+
+              <DentalFilterDisclosureSection
+                title="Sort"
+                isOpen={openFilterSections.sort}
+                onToggle={() => setOpenFilterSections(prev => ({ ...prev, sort: !prev.sort }))}
+                summary={
+                  sortBy === 'recent'
+                    ? 'Recent Visit'
+                    : sortBy === 'dues'
+                    ? 'Pending Dues'
+                    : sortBy === 'visits'
+                    ? 'Total Visits'
+                    : 'Name (A-Z)'
+                }
+              >
+                {(
+                  [
+                    { id: 'recent', label: 'Recent Visit' },
+                    { id: 'dues', label: 'Pending Dues' },
+                    { id: 'visits', label: 'Total Visits' },
+                    { id: 'name', label: 'Name (A-Z)' }
+                  ] as const
+                ).map(opt => {
+                  const active = sortBy === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSortBy(opt.id);
+                        setCurrentPage(1);
+                      }}
+                      className={`w-full px-2.5 py-1.5 rounded-xl text-xs font-medium text-left transition cursor-pointer ${
+                        active
+                          ? 'bg-white dark:bg-[#24242B] text-teal-700 dark:text-teal-300 font-semibold shadow-2xs'
+                          : 'text-slate-600 dark:text-zinc-300 hover:bg-white/60 dark:hover:bg-white/[0.05]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </DentalFilterDisclosureSection>
+            </div>
+          </DentalAdaptiveFilterDrawer>
+
+          {/* Center Directory Content */}
+          <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
+            <DentalToolbarBar className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                <DentalFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activePatientFilterCount}
+                  compact={filterController.isToolbarCompact}
+                />
+                {!filterController.isFilterVisible && (
+                  <DentalToolbarSearch
+                    compact={filterController.isToolbarCompact}
+                    value={searchQuery}
+                    onChange={val => {
+                      setSearchQuery(val);
+                      setCurrentPage(1);
+                    }}
+                    placeholder="Search patients"
+                    className="w-40 @[640px]:w-52"
+                  />
+                )}
+                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                  {filteredPatients.length}{' '}
+                  {filteredPatients.length === 1 ? 'patient' : 'patients'}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0">
+                <DentalListPagination
+                  totalItems={filteredPatients.length}
+                  currentPage={safePatientPage}
+                  pageSize={dynamicPageSize}
+                  onPageChange={setCurrentPage}
+                />
+                {onRefresh && (
+                  <DentalToolbarIconButton
+                    icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
+                    label="Refresh"
+                    onClick={onRefresh}
+                  />
+                )}
+                <DentalToolbarIconButton
+                  icon={<Download className="w-3.5 h-3.5" />}
+                  label="Export CSV"
+                  onClick={handleExportPatientsCsv}
+                />
+                <DentalToolbarIconButton
+                  icon={<Upload className="w-3.5 h-3.5" />}
+                  label="Import CSV"
+                  onClick={() => setIsImportModalOpen(true)}
+                />
+                <DentalViewModeToggle
+                  value={viewMode}
+                  onChange={next => {
+                    setViewMode(next);
+                    setCurrentPage(1);
+                  }}
+                  layoutId="dental-patients-view-mode"
+                />
+                <DentalToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Add Patient"
+                  compact={filterController.isToolbarCompact}
+                  onClick={handleOpenAddPatient}
+                />
+              </div>
+            </DentalToolbarBar>
+
+            {/* Batch Selection Action Bar */}
+            {selectedPatientIds.length > 0 && (
+              <div className="shrink-0 p-3 bg-slate-100 dark:bg-[#24242B] text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <span className="text-teal-600 dark:text-teal-400 font-bold text-xs tabular-nums">
+                    {selectedPatientIds.length} Selected
+                  </span>
+                  <span className="text-xs text-slate-500 dark:text-slate-400 hidden @[560px]:inline tabular-nums">
+                    {selectedPatientIds.length} of {filteredPatients.length} visible patients
+                  </span>
+                  <button
+                    type="button"
+                    onClick={toggleSelectAllPatients}
+                    className="text-xs font-semibold text-teal-600 dark:text-teal-400 hover:underline cursor-pointer"
+                  >
+                    {isAllPatientsSelected
+                      ? 'Deselect All'
+                      : `Select All (${filteredPatients.length})`}
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedPatientIds([])}
+                    className="px-3 py-1.5 rounded-xl border border-slate-300 dark:border-white/10 hover:bg-slate-200 dark:hover:bg-white/5 text-xs text-slate-600 dark:text-slate-300 font-medium transition cursor-pointer"
+                  >
+                    Clear Selection
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenDeleteBatch}
+                    className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete Selected ({selectedPatientIds.length})</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Scrollable Patients Listing (Table or Bento Grid) */}
+            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+              {viewMode === 'grid' ? (
+                pagedPatients.length === 0 ? (
+                  <div className="p-10 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400">
+                    No matching patients found
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3 pb-2">
+                    {pagedPatients.map(patient => {
                       const patientId = patient._id || patient.customerId;
                       const isSelected = selectedPatientIds.includes(patientId);
                       const isInspected =
@@ -1777,124 +1929,94 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                       const maskedPhone = formatPatientPhone(patient.phone, maskPatientPii);
 
                       return (
-                        <tr
+                        <div
                           key={patientId}
                           onClick={() => handleOpenPatientProfile(patient, 'overview')}
-                          className={`transition cursor-pointer ${
+                          className={`p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border transition cursor-pointer flex flex-col justify-between gap-2.5 shadow-2xs ${
                             isInspected
-                              ? 'bg-teal-50/80 dark:bg-teal-950/30'
+                              ? 'border-teal-600 dark:border-teal-500 ring-1 ring-teal-500/20'
                               : isSelected
-                              ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                              : 'hover:bg-slate-50/70 dark:hover:bg-[#24242B]/50'
+                              ? 'border-teal-500/70 bg-teal-50/30 dark:bg-teal-950/15'
+                              : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
                           }`}
                         >
-                          <td className="py-2.5 pl-3 pr-1 w-9" onClick={e => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              onChange={() => toggleSelectPatient(patientId)}
-                              className={DENTAL_CHECKBOX_CLASS}
-                            />
-                          </td>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <div
+                                onClick={e => e.stopPropagation()}
+                                className="pt-0.5 shrink-0"
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => toggleSelectPatient(patientId)}
+                                  className={DENTAL_CHECKBOX_CLASS}
+                                />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="font-semibold text-sm text-slate-900 dark:text-white truncate">
+                                  {patient.name}
+                                </div>
+                                <div className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
+                                  {maskedPhone}
+                                  {patient.gender ? ` · ${formatGenderLabel(patient.gender)}` : ''}
+                                  {patient.age ? `, ${patient.age}y` : ''}
+                                </div>
+                              </div>
+                            </div>
 
-                          <td className="py-2.5 px-3 min-w-0 max-w-[240px]">
-                            <span className="font-semibold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 transition truncate max-w-full block">
-                              {patient.name}
+                            <span
+                              className={`text-[11px] font-semibold shrink-0 tabular-nums ${
+                                patient.pendingDue > 0
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }`}
+                            >
+                              {patient.pendingDue > 0
+                                ? `Due ₹${patient.pendingDue.toLocaleString('en-IN')}`
+                                : 'Cleared'}
                             </span>
-                            <div className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
-                              {patient.gender && (
-                                <span>{patient.gender.toLowerCase() === 'female' ? 'F' : 'M'}</span>
-                              )}
-                              {patient.gender && patient.age && <span> · </span>}
-                              {patient.age && <span>{patient.age}y</span>}
-                              <span>
-                                {' '}
-                                · {patient.totalVisits || 1}{' '}
-                                {patient.totalVisits === 1 ? 'visit' : 'visits'}
-                              </span>
-                              {(patient.activeTreatmentsCount || 0) > 0 && (
-                                <span className="text-teal-600 dark:text-teal-400 font-semibold">
-                                  {' '}
-                                  · {patient.activeTreatmentsCount} active{' '}
-                                  {patient.activeTreatmentsCount === 1 ? 'plan' : 'plans'}
-                                </span>
-                              )}
+                          </div>
+
+                          {patient.medicalAlerts && patient.medicalAlerts.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              {patient.medicalAlerts.map(alert => {
+                                const isPenicillin = alert.toLowerCase().includes('penicillin');
+                                return (
+                                  <span
+                                    key={alert}
+                                    className={`font-semibold inline-flex items-center gap-1 ${
+                                      isPenicillin
+                                        ? 'text-rose-600 dark:text-rose-400'
+                                        : 'text-amber-600 dark:text-amber-400'
+                                    }`}
+                                  >
+                                    {isPenicillin && <AlertTriangle className="w-3 h-3 shrink-0" />}
+                                    <span>{cleanAlertLabel(alert)}</span>
+                                  </span>
+                                );
+                              })}
                             </div>
-                            <div className="@[720px]:hidden text-[11px] text-slate-400 truncate tabular-nums mt-0.5">
-                              {maskedPhone}
+                          )}
+
+                          {formattedSummary && (
+                            <div className="p-2 rounded-xl bg-slate-50 dark:bg-[#14151a] text-[11px] text-slate-600 dark:text-slate-300 truncate">
+                              {formattedSummary}
                             </div>
-                            {formattedSummary && (
-                              <div className="@[880px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
-                                {formattedSummary}
-                              </div>
-                            )}
-                          </td>
+                          )}
 
-                          <td className="hidden @[720px]:table-cell py-2.5 px-3 text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap tabular-nums">
-                            {maskedPhone}
-                          </td>
-
-                          <td className="py-2.5 px-3">
-                            {patient.medicalAlerts && patient.medicalAlerts.length > 0 ? (
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                {patient.medicalAlerts.map(alert => {
-                                  const isPenicillin = alert.toLowerCase().includes('penicillin');
-                                  const isDiabetic = alert.toLowerCase().includes('diabetic');
-                                  const label = cleanAlertLabel(alert);
-                                  return (
-                                    <span
-                                      key={alert}
-                                      className={`text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${
-                                        isPenicillin
-                                          ? 'text-rose-600 dark:text-rose-400'
-                                          : isDiabetic
-                                          ? 'text-amber-600 dark:text-amber-400'
-                                          : 'text-indigo-600 dark:text-indigo-400'
-                                      }`}
-                                      title={alert}
-                                    >
-                                      {isPenicillin && <AlertTriangle className="w-3 h-3 shrink-0" />}
-                                      <span>{label}</span>
-                                    </span>
-                                  );
-                                })}
-                              </div>
-                            ) : (
-                              <span className="text-slate-300 dark:text-slate-600 select-none">
-                                -
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="hidden @[880px]:table-cell py-2.5 px-3 max-w-[200px] text-[11px] text-slate-600 dark:text-slate-300">
-                            {formattedSummary ? (
-                              <span className="truncate block" title={patient.teethSummary}>
-                                {formattedSummary}
-                              </span>
-                            ) : (
-                              <span className="text-slate-300 dark:text-slate-600 select-none">
-                                -
-                              </span>
-                            )}
-                          </td>
-
-                          <td className="py-2.5 px-3 text-right text-xs whitespace-nowrap tabular-nums">
-                            {patient.pendingDue > 0 ? (
-                              <span className="font-semibold text-amber-600 dark:text-amber-400">
-                                ₹{patient.pendingDue.toLocaleString('en-IN')}
-                              </span>
-                            ) : (
-                              <span className="text-emerald-600 dark:text-emerald-400 font-medium">
-                                Cleared
-                              </span>
-                            )}
-                          </td>
-
-                          <td
-                            className="py-2.5 px-3 text-right whitespace-nowrap"
+                          <div
+                            className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/[0.07]"
                             onClick={e => e.stopPropagation()}
                           >
-                            <div className="flex items-center justify-end gap-1.5">
+                            <span className="text-[11px] text-slate-400 tabular-nums truncate">
+                              {patient.totalVisits || 1}{' '}
+                              {patient.totalVisits === 1 ? 'visit' : 'visits'}
+                              {(patient.activeTreatmentsCount || 0) > 0
+                                ? ` · ${patient.activeTreatmentsCount} active`
+                                : ''}
+                            </span>
+                            <div className="flex items-center gap-1 shrink-0">
                               <button
                                 type="button"
                                 onClick={() =>
@@ -1904,154 +2026,371 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                     patientPhone: patient.phone
                                   })
                                 }
-                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
-                                title="Open Chart"
+                                className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer whitespace-nowrap"
                               >
                                 Open Chart
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEdit(patient)}
+                                title="Edit profile"
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                              >
+                                <Edit2 className="w-3.5 h-3.5" />
                               </button>
                               <DentalActionMenu
                                 ariaLabel={`Actions for ${patient.name}`}
                                 items={buildPatientMenuItems(patient)}
                               />
                             </div>
-                          </td>
-                        </tr>
+                          </div>
+                        </div>
                       );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile View */}
-            <div className="block @[560px]:hidden divide-y divide-slate-100 dark:divide-white/10">
-              {filteredPatients.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-400">
-                  No matching patients found
-                </div>
+                    })}
+                  </div>
+                )
               ) : (
-                filteredPatients.map(patient => {
-                  const patientId = patient._id || patient.customerId;
-                  const isSelected = selectedPatientIds.includes(patientId);
-                  const formattedSummary = formatTeethSummary(patient.teethSummary);
-
-                  return (
-                    <div
-                      key={patientId}
-                      onClick={() => handleOpenPatientProfile(patient, 'overview')}
-                      className={`p-3.5 space-y-2.5 transition cursor-pointer ${
-                        isSelected
-                          ? 'bg-teal-50/60 dark:bg-teal-950/20'
-                          : 'hover:bg-slate-50/50 dark:hover:bg-[#24242B]/40'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="flex items-start gap-2.5 min-w-0">
-                          <div
-                            onClick={e => e.stopPropagation()}
-                            className="pt-0.5 shrink-0"
-                          >
+                <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
+                  <div className="hidden @[560px]:block w-full overflow-x-hidden">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
+                          <th className="py-2.5 pl-3 pr-1 w-9">
                             <input
                               type="checkbox"
-                              checked={isSelected}
-                              onChange={() => toggleSelectPatient(patientId)}
+                              checked={isAllPatientsSelected}
+                              ref={el => {
+                                if (el) el.indeterminate = isSomePatientsSelected;
+                              }}
+                              onChange={toggleSelectAllPatients}
                               className={DENTAL_CHECKBOX_CLASS}
+                              title={isAllPatientsSelected ? 'Deselect all' : 'Select all'}
                             />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="font-bold text-sm text-slate-900 dark:text-white truncate">
-                              {patient.name}
-                            </div>
-                            <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
-                              {formatPatientPhone(patient.phone, maskPatientPii)}
-                              {(patient.gender || patient.age) && (
-                                <span>
-                                  {' '}
-                                  · {formatGenderLabel(patient.gender)}
-                                  {patient.age ? `, ${patient.age}y` : ''}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-                        <div className="shrink-0 text-xs font-semibold tabular-nums">
-                          {patient.pendingDue > 0 ? (
-                            <span className="text-amber-600 dark:text-amber-400">
-                              ₹{patient.pendingDue.toLocaleString('en-IN')}
-                            </span>
-                          ) : (
-                            <span className="text-emerald-600 dark:text-emerald-400">Cleared</span>
-                          )}
-                        </div>
-                      </div>
+                          </th>
+                          <th className="py-2.5 px-3">Patient</th>
+                          <th className="hidden @[720px]:table-cell py-2.5 px-3 whitespace-nowrap">
+                            Phone
+                          </th>
+                          <th className="py-2.5 px-3">Alerts</th>
+                          <th className="hidden @[880px]:table-cell py-2.5 px-3">Summary</th>
+                          <th className="py-2.5 px-3 text-right whitespace-nowrap">Due</th>
+                          <th className="py-2.5 px-3 text-right pr-3 whitespace-nowrap">Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 dark:divide-white/10">
+                        {pagedPatients.length === 0 ? (
+                          <tr>
+                            <td colSpan={7} className="py-8 text-center text-slate-400">
+                              No matching patients found
+                            </td>
+                          </tr>
+                        ) : (
+                          pagedPatients.map(patient => {
+                            const patientId = patient._id || patient.customerId;
+                            const isSelected = selectedPatientIds.includes(patientId);
+                            const isInspected =
+                              inspectorMode !== null &&
+                              (activeInspectedPatient?._id ||
+                                activeInspectedPatient?.customerId) === patientId;
+                            const formattedSummary = formatTeethSummary(patient.teethSummary);
+                            const maskedPhone = formatPatientPhone(
+                              patient.phone,
+                              maskPatientPii
+                            );
 
-                      {((patient.medicalAlerts && patient.medicalAlerts.length > 0) ||
-                        formattedSummary) && (
-                        <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
-                          {patient.medicalAlerts?.map(alert => (
-                            <span
-                              key={alert}
-                              className="font-semibold text-rose-600 dark:text-rose-400"
+                            return (
+                              <tr
+                                key={patientId}
+                                onClick={() => handleOpenPatientProfile(patient, 'overview')}
+                                className={`transition cursor-pointer ${
+                                  isInspected
+                                    ? 'bg-teal-50/80 dark:bg-teal-950/30'
+                                    : isSelected
+                                    ? 'bg-teal-50/50 dark:bg-teal-950/20'
+                                    : 'hover:bg-slate-50/70 dark:hover:bg-[#24242B]/50'
+                                }`}
+                              >
+                                <td
+                                  className="py-2.5 pl-3 pr-1 w-9"
+                                  onClick={e => e.stopPropagation()}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => toggleSelectPatient(patientId)}
+                                    className={DENTAL_CHECKBOX_CLASS}
+                                  />
+                                </td>
+
+                                <td className="py-2.5 px-3 min-w-0 max-w-[240px]">
+                                  <span className="font-semibold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 transition truncate max-w-full block">
+                                    {patient.name}
+                                  </span>
+                                  <div className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
+                                    {patient.gender && (
+                                      <span>
+                                        {patient.gender.toLowerCase() === 'female' ? 'F' : 'M'}
+                                      </span>
+                                    )}
+                                    {patient.gender && patient.age && <span> · </span>}
+                                    {patient.age && <span>{patient.age}y</span>}
+                                    <span>
+                                      {' '}
+                                      · {patient.totalVisits || 1}{' '}
+                                      {patient.totalVisits === 1 ? 'visit' : 'visits'}
+                                    </span>
+                                    {(patient.activeTreatmentsCount || 0) > 0 && (
+                                      <span className="text-teal-600 dark:text-teal-400 font-semibold">
+                                        {' '}
+                                        · {patient.activeTreatmentsCount} active{' '}
+                                        {patient.activeTreatmentsCount === 1 ? 'plan' : 'plans'}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="@[720px]:hidden text-[11px] text-slate-400 truncate tabular-nums mt-0.5">
+                                    {maskedPhone}
+                                  </div>
+                                  {formattedSummary && (
+                                    <div className="@[880px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                      {formattedSummary}
+                                    </div>
+                                  )}
+                                </td>
+
+                                <td className="hidden @[720px]:table-cell py-2.5 px-3 text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap tabular-nums">
+                                  {maskedPhone}
+                                </td>
+
+                                <td className="py-2.5 px-3">
+                                  {patient.medicalAlerts && patient.medicalAlerts.length > 0 ? (
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      {patient.medicalAlerts.map(alert => {
+                                        const isPenicillin = alert
+                                          .toLowerCase()
+                                          .includes('penicillin');
+                                        const isDiabetic = alert
+                                          .toLowerCase()
+                                          .includes('diabetic');
+                                        const label = cleanAlertLabel(alert);
+                                        return (
+                                          <span
+                                            key={alert}
+                                            className={`text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 ${
+                                              isPenicillin
+                                                ? 'text-rose-600 dark:text-rose-400'
+                                                : isDiabetic
+                                                ? 'text-amber-600 dark:text-amber-400'
+                                                : 'text-indigo-600 dark:text-indigo-400'
+                                            }`}
+                                            title={alert}
+                                          >
+                                            {isPenicillin && (
+                                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                                            )}
+                                            <span>{label}</span>
+                                          </span>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    <span className="text-slate-300 dark:text-slate-600 select-none">
+                                      -
+                                    </span>
+                                  )}
+                                </td>
+
+                                <td className="hidden @[880px]:table-cell py-2.5 px-3 max-w-[200px] text-[11px] text-slate-600 dark:text-slate-300">
+                                  {formattedSummary ? (
+                                    <span className="truncate block" title={patient.teethSummary}>
+                                      {formattedSummary}
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-300 dark:text-slate-600 select-none">
+                                      -
+                                    </span>
+                                  )}
+                                </td>
+
+                                <td className="py-2.5 px-3 text-right text-xs whitespace-nowrap tabular-nums">
+                                  {patient.pendingDue > 0 ? (
+                                    <span className="font-semibold text-amber-600 dark:text-amber-400">
+                                      ₹{patient.pendingDue.toLocaleString('en-IN')}
+                                    </span>
+                                  ) : (
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                                      Cleared
+                                    </span>
+                                  )}
+                                </td>
+
+                                <td
+                                  className="py-2.5 px-3 text-right whitespace-nowrap"
+                                  onClick={e => e.stopPropagation()}
+                                >
+                                  <div className="flex items-center justify-end gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        onSelectPatientChart({
+                                          customerId: patient.customerId,
+                                          patientName: patient.name,
+                                          patientPhone: patient.phone
+                                        })
+                                      }
+                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
+                                      title="Open Chart"
+                                    >
+                                      Open Chart
+                                    </button>
+                                    <DentalActionMenu
+                                      ariaLabel={`Actions for ${patient.name}`}
+                                      items={buildPatientMenuItems(patient)}
+                                    />
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  {/* Mobile View */}
+                  <div className="block @[560px]:hidden divide-y divide-slate-100 dark:divide-white/10">
+                    {pagedPatients.length === 0 ? (
+                      <div className="p-8 text-center text-xs text-slate-400">
+                        No matching patients found
+                      </div>
+                    ) : (
+                      pagedPatients.map(patient => {
+                        const patientId = patient._id || patient.customerId;
+                        const isSelected = selectedPatientIds.includes(patientId);
+                        const formattedSummary = formatTeethSummary(patient.teethSummary);
+
+                        return (
+                          <div
+                            key={patientId}
+                            onClick={() => handleOpenPatientProfile(patient, 'overview')}
+                            className={`p-3.5 space-y-2.5 transition cursor-pointer ${
+                              isSelected
+                                ? 'bg-teal-50/60 dark:bg-teal-950/20'
+                                : 'hover:bg-slate-50/50 dark:hover:bg-[#24242B]/40'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start gap-2.5 min-w-0">
+                                <div
+                                  onClick={e => e.stopPropagation()}
+                                  className="pt-0.5 shrink-0"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isSelected}
+                                    onChange={() => toggleSelectPatient(patientId)}
+                                    className={DENTAL_CHECKBOX_CLASS}
+                                  />
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                                    {patient.name}
+                                  </div>
+                                  <div className="text-xs text-slate-400 mt-0.5 tabular-nums">
+                                    {formatPatientPhone(patient.phone, maskPatientPii)}
+                                    {(patient.gender || patient.age) && (
+                                      <span>
+                                        {' '}
+                                        · {formatGenderLabel(patient.gender)}
+                                        {patient.age ? `, ${patient.age}y` : ''}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="shrink-0 text-xs font-semibold tabular-nums">
+                                {patient.pendingDue > 0 ? (
+                                  <span className="text-amber-600 dark:text-amber-400">
+                                    ₹{patient.pendingDue.toLocaleString('en-IN')}
+                                  </span>
+                                ) : (
+                                  <span className="text-emerald-600 dark:text-emerald-400">
+                                    Cleared
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            {((patient.medicalAlerts && patient.medicalAlerts.length > 0) ||
+                              formattedSummary) && (
+                              <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px]">
+                                {patient.medicalAlerts?.map(alert => (
+                                  <span
+                                    key={alert}
+                                    className="font-semibold text-rose-600 dark:text-rose-400"
+                                  >
+                                    {cleanAlertLabel(alert)}
+                                  </span>
+                                ))}
+                                {formattedSummary && (
+                                  <span className="text-slate-600 dark:text-slate-300 truncate max-w-full">
+                                    {formattedSummary}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+
+                            <div
+                              className="flex items-center justify-between gap-2 pt-1"
+                              onClick={e => e.stopPropagation()}
                             >
-                              {cleanAlertLabel(alert)}
-                            </span>
-                          ))}
-                          {formattedSummary && (
-                            <span className="text-slate-600 dark:text-slate-300 truncate max-w-full">
-                              {formattedSummary}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      <div
-                        className="flex items-center justify-between gap-2 pt-1"
-                        onClick={e => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onSelectPatientChart({
-                              customerId: patient.customerId,
-                              patientName: patient.name,
-                              patientPhone: patient.phone
-                            })
-                          }
-                          className="flex-1 py-1.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
-                        >
-                          <Activity className="w-3.5 h-3.5" />
-                          <span>Open Chart</span>
-                        </button>
-                        <DentalActionMenu
-                          ariaLabel={`Actions for ${patient.name}`}
-                          items={buildPatientMenuItems(patient)}
-                        />
-                      </div>
-                    </div>
-                  );
-                })
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSelectPatientChart({
+                                    customerId: patient.customerId,
+                                    patientName: patient.name,
+                                    patientPhone: patient.phone
+                                  })
+                                }
+                                className="flex-1 py-1.5 px-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+                              >
+                                <Activity className="w-3.5 h-3.5" />
+                                <span>Open Chart</span>
+                              </button>
+                              <DentalActionMenu
+                                ariaLabel={`Actions for ${patient.name}`}
+                                items={buildPatientMenuItems(patient)}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
               )}
             </div>
           </div>
-          </div>
-        </div>
 
-        {/* Right Split Inspector (View / Add / Edit Patient) */}
-        <DentalSplitInspector
-          isOpen={inspectorMode !== null && Boolean(inspectorConfig)}
-          onClose={() => {
-            if (lightboxMedia || isDeleteModalOpen) return;
-            setInspectorMode(null);
-            setInspectedPatient(null);
-          }}
-          title={inspectorConfig?.title || ''}
-          subtitle={inspectorConfig?.subtitle}
-          headerActions={inspectorConfig?.headerActions}
-          footer={inspectorConfig?.footer}
-          panelKey={inspectorConfig?.panelKey}
-        >
-          {inspectorConfig?.content}
-        </DentalSplitInspector>
+          {/* Right Split Inspector (View / Add / Edit Patient) */}
+          <DentalSplitInspector
+            isOpen={inspectorMode !== null && Boolean(inspectorConfig)}
+            onClose={() => {
+              if (lightboxMedia || isDeleteModalOpen) return;
+              setInspectorMode(null);
+              setInspectedPatient(null);
+            }}
+            title={inspectorConfig?.title || ''}
+            subtitle={inspectorConfig?.subtitle}
+            headerActions={inspectorConfig?.headerActions}
+            footer={inspectorConfig?.footer}
+            flushBody={inspectorMode !== 'view'}
+            heightClassName="h-full max-h-full"
+            panelKey={inspectorConfig?.panelKey}
+          >
+            {inspectorConfig?.content}
+          </DentalSplitInspector>
+        </div>
 
         {/* Fullscreen Scan Lightbox Preview */}
         <AnimatePresence>
