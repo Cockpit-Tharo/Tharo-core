@@ -13,6 +13,7 @@ import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
 import RealEstateCommission from '../../models/real_estate/RealEstateCommission';
 import RealEstateLease from '../../models/real_estate/RealEstateLease';
 import RealEstateProperty from '../../models/real_estate/RealEstateProperty';
+import { getOrCreateRealEstateSettings } from '../../models/real_estate/RealEstateSettings';
 import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
 import {
   clampNumber,
@@ -231,13 +232,61 @@ router.post('/milestones/:id/issue-demand', async (req: Request, res: Response) 
       });
     }
 
+    const settings = await getOrCreateRealEstateSettings(tenantId);
+    const matchingProject = await RealEstateProject.findOne({
+      tenantId,
+      $or: [{ projectCode: milestone.projectId }, { name: milestone.projectName }]
+    });
+    const isOcExempt = Boolean(matchingProject?.statutoryApprovals?.ocVerified || matchingProject?.status === 'Ready to Move');
+    const gstPct = isOcExempt
+      ? settings.taxProfile.readyToMoveOcGstPct
+      : settings.taxProfile.underConstructionGstPct;
+
+    const preBbaCapPct = clampNumber(settings.complianceRules.preBbaBookingCapPct, 1, 100, 10);
+    const complianceWarnings: string[] = [];
+
+    if (settings.complianceRules.requireBbaForDemandAboveCap !== false) {
+      for (const t of targets) {
+        if (t.dealId) {
+          const linkedDeal = activeDeals.find((d) => d._id.toString() === t.dealId);
+          if (linkedDeal && linkedDeal.bbaStatus !== 'Executed') {
+            const priorBilled = await RealEstateDemand.aggregate([
+              { $match: { tenantId, dealId: t.dealId } },
+              { $group: { _id: null, sumBase: { $sum: '$baseAmount' } } }
+            ]);
+            const existingSum = priorBilled[0]?.sumBase || 0;
+            const addBase = Math.round(t.agreementValue * (pct / 100));
+            const capAmount = Math.round(linkedDeal.dealValue * (preBbaCapPct / 100));
+            if (existingSum + addBase > capAmount) {
+              complianceWarnings.push(
+                `Deal ${linkedDeal.dealNumber} lacks executed BBA: billing ₹${(existingSum + addBase).toLocaleString('en-IN')} exceeds RERA ${preBbaCapPct}% cap (₹${capAmount.toLocaleString('en-IN')}).`
+              );
+            }
+          }
+        }
+      }
+    }
+
+    if (
+      settings.complianceRules.enforcementMode === 'strict' &&
+      complianceWarnings.length > 0 &&
+      req.body?.confirmOverride !== true
+    ) {
+      return res.status(422).json({
+        success: false,
+        code: 'COMPLIANCE_BLOCKED',
+        error: complianceWarnings[0],
+        complianceWarnings
+      });
+    }
+
     const dueDate = new Date(Date.now() + dueDays * 86400000);
     const createdDemands = [];
     let batchBilled = 0;
 
     for (const t of targets) {
       const baseAmount = Math.round(t.agreementValue * (pct / 100));
-      const gstAmount = t.currency === 'AED' ? 0 : Math.round(baseAmount * 0.05);
+      const gstAmount = Math.round(baseAmount * (gstPct / 100));
       const totalDue = baseAmount + gstAmount;
       batchBilled += totalDue;
 
@@ -259,7 +308,7 @@ router.post('/milestones/:id/issue-demand', async (req: Request, res: Response) 
         totalDue,
         paidAmount: 0,
         escrowPercent: 70,
-        currency: t.currency,
+        currency: 'INR',
         status: 'Issued'
       });
       createdDemands.push(demand);
@@ -282,7 +331,8 @@ router.post('/milestones/:id/issue-demand', async (req: Request, res: Response) 
       milestone,
       demands: createdDemands,
       count: createdDemands.length,
-      batchBilled
+      batchBilled,
+      complianceWarnings
     });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -675,12 +725,60 @@ router.post('/demands', async (req: Request, res: Response) => {
       'notes'
     ] as const);
 
+    const settings = await getOrCreateRealEstateSettings(tenantId);
     const baseAmount = clampNumber(clean.baseAmount, 1000, 10000000000, 0);
     if (baseAmount <= 0) {
       return res.status(400).json({ success: false, error: 'Demand baseAmount must be greater than zero.' });
     }
-    const currency = clean.currency === 'AED' ? 'AED' : 'INR';
-    const gstAmount = currency === 'AED' ? 0 : Math.round(baseAmount * 0.05);
+
+    const projectNameStr = String(clean.projectName || 'Skyline Elysium Towers');
+    const matchingProject = await RealEstateProject.findOne({
+      tenantId,
+      $or: [{ projectCode: String(clean.projectId || '') }, { name: projectNameStr }]
+    });
+    const isOcExempt = Boolean(matchingProject?.statutoryApprovals?.ocVerified || matchingProject?.status === 'Ready to Move');
+    const gstPct = isOcExempt
+      ? settings.taxProfile.readyToMoveOcGstPct
+      : settings.taxProfile.underConstructionGstPct;
+
+    const complianceWarnings: string[] = [];
+    if (settings.complianceRules.requireBbaForDemandAboveCap !== false) {
+      let linkedDeal = null;
+      if (clean.dealId && typeof clean.dealId === 'string') {
+        linkedDeal = await RealEstateDeal.findOne({ _id: clean.dealId, tenantId });
+      } else if (clean.dealNumber && typeof clean.dealNumber === 'string') {
+        linkedDeal = await RealEstateDeal.findOne({ dealNumber: clean.dealNumber, tenantId });
+      }
+      if (linkedDeal && linkedDeal.bbaStatus !== 'Executed') {
+        const capPct = clampNumber(settings.complianceRules.preBbaBookingCapPct, 1, 100, 10);
+        const capAmount = Math.round(linkedDeal.dealValue * (capPct / 100));
+        const priorBilled = await RealEstateDemand.aggregate([
+          { $match: { tenantId, $or: [{ dealId: linkedDeal._id.toString() }, { dealNumber: linkedDeal.dealNumber }] } },
+          { $group: { _id: null, sumBase: { $sum: '$baseAmount' } } }
+        ]);
+        const existingBase = priorBilled[0]?.sumBase || 0;
+        if (existingBase + baseAmount > capAmount) {
+          complianceWarnings.push(
+            `Demand total (₹${(existingBase + baseAmount).toLocaleString('en-IN')}) exceeds RERA ${capPct}% Pre-BBA cap (₹${capAmount.toLocaleString('en-IN')}) on deal ${linkedDeal.dealNumber}.`
+          );
+        }
+      }
+    }
+
+    if (
+      settings.complianceRules.enforcementMode === 'strict' &&
+      complianceWarnings.length > 0 &&
+      req.body?.confirmOverride !== true
+    ) {
+      return res.status(422).json({
+        success: false,
+        code: 'COMPLIANCE_BLOCKED',
+        error: complianceWarnings[0],
+        complianceWarnings
+      });
+    }
+
+    const gstAmount = Math.round(baseAmount * (gstPct / 100));
     const totalDue = baseAmount + gstAmount;
 
     const demand = await RealEstateDemand.create({
@@ -688,18 +786,18 @@ router.post('/demands', async (req: Request, res: Response) => {
       tenantId,
       demandNumber: `DM-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
       projectId: clean.projectId || 'PRJ-MUM-01',
-      projectName: clean.projectName || 'Skyline Elysium Towers',
+      projectName: projectNameStr,
       dueDate: clean.dueDate ? new Date(clean.dueDate as any) : new Date(Date.now() + 15 * 86400000),
       baseAmount,
       gstAmount,
       totalDue,
       paidAmount: 0,
       escrowPercent: 70,
-      currency,
+      currency: 'INR',
       status: 'Issued'
     });
 
-    res.status(201).json({ success: true, demand });
+    res.status(201).json({ success: true, demand, complianceWarnings });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
   }

@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Customer, Tenant } from '@/types';
 import { CountryCode } from '@/types/realEstate';
+import { RealEstateComplianceDrawer } from '../shared/RealEstateComplianceDrawer';
 import { RealEstateDashboardView } from '../dashboard/RealEstateDashboardView';
-import { RealEstateProjectsView } from '../projects/RealEstateProjectsView';
-import { RealEstateInventoryView } from '../inventory/RealEstateInventoryView';
+import { DesktopFolderExplorer } from '../shared/DesktopFolderExplorer';
 import { RealEstateLeadsView } from '../leads/RealEstateLeadsView';
 import { RealEstateDealsView } from '../deals/RealEstateDealsView';
 import { RealEstateSiteVisitsView } from '../site_visits/RealEstateSiteVisitsView';
@@ -40,6 +40,13 @@ export const DeveloperOSHubView: React.FC<DeveloperOSHubViewProps> = ({
   onNavigateToChats
 }) => {
   const [selectedCountry, setSelectedCountry] = useState<CountryCode>('IN');
+  const [complianceDrawerOpen, setComplianceDrawerOpen] = useState(false);
+
+  useEffect(() => {
+    const onOpenCompliance = () => setComplianceDrawerOpen(true);
+    window.addEventListener('tharo:open-re-compliance-settings', onOpenCompliance);
+    return () => window.removeEventListener('tharo:open-re-compliance-settings', onOpenCompliance);
+  }, []);
 
   const currentSubTab = SUBTAB_ALIASES[controlledSubTab] || controlledSubTab;
 
@@ -59,8 +66,12 @@ export const DeveloperOSHubView: React.FC<DeveloperOSHubViewProps> = ({
             onSelectCountry={setSelectedCountry}
           />
         )}
-        {currentSubTab === 'projects' && <RealEstateProjectsView />}
-        {currentSubTab === 'inventory' && <RealEstateInventoryView />}
+        {(currentSubTab === 'projects' || currentSubTab === 'inventory') && (
+          <DesktopFolderExplorer
+            scope="developer"
+            initialFlatMode={currentSubTab === 'inventory'}
+          />
+        )}
         {currentSubTab === 'leads' && (
           <RealEstateLeadsView
             onSelectCustomer={onSelectCustomer}
@@ -73,9 +84,15 @@ export const DeveloperOSHubView: React.FC<DeveloperOSHubViewProps> = ({
         {currentSubTab === 'channel_partners' && <DeveloperChannelPartnersView />}
         {currentSubTab === 'society_land' && <RealEstateRedevelopmentView />}
         {currentSubTab === 'marketing' && <RealEstateMarketingView />}
-        {currentSubTab === 'deal_room' && <RealEstateDealRoomView />}
+        {currentSubTab === 'deal_room' && (
+          <RealEstateDealRoomView onOpenSettings={() => setComplianceDrawerOpen(true)} />
+        )}
         {currentSubTab === 'intelligence' && <RealEstateIntelligenceView />}
       </main>
+      <RealEstateComplianceDrawer
+        open={complianceDrawerOpen}
+        onClose={() => setComplianceDrawerOpen(false)}
+      />
     </div>
   );
 };

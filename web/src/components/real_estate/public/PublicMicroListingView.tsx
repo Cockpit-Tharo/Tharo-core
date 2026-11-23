@@ -1,66 +1,143 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { AnimatePresence, MotionConfig, motion } from 'framer-motion';
 import {
-  Building2,
-  MapPin,
-  Compass,
-  Maximize2,
-  Calendar,
-  Phone,
-  MessageCircle,
-  Share2,
-  Heart,
-  ShieldCheck,
-  CheckCircle2,
-  Layers,
-  Sparkles,
   ArrowRight,
-  TrendingDown,
-  Navigation,
-  Eye,
+  ArrowUpRight,
+  Briefcase,
+  Building2,
+  Calendar,
   Check,
-  X,
   ChevronLeft,
-  ChevronRight,
-  Info,
-  Car,
-  Clock,
+  Compass,
+  Copy,
   ExternalLink,
-  Award,
-  Flame,
-  CheckCircle,
-  Zap,
-  Grid
+  Heart,
+  MapPin,
+  Maximize2,
+  MessageCircle,
+  Phone,
+  Share2,
+  ShieldCheck,
+  Sprout,
+  X
 } from 'lucide-react';
-import { RealEstateUnit, RealEstateProject } from '@/types/realEstate';
+import {
+  DirectoryCategory,
+  DirectorySharePolicy,
+  PublicTaxContext,
+  RealEstateProject,
+  RealEstateUnit
+} from '@/types/realEstate';
+import {
+  FALLBACK_HERO_IMAGE,
+  formatMoneyCompact,
+  inferListingCategory,
+  isPdfUrl
+} from './publicFormatters';
+import { PublicFinancialCalculators } from './PublicFinancialCalculators';
+import { PublicAnimatedCheckmark } from './PublicAnimatedCheckmark';
+import { PublicMapLandmarks } from './PublicMapLandmarks';
+import { PublicMediaGallery } from './PublicMediaGallery';
+import { PublicMobileAccordion } from './PublicMobileAccordion';
+import { PublicSpecBreakdownTable } from './PublicSpecBreakdownTable';
+import { PublicUnitComparison } from './PublicUnitComparison';
+import styles from './publicShowcase.module.css';
 
 interface PublicMicroListingViewProps {
   unitIdOrSlug: string;
+  projectSlug?: string;
   targetType?: 'unit' | 'property';
+  dirSlug?: string;
+  subSlug?: string;
 }
+
+type ExtendedPublicUnit = RealEstateUnit & {
+  category?: DirectoryCategory;
+};
+
+const TAB_SPRING = { type: 'spring' as const, stiffness: 500, damping: 36 };
+const BLUEPRINT_ZOOM_LEVELS = [1, 1.75, 2.5] as const;
+
+const ListingSkeleton: React.FC = () => (
+  <div className="public-scroll-page min-h-screen bg-white dark:bg-[#0D0D10] font-sans">
+    <div className="border-b border-black/[0.06] dark:border-white/[0.08] px-4 sm:px-8 py-3.5">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <div className={`${styles.skeletonPulse} w-9 h-9 rounded-[11px] bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+          <div className="space-y-1.5">
+            <div className={`${styles.skeletonPulse} h-4 w-44 rounded bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+            <div className={`${styles.skeletonPulse} h-3 w-28 rounded bg-[#F6F5F2] dark:bg-[#16161B]`} />
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          <div className={`${styles.skeletonPulse} h-9 w-20 rounded-xl bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+          <div className={`${styles.skeletonPulse} h-9 w-28 rounded-xl bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+        </div>
+      </div>
+    </div>
+
+    <div className="max-w-7xl mx-auto px-4 sm:px-8 pt-8 space-y-8">
+      <div className="space-y-2.5">
+        <div className={`${styles.skeletonPulse} h-8 w-80 max-w-full rounded-lg bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+        <div className={`${styles.skeletonPulse} h-4 w-96 max-w-full rounded bg-[#F6F5F2] dark:bg-[#16161B]`} />
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-4 md:grid-rows-2 gap-2 h-[320px] sm:h-[420px] md:h-[460px] rounded-[20px] overflow-hidden">
+        <div className={`${styles.skeletonPulse} md:col-span-2 md:row-span-2 bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+        <div className={`${styles.skeletonPulse} hidden md:block bg-[#F6F5F2] dark:bg-[#16161B]`} />
+        <div className={`${styles.skeletonPulse} hidden md:block bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+        <div className={`${styles.skeletonPulse} hidden md:block bg-[#F6F5F2] dark:bg-[#16161B]`} />
+        <div className={`${styles.skeletonPulse} hidden md:block bg-[#ECEAE5] dark:bg-[#1E1F26]`} />
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
+        <div className="lg:col-span-8 space-y-6">
+          <div className={`${styles.skeletonPulse} h-20 rounded-2xl bg-[#F6F5F2] dark:bg-[#16161B]`} />
+          <div className={`${styles.skeletonPulse} h-52 rounded-[20px] bg-[#F6F5F2] dark:bg-[#16161B]`} />
+        </div>
+        <div className="lg:col-span-4">
+          <div className={`${styles.skeletonPulse} h-[380px] rounded-[22px] bg-[#F6F5F2] dark:bg-[#16161B]`} />
+        </div>
+      </div>
+    </div>
+  </div>
+);
 
 export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
   unitIdOrSlug,
-  targetType = 'unit'
+  projectSlug,
+  targetType = 'unit',
+  dirSlug,
+  subSlug
 }) => {
   const [data, setData] = useState<{
-    unit: RealEstateUnit;
+    unit: ExtendedPublicUnit;
     project: RealEstateProject;
-    similarUnits?: RealEstateUnit[];
+    similarUnits?: ExtendedPublicUnit[];
+    comparisonUnits?: ExtendedPublicUnit[];
+    taxContext?: PublicTaxContext | null;
+    visibilityPolicy?: DirectorySharePolicy | null;
+    backDirectory?: { name: string; shareSlug: string } | null;
   } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Gallery State
-  const [isGalleryOpen, setIsGalleryOpen] = useState(false);
-  const [activePhotoIndex, setActivePhotoIndex] = useState(0);
   const [isFloorPlanZoomed, setIsFloorPlanZoomed] = useState(false);
-
-  // Interaction State
+  const [blueprintZoom, setBlueprintZoom] = useState<(typeof BLUEPRINT_ZOOM_LEVELS)[number]>(1);
   const [isSaved, setIsSaved] = useState(false);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [headerScrolled, setHeaderScrolled] = useState(false);
+  const [activeSection, setActiveSection] = useState('sec-overview');
+
+  useEffect(() => {
+    const onScroll = () => setHeaderScrolled(window.scrollY > 12);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   // Site Visit Booking Form
   const [visitName, setVisitName] = useState('');
@@ -68,37 +145,118 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
   const [visitDate, setVisitDate] = useState(() =>
     new Date(Date.now() + 86400000).toISOString().split('T')[0]
   );
-  const [visitTime, setVisitTime] = useState('11:00 AM - 12:30 PM');
-  const [needCab, setNeedCab] = useState(true);
+  const [visitTime, setVisitTime] = useState('11:30 AM - 01:00 PM');
+  const [needCab, setNeedCab] = useState(false);
   const [isSubmittingVisit, setIsSubmittingVisit] = useState(false);
   const [visitSuccess, setVisitSuccess] = useState(false);
+  const [visitError, setVisitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isFloorPlanZoomed && !isShareModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFloorPlanZoomed(false);
+        setIsShareModalOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isFloorPlanZoomed, isShareModalOpen]);
 
   useEffect(() => {
     const fetchUnit = async () => {
       try {
         setLoading(true);
         setError(null);
+        const params = new URLSearchParams();
+        if (dirSlug) params.set('dir', dirSlug);
+        if (subSlug) params.set('sub', subSlug);
+        if (targetType === 'unit' && projectSlug && projectSlug !== 'project') {
+          params.set('project', projectSlug);
+        }
+        const qs = params.toString() ? `?${params.toString()}` : '';
         const endpoint =
           targetType === 'property'
-            ? `/api/real-estate/public/properties/${unitIdOrSlug}`
-            : `/api/real-estate/public/units/${unitIdOrSlug}`;
+            ? `/api/real-estate/public/properties/${encodeURIComponent(unitIdOrSlug)}${qs}`
+            : `/api/real-estate/public/units/${encodeURIComponent(unitIdOrSlug)}${qs}`;
         const res = await fetch(endpoint);
         const json = await res.json();
         if (!res.ok || !json.success) {
-          throw new Error(json.error || 'Failed to load micro-listing');
+          throw new Error(json.error || 'Failed to load listing details');
         }
         setData(json);
       } catch (err: unknown) {
-        setError(err instanceof Error ? err.message : 'Micro-listing not available');
+        setError(err instanceof Error ? err.message : 'Listing not available');
       } finally {
         setLoading(false);
       }
     };
 
     if (unitIdOrSlug) {
-      fetchUnit();
+      void fetchUnit();
     }
-  }, [unitIdOrSlug, targetType]);
+  }, [unitIdOrSlug, projectSlug, targetType, dirSlug, subSlug]);
+
+  // Deterministic Scroll-Spy for Tahoe Glass Navigation Capsule
+  useEffect(() => {
+    if (!data || typeof window === 'undefined') return;
+    const ids = [
+      'sec-overview',
+      'sec-floor-plan',
+      'sec-specs',
+      'sec-compare',
+      'sec-calculators',
+      'sec-map',
+      'sec-other-listings'
+    ];
+
+    let rafId = 0;
+    const updateActiveSection = () => {
+      rafId = 0;
+      const present = ids
+        .map((id) => ({ id, el: document.getElementById(id) }))
+        .filter((item): item is { id: string; el: HTMLElement } => Boolean(item.el));
+      if (present.length === 0) return;
+
+      if (window.scrollY < 140) {
+        setActiveSection(present[0].id);
+        return;
+      }
+
+      const nearBottom =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 40;
+      if (nearBottom) {
+        setActiveSection(present[present.length - 1].id);
+        return;
+      }
+
+      const activationOffset = 148;
+      let currentId = present[0].id;
+      for (const item of present) {
+        const rect = item.el.getBoundingClientRect();
+        if (rect.top <= activationOffset) {
+          currentId = item.id;
+        } else {
+          break;
+        }
+      }
+      setActiveSection(currentId);
+    };
+
+    const onScrollOrResize = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(updateActiveSection);
+    };
+
+    updateActiveSection();
+    window.addEventListener('scroll', onScrollOrResize, { passive: true });
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScrollOrResize);
+      window.removeEventListener('resize', onScrollOrResize);
+    };
+  }, [data]);
 
   const handleCopyLink = () => {
     if (typeof window !== 'undefined') {
@@ -110,35 +268,40 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
 
   const handleScheduleVisit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!visitPhone || !visitName) {
-      alert('Please provide your name and phone number to schedule the private tour.');
+    if (!visitPhone.trim() || !visitName.trim()) {
+      setVisitError('Please provide your name and phone number to request a visit.');
       return;
     }
 
     try {
       setIsSubmittingVisit(true);
+      setVisitError(null);
       const inquireUrl =
         targetType === 'property'
-          ? `/api/real-estate/public/properties/${unitIdOrSlug}/inquire`
-          : `/api/real-estate/public/units/${unitIdOrSlug}/inquire`;
+          ? `/api/real-estate/public/properties/${encodeURIComponent(unitIdOrSlug)}/inquire`
+          : `/api/real-estate/public/units/${encodeURIComponent(unitIdOrSlug)}/inquire`;
       const res = await fetch(inquireUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: visitName,
-          phone: visitPhone,
+          name: visitName.trim(),
+          phone: visitPhone.trim(),
           type: 'site_visit',
           preferredDate: visitDate,
           preferredTime: visitTime,
-          message: `Scheduled private site tour for Unit ${data?.unit.unitNumber}. Chauffeur requested: ${needCab ? 'Yes' : 'No'}`
+          projectSlug,
+          message: `Private viewing request for ${
+            targetType === 'property' ? data?.project.name || unitIdOrSlug : `Unit ${data?.unit.unitNumber}`
+          }. Pickup requested: ${needCab ? 'Yes' : 'No'}`
         })
       });
       const resJson = await res.json();
-      if (resJson.success) {
-        setVisitSuccess(true);
+      if (!res.ok || !resJson.success) {
+        throw new Error(resJson.error || 'Unable to schedule visit right now.');
       }
+      setVisitSuccess(true);
     } catch (err: unknown) {
-      alert('Could not schedule site visit: ' + (err instanceof Error ? err.message : 'Unknown error'));
+      setVisitError(err instanceof Error ? err.message : 'Unable to schedule visit right now.');
     } finally {
       setIsSubmittingVisit(false);
     }
@@ -146,1208 +309,1282 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
 
   const handleDirectWhatsApp = () => {
     if (!data) return;
-    const phone = (data.unit.salesContact?.agentPhone || '+919876588001').replace(/\D/g, '');
+    const rawPhone = data.unit.salesContact?.agentPhone || '';
+    const phone = rawPhone.replace(/\D/g, '');
     const currentUrl = typeof window !== 'undefined' ? window.location.href : '';
+    const listingTitle =
+      targetType === 'property'
+        ? data.project.name
+        : `Unit ${data.unit.unitNumber} (${data.unit.unitType}) at ${data.unit.projectName}`;
     const message = encodeURIComponent(
-      `Hello ${data.unit.salesContact?.agentName || 'Team'}, I am interested in viewing Unit ${data.unit.unitNumber} (${data.unit.unitType}) at ${data.unit.projectName}. Please share available inspection slots and all-inclusive cost breakdown:\n${currentUrl}`
+      `Hello, I am interested in viewing ${listingTitle}. Please share available viewing slots and details:\n${currentUrl}`
     );
-    window.open(`https://wa.me/${phone}?text=${message}`, '_blank');
+    const waUrl = phone ? `https://wa.me/${phone}?text=${message}` : `https://wa.me/?text=${message}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
   };
 
   if (loading) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-slate-50 dark:bg-[#070b14]">
-        <div className="w-12 h-12 border-4 border-rose-500 border-t-transparent rounded-full animate-spin mb-4" />
-        <p className="text-sm font-semibold tracking-wide text-slate-600 dark:text-slate-400">
-          Loading verified unit micro-listing...
-        </p>
-      </div>
-    );
+    return <ListingSkeleton />;
   }
 
   if (error || !data) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 text-center bg-slate-50 dark:bg-[#070b14]">
-        <Building2 className="w-12 h-12 text-slate-400 mb-3" />
-        <h2 className="text-xl font-bold text-slate-800 dark:text-white mb-1">
-          Unit Micro-Listing Unavailable
-        </h2>
-        <p className="text-sm text-slate-500 dark:text-slate-400 max-w-md mb-6">
-          {error || 'This property link may have expired or is currently being updated by the developer sales team.'}
+      <div className="public-scroll-page min-h-screen flex flex-col items-center justify-center p-6 text-center bg-white dark:bg-[#0D0D10] text-[#181715] dark:text-[#F5F4F2] font-sans">
+        <Building2 className="w-10 h-10 text-[#4A4642] dark:text-[#B5B0AA] mb-3" />
+        <h2 className="text-xl font-semibold mb-1">Listing Unavailable</h2>
+        <p className="text-[14px] text-[#4A4642] dark:text-[#B5B0AA] max-w-md mb-6">
+          {error || 'This link may have expired or is currently hidden.'}
         </p>
         <button
+          type="button"
           onClick={() => window.location.reload()}
-          className="px-4 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-sm font-semibold"
+          className={`${styles.tactileButton} px-5 min-h-[40px] rounded-xl bg-[#181715] text-white dark:bg-[#F5F4F2] dark:text-[#181715] text-[13.5px] font-semibold cursor-pointer`}
         >
-          Try Refreshing
+          Refresh Page
         </button>
       </div>
     );
   }
 
-  const { unit, project, similarUnits = [] } = data;
+  const {
+    unit,
+    project,
+    similarUnits = [],
+    comparisonUnits,
+    taxContext,
+    visibilityPolicy,
+    backDirectory
+  } = data;
 
-  const allPhotos = [
-    unit.assets?.heroImage || 'https://images.unsplash.com/photo-1600596542815-ffad4c1539a9?auto=format&fit=crop&w=1200&q=80',
+  const category = inferListingCategory(unit, project);
+  const isPriceHidden = Boolean(visibilityPolicy?.hideExactPrice || unit.priceMasked);
+  const isCostSheetHidden = Boolean(visibilityPolicy?.hideCostSheet || isPriceHidden);
+  const isLegalHidden = Boolean(visibilityPolicy?.hideLegalDocs);
+  const isContactHidden = Boolean(visibilityPolicy?.hideContactOwner);
+  const isBrokerProperty = targetType === 'property';
+
+  const rawPhotos = [
+    unit.assets?.heroImage,
     ...(unit.assets?.galleryImages || []),
+    ...(unit.assets?.interiorRenders || []),
+    project.heroImage,
     ...(project.masterAssets?.sitePhotos || [])
-  ].filter(Boolean);
+  ].filter((src): src is string => Boolean(src && src.trim()));
 
-  const formattedPrice =
-    unit.currency === 'AED'
-      ? `AED ${(unit.totalAgreementValue / 1000000).toFixed(2)}M`
-      : `₹ ${(unit.totalAgreementValue / 10000000).toFixed(2)} Cr`;
+  const uniquePhotos = Array.from(new Set(rawPhotos));
+  if (uniquePhotos.length === 0) {
+    uniquePhotos.push(FALLBACK_HERO_IMAGE);
+  }
+
+  const formattedPrice = isPriceHidden
+    ? 'Price on Request'
+    : formatMoneyCompact(unit.totalAgreementValue, unit.currency);
+
+  const areaLabel =
+    unit.areaUnit && unit.areaUnit !== 'Sq.Ft' && unit.landAreaValue
+      ? `${unit.landAreaValue} ${unit.areaUnit}`
+      : `${(unit.carpetAreaSqFt || unit.superBuiltUpSqFt || 0).toLocaleString('en-IN')} sq.ft`;
+
+  const pageHeading = isBrokerProperty
+    ? project.name
+    : `${unit.unitType} · Unit ${unit.unitNumber}`;
+
+  const facingLabel = unit.facing
+    ? /facing|view|road/i.test(unit.facing)
+      ? unit.facing
+      : `${unit.facing} Facing`
+    : null;
+
+  const primaryMeta = [
+    category,
+    areaLabel,
+    !isBrokerProperty && unit.tower ? unit.tower : null,
+    !isBrokerProperty && category !== 'Agricultural' ? `Floor ${unit.floor}` : null,
+    facingLabel
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const secondaryMeta = [
+    unit.status,
+    !isLegalHidden && unit.isOcReceived ? 'OC Verified' : null,
+    !isLegalHidden && project.reraNumber && project.reraNumber !== 'Verified Upon Inquiry'
+      ? `RERA ${project.reraNumber}`
+      : null
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const highlightItems: Array<{ title: string; subtitle: string; kind: 'orientation' | 'space' | 'verified' }> = [
+    ...(facingLabel || unit.orientation
+      ? [
+          {
+            kind: 'orientation' as const,
+            title: facingLabel || unit.orientation || 'Natural Light Orientation',
+            subtitle:
+              (Array.isArray(unit.scenicViews) && unit.scenicViews[0]) ||
+              `${unit.orientation || 'Balanced'} exposure with cross-ventilated living zones`
+          }
+        ]
+      : []),
+    {
+      kind: 'space' as const,
+      title: `${areaLabel} ${category === 'Agricultural' ? 'Demarcated Land' : 'Usable Layout'}`,
+      subtitle:
+        category === 'Agricultural'
+          ? unit.surveyNumber
+            ? `Survey ${unit.surveyNumber} · ${unit.naStatus || 'Agricultural'}`
+            : unit.naStatus || 'Clear contiguous land parcel'
+          : unit.parkingType && unit.parkingType !== 'None'
+            ? `${unit.parkingSlotsCount || 1} ${unit.parkingType} parking · ${
+                unit.superBuiltUpSqFt > 0
+                  ? `${unit.superBuiltUpSqFt.toLocaleString('en-IN')} sq.ft built-up`
+                  : unit.unitType
+              }`
+            : unit.superBuiltUpSqFt > 0
+              ? `${unit.superBuiltUpSqFt.toLocaleString('en-IN')} sq.ft built-up footprint`
+              : `${unit.unitType} architectural configuration`
+    },
+    ...(unit.isOcReceived ||
+    (unit.vastu && unit.vastu.showOnPublic !== false && typeof unit.vastu.complianceScore === 'number') ||
+    (!isLegalHidden && project.reraNumber)
+      ? [
+          {
+            kind: 'verified' as const,
+            title: unit.isOcReceived
+              ? 'Occupancy Certificate Ready'
+              : unit.vastu && unit.vastu.showOnPublic !== false && typeof unit.vastu.complianceScore === 'number'
+                ? `${unit.vastu.complianceScore}% Vastu Score`
+                : 'RERA Registered Project',
+            subtitle: unit.isOcReceived
+              ? 'Zero GST applicable on ready-to-move handover'
+              : (unit.vastu && unit.vastu.showOnPublic !== false ? unit.vastu.grade : undefined) ||
+                (!isLegalHidden && project.reraNumber
+                  ? `Statutory Reg. ${project.reraNumber}`
+                  : 'Verified documentation')
+          }
+        ]
+      : [])
+  ];
+
+  const videoWalkthroughUrl = project.masterAssets?.videoWalkthroughUrl;
+  const virtualTour360Url = unit.assets?.virtualTourUrl || project.masterAssets?.virtualTour360Url;
+  const hasFloorPlan = Boolean(unit.assets?.floorPlanUrl);
+  const floorPlanIsPdf = isPdfUrl(unit.assets?.floorPlanUrl);
+  const hasAmenities =
+    Array.isArray(project.masterAssets?.sharedAmenities) &&
+    project.masterAssets.sharedAmenities.length > 0;
+  const hasDeveloperProfile =
+    !isBrokerProperty && !isContactHidden && Boolean(project.developerName);
+  const compareCandidates =
+    comparisonUnits && comparisonUnits.length > 0 ? comparisonUnits : similarUnits;
+  const otherListings = compareCandidates.filter((c) => c._id !== unit._id);
+
+  const linkQuery = (() => {
+    const p = new URLSearchParams();
+    if (dirSlug) p.set('dir', dirSlug);
+    if (subSlug) p.set('sub', subSlug);
+    return p.toString() ? `?${p.toString()}` : '';
+  })();
+
+  const buildUnitHref = (u: ExtendedPublicUnit) => {
+    if (isBrokerProperty || u.projectSlug === 'property') {
+      return `/p/property/${encodeURIComponent(u.slug || u.unitNumber || u._id)}${linkQuery}`;
+    }
+    const key = u.slug || u.unitNumber || u._id;
+    return `/p/${encodeURIComponent(u.projectSlug || project.slug || 'project')}/${encodeURIComponent(key)}${linkQuery}`;
+  };
+
+  const jumpLinks = [
+    { id: 'sec-overview', label: 'Gallery' },
+    ...(hasFloorPlan ? [{ id: 'sec-floor-plan', label: 'Floor Plan' }] : []),
+    { id: 'sec-specs', label: 'Specs' },
+    ...(compareCandidates.length > 0 ? [{ id: 'sec-compare', label: 'Compare' }] : []),
+    { id: 'sec-calculators', label: 'Calculators' },
+    { id: 'sec-map', label: 'Location' },
+    ...(otherListings.length > 0 || backDirectory
+      ? [{ id: 'sec-other-listings', label: 'Other Listings' }]
+      : [])
+  ];
+
+  const scrollToSection = (sectionId: string) => {
+    setActiveSection(sectionId);
+    document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const openFloorPlanModal = () => {
+    setBlueprintZoom(1);
+    setIsFloorPlanZoomed(true);
+  };
 
   return (
-    <div className="min-h-screen bg-white dark:bg-[#090d16] text-slate-900 dark:text-slate-100 font-sans pb-24 md:pb-12">
-      {/* ── TOP HEADER ── */}
-      <header className="sticky top-0 z-40 bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 px-4 sm:px-8 py-3.5">
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-rose-500 text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
-              <Building2 className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <span className="font-bold text-sm tracking-tight text-slate-900 dark:text-white truncate">
-                  {project.name}
-                </span>
-                <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/80">
-                  <ShieldCheck className="w-3 h-3" />
-                  RERA Verified
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 truncate flex items-center gap-1">
-                <MapPin className="w-3 h-3 shrink-0" />
-                {project.location}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={() => setIsShareModalOpen(true)}
-              className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition cursor-pointer"
-            >
-              <Share2 className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Share</span>
-            </button>
-            <button
-              onClick={() => setIsSaved(!isSaved)}
-              className={`p-2 rounded-xl border text-xs transition cursor-pointer ${
-                isSaved
-                  ? 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 text-rose-500'
-                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              <Heart className={`w-3.5 h-3.5 ${isSaved ? 'fill-rose-500' : ''}`} />
-            </button>
-            <button
-              onClick={handleDirectWhatsApp}
-              className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition cursor-pointer"
-            >
-              <MessageCircle className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Chat on WhatsApp</span>
-            </button>
-          </div>
-        </div>
-      </header>
-
-      {/* ── MAIN CONTENT CONTAINER ── */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-8 pt-6">
-        {/* Title Bar */}
-        <div className="mb-4">
-          <div className="flex flex-wrap items-center gap-2 mb-1.5">
-            <span className="px-2.5 py-0.5 rounded-lg text-xs font-bold bg-slate-900 text-white dark:bg-white dark:text-slate-900">
-              Unit {unit.unitNumber}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-800/80">
-              {unit.unitType}
-            </span>
-            <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 border border-blue-200/80 dark:border-blue-800/80">
-              {unit.tower} · Floor {unit.floor}
-            </span>
-            {unit.vastu?.isCompliant && (
-              <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/80 flex items-center gap-1">
-                <Compass className="w-3 h-3" />
-                {unit.vastu.complianceScore}% Vastu Compliant
-              </span>
-            )}
-            <span className="px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/80">
-              {unit.status}
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            {unit.unitType} Luxury Residence with {unit.facing}
-          </h1>
-          <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {project.name} · {unit.tower} · {project.location} · RERA #{project.reraNumber}
-          </p>
-        </div>
-
-        {/* ── AIRBNB 5-PHOTO MASONRY HERO GRID ── */}
-        <section className="relative rounded-2xl overflow-hidden mb-8 border border-slate-200 dark:border-slate-800 shadow-sm bg-slate-100 dark:bg-slate-900">
-          <div className="grid grid-cols-1 md:grid-cols-4 md:grid-rows-2 gap-2 h-[340px] sm:h-[420px] md:h-[480px]">
-            {/* Primary Hero (Col span 2, Row span 2) */}
-            <div
-              onClick={() => {
-                setActivePhotoIndex(0);
-                setIsGalleryOpen(true);
-              }}
-              className="md:col-span-2 md:row-span-2 relative cursor-pointer group overflow-hidden"
-            >
-              <img
-                src={allPhotos[0]}
-                alt={unit.unitNumber}
-                className="w-full h-full object-cover transition duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition" />
-            </div>
-
-            {/* Photo 2 */}
-            <div
-              onClick={() => {
-                setActivePhotoIndex(1);
-                setIsGalleryOpen(true);
-              }}
-              className="hidden md:block relative cursor-pointer group overflow-hidden"
-            >
-              <img
-                src={allPhotos[1] || allPhotos[0]}
-                alt="Interior"
-                className="w-full h-full object-cover transition duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition" />
-            </div>
-
-            {/* Photo 3 */}
-            <div
-              onClick={() => {
-                setActivePhotoIndex(2);
-                setIsGalleryOpen(true);
-              }}
-              className="hidden md:block relative cursor-pointer group overflow-hidden"
-            >
-              <img
-                src={allPhotos[2] || allPhotos[0]}
-                alt="Balcony View"
-                className="w-full h-full object-cover transition duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition" />
-            </div>
-
-            {/* Photo 4 */}
-            <div
-              onClick={() => {
-                setActivePhotoIndex(3);
-                setIsGalleryOpen(true);
-              }}
-              className="hidden md:block relative cursor-pointer group overflow-hidden"
-            >
-              <img
-                src={allPhotos[3] || allPhotos[0]}
-                alt="Amenities"
-                className="w-full h-full object-cover transition duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition" />
-            </div>
-
-            {/* Photo 5 */}
-            <div
-              onClick={() => {
-                setActivePhotoIndex(4);
-                setIsGalleryOpen(true);
-              }}
-              className="hidden md:block relative cursor-pointer group overflow-hidden"
-            >
-              <img
-                src={allPhotos[4] || allPhotos[0]}
-                alt="Facade"
-                className="w-full h-full object-cover transition duration-500 group-hover:scale-105"
-              />
-              <div className="absolute inset-0 bg-black/10 group-hover:bg-black/0 transition" />
-            </div>
-          </div>
-
-          {/* Show All Photos Button */}
-          <button
-            onClick={() => setIsGalleryOpen(true)}
-            className="absolute bottom-4 right-4 px-3.5 py-2 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 text-xs font-bold text-slate-900 dark:text-white shadow-md hover:bg-white dark:hover:bg-slate-800 transition flex items-center gap-2 cursor-pointer"
-          >
-            <Grid className="w-4 h-4" />
-            <span>Show all {allPhotos.length} photos</span>
-          </button>
-        </section>
-
-        {/* ── QUICK SNAPSHOT METRIC BAR ── */}
-        <section className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-8">
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-              Configuration
-            </span>
-            <span className="text-base font-extrabold text-slate-900 dark:text-white">
-              {unit.unitType}
-            </span>
-            <span className="text-[10px] text-slate-400 block">3 Baths · Balcony</span>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-              Usable Carpet Area
-            </span>
-            <span className="text-base font-extrabold text-slate-900 dark:text-white">
-              {unit.carpetAreaSqFt.toLocaleString()} sq.ft
-            </span>
-            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium block">
-              RERA Carpet 100%
-            </span>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-              Floor Elevation
-            </span>
-            <span className="text-base font-extrabold text-slate-900 dark:text-white">
-              Floor {unit.floor}
-            </span>
-            <span className="text-[10px] text-slate-400 block">{unit.tower} Vantage</span>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-              Vastu Energy
-            </span>
-            <span className="text-base font-extrabold text-amber-600 dark:text-amber-400">
-              {unit.vastu?.complianceScore || 95}% Grade A
-            </span>
-            <span className="text-[10px] text-slate-400 block truncate">
-              {unit.vastu?.entranceFacing || 'East Facing'}
-            </span>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80">
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-              Horizon Facing
-            </span>
-            <span className="text-base font-extrabold text-slate-900 dark:text-white truncate block">
-              {unit.facing}
-            </span>
-            <span className="text-[10px] text-slate-400 block">Natural Daylight</span>
-          </div>
-
-          <div className="p-3.5 rounded-2xl bg-rose-50/70 dark:bg-rose-950/40 border border-rose-200/80 dark:border-rose-900/60">
-            <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 block">
-              Verified Price
-            </span>
-            <span className="text-base font-black text-rose-600 dark:text-rose-400">
-              {formattedPrice}
-            </span>
-            <span className="text-[10px] text-rose-500/80 block">All-Inclusive Agreement</span>
-          </div>
-        </section>
-
-        {/* ── 2-COLUMN SPLIT: LEFT CONTENT & RIGHT AIRBNB RESERVATION CARD ── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          {/* ── LEFT COLUMN (2 COLS) ── */}
-          <div className="lg:col-span-2 space-y-10">
-            {/* Host / Developer Signature Banner */}
-            <div className="p-5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3.5">
-                <img
-                  src={
-                    unit.salesContact?.agentAvatar ||
-                    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80'
-                  }
-                  alt="Sales Director"
-                  className="w-12 h-12 rounded-full object-cover border-2 border-white dark:border-slate-800 shadow-xs"
-                />
-                <div>
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-                    Presented by {unit.salesContact?.agentName || 'Vikram Singhania'}
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {unit.salesContact?.agentTitle || 'Direct Developer Sales Director'} · Verified Listing
-                  </p>
-                </div>
-              </div>
-
-              <button
-                onClick={handleDirectWhatsApp}
-                className="px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
-              >
-                <MessageCircle className="w-3.5 h-3.5" />
-                Contact
-              </button>
-            </div>
-
-            {/* Architectural Highlights */}
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-3 flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-rose-500" />
-                Unit Architectural Highlights
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start gap-3">
-                  <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                      Zero Negative Angular Cuts
-                    </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      100% rectilinear geometry maximizing usable carpet and positive energy flow.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start gap-3">
-                  <div className="p-2 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
-                    <Eye className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                      Unobstructed Horizon
-                    </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      {unit.scenicViews?.[0] || 'Sunset vistas across coastal and city horizon.'}
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start gap-3">
-                  <div className="p-2 rounded-lg bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400">
-                    <TrendingDown className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                      Zero Direct Noise Resonance
-                    </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Acoustic glass envelope with insulated buffer zone above ground street decibels.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex items-start gap-3">
-                  <div className="p-2 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400">
-                    <Zap className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                      82% Carpet Efficiency
-                    </h4>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Minimal corridor waste delivering 6% higher usable area than market average.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* ── INTERACTIVE FLOOR PLAN & ARCHITECTURAL SPECS ── */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <div className="flex items-center justify-between gap-4 mb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-blue-500" />
-                    Verified Architectural Floor Plan
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    RERA Approved Blueprint for Unit {unit.unitNumber} ({unit.unitType})
-                  </p>
-                </div>
-
-                <button
-                  onClick={() => setIsFloorPlanZoomed(true)}
-                  className="px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition cursor-pointer"
+    <MotionConfig reducedMotion="user">
+      <div className="public-scroll-page min-h-screen bg-white dark:bg-[#0D0D10] text-[#181715] dark:text-[#F5F4F2] font-sans pb-24 md:pb-16">
+        {/* Tahoe Optical Liquid Glass Top Navigation Header + Scroll-Spy & Reading Hairline */}
+        <header
+          className={`${styles.glassHeader} ${
+            headerScrolled ? styles.glassHeaderScrolled : ''
+          } sticky top-0 z-40 px-4 sm:px-8 py-3 relative`}
+        >
+          <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              {backDirectory && (
+                <a
+                  href={`/p/folder/${encodeURIComponent(backDirectory.shareSlug)}${
+                    subSlug ? `?sub=${encodeURIComponent(subSlug)}` : ''
+                  }`}
+                  className={`${styles.tactileButton} px-3 min-h-[36px] rounded-xl bg-black/[0.045] dark:bg-white/[0.08] hover:bg-black/[0.08] dark:hover:bg-white/[0.14] text-[13px] font-medium text-[#181715] dark:text-[#F5F4F2] inline-flex items-center gap-1 shrink-0`}
                 >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  Zoom Blueprint
-                </button>
-              </div>
-
-              {/* Floor Plan Image Box */}
-              <div
-                onClick={() => setIsFloorPlanZoomed(true)}
-                className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-2 cursor-pointer group mb-6"
-              >
-                <img
-                  src={
-                    unit.assets?.floorPlanUrl ||
-                    'https://images.unsplash.com/photo-1600585152220-90363fe7e115?auto=format&fit=crop&w=1200&q=80'
-                  }
-                  alt="Architectural Floor Plan"
-                  className="w-full h-64 sm:h-80 object-contain mx-auto transition duration-300 group-hover:scale-102"
-                />
-                <div className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/10 flex items-center justify-center transition">
-                  <span className="opacity-0 group-hover:opacity-100 px-3 py-1.5 rounded-xl bg-slate-900/80 text-white text-xs font-semibold backdrop-blur-sm transition">
-                    Click to Inspect Blueprint in Fullscreen
-                  </span>
-                </div>
-              </div>
-
-              {/* Dimension Specs Table */}
-              <h3 className="font-bold text-xs uppercase tracking-wider text-slate-400 mb-3">
-                Space Dimension & Material Specifications
-              </h3>
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead>
-                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 pb-2">
-                      <th className="pb-2 font-semibold">Living Space</th>
-                      <th className="pb-2 font-semibold">Dimensions</th>
-                      <th className="pb-2 font-semibold">Flooring Finish</th>
-                      <th className="pb-2 font-semibold">Fittings & Glazing</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {(unit.assets?.architecturalSpecs && unit.assets.architecturalSpecs.length > 0
-                      ? unit.assets.architecturalSpecs
-                      : [
-                          {
-                            spaceName: 'Grand Living & Dining Room',
-                            dimensions: '24\'6" x 15\'2"',
-                            flooring: 'Italian Botticino Marble',
-                            fixtures: 'Acoustic Soundproof Glass'
-                          },
-                          {
-                            spaceName: 'Master Bedroom Suite',
-                            dimensions: '17\'0" x 14\'4"',
-                            flooring: 'Engineered Oak Hardwood',
-                            fixtures: 'Walk-in Wardrobe Corridor'
-                          },
-                          {
-                            spaceName: 'En-suite Master Spa Bathroom',
-                            dimensions: '12\'0" x 9\'6"',
-                            flooring: 'Statuary White Marble',
-                            fixtures: 'Hansgrohe & Duravit Fittings'
-                          },
-                          {
-                            spaceName: 'Gourmet Chef Kitchen',
-                            dimensions: '13\'4" x 10\'2"',
-                            flooring: 'Anti-Skid Quartz Stone',
-                            fixtures: 'Poggenpohl Modular Cabinetry'
-                          },
-                          {
-                            spaceName: 'Sunset Balcony Deck',
-                            dimensions: '18\'0" x 6\'6"',
-                            flooring: 'Teakwood Composite',
-                            fixtures: 'Frameless Glass Balustrade'
-                          }
-                        ]
-                    ).map((spec, i) => (
-                      <tr key={i} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/40">
-                        <td className="py-2.5 font-bold text-slate-900 dark:text-white">
-                          {spec.spaceName}
-                        </td>
-                        <td className="py-2.5 text-slate-600 dark:text-slate-300 font-mono">
-                          {spec.dimensions}
-                        </td>
-                        <td className="py-2.5 text-slate-600 dark:text-slate-300">
-                          {spec.flooring}
-                        </td>
-                        <td className="py-2.5 text-slate-500 dark:text-slate-400">
-                          {spec.fixtures || 'Standard Premium'}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* ── VASTU SHASTRA COMPLIANCE SECTION ── */}
-            {unit.vastu && (
-              <div
-                data-testid="public-vastu-data-card"
-                className="p-6 rounded-2xl border border-amber-200/80 dark:border-amber-900/60 bg-amber-50/30 dark:bg-amber-950/20"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-lg font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                        <Compass className="w-4 h-4 text-amber-500" />
-                        Vastu Shastra Certified Orientation
-                      </h2>
-                      {unit.vastu.grade && (
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/70">
-                          {unit.vastu.grade}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      Deterministic 16-zone geometry, directional flow &amp; life-goal support index
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {typeof (unit.vastu.harmoniousZones ?? unit.vastu.harmoniousZoneCount) === 'number' &&
-                      typeof (unit.vastu.totalZones ?? unit.vastu.totalZoneCount) === 'number' && (
-                        <div className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-amber-900/50 text-xs font-semibold text-slate-700 dark:text-slate-200">
-                          {unit.vastu.harmoniousZones ?? unit.vastu.harmoniousZoneCount}/
-                          {unit.vastu.totalZones ?? unit.vastu.totalZoneCount} Zones Harmonious
-                        </div>
-                      )}
-                    <div className="px-3.5 py-1.5 rounded-xl bg-amber-500 text-white font-extrabold text-xs shadow-xs">
-                      {unit.vastu.complianceScore}/100 Rating
-                    </div>
-                  </div>
-                </div>
-
-                <p className="text-xs text-slate-700 dark:text-slate-300 mb-4 leading-relaxed">
-                  {unit.vastu.summary}
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-4">
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-900/40">
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">
-                      Main Entrance
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white block mt-0.5">
-                      {unit.vastu.entranceFacing}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-900/40">
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">
-                      Kitchen Placement
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white block mt-0.5">
-                      {unit.vastu.kitchenPlacement}
-                    </span>
-                  </div>
-
-                  <div className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-900/40">
-                    <span className="text-[10px] font-semibold text-slate-400 uppercase tracking-wider block">
-                      Master Bedroom
-                    </span>
-                    <span className="font-bold text-xs text-slate-900 dark:text-white block mt-0.5">
-                      {unit.vastu.masterBedroomPlacement}
-                    </span>
-                  </div>
-                </div>
-
-                {Array.isArray(unit.vastu.lifeBenefits) && unit.vastu.lifeBenefits.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                    {unit.vastu.lifeBenefits.map((pillar, idx) => (
-                      <div
-                        key={pillar.id || idx}
-                        className="p-3.5 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/60 dark:border-amber-900/40"
-                      >
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="text-xs font-bold text-slate-900 dark:text-white">
-                            {pillar.label || pillar.pillar}
-                          </span>
-                          <span className="text-[11px] font-extrabold text-emerald-700 dark:text-emerald-400">
-                            {pillar.supportScore}% · {pillar.complianceBadge || pillar.badge}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden mb-1.5">
-                          <div
-                            className="h-full rounded-full bg-emerald-500"
-                            style={{ width: `${Math.min(100, Math.max(0, pillar.supportScore))}%` }}
-                          />
-                        </div>
-                        {pillar.highlights?.[0] && (
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
-                            {pillar.highlights[0]}
-                          </p>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-amber-200/60 dark:border-amber-900/40 text-[11px]">
-                  <span className="font-semibold text-slate-700 dark:text-slate-300">
-                    Central Brahmasthan:{' '}
-                    <span className="text-emerald-700 dark:text-emerald-400">
-                      {unit.vastu.brahmasthanOpen === false
-                        ? 'Active Balanced Hub'
-                        : 'Open & Unobstructed Energy Flow'}
-                    </span>
-                  </span>
-                  {Array.isArray(unit.vastu.roomAlignments) && unit.vastu.roomAlignments.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      {unit.vastu.roomAlignments.slice(0, 4).map((rm, rIdx) => (
-                        <span
-                          key={rIdx}
-                          className="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-amber-200/70 dark:border-amber-900/40 text-[10px] font-medium text-slate-700 dark:text-slate-300"
-                        >
-                          {rm.room} ({rm.zone}) · {rm.alignmentLabel}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {/* ── LOCATION & PROXIMITY MATRIX ── */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-1 flex items-center gap-2">
-                <Navigation className="w-4 h-4 text-emerald-500" />
-                Transit & Proximity Matrix
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-                Verified commute distance from {project.name}
-              </p>
-
-              {/* Environmental Context Banner */}
-              {project.environmentalContext && (
-                <div className="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40 mb-4 text-xs">
-                  <div className="flex flex-wrap items-center gap-4">
-                    <div>
-                      <span className="text-slate-500 dark:text-slate-400 block text-[10px]">
-                        Microclimate Air Quality
-                      </span>
-                      <span className="font-bold text-emerald-700 dark:text-emerald-400">
-                        {project.environmentalContext.airQualityIndex || 'AQI 58 · Air-Purified'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 dark:text-slate-400 block text-[10px]">
-                        Water Bodies Proximity
-                      </span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {project.environmentalContext.waterBodiesDistance || '1.2 km'}
-                      </span>
-                    </div>
-                    <div>
-                      <span className="text-slate-500 dark:text-slate-400 block text-[10px]">
-                        Natural Views
-                      </span>
-                      <span className="font-bold text-slate-800 dark:text-slate-200">
-                        {project.environmentalContext.naturalViews?.join(', ')}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  <span className="max-w-[140px] truncate">{backDirectory.name}</span>
+                </a>
               )}
-
-              {/* Proximity Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
-                {(project.proximityMatrix && project.proximityMatrix.length > 0
-                  ? project.proximityMatrix
-                  : [
-                      { category: 'Transit', name: 'Underground Metro Line', distance: '350 m · 4 mins walk' },
-                      { category: 'Highway', name: 'Coastal Express Road', distance: '3.2 km · 7 mins drive' },
-                      { category: 'Education', name: 'International Baccalaureate School', distance: '1.1 km · 4 mins drive' },
-                      { category: 'Healthcare', name: 'Multi-specialty Research Hospital', distance: '1.8 km · 5 mins drive' },
-                      { category: 'Airport', name: 'International Airport', distance: '6.8 km · 15 mins drive' },
-                      { category: 'Business', name: 'Financial Corporate District', distance: '600 m · 6 mins walk' }
-                    ]
-                ).map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/60 flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-7 h-7 rounded-lg bg-slate-200 dark:bg-slate-800 flex items-center justify-center shrink-0">
-                        {item.category === 'Transit' && <Clock className="w-3.5 h-3.5 text-blue-500" />}
-                        {item.category === 'Airport' && <Navigation className="w-3.5 h-3.5 text-purple-500" />}
-                        {item.category === 'Highway' && <Car className="w-3.5 h-3.5 text-amber-500" />}
-                        {item.category === 'Healthcare' && <Heart className="w-3.5 h-3.5 text-rose-500" />}
-                        {item.category === 'Education' && <Award className="w-3.5 h-3.5 text-indigo-500" />}
-                        {item.category === 'Business' && <Building2 className="w-3.5 h-3.5 text-emerald-500" />}
-                        {item.category === 'Leisure' && <Sparkles className="w-3.5 h-3.5 text-pink-500" />}
-                      </div>
-                      <div className="min-w-0">
-                        <span className="text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                          {item.category}
-                        </span>
-                        <span className="font-semibold text-xs text-slate-900 dark:text-white truncate block">
-                          {item.name}
-                        </span>
-                      </div>
-                    </div>
-                    <span className="text-xs font-bold text-slate-700 dark:text-slate-300 shrink-0">
-                      {item.distance}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {project.neighborhoodProfile && (
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed border-t border-slate-100 dark:border-slate-800 pt-3">
-                  {project.neighborhoodProfile}
-                </p>
-              )}
-            </div>
-
-            {/* ── COMPARATIVE INSIGHTS CARD ── */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-900 text-white shadow-md">
-              <div className="flex items-center gap-2 mb-2">
-                <Flame className="w-5 h-5 text-rose-400" />
-                <h3 className="text-base font-bold text-white">
-                  Comparative Value Intelligence
-                </h3>
-              </div>
-              <p className="text-xs text-slate-300 mb-5">
-                Automated algorithmic comparison against other units in {project.name}:
-              </p>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700">
-                  <span className="text-xs text-slate-400 block">Pricing Advantage</span>
-                  <span className="text-xl font-black text-emerald-400 mt-1 block">
-                    {unit.comparativeInsights?.priceDiffPercent
-                      ? `${Math.abs(unit.comparativeInsights.priceDiffPercent)}% Below Avg`
-                      : '4.2% Lower'}
-                  </span>
-                  <p className="text-[11px] text-slate-300 mt-1">
-                    Competitive entry price compared to higher-floor equivalents.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700">
-                  <span className="text-xs text-slate-400 block">Carpet Efficiency</span>
-                  <span className="text-xl font-black text-blue-400 mt-1 block">
-                    {unit.comparativeInsights?.carpetEfficiencyPercent || 82}% Usable
-                  </span>
-                  <p className="text-[11px] text-slate-300 mt-1">
-                    Delivers 6% more living area than typical regional floor layouts.
-                  </p>
-                </div>
-
-                <div className="p-4 rounded-xl bg-slate-800/80 border border-slate-700">
-                  <span className="text-xs text-slate-400 block">Vastu Standing</span>
-                  <span className="text-xl font-black text-amber-400 mt-1 block">
-                    {unit.comparativeInsights?.vastuRank || 'Top 5% Tier'}
-                  </span>
-                  <p className="text-[11px] text-slate-300 mt-1">
-                    Highest rated entrance and ventilation in the entire tower wing.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* ── PROJECT & TOWER AMENITIES ── */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4 flex items-center gap-2">
-                <Award className="w-4 h-4 text-purple-500" />
-                Resort & Tower Shared Amenities
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                {(project.masterAssets?.sharedAmenities && project.masterAssets.sharedAmenities.length > 0
-                  ? project.masterAssets.sharedAmenities
-                  : [
-                      { title: 'Temperature-Controlled Infinity Pool', description: 'Olympic-length sky pool with private cabanas' },
-                      { title: 'TechnoGym Wellness Arena & Spa', description: 'Certified personal training, steam & sauna suites' },
-                      { title: 'Residents Screening Cinema & Salon', description: 'Dolby Atmos acoustic screening room' },
-                      { title: 'Rooftop Observatory Deck', description: 'Panoramic telescopes with 360° city horizon views' },
-                      { title: 'Dedicated EV Supercharging Bays', description: 'Multi-car DC fast chargers on all podiums' }
-                    ]
-                ).map((amenity, i) => (
-                  <div key={i} className="flex items-start gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60">
-                    <Check className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
-                    <div>
-                      <h4 className="font-bold text-xs text-slate-900 dark:text-white">
-                        {amenity.title}
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {amenity.description}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            {/* Developer Trust & Credentials */}
-            <div className="p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/50">
-              <span className="text-xs uppercase font-bold text-slate-400 tracking-wider block mb-1">
-                About The Developer
-              </span>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">
-                {project.developerName}
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 leading-relaxed">
-                {project.developerContext?.developerStory ||
-                  'Over 28 years of engineering excellence, delivering landmark residential high-rises and commercial towers across Mumbai, Pune, and Dubai with zero project delivery delays.'}
-              </p>
-              <div className="flex flex-wrap items-center gap-6 mt-4 pt-4 border-t border-slate-200 dark:border-slate-800 text-xs">
-                <div>
-                  <span className="text-slate-400 block text-[10px]">Track Record</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {project.developerContext?.totalDeliveredSqFt || '14.5 Million Sq.Ft Delivered'}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">Statutory Registration</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    RERA #{project.reraNumber}
-                  </span>
-                </div>
-                <div>
-                  <span className="text-slate-400 block text-[10px]">On-Time Handover</span>
-                  <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                    100% Track Record
-                  </span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ── RIGHT COLUMN: AIRBNB-STYLE STICKY RESERVATION CARD ── */}
-          <div className="lg:col-span-1">
-            <div className="sticky top-20 p-6 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xl space-y-6">
-              {/* Price Header */}
-              <div className="border-b border-slate-100 dark:border-slate-800 pb-4">
-                <span className="text-xs text-slate-400 font-semibold block">All-Inclusive Price</span>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-3xl font-black text-slate-900 dark:text-white">
-                    {formattedPrice}
-                  </span>
-                  <span className="text-xs text-slate-500">verified</span>
-                </div>
-                <div className="flex items-center gap-1.5 mt-2 text-xs text-emerald-600 dark:text-emerald-400 font-semibold">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  Direct Developer Guaranteed Allocation
-                </div>
-              </div>
-
-              {/* Price Breakdown Preview */}
-              <div className="space-y-2 text-xs">
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                  <span>Base Agreement Value</span>
-                  <span className="font-mono font-semibold">
-                    {unit.currency === 'AED' ? 'AED' : '₹'} {unit.totalAgreementValue.toLocaleString()}
-                  </span>
-                </div>
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                  <span>Covered Parking Allocation</span>
-                  <span className="font-semibold text-emerald-600">Included</span>
-                </div>
-                <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                  <span>Floor Rise & PLC</span>
-                  <span className="font-semibold text-emerald-600">Included</span>
-                </div>
-                <div className="flex justify-between text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
-                  <span>Estimated Bank EMI</span>
-                  <span className="font-bold text-slate-900 dark:text-white">
-                    {unit.currency === 'AED'
-                      ? 'AED 14,200 / month'
-                      : '₹ 3.95 Lakhs / month'}
-                  </span>
-                </div>
-              </div>
-
-              {/* VIP Site Visit Booking Form */}
-              <div className="pt-2">
-                <h4 className="font-bold text-xs uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-rose-500" />
-                  Schedule Private Viewing Tour
-                </h4>
-
-                {visitSuccess ? (
-                  <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-center">
-                    <CheckCircle className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                    <h5 className="font-bold text-xs text-emerald-900 dark:text-emerald-200">
-                      Site Visit Reserved!
-                    </h5>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-1">
-                      Our sales director will reach out via WhatsApp with chauffeur pickup confirmation for {visitDate}.
-                    </p>
-                  </div>
+              <div className="w-9 h-9 rounded-[11px] bg-[#C8410B] text-white shadow-[0_2px_8px_rgba(200,65,11,0.28)] flex items-center justify-center shrink-0">
+                {category === 'Corporate' ? (
+                  <Briefcase className="w-4 h-4" />
+                ) : category === 'Agricultural' ? (
+                  <Sprout className="w-4 h-4" />
                 ) : (
-                  <form onSubmit={handleScheduleVisit} className="space-y-3">
-                    <div>
-                      <input
-                        type="text"
-                        placeholder="Your Full Name"
-                        value={visitName}
-                        onChange={(e) => setVisitName(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:ring-2 focus:ring-rose-500 outline-none"
-                      />
-                    </div>
-                    <div>
-                      <input
-                        type="tel"
-                        placeholder="WhatsApp Phone Number"
-                        value={visitPhone}
-                        onChange={(e) => setVisitPhone(e.target.value)}
-                        required
-                        className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:ring-2 focus:ring-rose-500 outline-none"
-                      />
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        type="date"
-                        value={visitDate}
-                        onChange={(e) => setVisitDate(e.target.value)}
-                        className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:ring-2 focus:ring-rose-500 outline-none"
-                      />
-                      <select
-                        value={visitTime}
-                        onChange={(e) => setVisitTime(e.target.value)}
-                        className="px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs focus:ring-2 focus:ring-rose-500 outline-none"
-                      >
-                        <option value="10:00 AM - 11:30 AM">10:00 AM</option>
-                        <option value="11:30 AM - 01:00 PM">11:30 AM</option>
-                        <option value="02:30 PM - 04:00 PM">02:30 PM</option>
-                        <option value="04:30 PM - 06:00 PM">04:30 PM (Sunset)</option>
-                      </select>
-                    </div>
-
-                    <label className="flex items-center gap-2 cursor-pointer pt-1">
-                      <input
-                        type="checkbox"
-                        checked={needCab}
-                        onChange={(e) => setNeedCab(e.target.checked)}
-                        className="rounded text-rose-500 focus:ring-rose-400"
-                      />
-                      <span className="text-[11px] text-slate-600 dark:text-slate-400">
-                        Request complimentary chauffeur pickup & return
-                      </span>
-                    </label>
-
-                    <button
-                      type="submit"
-                      disabled={isSubmittingVisit}
-                      className="w-full py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 active:scale-98 text-white font-bold text-xs shadow-md transition cursor-pointer flex items-center justify-center gap-1.5"
-                    >
-                      {isSubmittingVisit ? 'Scheduling...' : 'Confirm Private Site Tour'}
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  </form>
+                  <Building2 className="w-4 h-4" />
                 )}
               </div>
+              <div className="min-w-0">
+                <div className="font-semibold text-[14.5px] text-[#181715] dark:text-[#F5F4F2] truncate">
+                  {project.name}
+                </div>
+                <p className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] truncate flex items-center gap-1">
+                  <MapPin className="w-3 h-3 shrink-0" />
+                  <span>{project.location}</span>
+                </p>
+              </div>
+            </div>
 
-              {/* 1-Click WhatsApp Direct CTA */}
-              <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-2.5">
+            <nav
+              aria-label="Listing sections"
+              className={`${styles.segmentedTrack} hidden lg:inline-flex items-center p-1 rounded-xl shrink-0`}
+            >
+              {jumpLinks.map((item) => {
+                const active = activeSection === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => scrollToSection(item.id)}
+                    aria-current={active ? 'location' : undefined}
+                    className={`${styles.tactileButton} relative px-3 min-h-[30px] rounded-lg text-[12.5px] font-medium cursor-pointer`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="listing-active-section"
+                        transition={TAB_SPRING}
+                        className="absolute inset-0 rounded-lg bg-white dark:bg-[#23242C] shadow-[0_1px_4px_rgba(24,23,21,0.1)]"
+                      />
+                    )}
+                    <span
+                      className={`relative z-10 transition-colors ${
+                        active
+                          ? 'text-[#181715] dark:text-white font-semibold'
+                          : 'text-[#4A4642] dark:text-[#B5B0AA] hover:text-[#181715] dark:hover:text-white'
+                      }`}
+                    >
+                      {item.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsShareModalOpen(true)}
+                className={`${styles.tactileButton} px-3.5 min-h-[36px] rounded-xl bg-black/[0.045] dark:bg-white/[0.08] hover:bg-black/[0.08] dark:hover:bg-white/[0.14] text-[#181715] dark:text-[#F5F4F2] text-[13px] font-medium flex items-center gap-1.5 cursor-pointer`}
+              >
+                <Share2 className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Share</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsSaved((prev) => !prev)}
+                aria-label={isSaved ? 'Saved listing' : 'Save listing'}
+                aria-pressed={isSaved}
+                title={isSaved ? 'Saved listing' : 'Save listing'}
+                className={`${styles.tactileButton} w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer ${
+                  isSaved
+                    ? 'bg-[#C8410B] text-white shadow-[0_2px_8px_rgba(200,65,11,0.24)]'
+                    : 'bg-black/[0.045] dark:bg-white/[0.08] hover:bg-black/[0.08] dark:hover:bg-white/[0.14] text-[#4A4642] dark:text-[#B5B0AA]'
+                }`}
+              >
+                <motion.span
+                  key={isSaved ? 'saved' : 'unsaved'}
+                  initial={isSaved ? { scale: 0.78 } : false}
+                  animate={{ scale: isSaved ? [1, 1.22, 1] : 1 }}
+                  transition={{ duration: 0.26, ease: [0.22, 1, 0.36, 1] }}
+                  className="inline-flex"
+                >
+                  <Heart className={`w-4 h-4 ${isSaved ? 'fill-current' : ''}`} />
+                </motion.span>
+              </button>
+              {!isContactHidden && (
                 <button
                   type="button"
                   onClick={handleDirectWhatsApp}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition cursor-pointer"
+                  className={`${styles.whatsappSolid} ${styles.tactileButton} px-3.5 min-h-[36px] rounded-xl text-[13px] font-semibold flex items-center gap-1.5 cursor-pointer`}
                 >
                   <MessageCircle className="w-4 h-4" />
-                  Chat on WhatsApp with Sales Desk
+                  <span className="hidden sm:inline">WhatsApp</span>
                 </button>
-
-                <a
-                  href={`tel:${unit.salesContact?.agentPhone || '+919876588001'}`}
-                  className="w-full py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center justify-center gap-2 transition"
-                >
-                  <Phone className="w-3.5 h-3.5" />
-                  Call {unit.salesContact?.agentName || 'Sales Team'}
-                </a>
-              </div>
-
-              <div className="text-[11px] text-slate-400 text-center flex items-center justify-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-500" />
-                Zero Brokerage · Direct Developer Inventory
-              </div>
+              )}
             </div>
           </div>
-        </div>
+        </header>
 
-        {/* ── SIMILAR UNITS COMPARISON ── */}
-        {similarUnits.length > 0 && (
-          <section className="mt-16 pt-8 border-t border-slate-200 dark:border-slate-800">
-            <h2 className="text-lg font-bold text-slate-900 dark:text-white mb-4">
-              Similar Available Units in {project.name}
-            </h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-              {similarUnits.map((simUnit) => (
-                <a
-                  key={simUnit._id}
-                  href={`/p/${project.slug || 'project'}/${simUnit.unitNumber}`}
-                  className="p-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 hover:border-rose-400 transition group block"
-                >
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-rose-500 transition">
-                      Unit {simUnit.unitNumber}
-                    </span>
-                    <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                      {simUnit.unitType}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mb-2">
-                    {simUnit.tower} · Floor {simUnit.floor} · {simUnit.facing}
-                  </p>
-                  <div className="flex items-center justify-between text-xs pt-2 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-400">{simUnit.carpetAreaSqFt} sq.ft</span>
-                    <span className="font-extrabold text-slate-900 dark:text-white">
-                      {simUnit.currency === 'AED'
-                        ? `AED ${(simUnit.totalAgreementValue / 1000000).toFixed(2)}M`
-                        : `₹ ${(simUnit.totalAgreementValue / 10000000).toFixed(2)} Cr`}
-                    </span>
-                  </div>
-                </a>
-              ))}
-            </div>
-          </section>
-        )}
-      </main>
-
-      {/* ── MOBILE STICKY BOTTOM ACTION BAR ── */}
-      <div className="fixed bottom-0 inset-x-0 z-40 md:hidden bg-white/95 dark:bg-[#0f172a]/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 p-3 px-4 flex items-center justify-between gap-3 shadow-lg">
-        <div>
-          <span className="text-[10px] text-slate-400 block font-semibold">All-Inclusive</span>
-          <span className="font-black text-base text-rose-600 dark:text-rose-400">
-            {formattedPrice}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            onClick={handleDirectWhatsApp}
-            className="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs"
-          >
-            <MessageCircle className="w-3.5 h-3.5" />
-            WhatsApp
-          </button>
-          <button
-            onClick={() => {
-              window.scrollTo({ top: 900, behavior: 'smooth' });
-            }}
-            className="px-3.5 py-2 rounded-xl bg-rose-600 text-white font-bold text-xs shadow-xs"
-          >
-            Book Visit
-          </button>
-        </div>
-      </div>
-
-      {/* ── FULLSCREEN PHOTO LIGHTBOX MODAL ── */}
-      {isGalleryOpen && (
-        <div className="fixed inset-0 z-50 bg-black/95 flex flex-col">
-          <div className="p-4 flex items-center justify-between text-white border-b border-white/10">
-            <span className="text-sm font-semibold">
-              Unit {unit.unitNumber} Photo Gallery ({activePhotoIndex + 1} / {allPhotos.length})
-            </span>
-            <button
-              onClick={() => setIsGalleryOpen(false)}
-              className="p-1.5 rounded-full hover:bg-white/10 text-white cursor-pointer"
-            >
-              <X className="w-6 h-6" />
-            </button>
-          </div>
-
-          <div className="flex-1 relative flex items-center justify-center p-4">
-            <img
-              src={allPhotos[activePhotoIndex]}
-              alt={`Photo ${activePhotoIndex + 1}`}
-              className="max-h-[80vh] max-w-full object-contain rounded-lg"
-            />
-
-            <button
-              onClick={() =>
-                setActivePhotoIndex((prev) => (prev > 0 ? prev - 1 : allPhotos.length - 1))
-              }
-              className="absolute left-4 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-
-            <button
-              onClick={() =>
-                setActivePhotoIndex((prev) => (prev < allPhotos.length - 1 ? prev + 1 : 0))
-              }
-              className="absolute right-4 p-2 rounded-full bg-black/60 text-white hover:bg-black/80 cursor-pointer"
-            >
-              <ChevronRight className="w-6 h-6" />
-            </button>
-          </div>
-
-          {/* Thumbnails */}
-          <div className="p-3 bg-black/40 flex items-center justify-center gap-2 overflow-x-auto">
-            {allPhotos.map((photo, i) => (
-              <img
-                key={i}
-                src={photo}
-                alt=""
-                onClick={() => setActivePhotoIndex(i)}
-                className={`w-14 h-14 object-cover rounded-lg cursor-pointer border-2 transition ${
-                  activePhotoIndex === i ? 'border-rose-500 scale-105' : 'border-transparent opacity-60'
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ── FLOOR PLAN FULLSCREEN MODAL ── */}
-      {isFloorPlanZoomed && (
-        <div className="fixed inset-0 z-50 bg-black/90 flex flex-col p-4 backdrop-blur-sm">
-          <div className="flex items-center justify-between text-white mb-2">
-            <div>
-              <h3 className="font-bold text-sm">
-                Architectural Blueprint · Unit {unit.unitNumber} ({unit.unitType})
-              </h3>
-              <p className="text-xs text-slate-400">
-                Usable RERA Carpet: {unit.carpetAreaSqFt} sq.ft · Super Built-up: {unit.superBuiltUpSqFt} sq.ft
+        <main className="max-w-7xl mx-auto px-4 sm:px-8 pt-8 space-y-10">
+          {/* Title, Inline Metadata & Airbnb Photo Gallery */}
+          <section id="sec-overview" className="scroll-mt-24 space-y-6">
+            <div className="space-y-2">
+              <h1 className="text-[26px] sm:text-[32px] leading-tight font-semibold text-[#181715] dark:text-[#F5F4F2]">
+                {pageHeading}
+              </h1>
+              <p className="text-[14.5px] leading-relaxed">
+                <span className="font-medium text-[#181715] dark:text-[#F5F4F2]">{primaryMeta}</span>
+                {secondaryMeta && (
+                  <span className="text-[#4A4642] dark:text-[#B5B0AA]"> · {secondaryMeta}</span>
+                )}
               </p>
             </div>
-            <button
-              onClick={() => setIsFloorPlanZoomed(false)}
-              className="p-2 rounded-full bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
 
-          <div className="flex-1 flex items-center justify-center p-4">
-            <img
-              src={
-                unit.assets?.floorPlanUrl ||
-                'https://images.unsplash.com/photo-1600585152220-90363fe7e115?auto=format&fit=crop&w=1200&q=80'
-              }
-              alt="Floor Plan Large"
-              className="max-h-[85vh] max-w-full object-contain rounded-xl bg-white p-4 shadow-2xl"
+            <PublicMediaGallery
+              key={unit._id}
+              title={pageHeading}
+              photos={uniquePhotos}
+              videoWalkthroughUrl={videoWalkthroughUrl}
+              virtualTour360Url={virtualTour360Url}
             />
+          </section>
+
+          {/* Editorial 2-Column Split */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start pt-2">
+            {/* Left Narrative, Highlights, Floor Plan, Specs & Vastu */}
+            <div className="lg:col-span-8 space-y-9">
+              {/* Presenter Row (only when contact isn't hidden) */}
+              {!isContactHidden && unit.salesContact?.agentName && (
+                <div className="pb-6 border-b border-black/[0.06] dark:border-white/10 flex items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    {unit.salesContact.agentAvatar ? (
+                      <img
+                        src={unit.salesContact.agentAvatar}
+                        alt={unit.salesContact.agentName}
+                        className="w-12 h-12 rounded-full object-cover ring-1 ring-black/[0.08] dark:ring-white/15 shrink-0"
+                      />
+                    ) : (
+                      <div className="w-12 h-12 rounded-full bg-[#F6F5F2] dark:bg-[#1A1A20] text-[#181715] dark:text-[#F5F4F2] flex items-center justify-center font-semibold text-sm shrink-0">
+                        {unit.salesContact.agentName.slice(0, 2)}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <h2 className="font-semibold text-[16px] text-[#181715] dark:text-[#F5F4F2] truncate">
+                        Presented by {unit.salesContact.agentName}
+                      </h2>
+                      <p className="text-[13.5px] text-[#4A4642] dark:text-[#B5B0AA] truncate">
+                        {unit.salesContact.agentTitle ||
+                          (isBrokerProperty ? 'Advisory Mandate' : 'Sales Desk')}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDirectWhatsApp}
+                    className={`${styles.whatsappTinted} ${styles.tactileButton} px-4 min-h-[38px] rounded-xl text-[13.5px] font-semibold flex items-center gap-1.5 shrink-0 cursor-pointer`}
+                  >
+                    <MessageCircle className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80]" />
+                    <span>Message</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Airbnb Architectural Key Highlights */}
+              {highlightItems.length > 0 && (
+                <div className="pb-6 border-b border-black/[0.06] dark:border-white/10 space-y-5">
+                  {highlightItems.map((hi, idx) => (
+                    <motion.div
+                      key={idx}
+                      initial={{ opacity: 0, y: 8 }}
+                      whileInView={{ opacity: 1, y: 0 }}
+                      viewport={{ once: true, amount: 0.3 }}
+                      transition={{ duration: 0.24, delay: idx * 0.04, ease: [0.22, 1, 0.36, 1] }}
+                      className="flex items-start gap-4"
+                    >
+                      <div className="w-10 h-10 rounded-xl bg-[#F6F5F2] dark:bg-[#16161B] text-[#181715] dark:text-[#F5F4F2] flex items-center justify-center shrink-0">
+                        {hi.kind === 'orientation' ? (
+                          <Compass className="w-4 h-4 text-[#C8410B] dark:text-[#FB923C]" />
+                        ) : hi.kind === 'space' ? (
+                          <Maximize2 className="w-4 h-4" />
+                        ) : (
+                          <ShieldCheck className="w-4 h-4 text-[#C8410B] dark:text-[#FB923C]" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-[15px] font-semibold text-[#181715] dark:text-[#F5F4F2]">
+                          {hi.title}
+                        </h3>
+                        <p className="text-[13.5px] text-[#4A4642] dark:text-[#B5B0AA] mt-0.5 leading-relaxed">
+                          {hi.subtitle}
+                        </p>
+                      </div>
+                    </motion.div>
+                  ))}
+                </div>
+              )}
+
+              {/* Floor Plan Blueprint Section */}
+              {hasFloorPlan && (
+                <PublicMobileAccordion
+                  id="sec-floor-plan"
+                  title="Floor Plan Blueprint"
+                  subtitle={`${areaLabel} layout plan for ${isBrokerProperty ? project.name : `Unit ${unit.unitNumber}`}`}
+                  summary={`${areaLabel} · Tap to view & zoom blueprint`}
+                  defaultOpenMobile={false}
+                  headerAction={
+                    <div className="flex items-center gap-2">
+                      {floorPlanIsPdf && (
+                        <a
+                          href={unit.assets!.floorPlanUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`${styles.tactileButton} px-3.5 min-h-[38px] rounded-xl bg-[#F6F5F2] dark:bg-[#16161B] hover:bg-[#ECEAE5] dark:hover:bg-[#1E1F26] text-[13.5px] font-medium text-[#181715] dark:text-[#F5F4F2] inline-flex items-center gap-1.5`}
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Open PDF</span>
+                        </a>
+                      )}
+                      <button
+                        type="button"
+                        onClick={openFloorPlanModal}
+                        className={`${styles.tactileButton} px-3.5 min-h-[38px] rounded-xl bg-[#F6F5F2] dark:bg-[#16161B] hover:bg-[#ECEAE5] dark:hover:bg-[#1E1F26] text-[13.5px] font-medium text-[#181715] dark:text-[#F5F4F2] flex items-center gap-1.5 cursor-pointer`}
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span>Zoom Blueprint</span>
+                      </button>
+                    </div>
+                  }
+                >
+                  <div
+                    role={floorPlanIsPdf ? undefined : 'button'}
+                    tabIndex={floorPlanIsPdf ? undefined : 0}
+                    aria-label={floorPlanIsPdf ? undefined : 'Zoom architectural floor plan'}
+                    onClick={floorPlanIsPdf ? undefined : openFloorPlanModal}
+                    onKeyDown={
+                      floorPlanIsPdf
+                        ? undefined
+                        : (e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              openFloorPlanModal();
+                            }
+                          }
+                    }
+                    className={`${styles.interactiveCard} rounded-[20px] overflow-hidden bg-[#F6F5F2] dark:bg-[#16161B] border border-transparent hover:border-black/[0.06] dark:hover:border-white/[0.08] p-5 ${
+                      floorPlanIsPdf ? '' : 'cursor-pointer group'
+                    }`}
+                  >
+                    {floorPlanIsPdf ? (
+                      <iframe
+                        src={unit.assets!.floorPlanUrl}
+                        title="Architectural Floor Plan PDF"
+                        className="w-full h-72 sm:h-96 rounded-xl border-0 bg-white"
+                      />
+                    ) : (
+                      <img
+                        src={unit.assets!.floorPlanUrl}
+                        alt="Architectural Floor Plan"
+                        className="w-full h-64 sm:h-80 object-contain mx-auto rounded-xl transition-transform duration-300 group-hover:scale-[1.015]"
+                      />
+                    )}
+                  </div>
+                </PublicMobileAccordion>
+              )}
+
+              {/* Complete Spec Breakdown Table */}
+              <div id="sec-specs" className="scroll-mt-24">
+                <PublicSpecBreakdownTable
+                  unit={unit}
+                  project={project}
+                  category={category}
+                  isPriceHidden={isPriceHidden}
+                  isLegalHidden={isLegalHidden}
+                  isBrokerProperty={isBrokerProperty}
+                />
+              </div>
+
+              {/* Vastu Assessment (Preserves data-testid="public-vastu-data-card") */}
+              {unit.vastu &&
+                unit.vastu.showOnPublic !== false &&
+                typeof unit.vastu.complianceScore === 'number' && (
+                <div data-testid="public-vastu-data-card" className="pt-2">
+                  <PublicMobileAccordion
+                    title="Vastu Geometry Assessment"
+                    subtitle={`${unit.vastu.grade ? `${unit.vastu.grade} · ` : ''}Directional alignment and zone balance`}
+                    summary={`${unit.vastu.complianceScore}/100${unit.vastu.grade ? ` · ${unit.vastu.grade}` : ''}`}
+                    defaultOpenMobile={false}
+                    headerAction={
+                      <div className="flex items-center gap-3 text-[13.5px] tabular-nums">
+                        {typeof (unit.vastu.harmoniousZones ?? unit.vastu.harmoniousZoneCount) === 'number' &&
+                          typeof (unit.vastu.totalZones ?? unit.vastu.totalZoneCount) === 'number' && (
+                            <span className="text-[#4A4642] dark:text-[#B5B0AA] font-medium">
+                              {unit.vastu.harmoniousZones ?? unit.vastu.harmoniousZoneCount}/
+                              {unit.vastu.totalZones ?? unit.vastu.totalZoneCount} Zones Balanced
+                            </span>
+                          )}
+                        <span className="px-3.5 py-1.5 rounded-xl bg-[#181715] dark:bg-[#F5F4F2] text-white dark:text-[#181715] font-semibold">
+                          {unit.vastu.complianceScore}/100
+                        </span>
+                      </div>
+                    }
+                  >
+                    <div className="space-y-5">
+
+                  {unit.vastu.summary && (
+                    <p className="text-[14.5px] text-[#4A4642] dark:text-[#D4D4D8] leading-[1.65]">
+                      {unit.vastu.summary}
+                    </p>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {unit.vastu.entranceFacing && (
+                      <div className="p-4 rounded-2xl bg-[#F6F5F2] dark:bg-[#16161B]">
+                        <span className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] block">
+                          Main Entrance
+                        </span>
+                        <span className="font-semibold text-[14px] text-[#181715] dark:text-[#F5F4F2] block mt-1">
+                          {unit.vastu.entranceFacing}
+                        </span>
+                      </div>
+                    )}
+                    {unit.vastu.kitchenPlacement && (
+                      <div className="p-4 rounded-2xl bg-[#F6F5F2] dark:bg-[#16161B]">
+                        <span className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] block">
+                          Kitchen Placement
+                        </span>
+                        <span className="font-semibold text-[14px] text-[#181715] dark:text-[#F5F4F2] block mt-1">
+                          {unit.vastu.kitchenPlacement}
+                        </span>
+                      </div>
+                    )}
+                    {unit.vastu.masterBedroomPlacement && (
+                      <div className="p-4 rounded-2xl bg-[#F6F5F2] dark:bg-[#16161B]">
+                        <span className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] block">
+                          Master Bedroom
+                        </span>
+                        <span className="font-semibold text-[14px] text-[#181715] dark:text-[#F5F4F2] block mt-1">
+                          {unit.vastu.masterBedroomPlacement}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {Array.isArray(unit.vastu.lifeBenefits) && unit.vastu.lifeBenefits.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {unit.vastu.lifeBenefits.map((pillar, idx) => {
+                        const targetPct = Math.min(100, Math.max(0, pillar.supportScore));
+                        return (
+                          <div
+                            key={pillar.id || idx}
+                            className="p-4 rounded-2xl bg-[#F6F5F2] dark:bg-[#16161B] space-y-2"
+                          >
+                            <div className="flex items-center justify-between gap-2 text-[14px]">
+                              <span className="font-semibold text-[#181715] dark:text-[#F5F4F2]">
+                                {pillar.label || pillar.pillar}
+                              </span>
+                              <span className="font-semibold text-[#181715] dark:text-[#F5F4F2] tabular-nums">
+                                {pillar.supportScore}%
+                              </span>
+                            </div>
+                            <div className="h-2 w-full rounded-full bg-black/[0.08] dark:bg-white/10 overflow-hidden">
+                              <motion.div
+                                className="h-full rounded-full bg-[#C8410B] dark:bg-[#F97316]"
+                                initial={{ width: 0 }}
+                                whileInView={{ width: `${targetPct}%` }}
+                                viewport={{ once: true, amount: 0.4 }}
+                                transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+                              />
+                            </div>
+                            {pillar.highlights?.[0] && (
+                              <p className="text-[13px] text-[#4A4642] dark:text-[#B5B0AA] leading-snug">
+                                {pillar.highlights[0]}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {Array.isArray(unit.vastu.roomAlignments) && unit.vastu.roomAlignments.length > 0 && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 text-[14px] pt-1">
+                      {unit.vastu.roomAlignments.slice(0, 6).map((rm, rIdx) => (
+                        <div
+                          key={rIdx}
+                          className="flex items-center justify-between gap-3 py-2.5 border-b border-black/[0.05] dark:border-white/[0.06]"
+                        >
+                          <span className="text-[#4A4642] dark:text-[#B5B0AA]">
+                            {rm.room} ({rm.zone})
+                          </span>
+                          <span className="font-semibold text-[#181715] dark:text-[#F5F4F2] shrink-0">
+                            {rm.alignmentLabel}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                    </div>
+                  </PublicMobileAccordion>
+                </div>
+              )}
+            </div>
+
+            {/* Right Sticky Airbnb Reservation Sheet */}
+            <aside id="public-tour-booking-card" className="lg:col-span-4 lg:sticky lg:top-20 scroll-mt-24">
+              <div className={`${styles.bookingSheet} p-6 rounded-[22px] space-y-5`}>
+                <div className="space-y-1">
+                  <span className="text-[13px] text-[#4A4642] dark:text-[#B5B0AA] block">
+                    {isPriceHidden ? 'Pricing' : 'Agreement Value'}
+                  </span>
+                  <div className="text-[28px] leading-tight font-semibold text-[#181715] dark:text-[#F5F4F2] tabular-nums">
+                    {formattedPrice}
+                  </div>
+                  {!isPriceHidden && unit.baseRatePerSqFt > 0 && category !== 'Agricultural' && (
+                    <p className="text-[13.5px] text-[#4A4642] dark:text-[#B5B0AA] tabular-nums">
+                      {unit.currency === 'AED' ? 'AED ' : '₹'}
+                      {unit.baseRatePerSqFt.toLocaleString('en-IN')} / sq.ft
+                    </p>
+                  )}
+                </div>
+
+                {isCostSheetHidden ? (
+                  <div className="p-4 rounded-2xl bg-[#F6F5F2] dark:bg-white/[0.05] text-[13.5px] text-[#4A4642] dark:text-[#B5B0AA] leading-relaxed">
+                    Detailed cost sheet, statutory duties, and payment schedule are shared upon inquiry.
+                  </div>
+                ) : (
+                  <div className="p-3.5 rounded-2xl bg-[#F6F5F2] dark:bg-white/[0.05] space-y-2 text-[13.5px] tabular-nums">
+                    <div className="flex justify-between text-[#4A4642] dark:text-[#B5B0AA]">
+                      <span>Agreement Value</span>
+                      <span className="font-semibold text-[#181715] dark:text-[#F5F4F2]">
+                        {formatMoneyCompact(unit.totalAgreementValue, unit.currency)}
+                      </span>
+                    </div>
+                    {unit.carParkingCost > 0 && (
+                      <div className="flex justify-between text-[#4A4642] dark:text-[#B5B0AA]">
+                        <span>Parking Allocation</span>
+                        <span className="font-medium text-[#181715] dark:text-[#E7E5E4]">
+                          {formatMoneyCompact(unit.carParkingCost, unit.currency)}
+                        </span>
+                      </div>
+                    )}
+                    {unit.plcCharge > 0 && (
+                      <div className="flex justify-between text-[#4A4642] dark:text-[#B5B0AA]">
+                        <span>Preferred Location Charge</span>
+                        <span className="font-medium text-[#181715] dark:text-[#E7E5E4]">
+                          {formatMoneyCompact(unit.plcCharge, unit.currency)}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Site Visit Request Form */}
+                <div className="space-y-3 pt-1">
+                  <h3 className="font-semibold text-[15.5px] text-[#181715] dark:text-[#F5F4F2] flex items-center gap-2">
+                    <Calendar className="w-4 h-4 text-[#4A4642] dark:text-[#B5B0AA]" />
+                    <span>Request a Site Visit</span>
+                  </h3>
+
+                  <AnimatePresence mode="wait">
+                    {visitSuccess ? (
+                      <motion.div
+                        key="visit-confirmed"
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                        className="p-5 rounded-2xl bg-[#F6F5F2] dark:bg-[#121318] text-center space-y-2"
+                      >
+                        <PublicAnimatedCheckmark />
+                        <p className="font-semibold text-[14.5px] text-[#181715] dark:text-white">
+                          Visit Request Received
+                        </p>
+                        <p className="text-[13.5px] text-[#4A4642] dark:text-[#B5B0AA]">
+                          Our advisory team will reach out shortly to confirm {visitDate}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setVisitSuccess(false)}
+                          className="text-[13px] font-medium text-[#C8410B] dark:text-[#FB923C] hover:underline pt-1 cursor-pointer"
+                        >
+                          Request another slot
+                        </button>
+                      </motion.div>
+                    ) : (
+                      <motion.form
+                        key="visit-form"
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.16 }}
+                        onSubmit={handleScheduleVisit}
+                        className="space-y-2.5 text-[14px]"
+                      >
+                        {visitError && (
+                          <div className="p-3 rounded-xl border border-rose-200 dark:border-rose-800/50 bg-rose-50 dark:bg-rose-950/35 text-rose-700 dark:text-rose-200 text-[13px]">
+                            {visitError}
+                          </div>
+                        )}
+                        <input
+                          type="text"
+                          placeholder="Your Full Name"
+                          value={visitName}
+                          onChange={(e) => setVisitName(e.target.value)}
+                          required
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F5F2] dark:bg-white/[0.06] text-[#181715] dark:text-[#F5F4F2] placeholder:text-[#4A4642]/75 dark:placeholder:text-[#B5B0AA] border border-transparent focus:border-[#C8410B]/50 dark:focus:border-[#FB923C]/50 focus:bg-white dark:focus:bg-[#1C1C22] focus:outline-none transition-colors"
+                        />
+                        <input
+                          type="tel"
+                          placeholder="Phone or WhatsApp Number"
+                          value={visitPhone}
+                          onChange={(e) => setVisitPhone(e.target.value)}
+                          required
+                          className="w-full px-3.5 py-2.5 rounded-xl bg-[#F6F5F2] dark:bg-white/[0.06] text-[#181715] dark:text-[#F5F4F2] placeholder:text-[#4A4642]/75 dark:placeholder:text-[#B5B0AA] border border-transparent focus:border-[#C8410B]/50 dark:focus:border-[#FB923C]/50 focus:bg-white dark:focus:bg-[#1C1C22] focus:outline-none transition-colors"
+                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="date"
+                            value={visitDate}
+                            onChange={(e) => setVisitDate(e.target.value)}
+                            className="px-3 py-2.5 rounded-xl bg-[#F6F5F2] dark:bg-white/[0.06] text-[#181715] dark:text-[#F5F4F2] border border-transparent focus:border-[#C8410B]/50 dark:focus:border-[#FB923C]/50 focus:bg-white dark:focus:bg-[#1C1C22] focus:outline-none transition-colors"
+                          />
+                          <select
+                            value={visitTime}
+                            onChange={(e) => setVisitTime(e.target.value)}
+                            className="px-3 py-2.5 rounded-xl bg-[#F6F5F2] dark:bg-white/[0.06] text-[#181715] dark:text-[#F5F4F2] border border-transparent focus:border-[#C8410B]/50 dark:focus:border-[#FB923C]/50 focus:bg-white dark:focus:bg-[#1C1C22] focus:outline-none transition-colors"
+                          >
+                            <option value="10:00 AM - 11:30 AM">10:00 AM</option>
+                            <option value="11:30 AM - 01:00 PM">11:30 AM</option>
+                            <option value="02:30 PM - 04:00 PM">02:30 PM</option>
+                            <option value="04:30 PM - 06:00 PM">04:30 PM</option>
+                          </select>
+                        </div>
+
+                        <label className="flex items-center gap-2.5 cursor-pointer pt-0.5 text-[13.5px] text-[#4A4642] dark:text-[#B5B0AA]">
+                          <input
+                            type="checkbox"
+                            checked={needCab}
+                            onChange={(e) => setNeedCab(e.target.checked)}
+                            className="w-4 h-4 rounded accent-[#C8410B]"
+                          />
+                          <span>Request pickup assistance for the tour</span>
+                        </label>
+
+                        <button
+                          type="submit"
+                          disabled={isSubmittingVisit}
+                          className={`${styles.tactileButton} w-full min-h-[44px] py-2.5 rounded-xl bg-[#C8410B] hover:bg-[#9A3412] text-white font-semibold cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5 shadow-[0_4px_14px_rgba(200,65,11,0.28)]`}
+                        >
+                          <span>{isSubmittingVisit ? 'Submitting' : 'Confirm Site Tour'}</span>
+                          <ArrowRight className="w-4 h-4" />
+                        </button>
+                      </motion.form>
+                    )}
+                  </AnimatePresence>
+                </div>
+
+                {!isContactHidden && (
+                  <div className="pt-1 space-y-2">
+                    <button
+                      type="button"
+                      onClick={handleDirectWhatsApp}
+                      className={`${styles.whatsappTinted} ${styles.tactileButton} w-full min-h-[42px] py-2 rounded-xl font-semibold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer`}
+                    >
+                      <MessageCircle className="w-4 h-4 text-[#15803D] dark:text-[#4ADE80]" />
+                      <span>Enquire on WhatsApp</span>
+                    </button>
+
+                    {unit.salesContact?.agentPhone && (
+                      <a
+                        href={`tel:${unit.salesContact.agentPhone}`}
+                        className={`${styles.tactileButton} w-full min-h-[38px] py-2 rounded-xl bg-transparent hover:bg-[#F6F5F2] dark:hover:bg-white/[0.06] text-[#4A4642] dark:text-[#B5B0AA] hover:text-[#181715] dark:hover:text-[#F5F4F2] font-medium text-[13.5px] flex items-center justify-center gap-2`}
+                      >
+                        <Phone className="w-3.5 h-3.5" />
+                        <span>Call {unit.salesContact.agentName || 'Advisory Desk'}</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                <div className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] text-center flex items-center justify-center gap-1.5 pt-1">
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>{isBrokerProperty ? 'Verified Advisory Listing' : 'Verified Inventory'}</span>
+                </div>
+              </div>
+            </aside>
           </div>
-        </div>
-      )}
 
-      {/* ── SHARE MODAL ── */}
-      {isShareModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl relative">
-            <button
-              onClick={() => setIsShareModalOpen(false)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 dark:hover:text-white"
-            >
-              <X className="w-5 h-5" />
-            </button>
+          {/* Full-Width Interactive Comparison, Calculators, Map & Project Highlights */}
+          <div className="space-y-4 md:space-y-12 pt-2 md:pt-4">
+            {/* Same-Project / Folder Interactive Comparison Table */}
+            {compareCandidates.length > 0 && (
+              <div id="sec-compare" className="scroll-mt-24">
+                <PublicUnitComparison
+                  key={unit._id}
+                  currentUnit={unit}
+                  candidates={compareCandidates}
+                  project={project}
+                  category={category}
+                  isPriceHidden={isPriceHidden}
+                  isBrokerProperty={isBrokerProperty}
+                  dirSlug={dirSlug}
+                  subSlug={subSlug}
+                  scopeTitle={backDirectory?.name || project.name}
+                />
+              </div>
+            )}
 
-            <h3 className="font-bold text-base text-slate-900 dark:text-white mb-1">
-              Share Unit Micro-Listing
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4">
-              Direct interactive Airbnb-style link for prospective buyers.
-            </p>
+            {/* Loan EMI, Cost Estimator & Commercial Lease Yield Calculators */}
+            <div id="sec-calculators" className="scroll-mt-24">
+              <PublicFinancialCalculators
+                key={unit._id}
+                unit={unit}
+                project={project}
+                category={category}
+                taxContext={taxContext}
+                isPriceHidden={isPriceHidden}
+                isCostSheetHidden={isCostSheetHidden}
+              />
+            </div>
 
-            <div className="space-y-3">
+            {/* Google Map & Nearest Landmarks */}
+            <div id="sec-map" className="scroll-mt-24">
+              <PublicMapLandmarks
+                key={project._id}
+                project={project}
+                locationLabel={project.location}
+              />
+            </div>
+
+            {/* Project Shared Amenities */}
+            {hasAmenities && (
+              <PublicMobileAccordion
+                title="Amenities & Features"
+                summary={`${project.masterAssets!.sharedAmenities!.length} project amenities`}
+                defaultOpenMobile={false}
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {project.masterAssets!.sharedAmenities!.map((amenity, i) => (
+                    <div
+                      key={i}
+                      className="flex items-start gap-3 p-4 rounded-2xl bg-[#F6F5F2] dark:bg-[#16161B]"
+                    >
+                      <Check className="w-4 h-4 text-[#181715] dark:text-[#F5F4F2] shrink-0 mt-0.5" />
+                      <div>
+                        <h3 className="font-semibold text-[14px] text-[#181715] dark:text-[#F5F4F2]">
+                          {amenity.title}
+                        </h3>
+                        {amenity.description && (
+                          <p className="text-[13px] text-[#4A4642] dark:text-[#B5B0AA] mt-0.5 leading-snug">
+                            {amenity.description}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </PublicMobileAccordion>
+            )}
+
+            {/* Developer Profile */}
+            {hasDeveloperProfile && (
+              <PublicMobileAccordion
+                title="Developer"
+                subtitle={project.developerName}
+                summary={`${project.developerName}${project.status ? ` · ${project.status}` : ''}`}
+                defaultOpenMobile={false}
+              >
+                <div className="p-6 sm:p-7 rounded-[20px] bg-[#F6F5F2] dark:bg-[#16161B] space-y-3">
+                  <h3 className="text-[18px] font-semibold text-[#181715] dark:text-[#F5F4F2]">
+                    {project.developerName}
+                  </h3>
+                  {project.developerContext?.developerStory && (
+                    <p className="text-[14.5px] text-[#4A4642] dark:text-[#D4D4D8] leading-[1.65] max-w-4xl">
+                      {project.developerContext.developerStory}
+                    </p>
+                  )}
+                  <div className="flex flex-wrap items-center gap-8 pt-3 text-[14px]">
+                    {project.developerContext?.totalDeliveredSqFt && (
+                      <div>
+                        <span className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] block">Delivered</span>
+                        <span className="font-semibold text-[#181715] dark:text-[#F5F4F2] tabular-nums">
+                          {project.developerContext.totalDeliveredSqFt}
+                        </span>
+                      </div>
+                    )}
+                    {!isLegalHidden && project.reraNumber && project.reraNumber !== 'Verified Upon Inquiry' && (
+                      <div>
+                        <span className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] block">RERA Registration</span>
+                        <span className="font-semibold text-[#181715] dark:text-[#F5F4F2] tabular-nums">
+                          {project.reraNumber}
+                        </span>
+                      </div>
+                    )}
+                    {project.status && (
+                      <div>
+                        <span className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] block">Project Status</span>
+                        <span className="font-semibold text-[#181715] dark:text-[#F5F4F2]">
+                          {project.status}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </PublicMobileAccordion>
+            )}
+
+            {/* Other Available Listings in Project or Folder */}
+            {(otherListings.length > 0 || backDirectory) && (
+              <PublicMobileAccordion
+                id="sec-other-listings"
+                title="Explore Other Listings"
+                subtitle={
+                  backDirectory
+                    ? `Available configurations and inventory in ${backDirectory.name}`
+                    : `More available inventory in ${project.name}`
+                }
+                summary={
+                  otherListings.length > 0
+                    ? `${otherListings.length} other ${isBrokerProperty ? 'listings' : 'units'} available`
+                    : `Browse ${backDirectory?.name || project.name}`
+                }
+                defaultOpenMobile={true}
+                headerAction={
+                  backDirectory ? (
+                    <a
+                      href={`/p/folder/${encodeURIComponent(backDirectory.shareSlug)}${
+                        subSlug ? `?sub=${encodeURIComponent(subSlug)}` : ''
+                      }`}
+                      className={`${styles.tactileButton} inline-flex items-center gap-1.5 px-4 min-h-[38px] rounded-xl bg-[#F6F5F2] dark:bg-[#16161B] hover:bg-[#ECEAE5] dark:hover:bg-[#1E1F26] text-[13.5px] font-medium text-[#181715] dark:text-[#F5F4F2] transition-colors cursor-pointer`}
+                    >
+                      <span>View All in {backDirectory.name}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </a>
+                  ) : undefined
+                }
+              >
+
+                {otherListings.length > 0 ? (
+                  <div className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-2 -mx-4 px-4 sm:-mx-8 sm:px-8 md:mx-0 md:px-0 md:pb-0 md:grid md:grid-cols-2 lg:grid-cols-3 md:gap-6 md:overflow-visible [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {otherListings.slice(0, 6).map((other) => {
+                      const otherCategory = inferListingCategory(other, project);
+                      const otherArea =
+                        other.areaUnit && other.areaUnit !== 'Sq.Ft' && other.landAreaValue
+                          ? `${other.landAreaValue} ${other.areaUnit}`
+                          : `${(other.carpetAreaSqFt || other.superBuiltUpSqFt || 0).toLocaleString('en-IN')} sq.ft`;
+                      const otherPrice =
+                        isPriceHidden || other.priceMasked
+                          ? 'Price on Request'
+                          : formatMoneyCompact(other.totalAgreementValue, other.currency || unit.currency);
+                      const otherRate =
+                        !isPriceHidden &&
+                        !other.priceMasked &&
+                        other.baseRatePerSqFt > 0 &&
+                        otherCategory !== 'Agricultural'
+                          ? `${other.currency === 'AED' ? 'AED ' : '₹'}${other.baseRatePerSqFt.toLocaleString('en-IN')} / sq.ft`
+                          : null;
+                      const otherPhoto =
+                        other.assets?.heroImage ||
+                        other.assets?.galleryImages?.[0] ||
+                        project.heroImage ||
+                        FALLBACK_HERO_IMAGE;
+                      const otherTitle = isBrokerProperty
+                        ? other.unitType || 'Verified Property'
+                        : `${other.unitType} · Unit ${other.unitNumber}`;
+                      const otherSub = [
+                        other.tower ? other.tower : null,
+                        other.floor !== undefined && other.floor !== null && otherCategory !== 'Agricultural'
+                          ? `Floor ${other.floor}`
+                          : null,
+                        other.facing || project.location
+                      ]
+                        .filter(Boolean)
+                        .join(' · ');
+
+                      return (
+                        <a
+                          key={other._id}
+                          href={buildUnitHref(other)}
+                          className={`${styles.cardSurface} ${styles.interactiveCard} w-[78vw] max-w-[300px] shrink-0 snap-start md:w-auto md:max-w-none group block p-3.5 rounded-[22px] bg-[#F6F5F2] dark:bg-[#16161B] border border-black/[0.06] dark:border-white/[0.08] hover:border-black/[0.14] dark:hover:border-white/20 transition-all duration-200 cursor-pointer`}
+                        >
+                          <div className="relative aspect-[16/10] w-full rounded-[16px] overflow-hidden bg-black/[0.04] dark:bg-white/[0.04]">
+                            <img
+                              src={otherPhoto}
+                              alt={otherTitle}
+                              className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.03]"
+                            />
+                          </div>
+
+                          <div className="pt-3 pb-1 px-1 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="font-semibold text-[15px] text-[#181715] dark:text-[#F5F4F2] truncate group-hover:text-[#C8410B] dark:group-hover:text-[#FB923C] transition-colors">
+                                {otherTitle}
+                              </h3>
+                              <ArrowUpRight className="w-4 h-4 text-[#4A4642] dark:text-[#B5B0AA] opacity-0 group-hover:opacity-100 transition-opacity shrink-0 mt-0.5" />
+                            </div>
+
+                            <p className="text-[13px] text-[#4A4642] dark:text-[#B5B0AA] truncate">
+                              {otherSub}
+                            </p>
+
+                            <p className="text-[13px] text-[#4A4642] dark:text-[#B5B0AA]">
+                              {otherArea} · {other.status || 'Available'}
+                            </p>
+
+                            <div className="pt-1.5 flex items-baseline justify-between gap-2">
+                              <div className="flex items-baseline gap-2">
+                                <span className="font-semibold text-[15.5px] text-[#181715] dark:text-white tabular-nums">
+                                  {otherPrice}
+                                </span>
+                                {otherRate && (
+                                  <span className="text-[12.5px] text-[#4A4642] dark:text-[#B5B0AA] tabular-nums">
+                                    {otherRate}
+                                  </span>
+                                )}
+                              </div>
+
+                              {!isLegalHidden && other.isOcReceived && (
+                                <span className="text-[12.5px] font-medium text-[#15803D] dark:text-[#4ADE80]">
+                                  OC Ready
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </a>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="p-8 rounded-2xl bg-[#F6F5F2] dark:bg-[#16161B] text-center space-y-3">
+                    <p className="text-[14.5px] text-[#4A4642] dark:text-[#B5B0AA]">
+                      You are viewing the featured unit for this showcase. Return to the directory to explore full collections and upcoming phases.
+                    </p>
+                    {backDirectory && (
+                      <a
+                        href={`/p/folder/${encodeURIComponent(backDirectory.shareSlug)}${
+                          subSlug ? `?sub=${encodeURIComponent(subSlug)}` : ''
+                        }`}
+                        className={`${styles.tactileButton} inline-flex items-center gap-1.5 px-4 min-h-[38px] rounded-xl bg-[#181715] dark:bg-white text-white dark:text-[#181715] text-[13.5px] font-semibold cursor-pointer`}
+                      >
+                        <span>Open {backDirectory.name}</span>
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                )}
+              </PublicMobileAccordion>
+            )}
+          </div>
+        </main>
+
+        {/* Mobile Sticky Bottom Bar */}
+        <div className={`${styles.glassBottomBar} fixed bottom-0 inset-x-0 z-40 md:hidden p-3 px-4 flex items-center justify-between gap-3`}>
+          <div>
+            <span className="text-[12px] text-[#4A4642] dark:text-[#B5B0AA] block">Price</span>
+            <span className="font-semibold text-[15px] text-[#181715] dark:text-white tabular-nums">
+              {formattedPrice}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {!isContactHidden && (
               <button
+                type="button"
                 onClick={handleDirectWhatsApp}
-                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition"
+                className={`${styles.whatsappSolid} ${styles.tactileButton} px-3.5 min-h-[44px] rounded-xl font-semibold text-[13px] flex items-center gap-1.5 cursor-pointer`}
               >
                 <MessageCircle className="w-4 h-4" />
-                Share Directly via WhatsApp
+                <span>WhatsApp</span>
               </button>
-
-              <div className="flex items-center gap-2">
-                <input
-                  type="text"
-                  readOnly
-                  value={typeof window !== 'undefined' ? window.location.href : ''}
-                  className="flex-1 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono select-all outline-none"
-                />
-                <button
-                  onClick={handleCopyLink}
-                  className="px-3.5 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold shrink-0 cursor-pointer transition"
-                >
-                  {copiedLink ? 'Copied!' : 'Copy'}
-                </button>
-              </div>
-            </div>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                document
+                  .getElementById('public-tour-booking-card')
+                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+              }
+              className={`${styles.tactileButton} px-4 min-h-[44px] rounded-xl bg-[#C8410B] hover:bg-[#9A3412] text-white font-semibold text-[13px] shadow-[0_2px_10px_rgba(200,65,11,0.28)] cursor-pointer`}
+            >
+              Book Visit
+            </button>
           </div>
         </div>
-      )}
-    </div>
+
+        {/* Floor Plan Fullscreen Modal with Interactive Zoom Controls */}
+        <AnimatePresence>
+          {isFloorPlanZoomed && hasFloorPlan && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              className="fixed inset-0 z-50 bg-black/92 flex flex-col p-4 backdrop-blur-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-3 text-white mb-2">
+                <div>
+                  <h3 className="font-semibold text-[15px]">Floor Plan · {pageHeading}</h3>
+                  <p className="text-[13px] text-[#B5B0AA]">Area: {areaLabel}</p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {!floorPlanIsPdf && (
+                    <div className="inline-flex items-center p-1 rounded-xl bg-white/10 border border-white/15">
+                      {BLUEPRINT_ZOOM_LEVELS.map((z) => {
+                        const active = blueprintZoom === z;
+                        return (
+                          <button
+                            key={z}
+                            type="button"
+                            onClick={() => setBlueprintZoom(z)}
+                            className={`relative px-2.5 min-h-[28px] rounded-lg text-[12.5px] font-medium tabular-nums cursor-pointer ${
+                              active ? 'bg-white text-[#181715] font-semibold' : 'text-zinc-200 hover:text-white'
+                            }`}
+                          >
+                            {z}x
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setIsFloorPlanZoomed(false)}
+                    aria-label="Close floor plan"
+                    className={`${styles.glassOverlayChrome} relative w-9 h-9 rounded-xl flex items-center justify-center cursor-pointer`}
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) setIsFloorPlanZoomed(false);
+                }}
+                className="flex-1 overflow-auto flex items-center justify-center p-4"
+              >
+                {floorPlanIsPdf ? (
+                  <iframe
+                    src={unit.assets!.floorPlanUrl}
+                    title="Architectural Floor Plan PDF"
+                    className="w-full max-w-5xl h-[82vh] rounded-xl bg-white border-0"
+                  />
+                ) : (
+                  <img
+                    src={unit.assets!.floorPlanUrl}
+                    alt="Floor Plan Fullscreen"
+                    onDoubleClick={() =>
+                      setBlueprintZoom((prev) => (prev === 1 ? 1.75 : prev === 1.75 ? 2.5 : 1))
+                    }
+                    style={{
+                      transform: `scale(${blueprintZoom})`,
+                      transformOrigin: 'center center'
+                    }}
+                    className="max-h-[82vh] max-w-full object-contain rounded-xl bg-white p-4 transition-transform duration-200 ease-out cursor-zoom-in"
+                  />
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Share Modal */}
+        <AnimatePresence>
+          {isShareModalOpen && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.16 }}
+              onClick={(e) => {
+                if (e.target === e.currentTarget) setIsShareModalOpen(false);
+              }}
+              className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 backdrop-blur-xs"
+            >
+              <motion.div
+                initial={{ opacity: 0, scale: 0.96, y: 6 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.97, y: 4 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="w-full max-w-md p-6 rounded-2xl bg-white dark:bg-[#1A1A20] border border-black/[0.08] dark:border-white/12 shadow-2xl relative space-y-4"
+              >
+                <button
+                  type="button"
+                  onClick={() => setIsShareModalOpen(false)}
+                  aria-label="Close share dialog"
+                  className={`${styles.tactileButton} absolute top-4 right-4 w-8 h-8 rounded-lg flex items-center justify-center text-[#4A4642] dark:text-[#B5B0AA] hover:text-[#181715] dark:hover:text-white hover:bg-[#F6F5F2] dark:hover:bg-white/10 cursor-pointer`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+
+                <div>
+                  <h3 className="font-semibold text-[16px] text-[#181715] dark:text-white">
+                    Share Listing
+                  </h3>
+                  <p className="text-[13.5px] text-[#4A4642] dark:text-[#B5B0AA] mt-0.5">
+                    Copy the public link or send it directly to a client
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  {!isContactHidden && (
+                    <button
+                      type="button"
+                      onClick={handleDirectWhatsApp}
+                      className={`${styles.whatsappSolid} ${styles.tactileButton} w-full min-h-[42px] py-2 rounded-xl font-semibold text-[13.5px] flex items-center justify-center gap-2 cursor-pointer`}
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      <span>Share via WhatsApp</span>
+                    </button>
+                  )}
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      readOnly
+                      value={typeof window !== 'undefined' ? window.location.href : ''}
+                      className="flex-1 px-3 py-2.5 rounded-xl border border-black/[0.08] dark:border-white/12 bg-[#F6F5F2] dark:bg-[#121216] text-[13px] text-[#181715] dark:text-[#F5F4F2] select-all outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleCopyLink}
+                      className={`${styles.tactileButton} px-3.5 min-h-[40px] py-2 rounded-xl border border-black/[0.09] dark:border-white/15 bg-white dark:bg-[#23242C] text-[#181715] dark:text-white text-[13px] font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer`}
+                    >
+                      {copiedLink ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#15803D] dark:text-[#4ADE80]" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>Copy</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </motion.div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </MotionConfig>
   );
 };
-

@@ -6,14 +6,21 @@ import {
   Search,
   DollarSign,
   Lock,
-  RefreshCw,
-  Building2,
-  FileSpreadsheet
+  RefreshCw
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { RealEstateDeal } from '@/types/realEstate';
 import { formatINR } from './BrokerInspectorPanels';
 import { useBrokerInspector } from './BrokerInspectorContext';
 import styles from './BrokerOS.module.css';
+
+type BrokerDealRecord = RealEstateDeal & {
+  coBroker?: {
+    isCoBrokered?: boolean;
+    splitRatio?: string;
+    partnerBrokerName?: string;
+  };
+};
 
 const STAGES = [
   'Qualified',
@@ -25,16 +32,21 @@ const STAGES = [
 ];
 
 export const BrokerDealsView: React.FC = () => {
-  const [deals, setDeals] = useState<any[]>([]);
+  const [deals, setDeals] = useState<BrokerDealRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
   const { openInspector } = useBrokerInspector();
+  const [complianceNotice, setComplianceNotice] = useState<{
+    deal: BrokerDealRecord;
+    nextStage: string;
+    warnings: string[];
+  } | null>(null);
 
   const fetchDeals = async () => {
     try {
       setLoading(true);
-      const res = await apiClient('/api/real-estate/deals');
+      const res = await apiClient<{ deals?: BrokerDealRecord[] }>('/api/real-estate/deals');
       if (res?.deals) {
         setDeals(res.deals);
       }
@@ -46,8 +58,35 @@ export const BrokerDealsView: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchDeals();
+    void Promise.resolve().then(() => fetchDeals());
   }, []);
+
+  const handleAdvanceDealStage = async (deal: BrokerDealRecord, confirmOverride = false) => {
+    const idx = STAGES.indexOf(deal.stage || 'Qualified');
+    if (idx < 0 || idx >= STAGES.length - 1) return;
+    const nextStage = STAGES[idx + 1];
+    try {
+      const res = await apiClient<{ deal?: BrokerDealRecord }>(`/api/real-estate/deals/${deal._id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          stage: nextStage,
+          ...(confirmOverride ? { confirmOverride: true } : {})
+        })
+      });
+      if (res?.deal) {
+        setDeals((prev) => prev.map((item) => (item._id === deal._id ? res.deal! : item)));
+      }
+      setComplianceNotice(null);
+    } catch (err) {
+      const apiErr = err as { status?: number; code?: string; data?: { complianceWarnings?: string[] } };
+      if (apiErr.status === 422 || apiErr.code === 'COMPLIANCE_BLOCKED') {
+        const warnings = apiErr.data?.complianceWarnings?.length
+          ? apiErr.data.complianceWarnings
+          : [(err as Error).message || 'Compliance rules blocked stage advance.'];
+        setComplianceNotice({ deal, nextStage, warnings });
+      }
+    }
+  };
 
   const filteredDeals = deals.filter((d) => {
     return (
@@ -105,6 +144,33 @@ export const BrokerDealsView: React.FC = () => {
         </div>
 
         {/* Kanban Pipeline Columns */}
+        {complianceNotice && (
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+            <div className="space-y-0.5 text-amber-900 dark:text-amber-200">
+              <p className="font-semibold">
+                Compliance Guard Blocked Stage Transition ({complianceNotice.deal.dealNumber} to {complianceNotice.nextStage})
+              </p>
+              <p className="text-[11px]">{complianceNotice.warnings.join(' · ')}</p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setComplianceNotice(null)}
+                className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 text-amber-800 dark:text-amber-300 text-xs font-medium"
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleAdvanceDealStage(complianceNotice.deal, true)}
+                className="px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-semibold"
+              >
+                Override &amp; Advance
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="flex-1 flex gap-4 overflow-x-auto min-h-0 pb-2">
           {STAGES.map((stage) => {
             const stageDeals = filteredDeals.filter((d) => (d.stage || 'Qualified') === stage);
@@ -130,6 +196,13 @@ export const BrokerDealsView: React.FC = () => {
                 <div className="flex-1 overflow-y-auto space-y-3 pr-1">
                   {stageDeals.map((deal) => {
                     const isCoBrokered = deal.coBroker?.isCoBrokered;
+                    const paidPct = deal.dealValue > 0 ? ((deal.totalPaid || 0) / deal.dealValue) * 100 : 0;
+                    const preBbaWarn = deal.bbaStatus !== 'Executed' && paidPct > 10;
+                    const tokenDays = deal.tokenExpiresAt
+                      ? Math.ceil((new Date(deal.tokenExpiresAt).getTime() - Date.now()) / 86400000)
+                      : null;
+                    const legalVerified = deal.legalClearanceSummary?.verifiedCount ?? 0;
+                    const legalTotal = deal.legalClearanceSummary?.totalRequired ?? 0;
                     return (
                       <div
                         key={deal._id || deal.dealNumber}
@@ -186,6 +259,28 @@ export const BrokerDealsView: React.FC = () => {
                               </div>
                             </div>
                           ) : null}
+
+                          {(preBbaWarn || tokenDays !== null || legalTotal > 0) && (
+                            <div className="pt-1 space-y-0.5 text-[10.5px] text-slate-500 dark:text-zinc-400">
+                              {preBbaWarn && (
+                                <div className="font-semibold text-amber-600 dark:text-amber-400">
+                                  RERA 10% Pre-BBA Cap Alert ({paidPct.toFixed(1)}% paid)
+                                </div>
+                              )}
+                              {tokenDays !== null && (
+                                <div className={tokenDays < 0 ? 'font-semibold text-rose-600 dark:text-rose-400' : ''}>
+                                  {tokenDays < 0
+                                    ? `Token expired ${Math.abs(tokenDays)}d ago`
+                                    : `Token hold: ${tokenDays}d remaining`}
+                                </div>
+                              )}
+                              {legalTotal > 0 && (
+                                <div>
+                                  Legal Vault: {legalVerified}/{legalTotal} verified
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
 
                         {/* Card Action Row (0px transform jump on hover) */}
@@ -216,6 +311,15 @@ export const BrokerDealsView: React.FC = () => {
                             <DollarSign className="w-3 h-3 text-indigo-500" />
                             Expense
                           </button>
+                          {stage !== 'Closed Won' && (
+                            <button
+                              type="button"
+                              onClick={() => void handleAdvanceDealStage(deal)}
+                              className={`px-2 py-1 text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/5 rounded-md transition-colors font-medium ${styles.stationaryHover}`}
+                            >
+                              Advance
+                            </button>
+                          )}
                         </div>
                       </div>
                     );

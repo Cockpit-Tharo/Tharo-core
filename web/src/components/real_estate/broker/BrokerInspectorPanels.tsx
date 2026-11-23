@@ -4,7 +4,6 @@ import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import {
-  X,
   Sparkles,
   Copy,
   Check,
@@ -16,13 +15,36 @@ import {
   Building2
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { RealEstateDeal, RealEstateProperty } from '@/types/realEstate';
 import styles from './BrokerOS.module.css';
 import {
   useBrokerInspector,
   BrokerInspectorShell,
-  INSPECTOR_SPRING,
-  BrokerInspectorPanelType
+  INSPECTOR_SPRING
 } from './BrokerInspectorContext';
+
+interface ParsedGroupResult {
+  intent?: string;
+  bhk?: string;
+  locality?: string;
+  budgetDisplay?: string;
+  contactPhone?: string;
+  furnishing?: string;
+  confidenceScore?: number;
+}
+
+type InspectorProperty = Partial<RealEstateProperty> & {
+  builtUpAreaSqFt?: number;
+};
+
+type InspectorDeal = Partial<RealEstateDeal>;
+
+interface SplitLockRecord {
+  agreementHash?: string;
+  status?: string;
+  partnerBrokerName?: string;
+  splitRatio?: string;
+}
 
 export function formatINR(val: number): string {
   if (!val || isNaN(val)) return '₹0';
@@ -35,7 +57,7 @@ export function formatINR(val: number): string {
 // ── 1. WHATSAPP GROUP PARSER PANEL ──────────────────────────────────────────
 
 interface WhatsAppGroupParserPanelProps {
-  onSuccess?: (parsedData: any) => void;
+  onSuccess?: (parsedData: ParsedGroupResult) => void;
   onClose: () => void;
 }
 
@@ -45,22 +67,22 @@ export const WhatsAppGroupParserPanel: React.FC<WhatsAppGroupParserPanelProps> =
 }) => {
   const [rawText, setRawText] = useState('');
   const [parsing, setParsing] = useState(false);
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<ParsedGroupResult | null>(null);
   const [copied, setCopied] = useState(false);
 
   const handleParse = async () => {
     if (!rawText.trim()) return;
     try {
       setParsing(true);
-      const res = await apiClient('/api/real-estate/broker/parse-group-text', {
+      const res = await apiClient<{ parsed?: ParsedGroupResult }>('/api/real-estate/broker/parse-group-text', {
         method: 'POST',
         body: JSON.stringify({ rawText })
       });
       if (res?.parsed) {
         setResult(res.parsed);
       }
-    } catch (err: any) {
-      alert(err.message || 'Failed to parse message');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to parse message');
     } finally {
       setParsing(false);
     }
@@ -75,7 +97,7 @@ export const WhatsAppGroupParserPanel: React.FC<WhatsAppGroupParserPanelProps> =
   };
 
   const handleAddToCRM = () => {
-    onSuccess?.(result);
+    if (result) onSuccess?.(result);
     onClose();
   };
 
@@ -192,7 +214,7 @@ export const WhatsAppGroupParserPanel: React.FC<WhatsAppGroupParserPanelProps> =
 // ── 2. AUTO-BRANDED BROCHURE PANEL ──────────────────────────────────────────
 
 interface AutoBrandedBrochurePanelProps {
-  property?: any;
+  property?: InspectorProperty;
   onClose: () => void;
 }
 
@@ -208,13 +230,29 @@ export const AutoBrandedBrochurePanel: React.FC<AutoBrandedBrochurePanelProps> =
   const propTitle = property?.title || 'Skyline Elysium Luxury 3BHK';
   const propCity = property?.city || 'Mumbai';
   const propPrice = property?.price ? formatINR(property.price) : '₹4.85 Cr';
+  const legalVerifiedCount = Array.isArray(property?.legalDocuments)
+    ? property.legalDocuments.filter((d: { status: string }) => d.status === 'Verified').length
+    : 0;
+  const legalTotalCount = Array.isArray(property?.legalDocuments) ? property.legalDocuments.length : 0;
+  const complianceSummaryLine = [
+    property?.isOcReceived ? 'OC Verified (0% GST Ready)' : '',
+    property?.circleRatePerSqFt
+      ? `Circle Rate Benchmark: ₹${Number(property.circleRatePerSqFt).toLocaleString('en-IN')}/sq.ft`
+      : '',
+    legalTotalCount > 0 ? `Legal Vault Clearance: ${legalVerifiedCount}/${legalTotalCount} Verified` : ''
+  ]
+    .filter(Boolean)
+    .join(' | ');
   const publicCardUrl = property?.propertyCode
     ? typeof window !== 'undefined'
       ? `${window.location.origin}/p/property/${property.propertyCode}`
       : `/p/property/${property.propertyCode}`
     : '';
   const vastuLine = property?.vastu?.complianceScore
-    ? `Vastu Shastra Rating: ${property.vastu.complianceScore}/100 (${property.vastu.grade || 'Certified Orientation'})\n`
+    ? `Vastu Shastra Rating: ${property.vastu.complianceScore}/100 (${property.vastu.grade || 'Certified Orientation'})\n` +
+      (complianceSummaryLine ? `${complianceSummaryLine}\n` : '')
+    : complianceSummaryLine
+    ? `${complianceSummaryLine}\n`
     : '';
 
   const shareableText = `*Exclusive Property Presentation*\n\n` +
@@ -365,8 +403,8 @@ export const AutoBrandedBrochurePanel: React.FC<AutoBrandedBrochurePanelProps> =
 // ── 3. DIGITAL SPLIT LOCK PANEL ─────────────────────────────────────────────
 
 interface DigitalSplitLockPanelProps {
-  deal?: any;
-  onLocked?: (lockRecord: any) => void;
+  deal?: InspectorDeal;
+  onLocked?: (lockRecord: SplitLockRecord) => void;
   onClose: () => void;
 }
 
@@ -379,13 +417,13 @@ export const DigitalSplitLockPanel: React.FC<DigitalSplitLockPanelProps> = ({
   const [partnerReraId, setPartnerReraId] = useState('MH-RERA-A51900098765');
   const [splitRatio, setSplitRatio] = useState('50:50');
   const [locking, setLocking] = useState(false);
-  const [lockRecord, setLockRecord] = useState<any>(null);
+  const [lockRecord, setLockRecord] = useState<SplitLockRecord | null>(null);
 
   const handleLock = async () => {
     if (!partnerBrokerName || !partnerReraId) return;
     try {
       setLocking(true);
-      const res = await apiClient('/api/real-estate/broker/lock-split', {
+      const res = await apiClient<{ lockRecord?: SplitLockRecord }>('/api/real-estate/broker/lock-split', {
         method: 'POST',
         body: JSON.stringify({
           dealId: deal?._id,
@@ -401,8 +439,8 @@ export const DigitalSplitLockPanel: React.FC<DigitalSplitLockPanelProps> = ({
         setLockRecord(res.lockRecord);
         onLocked?.(res.lockRecord);
       }
-    } catch (err: any) {
-      alert(err.message || 'Failed to lock digital split');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to lock digital split');
     } finally {
       setLocking(false);
     }
@@ -544,8 +582,8 @@ export const DealExpensePanel: React.FC<DealExpensePanelProps> = ({
       });
       onAdded?.();
       onClose();
-    } catch (err: any) {
-      alert(err.message || 'Failed to log expense');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to log expense');
     } finally {
       setSaving(false);
     }
@@ -569,7 +607,16 @@ export const DealExpensePanel: React.FC<DealExpensePanelProps> = ({
           </label>
           <select
             value={category}
-            onChange={(e: any) => setCategory(e.target.value)}
+            onChange={(e) =>
+              setCategory(
+                e.target.value as
+                  | 'Fuel/Travel'
+                  | 'Client Dining'
+                  | 'Site Branding'
+                  | 'Legal/Documentation'
+                  | 'Other'
+              )
+            }
             className="w-full p-2.5 text-xs bg-black/5 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 rounded-lg text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
           >
             <option value="Fuel/Travel">Fuel / Travel (Client Escort)</option>
@@ -649,8 +696,8 @@ export const TallyExportPanel: React.FC<TallyExportPanelProps> = ({ onClose }) =
         setXmlData(res.xmlContent);
         setVoucherCount(res.voucherCount || 0);
       }
-    } catch (err: any) {
-      alert(err.message || 'Failed to generate Tally XML');
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Failed to generate Tally XML');
     } finally {
       setLoading(false);
     }

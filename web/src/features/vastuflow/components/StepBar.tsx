@@ -1,54 +1,51 @@
-"use client";
+'use client';
 
-import { Phase, phaseIndex } from "@/features/vastuflow/state/phase";
+import React from 'react';
+import { Check, CircleDot } from 'lucide-react';
+import { Phase, phaseIndex } from '@/features/vastuflow/state/phase';
 
 interface StepBarProps {
-    phase: Phase;
+  phase: Phase;
 }
 
-const PHASE_STEPS: { phase: Phase; label: string }[] = [
-    { phase: Phase.IDLE, label: "Upload" },
-    { phase: Phase.IMAGE_LOADED, label: "Plan" },
-    { phase: Phase.ALIGNED, label: "Orient" },
-    { phase: Phase.SCALED, label: "Size (Opt)" },
-    { phase: Phase.TRACING, label: "Outline" },
-    { phase: Phase.POLYGON_CLOSED, label: "Shape" },
-    { phase: Phase.CENTROID_COMPUTED, label: "Center" },
-    { phase: Phase.SECTORS_GENERATED, label: "Zones" },
-    { phase: Phase.ANALYZED, label: "Results" },
-    { phase: Phase.REPORT_READY, label: "Report" },
+const WORKFLOW_STAGES: { label: string; minPhase: Phase; donePhase: Phase }[] = [
+  { label: 'Upload Plan', minPhase: Phase.IDLE, donePhase: Phase.IMAGE_LOADED },
+  { label: 'Orient', minPhase: Phase.IMAGE_LOADED, donePhase: Phase.ALIGNED },
+  { label: 'Scale', minPhase: Phase.ALIGNED, donePhase: Phase.TRACING },
+  { label: 'Outline Flat', minPhase: Phase.TRACING, donePhase: Phase.ANALYZED },
+  { label: 'Results', minPhase: Phase.ANALYZED, donePhase: Phase.REPORT_READY },
 ];
 
 export default function StepBar({ phase }: StepBarProps) {
-    const currentIdx = phaseIndex(phase);
-    return (
+  const currentIdx = phaseIndex(phase);
 
-        <div className="step-bar">
-            <div className="step-bar-brand">
-                Vastu<span>Flow</span>
-            </div>
-            <div className="steps">
-                {PHASE_STEPS.map((step, i) => {
-                    const stepIdx = phaseIndex(step.phase);
-                    const isDone = stepIdx < currentIdx;
-                    const isActive = stepIdx === currentIdx;
-                    const stepClass = isDone ? "done" : isActive ? "active" : "";
+  return (
+    <div className="step-bar" aria-label="Floor plan workflow progress">
+      <div className="steps">
+        {WORKFLOW_STAGES.map((stage, idx) => {
+          const minIdx = phaseIndex(stage.minPhase);
+          const doneIdx = phaseIndex(stage.donePhase);
+          const isDone = currentIdx >= doneIdx && !(stage.minPhase === Phase.ANALYZED && phase === Phase.ANALYZED);
+          const isActive = !isDone && currentIdx >= minIdx;
+          const stepClass = isDone ? 'done' : isActive ? 'active' : '';
 
-                    return (
-                        <div key={step.phase} style={{ display: "flex", alignItems: "center" }}>
-                            {i > 0 && (
-                                <div className={`step-connector ${isDone ? "done" : ""}`} />
-                            )}
-                            <div className={`step ${stepClass}`}>
-                                <div className="step-node">
-                                    {isDone ? "✓" : i + 1}
-                                </div>
-                                <span className="step-label">{step.label}</span>
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
-        </div>
-    );
+          return (
+            <React.Fragment key={stage.label}>
+              {idx > 0 && <div className={`step-connector ${isDone || isActive ? 'done' : ''}`} />}
+              <div className={`step ${stepClass}`}>
+                <span className="step-node">
+                  {isDone ? (
+                    <Check className="w-3.5 h-3.5" />
+                  ) : (
+                    <CircleDot className="w-3.5 h-3.5" />
+                  )}
+                </span>
+                <span className="step-label">{stage.label}</span>
+              </div>
+            </React.Fragment>
+          );
+        })}
+      </div>
+    </div>
+  );
 }

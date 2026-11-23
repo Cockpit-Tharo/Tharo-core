@@ -44,29 +44,30 @@ import {
   formatMoney,
   openPrintableHtml
 } from '../shared/realEstateUtils';
+import { ReSelect } from '../shared/ReSelect';
 
 const LEGAL_TEMPLATES = [
   {
     id: 'allotment',
     title: 'RERA Form-A Allotment Letter',
-    jurisdiction: 'India (MahaRERA / RERA)',
-    summary: 'Formal unit reservation letter binding floor rise, PLC, carpet area, and construction-linked payment schedule.'
+    jurisdiction: 'India (State RERA)',
+    summary: 'Formal unit reservation letter binding floor rise, PLC, RERA carpet area, parking allocation, and construction-linked payment schedule.'
   },
   {
     id: 'bba',
     title: 'Builder-Buyer Agreement (Agreement for Sale)',
     jurisdiction: 'India (Model RERA Form)',
-    summary: 'Statutory tripartite/bilateral agreement defining defect liability (5 yrs), possession timeline, and escrow banking.'
+    summary: 'Statutory tripartite/bilateral agreement defining defect liability (5 yrs), possession timeline, RERA 10% pre-BBA cap, and Section 4(2)(l)(D) escrow.'
   },
   {
-    id: 'spa',
-    title: 'Dubai Land Department SPA & Oqood Pack',
-    jurisdiction: 'Dubai, UAE (DLD / RERA)',
-    summary: 'Sale & Purchase Agreement mapped to Trustee Escrow Account, 4% DLD Registration fee, and handover milestone schedule.'
+    id: 'sale_deed',
+    title: 'Registered Sale Deed & Key Possession Pack',
+    jurisdiction: 'India (Sub-Registrar / OC Conveyance)',
+    summary: 'Conveyance pack mapping Stamp Duty on Agreement vs Circle Rate valuation, Registration receipt, OC verification, and NOC/society share handover.'
   }
 ];
 
-export function RealEstateDealRoomView() {
+export function RealEstateDealRoomView({ onOpenSettings }: { onOpenSettings?: () => void } = {}) {
   const { toast, showToast, clearToast } = useReToast();
   const [demands, setDemands] = useState<RealEstatePaymentDemand[]>([]);
   const [escrow, setEscrow] = useState<RealEstateEscrowSummary>({
@@ -80,7 +81,9 @@ export function RealEstateDealRoomView() {
   const [projects, setProjects] = useState<RealEstateProject[]>([]);
   const [loading, setLoading] = useState(true);
 
-  const [tab, setTab] = useState<'ledger' | 'templates'>('ledger');
+  const [tab, setTab] = useState<'ledger' | 'approvals' | 'templates'>('ledger');
+  const [selectedProjectId, setSelectedProjectId] = useState<string>('');
+  const [savingApprovals, setSavingApprovals] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -158,15 +161,25 @@ export function RealEstateDealRoomView() {
     }
     try {
       setCreating(true);
-      await apiClient('/api/real-estate/demands', {
+      const res = await apiClient<{ success: boolean; complianceWarnings?: string[] }>('/api/real-estate/demands', {
         method: 'POST',
         body: JSON.stringify(demandForm)
       });
       setCreateOpen(false);
-      showToast('Issued RERA demand notice & updated escrow receivables.');
+      if (res?.complianceWarnings && res.complianceWarnings.length > 0) {
+        showToast(`Issued RERA demand with warning: ${res.complianceWarnings[0]}`, 'info');
+      } else {
+        showToast('Issued RERA demand notice & updated escrow receivables.');
+      }
       await fetchData();
     } catch (err) {
-      showToast(extractErrorMessage(err, 'Failed to issue demand notice.'), 'error');
+      const apiErr = err as { status?: number; code?: string; data?: { complianceWarnings?: string[]; error?: string } };
+      if (apiErr.status === 422 || apiErr.code === 'COMPLIANCE_BLOCKED') {
+        const msg = apiErr.data?.complianceWarnings?.[0] || extractErrorMessage(err, 'Compliance rule blocked demand issuance.');
+        showToast(msg, 'error');
+      } else {
+        showToast(extractErrorMessage(err, 'Failed to issue demand notice.'), 'error');
+      }
     } finally {
       setCreating(false);
     }
@@ -271,7 +284,7 @@ export function RealEstateDealRoomView() {
       <p style="font-size:13px;">${escapeHtml(tpl.summary)}</p>
       <div class="section-title">Key Statutory Covenants</div>
       <ol style="font-size:12px; color:#374151; line-height:1.7;">
-        <li>All customer collections under this instrument are mandatorily split 70% into the Designated Construction Escrow Account and 30% into the Operating Account pursuant to statutory RERA / DLD Trust Account regulations.</li>
+        <li>All customer collections under this instrument are mandatorily split 70% into the Designated Construction Escrow Account and 30% into the Operating Account pursuant to statutory RERA Section 4(2)(l)(D) Escrow Account regulations.</li>
         <li>Possession schedule is linked transparently to certified Architect Form-1 slab milestones.</li>
         <li>Structural defect liability period of 5 years from handover certificate applies unconditionally.</li>
       </ol>
@@ -331,6 +344,15 @@ export function RealEstateDealRoomView() {
             </button>
             <button
               type="button"
+              onClick={() => setTab('approvals')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                tab === 'approvals' ? RE_PILL_ACTIVE : RE_PILL_IDLE
+              }`}
+            >
+              Approvals &amp; FSI (30/70)
+            </button>
+            <button
+              type="button"
               onClick={() => setTab('templates')}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
                 tab === 'templates' ? RE_PILL_ACTIVE : RE_PILL_IDLE
@@ -339,6 +361,19 @@ export function RealEstateDealRoomView() {
               Statutory Agreement Pack
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenSettings) {
+                onOpenSettings();
+              } else {
+                window.dispatchEvent(new CustomEvent('tharo:open-re-compliance-settings'));
+              }
+            }}
+            className={RE_BTN_SECONDARY}
+          >
+            Compliance &amp; Tax Rules
+          </button>
           <button type="button" onClick={handleExportCsv} className={RE_BTN_SECONDARY}>
             <Download className="w-3.5 h-3.5" /> CSV
           </button>
@@ -533,6 +568,296 @@ export function RealEstateDealRoomView() {
             </div>
           )}
         </>
+      ) : tab === 'approvals' ? (
+        (() => {
+          const activeProj = projects.find((p) => p._id === selectedProjectId) || projects[0];
+          const app = activeProj?.statutoryApprovals || {};
+          const taxOvr = activeProj?.taxOverrides || {};
+          const updateLocalProject = (patch: Partial<typeof activeProj>) => {
+            if (!activeProj) return;
+            setProjects((prev) =>
+              prev.map((p) => (p._id === activeProj._id ? { ...p, ...patch } : p))
+            );
+          };
+          const handleSaveApprovals = async (e: React.FormEvent) => {
+            e.preventDefault();
+            if (!activeProj) return;
+            try {
+              setSavingApprovals(true);
+              const res = await apiClient<{ success: boolean; project: typeof activeProj }>(
+                `/api/real-estate/projects/${activeProj._id}/statutory-approvals`,
+                {
+                  method: 'PATCH',
+                  body: JSON.stringify({
+                    permissibleFsi: activeProj.permissibleFsi ?? 2.5,
+                    buildableLandPct: activeProj.buildableLandPct ?? 30,
+                    openSpacePct: activeProj.openSpacePct ?? 70,
+                    statutoryApprovals: activeProj.statutoryApprovals || {},
+                    taxOverrides: activeProj.taxOverrides || {}
+                  })
+                }
+              );
+              if (res?.project) {
+                setProjects((prev) =>
+                  prev.map((p) => (p._id === activeProj._id ? { ...p, ...res.project } : p))
+                );
+              }
+              showToast(`Saved statutory approvals & FSI ratios for ${activeProj.name}.`);
+            } catch (err) {
+              showToast(extractErrorMessage(err, 'Failed to save statutory approvals.'), 'error');
+            } finally {
+              setSavingApprovals(false);
+            }
+          };
+
+          if (!activeProj) {
+            return (
+              <ReEmptyState
+                icon={<FileText className="w-5 h-5" />}
+                title="No developer projects loaded"
+                description="Launch a project under Portfolio & Feasibility first to configure FSI, CC, OC, and Ready Reckoner rates."
+              />
+            );
+          }
+
+          return (
+            <form onSubmit={handleSaveApprovals} className={`${RE_CARD} p-5 space-y-5`}>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/70 dark:border-white/[0.06]">
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                    Statutory Project Approvals &amp; FSI Land-Use (30/70 Default)
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                    Sanctioned Layout, Commencement Certificate (CC), Occupancy Certificate (OC 0% GST trigger), and project-level tax overrides
+                  </p>
+                </div>
+                <div className="sm:w-72">
+                  <ReSelect
+                    value={activeProj._id}
+                    onChange={(val) => setSelectedProjectId(val)}
+                    options={projects.map((p) => ({
+                      value: p._id,
+                      label: `${p.name} (${p.projectCode})`
+                    }))}
+                    placeholder="Select project"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label className={RE_LABEL}>Permissible FSI</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0.2}
+                    max={25}
+                    value={activeProj.permissibleFsi ?? 2.5}
+                    onChange={(e) => updateLocalProject({ permissibleFsi: Number(e.target.value) })}
+                    className={RE_INPUT}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Buildable Footprint (%)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={95}
+                    value={activeProj.buildableLandPct ?? 30}
+                    onChange={(e) => {
+                      const v = Math.max(5, Math.min(95, Number(e.target.value)));
+                      updateLocalProject({ buildableLandPct: v, openSpacePct: 100 - v });
+                    }}
+                    className={RE_INPUT}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Open &amp; Amenity Space (%)</label>
+                  <input
+                    type="number"
+                    min={5}
+                    max={95}
+                    value={activeProj.openSpacePct ?? 70}
+                    onChange={(e) => {
+                      const v = Math.max(5, Math.min(95, Number(e.target.value)));
+                      updateLocalProject({ openSpacePct: v, buildableLandPct: 100 - v });
+                    }}
+                    className={RE_INPUT}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] space-y-2.5">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(app.reraVerified)}
+                      onChange={(e) =>
+                        updateLocalProject({
+                          statutoryApprovals: { ...app, reraVerified: e.target.checked }
+                        })
+                      }
+                    />
+                    State RERA &amp; Layout Verified
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Layout approval number"
+                    value={app.layoutApprovalNo || ''}
+                    onChange={(e) =>
+                      updateLocalProject({
+                        statutoryApprovals: { ...app, layoutApprovalNo: e.target.value }
+                      })
+                    }
+                    className={RE_INPUT}
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] space-y-2.5">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(app.ccVerified)}
+                      onChange={(e) =>
+                        updateLocalProject({
+                          statutoryApprovals: { ...app, ccVerified: e.target.checked }
+                        })
+                      }
+                    />
+                    Commencement Certificate (CC)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="CC number"
+                    value={app.commencementCertNo || ''}
+                    onChange={(e) =>
+                      updateLocalProject({
+                        statutoryApprovals: { ...app, commencementCertNo: e.target.value }
+                      })
+                    }
+                    className={RE_INPUT}
+                  />
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] space-y-2.5">
+                  <label className="flex items-center gap-2 text-xs font-bold text-slate-900 dark:text-white cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(app.ocVerified)}
+                      onChange={(e) =>
+                        updateLocalProject({
+                          statutoryApprovals: { ...app, ocVerified: e.target.checked }
+                        })
+                      }
+                    />
+                    Occupancy Certificate (OC, 0% GST)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="OC number"
+                    value={app.occupancyCertNo || ''}
+                    onChange={(e) =>
+                      updateLocalProject({
+                        statutoryApprovals: { ...app, occupancyCertNo: e.target.value }
+                      })
+                    }
+                    className={RE_INPUT}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 pt-1">
+                <div>
+                  <label className={RE_LABEL}>Project State Tax Preset</label>
+                  <ReSelect
+                    value={taxOvr.statePreset || 'MH'}
+                    onChange={(val) =>
+                      updateLocalProject({ taxOverrides: { ...taxOvr, statePreset: val } })
+                    }
+                    options={[
+                      { value: 'MH', label: 'Maharashtra (MH)' },
+                      { value: 'KA', label: 'Karnataka (KA)' },
+                      { value: 'DL', label: 'Delhi NCT (DL)' },
+                      { value: 'HR', label: 'Haryana (HR)' },
+                      { value: 'UP', label: 'Uttar Pradesh (UP)' },
+                      { value: 'GJ', label: 'Gujarat (GJ)' },
+                      { value: 'TN', label: 'Tamil Nadu (TN)' },
+                      { value: 'KL', label: 'Kerala (KL)' }
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Circle Rate / Sq.Ft (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={taxOvr.circleRatePerSqFt ?? 0}
+                    onChange={(e) =>
+                      updateLocalProject({
+                        taxOverrides: { ...taxOvr, circleRatePerSqFt: Number(e.target.value) }
+                      })
+                    }
+                    className={RE_INPUT}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Custom Stamp Duty %</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0}
+                    max={25}
+                    placeholder="Inherit state"
+                    value={taxOvr.stampDutyPct ?? ''}
+                    onChange={(e) =>
+                      updateLocalProject({
+                        taxOverrides: {
+                          ...taxOvr,
+                          stampDutyPct: e.target.value === '' ? undefined : Number(e.target.value)
+                        }
+                      })
+                    }
+                    className={RE_INPUT}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Custom Registration %</label>
+                  <input
+                    type="number"
+                    step={0.1}
+                    min={0}
+                    max={10}
+                    placeholder="Inherit state"
+                    value={taxOvr.registrationPct ?? ''}
+                    onChange={(e) =>
+                      updateLocalProject({
+                        taxOverrides: {
+                          ...taxOvr,
+                          registrationPct: e.target.value === '' ? undefined : Number(e.target.value)
+                        }
+                      })
+                    }
+                    className={RE_INPUT}
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => updateLocalProject({ buildableLandPct: 30, openSpacePct: 70 })}
+                  className={RE_BTN_SECONDARY}
+                >
+                  Reset 30/70 Split
+                </button>
+                <button type="submit" disabled={savingApprovals} className={RE_BTN_PRIMARY}>
+                  {savingApprovals ? 'Saving...' : 'Save Approvals & FSI'}
+                </button>
+              </div>
+            </form>
+          );
+        })()
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {LEGAL_TEMPLATES.map((tpl) => (
@@ -651,8 +976,7 @@ export function RealEstateDealRoomView() {
                 onChange={(e) => setDemandForm({ ...demandForm, currency: e.target.value as 'INR' | 'AED' })}
                 className={RE_INPUT}
               >
-                <option value="INR">INR (5% GST auto-calc)</option>
-                <option value="AED">AED (0% Residential VAT)</option>
+                <option value="INR">INR (₹) Auto RERA GST (0% on OC)</option>
               </select>
             </div>
             <div>

@@ -20,7 +20,8 @@ const VastuSyncSchema = z.object({
   vertical: z.enum(['developer_os', 'broker_os']),
   compactPayload: z.record(z.string(), z.any()),
   fullSnapshot: z.record(z.string(), z.any()).optional(),
-  floorPlanDataUrl: z.string().max(1600000).optional()
+  floorPlanDataUrl: z.string().max(1600000).optional(),
+  showOnPublic: z.boolean().optional()
 });
 
 function parseHarmoniousZones(raw: unknown): { harmonious: number; total: number } {
@@ -278,6 +279,7 @@ export function createVastuRouter(ensureSeeded: (tenantId: string) => Promise<vo
         const vastuDetails: IVastuDetails = {
           isCompliant: score >= 65,
           complianceScore: score,
+          showOnPublic: parse.data.showOnPublic !== false,
           grade: String(overview.grade || (score >= 85 ? 'Prime Alignment' : 'Strong Support')),
           entranceFacing,
           kitchenPlacement: findRoomZoneText(placedRooms, /kitchen/i, unit.vastu?.kitchenPlacement || 'Mapped via Floor Plan'),
@@ -383,6 +385,7 @@ export function createVastuRouter(ensureSeeded: (tenantId: string) => Promise<vo
       const vastuDetails: IVastuDetails = {
         isCompliant: score >= 65,
         complianceScore: score,
+        showOnPublic: parse.data.showOnPublic !== false,
         grade: String(overview.grade || (score >= 85 ? 'Prime Alignment' : 'Strong Support')),
         entranceFacing,
         kitchenPlacement: findRoomZoneText(placedRooms, /kitchen/i, 'Mapped via Floor Plan'),

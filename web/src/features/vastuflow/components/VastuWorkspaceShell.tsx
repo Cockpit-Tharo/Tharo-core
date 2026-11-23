@@ -2,13 +2,11 @@
 
 import React, { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { MotionConfig } from 'framer-motion';
 import {
   ArrowLeft,
-  Building2,
-  Compass,
   Download,
   ExternalLink,
-  PenTool,
   RefreshCw,
   Settings2,
 } from 'lucide-react';
@@ -47,6 +45,8 @@ export interface VastuWorkspaceShellProps {
   osMode: 'developer_os' | 'broker_os';
   initialMode?: 'analysis' | 'map-builder';
   initialTargetId?: string;
+  autoLoadPlan?: boolean;
+  returnTo?: string;
 }
 
 function formatBytesLabel(bytes: number): string {
@@ -59,6 +59,8 @@ export function VastuWorkspaceShell({
   osMode,
   initialMode = 'analysis',
   initialTargetId = '',
+  autoLoadPlan = false,
+  returnTo = '',
 }: VastuWorkspaceShellProps) {
   const router = useRouter();
   const [state, dispatch] = useReducer(projectReducer, undefined, createEmptyProject);
@@ -77,11 +79,37 @@ export function VastuWorkspaceShell({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const workspaceRef = useRef<HTMLDivElement>(null);
+  const autoLoadedRef = useRef(false);
 
   const isDeveloperOs = osMode === 'developer_os';
-  const backUrl = isDeveloperOs ? '/?vertical=developer_os&tab=developer_os' : '/?vertical=broker_os&tab=broker_os';
-  const backLabel = isDeveloperOs ? 'Back to Developer OS' : 'Back to Broker OS';
-  const targetNoun = isDeveloperOs ? 'Project Unit' : 'Market Listing';
+  const safeReturnTo =
+    returnTo && returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '';
+  const backUrl =
+    safeReturnTo ||
+    (isDeveloperOs ? '/?vertical=developer_os&tab=developer_os' : '/?vertical=broker_os&tab=broker_os');
+  const backLabel = safeReturnTo ? 'Listing Form' : isDeveloperOs ? 'Developer OS' : 'Broker OS';
+  const targetNoun = isDeveloperOs ? 'Unit' : 'Property';
+
+  // Inherit system or app theme seamlessly (zero internal theme switch)
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const applyTheme = () => {
+      const saved = window.localStorage.getItem('tharo_theme');
+      const prefersDark =
+        saved === 'dark' ||
+        (!saved && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.classList.toggle('dark', prefersDark);
+    };
+
+    applyTheme();
+    const mql = window.matchMedia('(prefers-color-scheme: dark)');
+    window.addEventListener('storage', applyTheme);
+    mql.addEventListener('change', applyTheme);
+    return () => {
+      window.removeEventListener('storage', applyTheme);
+      mql.removeEventListener('change', applyTheme);
+    };
+  }, []);
 
   const applyTargetsList = useCallback((list: VastuTargetOption[]) => {
     setTargets(list);
@@ -176,21 +204,57 @@ export function VastuWorkspaceShell({
     }
   }, [isDeveloperOs, selectedTarget, state.phase, state.projectInfo.address, state.projectInfo.clientName]);
 
-  const handleLoadTargetFloorPlan = () => {
+  const handleLoadTargetFloorPlan = useCallback(async () => {
     if (!selectedTarget?.floorPlanUrl) return;
     setUploadError(null);
     setSyncSuccessUrl(null);
     setSyncError(null);
+    const planUrl = selectedTarget.floorPlanUrl;
+    if (/\.pdf($|\?)/i.test(planUrl)) {
+      setIsUploadingPlan(true);
+      try {
+        const resp = await fetch(planUrl);
+        if (!resp.ok) throw new Error('Could not load saved PDF floor plan');
+        const blob = await resp.blob();
+        const file = new File([blob], `${selectedTarget.code || 'floor-plan'}.pdf`, {
+          type: 'application/pdf',
+        });
+        await handleLoadFile(file);
+        return;
+      } catch (err: unknown) {
+        setUploadError(err instanceof Error ? err.message : 'Failed to load PDF floor plan');
+      } finally {
+        setIsUploadingPlan(false);
+      }
+      return;
+    }
+
     dispatch({
       type: 'LOAD_REMOTE_IMAGE',
-      url: selectedTarget.floorPlanUrl,
+      url: planUrl,
       name: `${selectedTarget.code} Floor Plan`,
       clientName: selectedTarget.label,
       address: selectedTarget.subtitle,
       propertyType: isDeveloperOs ? 'Developer Unit' : 'Brokerage Listing',
     });
     setStudioMode('analysis');
-  };
+  }, [handleLoadFile, isDeveloperOs, selectedTarget]);
+
+  useEffect(() => {
+    if (!autoLoadPlan || autoLoadedRef.current) return;
+    if (isLoadingTargets || !selectedTarget?.floorPlanUrl) return;
+    if (state.phase !== Phase.IDLE) return;
+    autoLoadedRef.current = true;
+    let cancelled = false;
+    void Promise.resolve().then(() => {
+      if (!cancelled) {
+        void handleLoadTargetFloorPlan();
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [autoLoadPlan, handleLoadTargetFloorPlan, isLoadingTargets, selectedTarget, state.phase]);
 
   const handleCanvasClick = useCallback(
     (p: Point) => {
@@ -289,11 +353,11 @@ export function VastuWorkspaceShell({
     const blob = new Blob([JSON.stringify(exportPayload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    const safeName = (selectedTarget?.code || state.imageName || 'vastuflow-analysis')
+    const safeName = (selectedTarget?.code || state.imageName || 'floor-plan-analysis')
       .toLowerCase()
       .replace(/[^a-z0-9-_]+/g, '-');
     link.href = url;
-    link.download = `${safeName}-vastu.json`;
+    link.download = `${safeName}-layout.json`;
     link.click();
     URL.revokeObjectURL(url);
   };
@@ -301,7 +365,7 @@ export function VastuWorkspaceShell({
   const handleSyncToInventory = async () => {
     if (!isPhaseAtLeast(state.phase, Phase.ANALYZED)) return;
     if (!selectedTarget) {
-      setSyncError(`Select a ${targetNoun} in the top studio bar first.`);
+      setSyncError(`Select a ${targetNoun.toLowerCase()} in the toolbar first`);
       return;
     }
 
@@ -329,16 +393,27 @@ export function VastuWorkspaceShell({
       });
 
       const resolvedUrl = res?.publicUrl || selectedTarget.publicUrl;
+      const savedScore =
+        res?.vastu?.complianceScore ?? compactPayload.harmonyOverview.overallSupportScore;
       setSyncSuccessUrl(resolvedUrl);
       setTargets((prev) =>
         prev.map((t) =>
           t.id === selectedTarget.id
-            ? { ...t, complianceScore: res?.vastu?.complianceScore ?? compactPayload.harmonyOverview.overallSupportScore }
+            ? { ...t, complianceScore: savedScore }
             : t
         )
       );
+
+      if (safeReturnTo && typeof window !== 'undefined') {
+        const dest = new URL(safeReturnTo, window.location.origin);
+        dest.searchParams.set('vastuSynced', '1');
+        if (typeof savedScore === 'number') {
+          dest.searchParams.set('vastuScore', String(savedScore));
+        }
+        router.push(`${dest.pathname}${dest.search}`);
+      }
     } catch (err: unknown) {
-      setSyncError(err instanceof Error ? err.message : 'Failed to sync Vastu compliance card.');
+      setSyncError(err instanceof Error ? err.message : 'Failed to save layout score');
     } finally {
       setIsSyncingInventory(false);
     }
@@ -348,228 +423,236 @@ export function VastuWorkspaceShell({
   const projectModalKey = `${selectedTarget?.id || 'none'}-${state.projectInfo.clientName}-${state.projectInfo.address}`;
 
   return (
-    <div ref={workspaceRef} className="vastuflow-root">
-      {/* ── Top Tharo OS Studio Bar ── */}
-      <header
-        data-testid="vastu-studio-bar"
-        className="h-[52px] shrink-0 bg-[#1C1A15] text-[#FAFAF8] px-3 sm:px-5 flex items-center justify-between gap-3 border-b border-[#B8860B]/35 z-20"
-      >
-        {/* Left: Back to OS + Brand Pill */}
-        <div className="flex items-center gap-2.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => router.push(backUrl)}
-            data-testid="vastu-back-btn"
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/18 text-white text-[11px] font-medium transition-colors cursor-pointer shrink-0"
-          >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">{backLabel}</span>
-            <span className="sm:hidden">Back</span>
-          </button>
-
-          <div className="hidden md:flex items-center gap-2 pl-2 border-l border-white/15 min-w-0">
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#B8860B]/20 text-[#FDE68A] border border-[#B8860B]/40 text-[10px] font-semibold tracking-wide shrink-0">
-              <Building2 className="w-3 h-3" />
-              {isDeveloperOs ? 'Developer OS' : 'Broker OS'}
-            </span>
-            <span className="text-[12px] font-semibold tracking-tight text-white/95 truncate">
-              VastuFlow Studio
-            </span>
-          </div>
-        </div>
-
-        {/* Center: Inventory / Listing Target Picker */}
-        <div className="flex items-center gap-2 min-w-0 flex-1 max-w-xl justify-center">
-          <div className="flex items-center gap-1.5 bg-white/8 border border-white/15 rounded-lg px-2 py-1 min-w-0 flex-1">
-            <span className="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold shrink-0 hidden sm:inline">
-              {targetNoun}:
-            </span>
-            <select
-              aria-label={`Select ${targetNoun}`}
-              data-testid="vastu-target-select"
-              value={selectedTargetId}
-              disabled={isLoadingTargets || targets.length === 0}
-              onChange={(e) => {
-                setSelectedTargetId(e.target.value);
-                setSyncSuccessUrl(null);
-                setSyncError(null);
-              }}
-              className="bg-transparent text-white text-[11px] font-medium outline-none min-w-0 flex-1 truncate cursor-pointer"
-            >
-              {isLoadingTargets ? (
-                <option value="" className="text-slate-900">
-                  Loading portfolio...
-                </option>
-              ) : targets.length === 0 ? (
-                <option value="" className="text-slate-900">
-                  No units/listings found
-                </option>
-              ) : (
-                targets.map((t) => (
-                  <option key={t.id} value={t.id} className="text-slate-900">
-                    {t.label} · {t.code}
-                    {typeof t.complianceScore === 'number' ? ` (${t.complianceScore}%)` : ''}
-                  </option>
-                ))
-              )}
-            </select>
-            <button
-              type="button"
-              onClick={() => void loadTargets()}
-              title="Refresh portfolio targets"
-              className="p-1 text-white/70 hover:text-white transition-colors cursor-pointer shrink-0"
-            >
-              <RefreshCw className={`w-3 h-3 ${isLoadingTargets ? 'animate-spin' : ''}`} />
-            </button>
-          </div>
-
-          {hasSavedFloorPlan && (
-            <button
-              type="button"
-              onClick={handleLoadTargetFloorPlan}
-              data-testid="vastu-load-plan-btn"
-              className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#B8860B] hover:bg-[#D4A017] text-white text-[11px] font-semibold transition-colors cursor-pointer shrink-0"
-            >
-              <Download className="w-3 h-3" />
-              Load Saved Plan
-            </button>
-          )}
-
-          {selectedTarget?.publicUrl && (
-            <a
-              href={selectedTarget.publicUrl}
-              target="_blank"
-              rel="noreferrer"
-              title="Preview public micro-listing data card"
-              className="hidden xl:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-amber-200 text-[11px] font-medium transition-colors shrink-0"
-            >
-              <ExternalLink className="w-3 h-3" />
-              /p/ Card
-            </a>
-          )}
-        </div>
-
-        {/* Right: Mode Toggle + Project Info */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="inline-flex items-center rounded-lg bg-white/10 p-0.5 border border-white/15">
-            <button
-              type="button"
-              onClick={() => setStudioMode('analysis')}
-              data-testid="vastu-mode-analysis-btn"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                studioMode === 'analysis'
-                  ? 'bg-[#B8860B] text-white shadow-xs'
-                  : 'text-white/75 hover:text-white'
-              }`}
-            >
-              <Compass className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Analyse Floor Plan</span>
-              <span className="sm:hidden">Analyse</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setStudioMode('map-builder')}
-              data-testid="vastu-mode-builder-btn"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer ${
-                studioMode === 'map-builder'
-                  ? 'bg-[#B8860B] text-white shadow-xs'
-                  : 'text-white/75 hover:text-white'
-              }`}
-            >
-              <PenTool className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Make Project</span>
-              <span className="sm:hidden">Builder</span>
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setIsProjectModalOpen(true)}
-            title="Report metadata & project info"
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 text-white/90 text-[11px] font-medium transition-colors cursor-pointer"
-          >
-            <Settings2 className="w-3.5 h-3.5" />
-            <span className="hidden md:inline">Details</span>
-          </button>
-        </div>
-      </header>
-
-      {(isUploadingPlan || uploadError) && (
-        <div
-          className={`px-4 py-1.5 text-[11px] font-medium flex items-center justify-between ${
-            uploadError ? 'bg-[#FCEAEA] text-[#A83232]' : 'bg-[#FDF5E0] text-[#8C6505]'
-          }`}
+    <MotionConfig reducedMotion="user">
+      <div ref={workspaceRef} className="vastuflow-root">
+        {/* ── Unified macOS Tahoe Functional Header Toolbar ── */}
+        <header
+          data-testid="vastu-studio-bar"
+          className="h-[52px] shrink-0 bg-white/85 dark:bg-[#121216]/85 backdrop-blur-xl text-slate-900 dark:text-zinc-100 px-3 sm:px-5 flex items-center justify-between gap-3 border-b border-slate-200/80 dark:border-white/[0.08] z-20"
         >
-          <span>{uploadError || 'Converting floor plan document for Vastu geometry tracing...'}</span>
-          {uploadError && (
+          {/* Leading: Back Chevron + Concise Window Title */}
+          <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
-              onClick={() => setUploadError(null)}
-              className="underline text-[10px] font-semibold cursor-pointer"
+              onClick={() => router.push(backUrl)}
+              data-testid="vastu-back-btn"
+              aria-label={`Return to ${backLabel}`}
+              title={`Return to ${backLabel}`}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-slate-100/90 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer shrink-0"
             >
-              Dismiss
+              <ArrowLeft className="w-4 h-4" />
             </button>
-          )}
-        </div>
-      )}
 
-      {/* Hidden File Input */}
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept="image/*,application/pdf,.pdf"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) void handleLoadFile(f);
-          e.target.value = '';
-        }}
-      />
-
-      {/* ── Main Content Area ── */}
-      {studioMode === 'map-builder' ? (
-        <MapBuilder
-          onExit={() => setStudioMode('analysis')}
-          onAnalyze={handleMapAnalyze}
-        />
-      ) : (
-        <>
-          <StepBar phase={state.phase} />
-          <div className="workspace">
-            <ToolPanel
-              state={state}
-              dispatch={dispatch}
-              onFileSelect={() => fileInputRef.current?.click()}
-              onFileDrop={(e) => {
-                e.preventDefault();
-                const dropped = e.dataTransfer.files?.[0];
-                if (dropped) void handleLoadFile(dropped);
-              }}
-              onStartTracing={() => dispatch({ type: 'START_TRACING' })}
-            />
-            <CanvasArea state={state} dispatch={dispatch} onCanvasClick={handleCanvasClick} />
-            <AnalysisPanel
-              state={state}
-              dispatch={dispatch}
-              onDownloadReport={() => void handleDownloadReport()}
-              onExportJSON={handleExportJSON}
-              onSyncToInventory={() => void handleSyncToInventory()}
-              isSyncingInventory={isSyncingInventory}
-              syncSuccessUrl={syncSuccessUrl}
-              syncError={syncError}
-              syncLabel={selectedTarget ? `${selectedTarget.code}` : targetNoun}
-            />
+            <h1 className="text-[14px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+              Floor Plan Studio
+            </h1>
           </div>
-        </>
-      )}
 
-      <ProjectInfoModal
-        key={projectModalKey}
-        isOpen={isProjectModalOpen}
-        onClose={() => setIsProjectModalOpen(false)}
-        currentInfo={state.projectInfo}
-        onSave={(info) => dispatch({ type: 'SET_PROJECT_INFO', info })}
-      />
-    </div>
+          {/* Center: Unit / Property Target Selector + Contextual Document Actions */}
+          <div className="flex items-center gap-2 min-w-0 flex-1 max-w-xl justify-center">
+            <div className="flex items-center gap-2 bg-slate-100/80 dark:bg-[#1c1c22] border border-slate-200/90 dark:border-white/10 rounded-lg px-2.5 h-8 min-w-0 flex-1">
+              <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 shrink-0 hidden sm:inline">
+                {targetNoun}:
+              </span>
+              <select
+                aria-label={`Select ${targetNoun}`}
+                data-testid="vastu-target-select"
+                value={selectedTargetId}
+                disabled={isLoadingTargets || targets.length === 0}
+                onChange={(e) => {
+                  setSelectedTargetId(e.target.value);
+                  setSyncSuccessUrl(null);
+                  setSyncError(null);
+                }}
+                className="bg-transparent text-slate-900 dark:text-zinc-100 text-[12px] font-medium outline-none min-w-0 flex-1 truncate cursor-pointer"
+              >
+                {isLoadingTargets ? (
+                  <option value="" className="bg-white dark:bg-[#18181d] text-slate-900 dark:text-zinc-100">
+                    Loading portfolio
+                  </option>
+                ) : targets.length === 0 ? (
+                  <option value="" className="bg-white dark:bg-[#18181d] text-slate-900 dark:text-zinc-100">
+                    No units or properties found
+                  </option>
+                ) : (
+                  targets.map((t) => (
+                    <option
+                      key={t.id}
+                      value={t.id}
+                      className="bg-white dark:bg-[#18181d] text-slate-900 dark:text-zinc-100"
+                    >
+                      {t.label} / {t.code}
+                      {typeof t.complianceScore === 'number' ? ` (${t.complianceScore}%)` : ''}
+                    </option>
+                  ))
+                )}
+              </select>
+              <button
+                type="button"
+                onClick={() => void loadTargets()}
+                title="Refresh list"
+                aria-label="Refresh portfolio list"
+                className="inline-flex items-center justify-center w-6 h-6 rounded-md text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-zinc-100 transition-colors cursor-pointer shrink-0"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isLoadingTargets ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+
+            {hasSavedFloorPlan && (
+              <button
+                type="button"
+                onClick={handleLoadTargetFloorPlan}
+                data-testid="vastu-load-plan-btn"
+                className="hidden lg:inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-800 dark:text-zinc-100 text-[12px] font-medium transition-colors cursor-pointer shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Load Plan
+              </button>
+            )}
+
+            {selectedTarget?.publicUrl && (
+              <a
+                href={selectedTarget.publicUrl}
+                target="_blank"
+                rel="noreferrer"
+                title="Open public card"
+                className="hidden xl:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-[12px] font-medium transition-colors shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                Public Card
+              </a>
+            )}
+          </div>
+
+          {/* Trailing: Uniform Text Segmented Switch + Project Details */}
+          <div className="flex items-center gap-2 shrink-0">
+            <div
+              role="tablist"
+              aria-label="Studio workspace mode"
+              className="grid grid-cols-2 items-center rounded-xl bg-slate-100/90 dark:bg-white/[0.08] p-0.5 border border-slate-200/80 dark:border-white/[0.1]"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioMode === 'analysis'}
+                onClick={() => setStudioMode('analysis')}
+                data-testid="vastu-mode-analysis-btn"
+                className={`px-3 h-7 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  studioMode === 'analysis'
+                    ? 'bg-white dark:bg-[#232329] text-slate-900 dark:text-zinc-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                }`}
+              >
+                Check Plan
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={studioMode === 'map-builder'}
+                onClick={() => setStudioMode('map-builder')}
+                data-testid="vastu-mode-builder-btn"
+                className={`px-3 h-7 rounded-lg text-[12px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  studioMode === 'map-builder'
+                    ? 'bg-white dark:bg-[#232329] text-slate-900 dark:text-zinc-100 shadow-xs font-semibold'
+                    : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                }`}
+              >
+                Draw Map
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsProjectModalOpen(true)}
+              title="Project and report details"
+              className="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-slate-200 dark:border-white/12 bg-white dark:bg-zinc-900 hover:bg-slate-50 dark:hover:bg-zinc-800 text-slate-700 dark:text-zinc-200 text-[12px] font-medium transition-colors cursor-pointer"
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">Details</span>
+            </button>
+          </div>
+        </header>
+
+        {(isUploadingPlan || uploadError) && (
+          <div
+            className={`px-4 py-2 text-[12px] font-medium flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 ${
+              uploadError
+                ? 'bg-rose-50 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300'
+                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300'
+            }`}
+          >
+            <span>{uploadError || 'Preparing floor plan document for geometry tracing'}</span>
+            {uploadError && (
+              <button
+                type="button"
+                onClick={() => setUploadError(null)}
+                className="text-[12px] font-semibold underline cursor-pointer"
+              >
+                Dismiss
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Hidden File Input */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*,application/pdf,.pdf"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) void handleLoadFile(f);
+            e.target.value = '';
+          }}
+        />
+
+        {/* ── Main Workspace Content ── */}
+        {studioMode === 'map-builder' ? (
+          <MapBuilder
+            onExit={() => setStudioMode('analysis')}
+            onAnalyze={handleMapAnalyze}
+          />
+        ) : (
+          <>
+            <StepBar phase={state.phase} />
+            <div className="workspace">
+              <ToolPanel
+                state={state}
+                dispatch={dispatch}
+                onFileSelect={() => fileInputRef.current?.click()}
+                onFileDrop={(e) => {
+                  e.preventDefault();
+                  const dropped = e.dataTransfer.files?.[0];
+                  if (dropped) void handleLoadFile(dropped);
+                }}
+                onStartTracing={() => dispatch({ type: 'START_TRACING' })}
+              />
+              <CanvasArea state={state} dispatch={dispatch} onCanvasClick={handleCanvasClick} />
+              <AnalysisPanel
+                state={state}
+                dispatch={dispatch}
+                onDownloadReport={() => void handleDownloadReport()}
+                onExportJSON={handleExportJSON}
+                onSyncToInventory={() => void handleSyncToInventory()}
+                isSyncingInventory={isSyncingInventory}
+                syncSuccessUrl={syncSuccessUrl}
+                syncError={syncError}
+                syncLabel={selectedTarget ? selectedTarget.code : targetNoun}
+                hasReturnTo={Boolean(safeReturnTo)}
+              />
+            </div>
+          </>
+        )}
+
+        <ProjectInfoModal
+          key={projectModalKey}
+          isOpen={isProjectModalOpen}
+          onClose={() => setIsProjectModalOpen(false)}
+          currentInfo={state.projectInfo}
+          onSave={(info) => dispatch({ type: 'SET_PROJECT_INFO', info })}
+        />
+      </div>
+    </MotionConfig>
   );
 }

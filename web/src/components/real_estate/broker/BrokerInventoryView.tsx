@@ -10,7 +10,6 @@ import {
   Sparkles,
   Send,
   FileText,
-  ShieldCheck,
   RefreshCw,
   Lock,
   Home,
@@ -18,9 +17,19 @@ import {
   Network
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { RealEstateProperty } from '@/types/realEstate';
 import { formatINR } from './BrokerInspectorPanels';
 import { useBrokerInspector, TAB_SPRING } from './BrokerInspectorContext';
 import styles from './BrokerOS.module.css';
+
+type BrokerPropertyRecord = RealEstateProperty & {
+  inventoryCategory?: string;
+  furnishingStatus?: string;
+  permitNumber?: string;
+  coBrokingDetails?: { isSharedOnNetwork?: boolean };
+  ownerDetails?: { flatNumber?: string; phone?: string };
+  developerDetails?: { projectReraId?: string };
+};
 
 type InventoryTab = 'ALL' | 'PRIMARY' | 'RESALE' | 'RENTAL' | 'CO_BROKING';
 
@@ -33,7 +42,7 @@ const TAB_CONFIG: { id: InventoryTab; label: string }[] = [
 ];
 
 export const BrokerInventoryView: React.FC = () => {
-  const [properties, setProperties] = useState<any[]>([]);
+  const [properties, setProperties] = useState<BrokerPropertyRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<InventoryTab>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -44,7 +53,7 @@ export const BrokerInventoryView: React.FC = () => {
   const fetchProperties = async () => {
     try {
       setLoading(true);
-      const res = await apiClient('/api/real-estate/properties');
+      const res = await apiClient<{ properties?: BrokerPropertyRecord[] }>('/api/real-estate/properties');
       if (res?.properties) {
         setProperties(res.properties);
       }
@@ -56,7 +65,7 @@ export const BrokerInventoryView: React.FC = () => {
   };
 
   useEffect(() => {
-    fetchProperties();
+    void Promise.resolve().then(() => fetchProperties());
   }, []);
 
   const handleToggleMask = (propId: string) => {
@@ -238,18 +247,41 @@ export const BrokerInventoryView: React.FC = () => {
                   {/* Specs Grid */}
                   <div className="grid grid-cols-3 gap-2 py-2 text-center text-xs bg-black/5 dark:bg-white/5 rounded-xl border border-slate-200/60 dark:border-white/10">
                     <div>
-                      <span className="text-slate-400 dark:text-zinc-500 block text-[10px]">BHK</span>
-                      <span className="font-semibold text-slate-900 dark:text-zinc-100">{prop.bedrooms} BHK</span>
+                      <span className="text-slate-400 dark:text-zinc-500 block text-[10px]">Type</span>
+                      <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                        {prop.propertyType && !['Apartment', 'Flat'].includes(prop.propertyType)
+                          ? prop.propertyType
+                          : `${prop.bedrooms} BHK`}
+                      </span>
                     </div>
                     <div>
                       <span className="text-slate-400 dark:text-zinc-500 block text-[10px]">Carpet Area</span>
                       <span className="font-semibold text-slate-900 dark:text-zinc-100">{prop.builtUpAreaSqFt || prop.carpetAreaSqFt} sqft</span>
                     </div>
                     <div>
-                      <span className="text-slate-400 dark:text-zinc-500 block text-[10px]">Furnishing</span>
-                      <span className="font-semibold text-slate-900 dark:text-zinc-100">{prop.furnishingStatus || 'Semi'}</span>
+                      <span className="text-slate-400 dark:text-zinc-500 block text-[10px]">Parking / OC</span>
+                      <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                        {prop.parkingType || prop.furnishingStatus || 'Stilt'}
+                        {prop.isOcReceived ? ' / OC' : ''}
+                      </span>
                     </div>
                   </div>
+
+                  {(prop.circleRatePerSqFt || (prop.legalDocuments && prop.legalDocuments.length > 0)) && (
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400 px-1">
+                      <span>
+                        {prop.circleRatePerSqFt
+                          ? `Circle ₹${prop.circleRatePerSqFt.toLocaleString('en-IN')}/sqft`
+                          : 'Circle rate pending'}
+                      </span>
+                      {prop.legalDocuments && prop.legalDocuments.length > 0 && (
+                        <span>
+                          Legal: {prop.legalDocuments.filter((doc: { status: string }) => doc.status === 'Verified').length}/
+                          {prop.legalDocuments.length} Verified
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   {/* Privacy-Protected Co-Broking Vault Details */}
                   {isCoBroking ? (

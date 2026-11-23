@@ -1,22 +1,37 @@
 'use client';
 
-import React from 'react';
-import { Tenant } from '@/types';
-import { BrokerInspectorProvider } from './BrokerInspectorContext';
+import React, { useEffect, useState } from 'react';
+import { Customer, Tenant } from '@/types';
+import { BrokerInspectorProvider, useBrokerInspector } from './BrokerInspectorContext';
 import { BrokerInspectorContainer } from './BrokerInspectorPanels';
+import { RealEstateComplianceDrawer } from '../shared/RealEstateComplianceDrawer';
+import { DesktopFolderExplorer } from '../shared/DesktopFolderExplorer';
+import type { RealEstateProperty } from '@/types/realEstate';
 
 // Dedicated Broker OS Components (Indian Real Estate Benchmark: Sell.Do + WhatsApp-First CRM + Brokerage ERP)
 import { BrokerCockpitView } from './BrokerCockpitView';
-import { BrokerInventoryView } from './BrokerInventoryView';
+
+const BrokerPropertiesWorkspace: React.FC = () => {
+  const { openInspector } = useBrokerInspector();
+  return (
+    <DesktopFolderExplorer
+      scope="broker"
+      onOpenWhatsAppParser={() => openInspector('parser')}
+      onOpenBrochure={(property: RealEstateProperty) =>
+        openInspector('brochure', { property })
+      }
+    />
+  );
+};
 import { BrokerBuyersView } from './BrokerBuyersView';
 import { BrokerDealsView } from './BrokerDealsView';
 import { BrokerCommissionsView } from './BrokerCommissionsView';
 import { BrokerRentalsView } from './BrokerRentalsView';
 import { BrokerMarketingView } from './BrokerMarketingView';
+import { BrokerLegalRoomView } from './BrokerLegalRoomView';
 
 // Reusable Shared Modules
 import { RealEstateSiteVisitsView } from '../site_visits/RealEstateSiteVisitsView';
-import { RealEstateDealRoomView } from '../deal_room/RealEstateDealRoomView';
 import { RealEstateIntelligenceView } from '../intelligence/RealEstateIntelligenceView';
 
 interface BrokerOSHubViewProps {
@@ -24,19 +39,24 @@ interface BrokerOSHubViewProps {
   isDarkMode: boolean;
   controlledSubTab?: string;
   onSubTabChange?: (subTab: string) => void;
-  onSelectCustomer?: (customer: any) => void;
+  onSelectCustomer?: (customer: Customer) => void;
   onNavigateToChats?: () => void;
 }
 
 export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
-  tenant,
-  isDarkMode,
   controlledSubTab = 'dashboard',
   onSubTabChange,
   onSelectCustomer,
   onNavigateToChats
 }) => {
+  const [complianceDrawerOpen, setComplianceDrawerOpen] = useState(false);
   const currentSubTab = controlledSubTab;
+
+  useEffect(() => {
+    const onOpenCompliance = () => setComplianceDrawerOpen(true);
+    window.addEventListener('tharo:open-re-compliance-settings', onOpenCompliance);
+    return () => window.removeEventListener('tharo:open-re-compliance-settings', onOpenCompliance);
+  }, []);
 
   const navigateTab = (subTab: string) => {
     onSubTabChange?.(subTab);
@@ -49,7 +69,7 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
           {currentSubTab === 'dashboard' && (
             <BrokerCockpitView onNavigateSubTab={navigateTab} />
           )}
-          {currentSubTab === 'properties' && <BrokerInventoryView />}
+          {currentSubTab === 'properties' && <BrokerPropertiesWorkspace />}
           {currentSubTab === 'leads' && (
             <BrokerBuyersView
               onSelectCustomer={onSelectCustomer}
@@ -61,11 +81,17 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
           {currentSubTab === 'commissions' && <BrokerCommissionsView />}
           {currentSubTab === 'rental_mgmt' && <BrokerRentalsView />}
           {currentSubTab === 'marketing' && <BrokerMarketingView />}
-          {currentSubTab === 'deal_room' && <RealEstateDealRoomView />}
+          {currentSubTab === 'deal_room' && (
+            <BrokerLegalRoomView onOpenSettings={() => setComplianceDrawerOpen(true)} />
+          )}
           {currentSubTab === 'intelligence' && <RealEstateIntelligenceView />}
         </main>
         {/* Tahoe macOS 26 Non-Blocking Right Split Inspector */}
         <BrokerInspectorContainer />
+        <RealEstateComplianceDrawer
+          open={complianceDrawerOpen}
+          onClose={() => setComplianceDrawerOpen(false)}
+        />
       </div>
     </BrokerInspectorProvider>
   );

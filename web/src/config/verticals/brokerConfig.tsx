@@ -12,7 +12,7 @@ import {
   BrainCircuit
 } from 'lucide-react';
 import { VerticalConfig } from './types';
-import { Compass as VastuCompassIcon, PenTool as VastuBuilderIcon } from 'lucide-react';
+import { Compass as VastuCompassIcon } from 'lucide-react';
 
 export const brokerConfig: VerticalConfig = {
   id: 'broker_os',
@@ -37,20 +37,19 @@ export const brokerConfig: VerticalConfig = {
     licensePlaceholder: 'MH-RERA-A51800012345 / DLD-ORN-18290',
     presenceInOfficeLabel: 'In Field / On Viewing'
   },
-  navGroupTitle: 'Brokerage Operations',
+  navGroupTitle: 'Broker Menu',
   navPages: [
-    { id: 'dashboard', label: 'Brokerage Cockpit', sublabel: 'Pipeline, Closings & Velocity', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'properties', label: 'Market Listings', sublabel: 'Resale, Direct & Off-Plan', icon: <Building2 className="w-4 h-4" /> },
-    { id: 'leads', label: 'Buyers & Tenants', sublabel: 'CRM, Requirements & Matching', icon: <Users className="w-4 h-4" /> },
-    { id: 'deals', label: 'Deals & Negotiations', sublabel: 'Kanban, Offers & Tokens', icon: <FileCheck className="w-4 h-4" /> },
-    { id: 'site_visits', label: 'Viewing Tours', sublabel: 'Schedule, Chauffeur & Notes', icon: <CalendarDays className="w-4 h-4" /> },
-    { id: 'commissions', label: 'Commissions & Splits', sublabel: 'Agent Splits, TDS & Payouts', icon: <Receipt className="w-4 h-4" /> },
-    { id: 'rental_mgmt', label: 'Rental & Leases', sublabel: 'Ejari, Rent Arrears & Renewals', icon: <KeyRound className="w-4 h-4" /> },
-    { id: 'marketing', label: 'Portals & Ads', sublabel: '99acres, Bayut & Meta Ads', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'deal_room', label: 'KYC & Legal Room', sublabel: 'Title Search & Token Agreements', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'intelligence', label: 'Pipo AI Closer', sublabel: 'Requirement Matcher & Copilot', icon: <BrainCircuit className="w-4 h-4" /> },
-    { id: 'vastu_analyse', label: 'Analyse Floor Plan', sublabel: 'Vastu Geometry & Compliance', icon: <VastuCompassIcon className="w-4 h-4" />, href: '/broker/vastu?mode=analysis' },
-    { id: 'vastu_builder', label: 'Make Project', sublabel: 'CAD Floor Plan & Vastu Designer', icon: <VastuBuilderIcon className="w-4 h-4" />, href: '/broker/vastu?mode=map-builder' }
+    { id: 'dashboard', label: 'Overview', sublabel: 'Deals, sales and pipeline', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'properties', label: 'Properties', sublabel: 'Resale, direct and new projects', icon: <Building2 className="w-4 h-4" /> },
+    { id: 'leads', label: 'People', sublabel: 'Buyers, tenants and matches', icon: <Users className="w-4 h-4" /> },
+    { id: 'deals', label: 'Deals', sublabel: 'Offers, tokens and closings', icon: <FileCheck className="w-4 h-4" /> },
+    { id: 'site_visits', label: 'Site Visits', sublabel: 'Schedule and visit notes', icon: <CalendarDays className="w-4 h-4" /> },
+    { id: 'commissions', label: 'Payouts', sublabel: 'Brokerage splits and TDS', icon: <Receipt className="w-4 h-4" /> },
+    { id: 'rental_mgmt', label: 'Rentals', sublabel: 'Agreements and rent tracking', icon: <KeyRound className="w-4 h-4" /> },
+    { id: 'marketing', label: 'Ads & Portals', sublabel: '99acres, MagicBricks and ads', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'deal_room', label: 'Documents & KYC', sublabel: 'Legal checks, tokens and ROI', icon: <ShieldCheck className="w-4 h-4" /> },
+    { id: 'intelligence', label: 'Smart Insights', sublabel: 'Buyer matches and suggestions', icon: <BrainCircuit className="w-4 h-4" /> },
+    { id: 'vastu_analyse', label: 'Floor Plan Studio', sublabel: 'Check Vastu and draw layouts', icon: <VastuCompassIcon className="w-4 h-4" />, href: '/broker/vastu' }
   ],
   permissionModules: [
     'Property Catalog & Verified Seller Mandates',

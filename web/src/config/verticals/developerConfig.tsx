@@ -5,7 +5,6 @@ import {
   FileCheck,
   Layers,
   Sparkles,
-  Grid3X3,
   Hammer,
   ShieldCheck,
   BrainCircuit,
@@ -14,7 +13,7 @@ import {
   CalendarDays
 } from 'lucide-react';
 import { VerticalConfig } from './types';
-import { Compass as VastuCompassIcon, PenTool as VastuBuilderIcon } from 'lucide-react';
+import { Compass as VastuCompassIcon } from 'lucide-react';
 
 export const developerConfig: VerticalConfig = {
   id: 'developer_os',
@@ -39,22 +38,20 @@ export const developerConfig: VerticalConfig = {
     licensePlaceholder: 'MH-RERA-P51800049210 / DLD-10442',
     presenceInOfficeLabel: 'On Site'
   },
-  navGroupTitle: 'Developer Operations',
+  navGroupTitle: 'Developer Menu',
   navPages: [
-    { id: 'dashboard', label: 'Developer Cockpit', sublabel: 'GDV, Velocity & Escrow', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'projects', label: 'Master Projects', sublabel: 'Towers, Phases & Feasibility', icon: <Layers className="w-4 h-4" /> },
-    { id: 'inventory', label: 'Unit Stacking Grid', sublabel: 'Stacking Plan & Micro-Listings', icon: <Grid3X3 className="w-4 h-4" />, badge: 'Live' },
-    { id: 'leads', label: 'Inquiries & EOI', sublabel: 'Launch Campaigns & Tokens', icon: <Users className="w-4 h-4" /> },
-    { id: 'site_visits', label: 'Site Visits', sublabel: 'Chauffeur & Tours', icon: <CalendarDays className="w-4 h-4" /> },
-    { id: 'deals', label: 'Bookings & Allotments', sublabel: 'BBA & Payment Milestones', icon: <FileCheck className="w-4 h-4" /> },
-    { id: 'construction', label: 'Civil Milestones', sublabel: 'Snagging & Key Delivery', icon: <HardHat className="w-4 h-4" /> },
-    { id: 'channel_partners', label: 'CP Network', sublabel: 'Broker Sourcing & Payouts', icon: <Network className="w-4 h-4" /> },
-    { id: 'society_land', label: 'Land & FSI', sublabel: 'Sec 79A Redevelopment', icon: <Hammer className="w-4 h-4" /> },
-    { id: 'marketing', label: 'Launch Ads', sublabel: 'Direct Lead Acquisition', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'deal_room', label: 'RERA Deal Room', sublabel: 'Escrow & Legal Compliance', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'intelligence', label: 'Pipo AI Engine', sublabel: 'Absorption & Pricing', icon: <BrainCircuit className="w-4 h-4" />, badge: 'AI' },
-    { id: 'vastu_analyse', label: 'Analyse Floor Plan', sublabel: 'Vastu Geometry & Compliance', icon: <VastuCompassIcon className="w-4 h-4" />, href: '/developer/vastu?mode=analysis' },
-    { id: 'vastu_builder', label: 'Make Project', sublabel: 'CAD Floor Plan & Vastu Designer', icon: <VastuBuilderIcon className="w-4 h-4" />, href: '/developer/vastu?mode=map-builder' }
+    { id: 'dashboard', label: 'Overview', sublabel: 'Sales, revenue and accounts', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'projects', label: 'Projects', sublabel: 'Folders, towers and units', icon: <Layers className="w-4 h-4" /> },
+    { id: 'leads', label: 'Leads', sublabel: 'Inquiries and tokens', icon: <Users className="w-4 h-4" /> },
+    { id: 'site_visits', label: 'Site Visits', sublabel: 'Tours and pickups', icon: <CalendarDays className="w-4 h-4" /> },
+    { id: 'deals', label: 'Bookings', sublabel: 'Allotments and payments', icon: <FileCheck className="w-4 h-4" /> },
+    { id: 'construction', label: 'Construction', sublabel: 'Build stages and checks', icon: <HardHat className="w-4 h-4" /> },
+    { id: 'channel_partners', label: 'Brokers', sublabel: 'Partner agents and payouts', icon: <Network className="w-4 h-4" /> },
+    { id: 'society_land', label: 'Land & Society', sublabel: 'Plots, FSI and redevelopment', icon: <Hammer className="w-4 h-4" /> },
+    { id: 'marketing', label: 'Ads', sublabel: 'Campaigns and lead sources', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'deal_room', label: 'Documents & Escrow', sublabel: 'Approvals, agreements and funds', icon: <ShieldCheck className="w-4 h-4" /> },
+    { id: 'intelligence', label: 'Smart Insights', sublabel: 'Demand and pricing tips', icon: <BrainCircuit className="w-4 h-4" /> },
+    { id: 'vastu_analyse', label: 'Floor Plan Studio', sublabel: 'Check Vastu and draw layouts', icon: <VastuCompassIcon className="w-4 h-4" />, href: '/developer/vastu' }
   ],
   permissionModules: [
     'Master Projects & Tower Hierarchy',

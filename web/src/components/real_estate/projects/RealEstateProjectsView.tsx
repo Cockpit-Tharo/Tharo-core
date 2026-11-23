@@ -95,6 +95,10 @@ export const RealEstateProjectsView: React.FC = () => {
 
   const [deleteTarget, setDeleteTarget] = useState<RealEstateProject | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [formFsi, setFormFsi] = useState(2.5);
+  const [formBuildablePct, setFormBuildablePct] = useState(30);
+  const [formOpenSpacePct, setFormOpenSpacePct] = useState(70);
+  const [formCircleRate, setFormCircleRate] = useState(0);
 
   const fetchProjects = useCallback(async (showSpinner = true) => {
     try {
@@ -174,6 +178,10 @@ export const RealEstateProjectsView: React.FC = () => {
     setFormRera('P51900051284');
     setFormGDV(8500000000);
     setFormConstCost(4800000000);
+    setFormFsi(2.5);
+    setFormBuildablePct(30);
+    setFormOpenSpacePct(70);
+    setFormCircleRate(0);
     setFormTowersCsv('Tower A, Tower B');
     setFormPhases([
       { phaseName: 'Phase 1', towerName: 'Tower A', totalFloors: 36, unitsCount: 60, completionTarget: 'Dec 2026' }
@@ -196,6 +204,10 @@ export const RealEstateProjectsView: React.FC = () => {
     setFormRera(p.reraNumber || '');
     setFormGDV(p.grossDevelopmentValue || 0);
     setFormConstCost(p.estimatedConstructionCost || 0);
+    setFormFsi(p.permissibleFsi ?? 2.5);
+    setFormBuildablePct(p.buildableLandPct ?? 30);
+    setFormOpenSpacePct(p.openSpacePct ?? 70);
+    setFormCircleRate(p.taxOverrides?.circleRatePerSqFt ?? 0);
     setFormTowersCsv((p.phases || []).map((ph) => ph.towerName).filter(Boolean).join(', ') || 'Tower A');
     setFormPhases(
       p.phases?.length
@@ -231,14 +243,17 @@ export const RealEstateProjectsView: React.FC = () => {
               completionTarget: formPhases[idx]?.completionTarget || 'Dec 2027'
             }));
 
+      const buildablePct = Math.max(5, Math.min(95, Number(formBuildablePct) || 30));
+      const openPct = Math.max(5, Math.min(95, Number(formOpenSpacePct) || 100 - buildablePct));
+
       const payload = {
         name: formName.trim(),
         projectCode: formCode.trim() || `PRJ-${Math.floor(100 + Math.random() * 900)}`,
         developerName: formDeveloper.trim(),
-        country: formCountry,
-        city: formCity.trim() || (formCountry === 'AE' ? 'Dubai' : 'Mumbai'),
+        country: formCountry === 'AE' ? 'AE' : 'IN',
+        city: formCity.trim() || 'Mumbai',
         location: formLocation.trim(),
-        reraNumber: formRera.trim() || (formCountry === 'AE' ? 'DLD-PRJ-8812' : 'P51900051284'),
+        reraNumber: formRera.trim() || 'P51900051284',
         projectType: formType,
         launchDate: editing?.launchDate || new Date().toISOString(),
         completionDate: editing?.completionDate || new Date(Date.now() + 36 * 30 * 86400000).toISOString(),
@@ -248,6 +263,13 @@ export const RealEstateProjectsView: React.FC = () => {
         grossDevelopmentValue: Math.max(0, Number(formGDV)),
         estimatedConstructionCost: Math.max(0, Number(formConstCost)),
         projectedProfitMargin: margin,
+        permissibleFsi: Math.max(0.2, Math.min(25, Number(formFsi) || 2.5)),
+        buildableLandPct: buildablePct,
+        openSpacePct: openPct,
+        taxOverrides: {
+          ...(editing?.taxOverrides || {}),
+          circleRatePerSqFt: Math.max(0, Number(formCircleRate) || 0)
+        },
         phases
       };
 
@@ -319,7 +341,7 @@ export const RealEstateProjectsView: React.FC = () => {
   const handleExportCsv = () => {
     exportSafeCsv(
       'developer-projects-portfolio',
-      ['Project Code', 'Name', 'Country', 'City', 'Location', 'Type', 'RERA / DLD', 'Status', 'Total Units', 'Available Units', 'GDV', 'Margin %'],
+      ['Project Code', 'Name', 'Jurisdiction', 'City', 'Location', 'Type', 'State RERA', 'FSI', 'Buildable %', 'Open %', 'Status', 'Total Units', 'Available Units', 'GDV', 'Margin %'],
       filteredProjects.map((p) => [
         p.projectCode,
         p.name,
@@ -328,6 +350,9 @@ export const RealEstateProjectsView: React.FC = () => {
         p.location,
         p.projectType,
         p.reraNumber || '',
+        p.permissibleFsi ?? 2.5,
+        p.buildableLandPct ?? 30,
+        p.openSpacePct ?? 70,
         p.status,
         p.totalUnits,
         p.availableUnits,
@@ -344,10 +369,10 @@ export const RealEstateProjectsView: React.FC = () => {
         <div>
           <h1 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-white tracking-tight flex items-center gap-2.5">
             <Building2 className="w-6 h-6 text-emerald-500 shrink-0" />
-            Projects Portfolio, RERA Registry &amp; Feasibility Engine
+            Projects Portfolio, State RERA Registry &amp; Feasibility Engine
           </h1>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-1">
-            Multi-Phase Towers · MahaRERA &amp; DLD Escrow Permits · Land Yield &amp; GDV Simulator
+            Multi-Phase Towers, RERA Escrow Permits, 30/70 FSI Ratio, and GDV Yield Simulator
           </p>
         </div>
 
@@ -395,7 +420,7 @@ export const RealEstateProjectsView: React.FC = () => {
               />
             </div>
             <div className={RE_PILL_BAR}>
-              {(['all', 'IN', 'AE'] as const).map((c) => (
+              {(['all', 'IN'] as const).map((c) => (
                 <button
                   key={c}
                   type="button"
@@ -404,7 +429,7 @@ export const RealEstateProjectsView: React.FC = () => {
                     countryFilter === c ? RE_PILL_ACTIVE : RE_PILL_IDLE
                   }`}
                 >
-                  {c === 'all' ? 'All Markets' : c === 'IN' ? 'India' : 'Dubai (UAE)'}
+                  {c === 'all' ? 'All Projects' : 'India RERA'}
                 </button>
               ))}
             </div>
@@ -420,7 +445,7 @@ export const RealEstateProjectsView: React.FC = () => {
             <ReEmptyState
               icon={<Building2 className="w-5 h-5" />}
               title="No developer projects match filters"
-              description="Register your first RERA or DLD development to manage towers, inventory, and milestones."
+              description="Register your first Indian State RERA development to manage towers, inventory, and milestones."
               action={
                 <button type="button" onClick={openCreateModal} className={RE_BTN_PRIMARY}>
                   <Plus className="w-3.5 h-3.5" /> Launch Project
@@ -478,9 +503,37 @@ export const RealEstateProjectsView: React.FC = () => {
                       {p.reraNumber && (
                         <div className="px-3 py-1.5 rounded-xl bg-emerald-500/[0.08] border border-emerald-500/20 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
                           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                          Verified Registration: {p.reraNumber}
+                          RERA Registration: {p.reraNumber}
                         </div>
                       )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-zinc-300 px-1">
+                        <span>
+                          FSI <strong className="text-slate-900 dark:text-white">{p.permissibleFsi ?? 2.5}x</strong>, Land Use{' '}
+                          <strong className="text-slate-900 dark:text-white">
+                            {p.buildableLandPct ?? 30}%
+                          </strong>{' '}
+                          Buildable /{' '}
+                          <strong className="text-slate-900 dark:text-white">
+                            {p.openSpacePct ?? 70}%
+                          </strong>{' '}
+                          Open
+                        </span>
+                        <span className="text-slate-500 dark:text-zinc-400">
+                          {[
+                            p.statutoryApprovals?.layoutApprovalNo || p.statutoryApprovals?.reraVerified
+                              ? 'Layout Approved'
+                              : 'Layout Pending',
+                            p.statutoryApprovals?.ccVerified ? 'CC Issued' : 'CC Pending',
+                            p.statutoryApprovals?.ocVerified ? 'OC Received' : null
+                          ]
+                            .filter(Boolean)
+                            .join(' / ')}
+                          {p.taxOverrides?.circleRatePerSqFt
+                            ? ` / Circle ₹${p.taxOverrides.circleRatePerSqFt.toLocaleString('en-IN')}`
+                            : ''}
+                        </span>
+                      </div>
 
                       <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06]">
                         <div>
@@ -643,7 +696,7 @@ export const RealEstateProjectsView: React.FC = () => {
             {feasibilityRes && (
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06]">
-                  <p className="text-[10px] uppercase font-bold text-slate-500 dark:text-zinc-400">Saleable Area</p>
+                  <p className="text-xs font-semibold text-slate-500 dark:text-zinc-400">Saleable Area</p>
                   <p className="text-xl font-extrabold text-slate-900 dark:text-white mt-1">
                     {feasibilityRes.saleableAreaSqFt.toLocaleString()} Sq.Ft
                   </p>
@@ -653,7 +706,7 @@ export const RealEstateProjectsView: React.FC = () => {
                 </div>
 
                 <div className="p-4 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06]">
-                  <p className="text-[10px] uppercase font-bold text-slate-500 dark:text-zinc-400">Top-Line GDV</p>
+                  <p className="text-xs font-semibold text-slate-500 dark:text-zinc-400">Top-Line GDV</p>
                   <p className="text-xl font-extrabold text-slate-900 dark:text-white mt-1">
                     {formatCompactMoney(feasibilityRes.grossDevelopmentValue, 'INR')}
                   </p>
@@ -663,7 +716,7 @@ export const RealEstateProjectsView: React.FC = () => {
                 </div>
 
                 <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/25">
-                  <p className="text-[10px] uppercase font-bold text-emerald-700 dark:text-emerald-400">
+                  <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
                     Projected Net Profit
                   </p>
                   <p className="text-xl font-extrabold text-emerald-600 dark:text-emerald-400 mt-1">
@@ -683,8 +736,8 @@ export const RealEstateProjectsView: React.FC = () => {
       <ReModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? `Edit Project · ${editing.name}` : 'Launch New Developer Project'}
-        subtitle="RERA / DLD tower configuration & financial baseline"
+        title={editing ? `Edit Project: ${editing.name}` : 'Launch New Developer Project'}
+        subtitle="Indian State RERA configuration and financial baseline"
         maxWidthClass="max-w-2xl"
         footer={
           <>
@@ -724,15 +777,13 @@ export const RealEstateProjectsView: React.FC = () => {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className={RE_LABEL}>Country</label>
-              <select
-                value={formCountry}
-                onChange={(e) => setFormCountry(e.target.value as 'IN' | 'AE')}
-                className={RE_INPUT}
-              >
-                <option value="IN">India (MahaRERA)</option>
-                <option value="AE">Dubai / UAE (DLD)</option>
-              </select>
+              <label className={RE_LABEL}>Jurisdiction</label>
+              <input
+                type="text"
+                readOnly
+                value="India (State RERA)"
+                className={`${RE_INPUT} opacity-80`}
+              />
             </div>
             <div>
               <label className={RE_LABEL}>City</label>
@@ -782,11 +833,66 @@ export const RealEstateProjectsView: React.FC = () => {
               </select>
             </div>
             <div>
-              <label className={RE_LABEL}>RERA / DLD Permit</label>
+              <label className={RE_LABEL}>State RERA Permit</label>
               <input
                 type="text"
                 value={formRera}
                 onChange={(e) => setFormRera(e.target.value)}
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div>
+              <label className={RE_LABEL}>Permissible FSI</label>
+              <input
+                type="number"
+                step={0.1}
+                min={0.2}
+                max={25}
+                value={formFsi}
+                onChange={(e) => setFormFsi(Number(e.target.value))}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Buildable Land %</label>
+              <input
+                type="number"
+                min={5}
+                max={95}
+                value={formBuildablePct}
+                onChange={(e) => {
+                  const v = Math.max(5, Math.min(95, Number(e.target.value)));
+                  setFormBuildablePct(v);
+                  setFormOpenSpacePct(100 - v);
+                }}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Open Space %</label>
+              <input
+                type="number"
+                min={5}
+                max={95}
+                value={formOpenSpacePct}
+                onChange={(e) => {
+                  const v = Math.max(5, Math.min(95, Number(e.target.value)));
+                  setFormOpenSpacePct(v);
+                  setFormBuildablePct(100 - v);
+                }}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Circle Rate / SqFt (₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={formCircleRate}
+                onChange={(e) => setFormCircleRate(Number(e.target.value))}
                 className={RE_INPUT}
               />
             </div>

@@ -151,7 +151,7 @@ export default function MarmaLayer({ axes = [], marmaPoints = [], visible }: Mar
                             fontSize={LABEL_SIZE}
                             fontWeight="700"
                             fill={LABEL_FILL}
-                            fontFamily="'DM Mono', monospace"
+                            fontFamily="var(--font-sans)"
                         >
                             {mp.label}
                         </text>

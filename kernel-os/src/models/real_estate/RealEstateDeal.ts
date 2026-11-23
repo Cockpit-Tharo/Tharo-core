@@ -36,7 +36,33 @@ export interface IRealEstateDeal extends Document {
   notes?: string;
 
   // ── Indian Brokerage ERP Fields ──
-  dealCategory?: 'Primary Developer' | 'Resale' | 'Commercial' | 'Rental';
+  dealCategory?: 'Primary Developer' | 'Resale' | 'Commercial' | 'Rental' | 'Plot / Land';
+  tokenAmount?: number;
+  tokenReceivedAt?: Date;
+  tokenExpiresAt?: Date;
+  preBbaCapOverrideApprovedBy?: string;
+  circleRateValue?: number;
+  legalClearanceSummary?: {
+    totalRequired: number;
+    verifiedCount: number;
+    status: 'Incomplete' | 'Cleared' | 'Flagged';
+  };
+  legalChecklist?: Array<{
+    docKey: string;
+    label: string;
+    status: 'Pending' | 'Verified' | 'Issue Flagged' | 'N/A';
+    referenceNo?: string;
+    verifiedAt?: Date;
+    documentUrl?: string;
+    notes?: string;
+    required: boolean;
+  }>;
+  tenPointChecklist?: Array<{
+    pointKey: string;
+    title: string;
+    verified: boolean;
+    notes?: string;
+  }>;
   coBroker?: {
     isCoBrokered?: boolean;
     partnerBrokerName?: string;
@@ -117,9 +143,47 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
 
     dealCategory: {
       type: String,
-      enum: ['Primary Developer', 'Resale', 'Commercial', 'Rental'],
+      enum: ['Primary Developer', 'Resale', 'Commercial', 'Rental', 'Plot / Land'],
       default: 'Primary Developer'
     },
+    tokenAmount: { type: Number, min: 0, default: 0 },
+    tokenReceivedAt: { type: Date },
+    tokenExpiresAt: { type: Date },
+    preBbaCapOverrideApprovedBy: { type: String, trim: true },
+    circleRateValue: { type: Number, min: 0 },
+    legalClearanceSummary: {
+      totalRequired: { type: Number, default: 0 },
+      verifiedCount: { type: Number, default: 0 },
+      status: {
+        type: String,
+        enum: ['Incomplete', 'Cleared', 'Flagged'],
+        default: 'Incomplete'
+      }
+    },
+    legalChecklist: [
+      {
+        docKey: { type: String, required: true, trim: true },
+        label: { type: String, required: true, trim: true },
+        status: {
+          type: String,
+          enum: ['Pending', 'Verified', 'Issue Flagged', 'N/A'],
+          default: 'Pending'
+        },
+        referenceNo: { type: String, trim: true },
+        verifiedAt: { type: Date },
+        documentUrl: { type: String, trim: true },
+        notes: { type: String, trim: true },
+        required: { type: Boolean, default: true }
+      }
+    ],
+    tenPointChecklist: [
+      {
+        pointKey: { type: String, required: true, trim: true },
+        title: { type: String, required: true, trim: true },
+        verified: { type: Boolean, default: false },
+        notes: { type: String, trim: true }
+      }
+    ],
     coBroker: {
       isCoBrokered: { type: Boolean, default: false },
       partnerBrokerName: { type: String },

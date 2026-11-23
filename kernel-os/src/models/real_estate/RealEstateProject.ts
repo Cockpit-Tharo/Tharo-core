@@ -52,6 +52,45 @@ export interface IMasterAssets {
   virtualTour360Url?: string;
 }
 
+export interface IProjectStatutoryApprovals {
+  reraVerified?: boolean;
+  layoutApprovalNo?: string;
+  layoutApprovalUrl?: string;
+  commencementCertNo?: string;
+  commencementDate?: string;
+  ccVerified?: boolean;
+  occupancyCertNo?: string;
+  occupancyDate?: string;
+  ocVerified?: boolean;
+  landParcelNotes?: string;
+}
+
+export interface IProjectTaxOverrides {
+  statePreset?: string;
+  circleRatePerSqFt?: number;
+  stampDutyPct?: number;
+  registrationPct?: number;
+  registrationCap?: number;
+  gstPctOverride?: number;
+}
+
+export interface IProjectCorporateMeta {
+  grade?: string;
+  avgCamPerSqFt?: number;
+  leaseYieldPct?: number;
+  lockInMonths?: number;
+}
+
+export interface IProjectAgriculturalMeta {
+  totalAcres?: number;
+  gunthaArea?: number;
+  surveyOrGatNo?: string;
+  naStatus?: 'Agricultural' | 'NA Applied' | 'NA Approved';
+  waterSource?: string;
+  roadAccess?: string;
+  soilType?: string;
+}
+
 export interface IRealEstateProject extends Document {
   tenantId: string;
   name: string;
@@ -62,13 +101,19 @@ export interface IRealEstateProject extends Document {
   city: string;
   location: string;
   reraNumber: string;
-  projectType: 'Residential' | 'Commercial' | 'Mixed-Use' | 'Plotted';
+  projectType: 'Residential' | 'Corporate' | 'Agricultural' | 'Commercial' | 'Mixed-Use' | 'Plotted';
   launchDate: Date;
   completionDate: Date;
   status: 'Pre-Launch' | 'Under Construction' | 'Ready to Move';
   totalUnits: number;
   availableUnits: number;
   totalLandAreaAcres?: number;
+  permissibleFsi?: number;
+  buildableLandPct?: number;
+  openSpacePct?: number;
+  isPublicHidden?: boolean;
+  corporateMeta?: IProjectCorporateMeta;
+  agriculturalMeta?: IProjectAgriculturalMeta;
   grossDevelopmentValue: number;
   estimatedConstructionCost: number;
   projectedProfitMargin: number;
@@ -83,6 +128,8 @@ export interface IRealEstateProject extends Document {
   environmentalContext?: IEnvironmentalContext;
   developerContext?: IDeveloperContext;
   masterAssets?: IMasterAssets;
+  statutoryApprovals?: IProjectStatutoryApprovals;
+  taxOverrides?: IProjectTaxOverrides;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -128,7 +175,7 @@ const RealEstateProjectSchema = new Schema<IRealEstateProject>(
     reraNumber: { type: String, required: true },
     projectType: {
       type: String,
-      enum: ['Residential', 'Commercial', 'Mixed-Use', 'Plotted'],
+      enum: ['Residential', 'Corporate', 'Agricultural', 'Commercial', 'Mixed-Use', 'Plotted'],
       default: 'Residential'
     },
     launchDate: { type: Date, required: true },
@@ -141,6 +188,29 @@ const RealEstateProjectSchema = new Schema<IRealEstateProject>(
     totalUnits: { type: Number, required: true },
     availableUnits: { type: Number, required: true },
     totalLandAreaAcres: { type: Number },
+    permissibleFsi: { type: Number, min: 0, max: 50 },
+    buildableLandPct: { type: Number, default: 30, min: 1, max: 100 },
+    openSpacePct: { type: Number, default: 70, min: 0, max: 99 },
+    isPublicHidden: { type: Boolean, default: false },
+    corporateMeta: {
+      grade: { type: String, trim: true },
+      avgCamPerSqFt: { type: Number, min: 0 },
+      leaseYieldPct: { type: Number, min: 0, max: 35 },
+      lockInMonths: { type: Number, min: 0, max: 240 }
+    },
+    agriculturalMeta: {
+      totalAcres: { type: Number, min: 0 },
+      gunthaArea: { type: Number, min: 0 },
+      surveyOrGatNo: { type: String, trim: true },
+      naStatus: {
+        type: String,
+        enum: ['Agricultural', 'NA Applied', 'NA Approved'],
+        default: 'Agricultural'
+      },
+      waterSource: { type: String, trim: true },
+      roadAccess: { type: String, trim: true },
+      soilType: { type: String, trim: true }
+    },
     grossDevelopmentValue: { type: Number, required: true },
     estimatedConstructionCost: { type: Number, required: true },
     projectedProfitMargin: { type: Number, required: true },
@@ -186,6 +256,26 @@ const RealEstateProjectSchema = new Schema<IRealEstateProject>(
       sitePhotos: [{ type: String }],
       videoWalkthroughUrl: { type: String },
       virtualTour360Url: { type: String }
+    },
+    statutoryApprovals: {
+      reraVerified: { type: Boolean, default: false },
+      layoutApprovalNo: { type: String, trim: true },
+      layoutApprovalUrl: { type: String, trim: true },
+      commencementCertNo: { type: String, trim: true },
+      commencementDate: { type: String, trim: true },
+      ccVerified: { type: Boolean, default: false },
+      occupancyCertNo: { type: String, trim: true },
+      occupancyDate: { type: String, trim: true },
+      ocVerified: { type: Boolean, default: false },
+      landParcelNotes: { type: String, trim: true }
+    },
+    taxOverrides: {
+      statePreset: { type: String, trim: true },
+      circleRatePerSqFt: { type: Number, min: 0 },
+      stampDutyPct: { type: Number, min: 0, max: 15 },
+      registrationPct: { type: Number, min: 0, max: 10 },
+      registrationCap: { type: Number, min: 0 },
+      gstPctOverride: { type: Number, min: 0, max: 28 }
     }
   },
   { timestamps: true }

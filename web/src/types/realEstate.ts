@@ -17,6 +17,203 @@ export type RealEstateSubTab =
 
 export type CountryCode = 'AE' | 'IN' | 'GLOBAL';
 
+export type IndianStateTaxPresetCode =
+  | 'MH'
+  | 'KA'
+  | 'DL'
+  | 'HR'
+  | 'UP'
+  | 'GJ'
+  | 'TN'
+  | 'KL'
+  | 'CUSTOM';
+
+export type LegalDocAssetCategory =
+  | 'Primary Developer'
+  | 'Resale Direct'
+  | 'Plot / Land'
+  | 'Commercial'
+  | 'Rental';
+
+export type ParkingType =
+  | 'None'
+  | 'Open'
+  | 'Stilt'
+  | 'Basement'
+  | 'Podium'
+  | 'MLCP'
+  | 'Tower Parking';
+
+export interface IndianStateTaxPreset {
+  code: IndianStateTaxPresetCode;
+  name: string;
+  stampDutyPct: number;
+  femaleBuyerRebatePct: number;
+  registrationPct: number;
+  registrationCap: number;
+  underConstructionGstPct: number;
+  affordableGstPct: number;
+  commercialGstPct: number;
+  readyToMoveOcGstPct: number;
+  notes: string;
+}
+
+export interface LegalDocumentItem {
+  docKey: string;
+  label: string;
+  category?: LegalDocAssetCategory;
+  status: 'Pending' | 'Verified' | 'Issue Flagged' | 'N/A';
+  referenceNo?: string;
+  verifiedAt?: string;
+  documentUrl?: string;
+  notes?: string;
+  required: boolean;
+}
+
+export interface TenPointChecklistItem {
+  pointKey: string;
+  title: string;
+  verified: boolean;
+  notes?: string;
+}
+
+export interface RealEstateSettings {
+  _id?: string;
+  tenantId: string;
+  taxProfile: {
+    activeStatePreset: IndianStateTaxPresetCode;
+    stampDutyPct: number;
+    femaleBuyerRebatePct: number;
+    registrationPct: number;
+    registrationCap: number;
+    underConstructionGstPct: number;
+    affordableGstPct: number;
+    commercialGstPct: number;
+    readyToMoveOcGstPct: number;
+    applyCircleRateFloor: boolean;
+    defaultCircleRatePerSqFt: number;
+  };
+  complianceRules: {
+    enforcementMode: 'warn' | 'strict';
+    tokenValidityDays: number;
+    preBbaBookingCapPct: number;
+    requireBbaForDemandAboveCap: boolean;
+  };
+  legalDocumentTemplates: Array<{
+    docKey: string;
+    label: string;
+    category: LegalDocAssetCategory;
+    required: boolean;
+    description?: string;
+  }>;
+  taxonomyConfig: {
+    customUnitTypes: string[];
+    parkingTypes: Array<{
+      key: string;
+      label: string;
+      defaultCostInr: number;
+    }>;
+  };
+  investmentBenchmarks: {
+    residentialRentalYieldPct: number;
+    commercialRentalYieldPct: number;
+    defaultAnnualAppreciationPct: number;
+    defaultHoldYears: number;
+  };
+  publicShareDefaults?: PublicShareDefaults;
+}
+
+export type DirectoryScope = 'developer' | 'broker';
+export type DirectoryCategory = 'Residential' | 'Corporate' | 'Agricultural';
+export type DirectoryKind = 'project_root' | 'tower' | 'folder' | 'collection';
+export type AreaMeasureUnit = 'Sq.Ft' | 'Acres' | 'Guntha' | 'Hectare';
+export type NaStatus = 'Agricultural' | 'NA Applied' | 'NA Approved';
+
+export interface PublicShareDefaults {
+  hideSoldUnits: boolean;
+  hideHeldUnits: boolean;
+  hideExactPrice: boolean;
+  hideCostSheet: boolean;
+  hideLegalDocs: boolean;
+  hideContactOwner: boolean;
+  defaultExpiryDays: number;
+}
+
+export interface DirectorySharePolicy {
+  isEnabled: boolean;
+  shareSlug: string;
+  hideSoldUnits: boolean;
+  hideHeldUnits: boolean;
+  hideExactPrice: boolean;
+  hideCostSheet: boolean;
+  hideLegalDocs: boolean;
+  hideContactOwner: boolean;
+  customTitle?: string;
+  customSubtitle?: string;
+  expiresAt?: string | null;
+  revokedAt?: string | null;
+}
+
+export interface RealEstateDirectory {
+  _id: string;
+  tenantId: string;
+  scope: DirectoryScope;
+  name: string;
+  slug: string;
+  kind: DirectoryKind;
+  category: DirectoryCategory;
+  parentId?: string | null;
+  projectId?: string | null;
+  projectCode?: string | null;
+  coverImage?: string;
+  description?: string;
+  linkedUnitIds?: string[];
+  linkedPropertyIds?: string[];
+  isPublicHidden: boolean;
+  sharePolicy: DirectorySharePolicy;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PublicDirectoryItem =
+  | { itemType: 'unit'; data: RealEstateUnit }
+  | { itemType: 'property'; data: RealEstateProperty };
+
+export interface PublicDirectoryResponse {
+  success: boolean;
+  directory: {
+    _id: string;
+    name: string;
+    subtitle?: string;
+    slug: string;
+    shareSlug: string;
+    kind: DirectoryKind;
+    category: DirectoryCategory;
+    coverImage?: string;
+  };
+  activeFolder: {
+    _id: string;
+    name: string;
+    kind: DirectoryKind;
+    category: DirectoryCategory;
+    description?: string;
+  };
+  breadcrumbs: Array<{ _id: string; name: string; category: DirectoryCategory }>;
+  subfolders: Array<{
+    _id: string;
+    name: string;
+    kind: DirectoryKind;
+    category: DirectoryCategory;
+    coverImage?: string;
+    description?: string;
+  }>;
+  project: RealEstateProject | null;
+  scope: DirectoryScope;
+  visibilityPolicy: DirectorySharePolicy;
+  items: PublicDirectoryItem[];
+}
+
 export interface RealEstateLeadActivity {
   type: 'Note' | 'Call' | 'WhatsApp' | 'Site Visit' | 'EOI Token' | 'Recovery Nudge';
   summary: string;
@@ -69,25 +266,61 @@ export interface RealEstateLead {
 export interface RealEstateProperty {
   _id: string;
   tenantId: string;
+  folderId?: string | null;
+  category?: DirectoryCategory;
+  isPublicHidden?: boolean;
+  priceMasked?: boolean;
   title: string;
   propertyCode: string;
   country: CountryCode;
   city: string;
   community: string;
   address: string;
-  propertyType: 'Apartment' | 'Villa' | 'Townhouse' | 'Penthouse' | 'Office' | 'Retail' | 'Plot' | 'Industrial';
+  propertyType:
+    | '1RK / Studio'
+    | 'Apartment'
+    | 'Villa'
+    | 'Townhouse'
+    | 'Duplex'
+    | 'Triplex'
+    | 'Penthouse'
+    | 'Row House'
+    | 'Office'
+    | 'Bare-Shell Office'
+    | 'Warm-Shell Office'
+    | 'Retail'
+    | 'Showroom'
+    | 'Plot'
+    | 'Agricultural Land'
+    | 'Farm Plot'
+    | 'Orchard / Estate'
+    | 'Farmhouse Plot'
+    | 'Warehouse'
+    | 'Industrial';
   listingType: 'Sale' | 'Rent' | 'Off-Plan';
+  inventoryCategory?: 'Primary Developer' | 'Resale Direct' | 'Rental' | 'Co-Broking Network';
   bedrooms: number;
   bathrooms: number;
   builtUpAreaSqFt: number;
   carpetAreaSqFt?: number;
   plotAreaSqFt?: number;
+  areaUnit?: AreaMeasureUnit;
+  landAreaValue?: number;
+  surveyNumber?: string;
+  naStatus?: NaStatus;
+  camPerSqFt?: number;
   price: number;
   currency: 'AED' | 'INR';
   pricePerSqFt: number;
   status: 'Active' | 'Under Offer' | 'Sold' | 'Rented' | 'Draft';
   images: string[];
-  permitNumber?: string; // Trakheesi Permit (Dubai) or RERA Reg No (India)
+  permitNumber?: string; // RERA Reg No (India)
+  parkingType?: ParkingType;
+  parkingSlotsCount?: number;
+  circleRatePerSqFt?: number;
+  isOcReceived?: boolean;
+  legalDocuments?: LegalDocumentItem[];
+  tenPointChecklist?: TenPointChecklistItem[];
   furnishingStatus: 'Furnished' | 'Semi-Furnished' | 'Unfurnished';
   featured: boolean;
   assignedAgent?: string;
@@ -99,10 +332,25 @@ export interface RealEstateProperty {
     magicBricks?: boolean;
   };
   floorPlanUrl?: string;
+  videoWalkthroughUrl?: string;
+  virtualTour360Url?: string;
+  locationCoordinates?: {
+    lat: number;
+    lng: number;
+  };
+  proximityMatrix?: IProximityItem[];
+  architecturalSpecs?: IArchitecturalSpec[];
   vastu?: IVastuDetails;
   comparativeInsights?: IComparativeInsights;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PublicTaxContext {
+  activeStatePreset: IndianStateTaxPresetCode;
+  taxProfile: RealEstateSettings['taxProfile'];
+  presets: IndianStateTaxPreset[];
+  projectOverrides?: ProjectTaxOverrides | null;
 }
 
 export interface IProximityItem {
@@ -146,6 +394,28 @@ export interface IMasterAssets {
   virtualTour360Url?: string;
 }
 
+export interface ProjectStatutoryApprovals {
+  reraVerified?: boolean;
+  layoutApprovalNo?: string;
+  layoutApprovalUrl?: string;
+  commencementCertNo?: string;
+  commencementDate?: string;
+  ccVerified?: boolean;
+  occupancyCertNo?: string;
+  occupancyDate?: string;
+  ocVerified?: boolean;
+  landParcelNotes?: string;
+}
+
+export interface ProjectTaxOverrides {
+  statePreset?: string;
+  circleRatePerSqFt?: number;
+  stampDutyPct?: number;
+  registrationPct?: number;
+  registrationCap?: number;
+  gstPctOverride?: number;
+}
+
 export interface RealEstateProject {
   _id: string;
   tenantId: string;
@@ -156,17 +426,38 @@ export interface RealEstateProject {
   country: CountryCode;
   city: string;
   location: string;
-  reraNumber: string; // e.g. RERA-MH-2024-001 or DLD Permit 10442
-  projectType: 'Residential' | 'Commercial' | 'Mixed-Use' | 'Plotted';
+  reraNumber: string;
+  projectType: 'Residential' | 'Corporate' | 'Agricultural' | 'Commercial' | 'Mixed-Use' | 'Plotted';
   launchDate: string;
   completionDate: string;
   status: 'Pre-Launch' | 'Under Construction' | 'Ready to Move';
   totalUnits: number;
   availableUnits: number;
   totalLandAreaAcres?: number;
+  permissibleFsi?: number;
+  buildableLandPct?: number;
+  openSpacePct?: number;
+  isPublicHidden?: boolean;
+  corporateMeta?: {
+    grade?: string;
+    avgCamPerSqFt?: number;
+    leaseYieldPct?: number;
+    lockInMonths?: number;
+  };
+  agriculturalMeta?: {
+    totalAcres?: number;
+    gunthaArea?: number;
+    surveyOrGatNo?: string;
+    naStatus?: NaStatus;
+    waterSource?: string;
+    roadAccess?: string;
+    soilType?: string;
+  };
   grossDevelopmentValue: number; // GDV
   estimatedConstructionCost: number;
   projectedProfitMargin: number; // Percentage
+  statutoryApprovals?: ProjectStatutoryApprovals;
+  taxOverrides?: ProjectTaxOverrides;
   phases: {
     phaseName: string;
     towerName: string;
@@ -214,6 +505,7 @@ export interface IVastuRoomAlignmentItem {
 export interface IVastuDetails {
   isCompliant: boolean;
   complianceScore: number; // 0 to 100
+  showOnPublic?: boolean;
   grade?: string;
   entranceFacing: string;
   kitchenPlacement: string;
@@ -291,21 +583,64 @@ export interface RealEstateUnit {
   projectId: string;
   projectName: string;
   projectSlug?: string;
+  folderId?: string | null;
+  isPublicHidden?: boolean;
+  priceMasked?: boolean;
   unitNumber: string;
   slug?: string;
   tower: string;
   floor: number;
-  unitType: '1BHK' | '2BHK' | '3BHK' | '4BHK' | 'Penthouse' | 'Office Suite' | 'Retail Shop';
+  unitType:
+    | '1RK / Studio'
+    | '1BHK'
+    | '2BHK'
+    | '3BHK'
+    | '4BHK'
+    | 'Duplex'
+    | 'Triplex'
+    | 'Penthouse'
+    | 'Row House'
+    | 'Office Suite'
+    | 'Bare-Shell Office'
+    | 'Warm-Shell Office'
+    | 'Retail Shop'
+    | 'Showroom'
+    | 'Plot'
+    | 'Warehouse'
+    | 'Farm Plot'
+    | 'Agricultural Land'
+    | 'Orchard / Estate'
+    | 'Farmhouse Plot';
   carpetAreaSqFt: number;
   superBuiltUpSqFt: number;
   balconyAreaSqFt?: number;
+  areaUnit?: AreaMeasureUnit;
+  landAreaValue?: number;
+  surveyNumber?: string;
+  naStatus?: NaStatus;
+  camPerSqFt?: number;
+  monthlyLeaseRent?: number;
   orientation?: string;
-  facing: 'North' | 'East' | 'West' | 'South' | 'Park Facing' | 'Sea View' | 'Burj Khalifa View';
+  facing:
+    | 'North'
+    | 'East'
+    | 'West'
+    | 'South'
+    | 'Park Facing'
+    | 'Sea View'
+    | 'Garden View'
+    | 'Main Road'
+    | 'Open Farm View'
+    | 'Burj Khalifa View';
   scenicViews?: string[];
   baseRatePerSqFt: number;
   floorRisePerSqFt: number;
   plcCharge: number; // Preferential Location Charge
   carParkingCost: number;
+  parkingType?: ParkingType;
+  parkingSlotsCount?: number;
+  circleRatePerSqFt?: number;
+  isOcReceived?: boolean;
   totalAgreementValue: number;
   currency: 'AED' | 'INR';
   status: UnitStatus;
@@ -325,6 +660,8 @@ export interface PublicMicroListingData {
   unit: RealEstateUnit;
   project: RealEstateProject;
   similarUnits?: RealEstateUnit[];
+  visibilityPolicy?: DirectorySharePolicy | null;
+  backDirectory?: { name: string; shareSlug: string } | null;
 }
 
 export interface CostSheetBreakdown {
@@ -336,7 +673,24 @@ export interface CostSheetBreakdown {
   floorRise: number;
   plcCharge: number;
   carParkingCost: number;
+  parkingType?: string;
+  parkingSlotsCount?: number;
+  clubhouseCharges?: number;
   netAgreementValue: number;
+  circleRatePerSqFt?: number;
+  circleRateFloor?: number;
+  circleRateDelta?: number;
+  stampDutyBase?: number;
+  isOcGstExempt?: boolean;
+  effectiveGstPct?: number;
+  statePresetUsed?: string;
+  statePresetName?: string;
+  effectiveTaxProfile?: {
+    stampDutyPct: number;
+    registrationPct: number;
+    registrationCap: number;
+    gstPct: number;
+  };
   statutoryCharges: {
     label: string;
     percentage: number;
@@ -361,6 +715,7 @@ export interface RealEstateDeal {
   _id: string;
   tenantId: string;
   dealNumber: string;
+  dealCategory?: 'Primary Developer' | 'Resale' | 'Commercial' | 'Rental' | 'Plot / Land';
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
@@ -374,12 +729,24 @@ export interface RealEstateDeal {
   dealType: 'Sale' | 'Lease' | 'Off-Plan Booking';
   dealValue: number;
   totalPaid?: number;
+  tokenAmount?: number;
+  tokenReceivedAt?: string;
+  tokenExpiresAt?: string;
+  preBbaCapOverrideApprovedBy?: string;
+  circleRateValue?: number;
+  legalClearanceSummary?: {
+    totalRequired: number;
+    verifiedCount: number;
+    status: 'Incomplete' | 'Cleared' | 'Flagged';
+  };
+  legalChecklist?: LegalDocumentItem[];
+  tenPointChecklist?: TenPointChecklistItem[];
   commissionPercentage: number;
   grossCommission: number;
   currency: 'AED' | 'INR';
   stage: 'Qualified' | 'Proposal' | 'Negotiation' | 'Token Received' | 'Agreement Executed' | 'Closed Won' | 'Closed Lost';
   allotmentNumber?: string;
-  bbaStatus?: 'Pending' | 'Drafted' | 'Sent for Signature' | 'Executed';
+  bbaStatus?: 'Pending' | 'Draft' | 'Drafted' | 'Sent for Signature' | 'Executed';
   country: CountryCode;
   offers: {
     offeredBy: 'Buyer' | 'Developer' | 'Seller';

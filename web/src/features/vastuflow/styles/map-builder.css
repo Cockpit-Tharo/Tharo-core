@@ -1,427 +1,391 @@
 /* ═══════════════════════════════════════════════════════════════════════════
- * MapBuilder.css — Styles for the AutoCAD-style floor plan builder
+ * MapBuilder — Aligned to Tharo Adaptive Daylight & Obsidian Dark Theme
  * ═══════════════════════════════════════════════════════════════════════════ */
 
-/* ── Layout ─────────────────────────────────────────────────────────────── */
 .vastuflow-root .map-builder {
-    display: flex;
-    flex-direction: column;
-    height: calc(100dvh - 52px);
-    background: var(--base);
-    overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: calc(100dvh - 52px);
+  background: var(--base);
+  overflow: hidden;
 }
 
 .vastuflow-root .map-builder-body {
-    display: flex;
-    flex: 1;
-    overflow: hidden;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
 }
 
-/* ── Toolbar ────────────────────────────────────────────────────────────── */
+/* ── Toolbar ── */
 .vastuflow-root .map-toolbar {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 16px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    min-height: 46px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  min-height: 46px;
 }
 
 .vastuflow-root .map-toolbar-group {
-    display: flex;
-    align-items: center;
-    gap: 3px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .vastuflow-root .map-toolbar-divider {
-    width: 1px;
-    height: 24px;
-    background: var(--border);
-    margin: 0 6px;
+  width: 1px;
+  height: 22px;
+  background: var(--border);
+  margin: 0 4px;
 }
 
 .vastuflow-root .map-toolbar button {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 32px;
-    height: 32px;
-    border: 1px solid transparent;
-    border-radius: 5px;
-    background: transparent;
-    color: var(--text-secondary);
-    cursor: pointer;
-    transition: all 0.15s;
-    font-size: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
 
 .vastuflow-root .map-toolbar button:hover {
-    background: var(--surface-2);
-    color: var(--text-primary);
+  background: var(--surface-2);
+  color: var(--text-primary);
 }
 
 .vastuflow-root .map-toolbar button.active {
-    background: var(--accent-gold-pale);
-    border-color: var(--accent-gold);
-    color: var(--accent-gold);
+  background: var(--accent-gold-pale);
+  border-color: var(--accent-gold);
+  color: var(--accent-gold);
 }
 
 .vastuflow-root .map-toolbar .toolbar-label {
-    font: 500 12px var(--font-mono);
-    color: var(--text-secondary);
-    padding: 0 6px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  padding: 0 4px;
 }
 
 .vastuflow-root .map-toolbar .toolbar-input {
-    width: 50px;
-    height: 28px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    text-align: center;
-    font: 400 12px var(--font-mono);
-    color: var(--text-primary);
-    background: var(--surface);
+  width: 58px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  background: var(--surface-2);
 }
 
 .vastuflow-root .map-toolbar .area-display {
-    margin-left: auto;
-    font: 500 12px var(--font-mono);
-    color: var(--text-secondary);
-    display: flex;
-    align-items: center;
-    gap: 8px;
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.vastuflow-root .map-toolbar .secondary-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  height: 30px;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vastuflow-root .map-toolbar .secondary-btn:hover {
+  background: var(--surface-3);
+  border-color: var(--border-bright);
 }
 
 .vastuflow-root .map-toolbar .save-btn {
-    width: auto !important;
-    padding: 0 16px;
-    height: 32px;
-    background: var(--accent-gold);
-    color: white;
-    border: none;
-    border-radius: 6px;
-    font: 600 12px var(--font-mono);
-    letter-spacing: 0.4px;
+  width: auto !important;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 14px;
+  height: 30px;
+  background: var(--accent-gold);
+  color: #ffffff;
+  border: none;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .vastuflow-root .map-toolbar .save-btn:hover {
-    background: var(--accent-gold-light);
+  background: var(--accent-gold-light);
 }
 
-/* ── Sidebar ────────────────────────────────────────────────────────────── */
+/* ── Sidebar ── */
 .vastuflow-root .map-sidebar {
-    width: 200px;
-    min-width: 200px;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    overflow-y: auto;
-    padding: 12px 10px;
-    display: flex;
-    flex-direction: column;
-    gap: 16px;
+  width: 224px;
+  min-width: 224px;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+  padding: 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
 }
 
 .vastuflow-root .map-sidebar-section h4 {
-    font: 600 10px var(--font-mono);
-    color: var(--text-tertiary);
-    text-transform: uppercase;
-    letter-spacing: 1.5px;
-    margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 8px 0;
 }
 
 .vastuflow-root .map-sidebar-tabs {
-    display: flex;
-    gap: 2px;
-    margin-bottom: 10px;
-    overflow-x: auto;
+  display: flex;
+  gap: 4px;
+  margin-bottom: 10px;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 
 .vastuflow-root .map-sidebar-tabs button {
-    font: 500 11px var(--font-mono);
-    padding: 4px 10px;
-    border: none;
-    border-radius: 4px;
-    cursor: pointer;
-    background: transparent;
-    color: var(--text-secondary);
-    white-space: nowrap;
-    transition: all 0.15s;
+  flex: 1;
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 6px;
+  border: none;
+  border-radius: 7px;
+  cursor: pointer;
+  background: transparent;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .vastuflow-root .map-sidebar-tabs button.active {
-    background: var(--accent-gold);
-    color: white;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-sm);
 }
 
 .vastuflow-root .map-sidebar-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 6px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
 }
 
 .vastuflow-root .map-sidebar-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 4px;
-    padding: 10px 4px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    cursor: pointer;
-    transition: all 0.15s;
-    background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease;
+  background: var(--surface-2);
 }
 
 .vastuflow-root .map-sidebar-item:hover {
-    border-color: var(--accent-gold);
-    background: var(--accent-gold-pale);
+  border-color: var(--border-bright);
+  background: var(--surface-3);
 }
 
 .vastuflow-root .map-sidebar-item.selected {
-    border-color: var(--accent-gold);
-    background: var(--accent-gold-pale);
-    box-shadow: 0 0 0 1px var(--accent-gold);
-}
-
-.vastuflow-root .map-sidebar-item .item-icon {
-    font-size: 22px;
-    color: var(--text-secondary);
+  border-color: var(--accent-gold);
+  background: var(--accent-gold-pale);
 }
 
 .vastuflow-root .map-sidebar-item .item-label {
-    font: 400 10px var(--font-mono);
-    color: var(--text-secondary);
-    text-align: center;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  text-align: center;
 }
 
-/* Wall type buttons (3-col) */
+/* Wall type buttons */
 .vastuflow-root .wall-type-grid {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .vastuflow-root .wall-type-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
 }
 
 .vastuflow-root .wall-type-btn {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 3px;
-    padding: 8px 4px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    cursor: pointer;
-    background: var(--surface);
-    font: 400 10px var(--font-mono);
-    color: var(--text-secondary);
-    transition: all 0.15s;
-    flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  background: var(--surface-2);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-primary);
+  transition: background-color 140ms ease, border-color 140ms ease;
+  flex: 1;
 }
 
 .vastuflow-root .wall-color-picker {
-    width: 24px;
-    height: 24px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: none;
-    cursor: pointer;
-    padding: 0;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+  padding: 0;
 }
 
-.vastuflow-root .wall-color-picker::-webkit-color-swatch-wrapper {
-    padding: 0;
-}
-
-.vastuflow-root .wall-color-picker::-webkit-color-swatch {
-    border: none;
-    border-radius: 3px;
-}
+.vastuflow-root .wall-color-picker::-webkit-color-swatch-wrapper { padding: 0; }
+.vastuflow-root .wall-color-picker::-webkit-color-swatch { border: none; border-radius: 5px; }
 
 .vastuflow-root .wall-type-btn:hover,
 .vastuflow-root .wall-type-btn.active {
-    border-color: var(--accent-gold);
-    background: var(--accent-gold-pale);
-    color: var(--accent-gold);
-}
-
-.vastuflow-root .wall-type-icon {
-    width: 30px;
-    height: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
+  border-color: var(--accent-gold);
+  background: var(--accent-gold-pale);
+  color: var(--accent-gold);
 }
 
 /* Toggle switches */
 .vastuflow-root .map-toggle-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 2px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 0;
 }
 
 .vastuflow-root .map-toggle-label {
-    font: 400 11px var(--font-mono);
-    color: var(--text-primary);
+  font-size: 12px;
+  color: var(--text-primary);
 }
 
 .vastuflow-root .map-toggle {
-    width: 36px;
-    height: 20px;
-    border-radius: 10px;
-    border: none;
-    cursor: pointer;
-    position: relative;
-    transition: background 0.2s;
-    background: var(--border);
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  border: none;
+  cursor: pointer;
+  position: relative;
+  transition: background-color 160ms ease;
+  background: var(--surface-3);
 }
 
 .vastuflow-root .map-toggle.on {
-    background: var(--accent-gold);
+  background: var(--accent-gold);
 }
 
 .vastuflow-root .map-toggle::after {
-    content: "";
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 16px;
-    height: 16px;
-    border-radius: 50%;
-    background: white;
-    transition: transform 0.2s;
-    box-shadow: var(--shadow-sm);
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  transition: transform 160ms ease;
+  box-shadow: var(--shadow-sm);
 }
 
 .vastuflow-root .map-toggle.on::after {
-    transform: translateX(16px);
+  transform: translateX(16px);
 }
 
-/* ── Canvas ─────────────────────────────────────────────────────────────── */
+/* ── Canvas ── */
 .vastuflow-root .map-canvas-wrapper {
-    flex: 1;
-    position: relative;
-    overflow: hidden;
-    background: #F8F7F4;
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  background: var(--canvas-bg);
 }
 
 .vastuflow-root .map-canvas-wrapper svg {
-    width: 100%;
-    height: 100%;
-    cursor: crosshair;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
 }
 
-/* ── Wall Dimension Popup ───────────────────────────────────────────────── */
+/* ── Wall Dimension Popup (Liquid Glass) ── */
 .vastuflow-root .wall-dim-popup {
-    position: absolute;
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 4px 8px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    box-shadow: var(--shadow-md);
-    z-index: 100;
-    transform: translate(-50%, -50%);
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-md);
+  z-index: 100;
+  transform: translate(-50%, -50%);
 }
 
 .vastuflow-root .wall-dim-popup input {
-    width: 36px;
-    height: 26px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    text-align: center;
-    font: 400 12px var(--font-mono);
-    color: var(--text-primary);
-    background: var(--surface);
+  width: 44px;
+  height: 28px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  text-align: center;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary);
+  background: var(--surface);
 }
 
 .vastuflow-root .wall-dim-popup .dim-label {
-    font: 400 10px var(--font-mono);
-    color: var(--text-tertiary);
+  font-size: 11px;
+  color: var(--text-secondary);
 }
 
 .vastuflow-root .wall-dim-popup .dim-done {
-    padding: 4px 12px;
-    background: var(--accent-gold);
-    color: white;
-    border: none;
-    border-radius: 4px;
-    font: 600 11px var(--font-mono);
-    cursor: pointer;
+  min-height: 28px;
+  padding: 4px 12px;
+  background: var(--accent-gold);
+  color: #ffffff;
+  border: none;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .vastuflow-root .wall-dim-popup .dim-done:hover {
-    background: var(--accent-gold-light);
-}
-
-/* ── Workspace Mode Selector ────────────────────────────────────────────── */
-.vastuflow-root .mode-selector-overlay {
-    position: fixed;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: rgba(250, 250, 248, 0.95);
-    z-index: 1000;
-    backdrop-filter: blur(6px);
-}
-
-.vastuflow-root .mode-selector {
-    display: flex;
-    gap: 24px;
-    padding: 48px;
-}
-
-.vastuflow-root .mode-card {
-    width: 300px;
-    padding: 40px 32px;
-    background: var(--surface);
-    border: 2px solid var(--border);
-    border-radius: 16px;
-    cursor: pointer;
-    transition: all 0.25s;
-    text-align: center;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 16px;
-    box-shadow: var(--shadow-sm);
-}
-
-.vastuflow-root .mode-card:hover {
-    border-color: var(--accent-gold);
-    box-shadow: var(--shadow-lg);
-    transform: translateY(-4px);
-}
-
-.vastuflow-root .mode-card .mode-icon {
-    width: 64px;
-    height: 64px;
-    border-radius: 16px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 28px;
-    background: var(--accent-gold-pale);
-    color: var(--accent-gold);
-}
-
-.vastuflow-root .mode-card h3 {
-    font: 600 16px var(--font-display);
-    color: var(--text-primary);
-}
-
-.vastuflow-root .mode-card p {
-    font: 400 12px var(--font-mono);
-    color: var(--text-secondary);
-    line-height: 1.6;
+  background: var(--accent-gold-light);
 }

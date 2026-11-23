@@ -83,12 +83,19 @@ export const RealEstateDealsView: React.FC = () => {
     country: 'IN' as 'IN' | 'AE' | 'GLOBAL',
     stage: 'Negotiation' as RealEstateDeal['stage'],
     bbaStatus: 'Pending' as NonNullable<RealEstateDeal['bbaStatus']>,
+    tokenAmount: 500000,
+    tokenExpiresAt: '',
     expectedCloseDate: '',
     notes: ''
   });
 
   // Deal Room Details / Offer / Linked Demands Modal
   const [activeDeal, setActiveDeal] = useState<RealEstateDeal | null>(null);
+  const [complianceAlert, setComplianceAlert] = useState<{
+    warnings: string[];
+    retryLabel: string;
+    onRetry: () => Promise<void>;
+  } | null>(null);
   const [dealDemands, setDealDemands] = useState<RealEstatePaymentDemand[]>([]);
   const [loadingDemands, setLoadingDemands] = useState(false);
   const [offerAmount, setOfferAmount] = useState('');
@@ -146,6 +153,8 @@ export const RealEstateDealsView: React.FC = () => {
       country: 'IN',
       stage: 'Token Received',
       bbaStatus: 'Pending',
+      tokenAmount: 500000,
+      tokenExpiresAt: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
       expectedCloseDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
       notes: ''
     });
@@ -171,10 +180,53 @@ export const RealEstateDealsView: React.FC = () => {
       country: d.country,
       stage: d.stage,
       bbaStatus: d.bbaStatus || 'Pending',
+      tokenAmount: d.tokenAmount ?? 500000,
+      tokenExpiresAt: d.tokenExpiresAt ? new Date(d.tokenExpiresAt).toISOString().slice(0, 10) : '',
       expectedCloseDate: d.expectedCloseDate ? new Date(d.expectedCloseDate).toISOString().slice(0, 10) : '',
       notes: d.notes || ''
     });
+    setComplianceAlert(null);
     setDealModalOpen(true);
+  };
+
+  const submitDealPayload = async (confirmOverride = false) => {
+    const currency = dealForm.country === 'AE' ? 'AED' : 'INR';
+    const payload = {
+      ...dealForm,
+      currency,
+      tokenExpiresAt: dealForm.tokenExpiresAt || undefined,
+      grossCommission: Math.round(dealForm.dealValue * (dealForm.commissionPercentage / 100)),
+      expectedCloseDate: dealForm.expectedCloseDate || new Date(Date.now() + 30 * 86400000).toISOString(),
+      ...(confirmOverride ? { confirmOverride: true } : {})
+    };
+    if (editingDeal) {
+      const res = await apiClient<{ success: boolean; deal: RealEstateDeal; complianceWarnings?: string[] }>(
+        `/api/real-estate/deals/${editingDeal._id}`,
+        { method: 'PUT', body: JSON.stringify(payload) }
+      );
+      if (res?.deal) {
+        setDeals((prev) => prev.map((d) => (d._id === editingDeal._id ? res.deal : d)));
+        if (activeDeal?._id === editingDeal._id) setActiveDeal(res.deal);
+      }
+      if (res?.complianceWarnings?.length) {
+        showToast(`Saved with RERA warning: ${res.complianceWarnings[0]}`, 'info');
+      } else {
+        showToast(`Updated booking "${dealForm.dealNumber}".`);
+      }
+    } else {
+      const res = await apiClient<{ success: boolean; deal: RealEstateDeal; complianceWarnings?: string[] }>(
+        '/api/real-estate/deals',
+        { method: 'POST', body: JSON.stringify(payload) }
+      );
+      if (res?.deal) setDeals((prev) => [res.deal, ...prev]);
+      if (res?.complianceWarnings?.length) {
+        showToast(`Created with RERA warning: ${res.complianceWarnings[0]}`, 'info');
+      } else {
+        showToast(`Created booking deal "${dealForm.dealNumber}".`);
+      }
+    }
+    setComplianceAlert(null);
+    setDealModalOpen(false);
   };
 
   const handleSaveDeal = async (e: React.FormEvent) => {
@@ -185,34 +237,28 @@ export const RealEstateDealsView: React.FC = () => {
     }
     try {
       setSavingDeal(true);
-      const currency = dealForm.country === 'AE' ? 'AED' : 'INR';
-      const payload = {
-        ...dealForm,
-        currency,
-        grossCommission: Math.round(dealForm.dealValue * (dealForm.commissionPercentage / 100)),
-        expectedCloseDate: dealForm.expectedCloseDate || new Date(Date.now() + 30 * 86400000).toISOString()
-      };
-      if (editingDeal) {
-        const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(
-          `/api/real-estate/deals/${editingDeal._id}`,
-          { method: 'PUT', body: JSON.stringify(payload) }
-        );
-        if (res?.deal) {
-          setDeals((prev) => prev.map((d) => (d._id === editingDeal._id ? res.deal : d)));
-          if (activeDeal?._id === editingDeal._id) setActiveDeal(res.deal);
-        }
-        showToast(`Updated booking "${dealForm.dealNumber}".`);
-      } else {
-        const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>('/api/real-estate/deals', {
-          method: 'POST',
-          body: JSON.stringify(payload)
-        });
-        if (res?.deal) setDeals((prev) => [res.deal, ...prev]);
-        showToast(`Created booking deal "${dealForm.dealNumber}".`);
-      }
-      setDealModalOpen(false);
+      await submitDealPayload(false);
     } catch (err) {
-      showToast(extractErrorMessage(err, 'Failed to save booking deal.'), 'error');
+      const apiErr = err as { status?: number; code?: string; data?: { complianceWarnings?: string[] } };
+      if (apiErr.status === 422 || apiErr.code === 'COMPLIANCE_BLOCKED') {
+        const warnings = apiErr.data?.complianceWarnings?.length
+          ? apiErr.data.complianceWarnings
+          : [extractErrorMessage(err, 'Compliance guard blocked this transition.')];
+        setComplianceAlert({
+          warnings,
+          retryLabel: 'Override & Save Deal',
+          onRetry: async () => {
+            try {
+              setSavingDeal(true);
+              await submitDealPayload(true);
+            } finally {
+              setSavingDeal(false);
+            }
+          }
+        });
+      } else {
+        showToast(extractErrorMessage(err, 'Failed to save booking deal.'), 'error');
+      }
     } finally {
       setSavingDeal(false);
     }
@@ -220,6 +266,7 @@ export const RealEstateDealsView: React.FC = () => {
 
   const openDealInspection = async (d: RealEstateDeal) => {
     setActiveDeal(d);
+    setComplianceAlert(null);
     setOfferAmount(String(d.dealValue));
     setOfferTerms('');
     try {
@@ -235,37 +282,59 @@ export const RealEstateDealsView: React.FC = () => {
     }
   };
 
-  const handleAdvanceStage = async (d: RealEstateDeal) => {
+  const handleAdvanceStage = async (d: RealEstateDeal, confirmOverride = false) => {
     const idx = STAGES.indexOf(d.stage);
     const nextStage = idx >= 0 && idx < STAGES.length - 1 ? STAGES[idx + 1] : 'Closed Won';
     try {
-      const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(`/api/real-estate/deals/${d._id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ stage: nextStage })
-      });
+      const res = await apiClient<{ success: boolean; deal: RealEstateDeal; complianceWarnings?: string[] }>(
+        `/api/real-estate/deals/${d._id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({ stage: nextStage, ...(confirmOverride ? { confirmOverride: true } : {}) })
+        }
+      );
       if (res?.deal) {
         setDeals((prev) => prev.map((item) => (item._id === d._id ? res.deal : item)));
         if (activeDeal?._id === d._id) setActiveDeal(res.deal);
       }
-      showToast(`${d.dealNumber} advanced to "${nextStage}".`);
+      setComplianceAlert(null);
+      if (res?.complianceWarnings?.length) {
+        showToast(`${d.dealNumber} advanced with warning: ${res.complianceWarnings[0]}`, 'info');
+      } else {
+        showToast(`${d.dealNumber} advanced to "${nextStage}".`);
+      }
     } catch (err) {
-      showToast(extractErrorMessage(err, 'Unable to update deal stage.'), 'error');
+      const apiErr = err as { status?: number; code?: string; data?: { complianceWarnings?: string[] } };
+      if (apiErr.status === 422 || apiErr.code === 'COMPLIANCE_BLOCKED') {
+        const warnings = apiErr.data?.complianceWarnings?.length
+          ? apiErr.data.complianceWarnings
+          : [extractErrorMessage(err, 'Compliance guard blocked stage transition.')];
+        setActiveDeal(d);
+        setComplianceAlert({
+          warnings,
+          retryLabel: `Override & Advance to ${nextStage}`,
+          onRetry: async () => handleAdvanceStage(d, true)
+        });
+      } else {
+        showToast(extractErrorMessage(err, 'Unable to update deal stage.'), 'error');
+      }
     }
   };
 
-  const handleGenerateAllotment = async (d: RealEstateDeal, markExecuted: boolean) => {
+  const handleGenerateAllotment = async (d: RealEstateDeal, markExecuted: boolean, confirmOverride = false) => {
     try {
       setSubmittingAction(true);
       const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(
         `/api/real-estate/deals/${d._id}/generate-allotment`,
         {
           method: 'POST',
-          body: JSON.stringify({ markExecuted })
+          body: JSON.stringify({ markExecuted, ...(confirmOverride ? { confirmOverride: true } : {}) })
         }
       );
       if (res?.deal) {
         setDeals((prev) => prev.map((item) => (item._id === d._id ? res.deal : item)));
         setActiveDeal(res.deal);
+        setComplianceAlert(null);
         showToast(
           markExecuted
             ? `Executed BBA & Allotment ${res.deal.allotmentNumber}!`
@@ -273,7 +342,19 @@ export const RealEstateDealsView: React.FC = () => {
         );
       }
     } catch (err) {
-      showToast(extractErrorMessage(err, 'Failed to generate allotment.'), 'error');
+      const apiErr = err as { status?: number; code?: string; data?: { complianceWarnings?: string[] } };
+      if (apiErr.status === 422 || apiErr.code === 'COMPLIANCE_BLOCKED') {
+        const warnings = apiErr.data?.complianceWarnings?.length
+          ? apiErr.data.complianceWarnings
+          : [extractErrorMessage(err, 'Compliance guard blocked BBA execution.')];
+        setComplianceAlert({
+          warnings,
+          retryLabel: markExecuted ? 'Override & Execute BBA' : 'Override & Issue Allotment',
+          onRetry: async () => handleGenerateAllotment(d, markExecuted, true)
+        });
+      } else {
+        showToast(extractErrorMessage(err, 'Failed to generate allotment.'), 'error');
+      }
     } finally {
       setSubmittingAction(false);
     }
@@ -306,7 +387,7 @@ export const RealEstateDealsView: React.FC = () => {
           <tr class="total-row"><td>Balance Construction-Linked Receivable</td><td class="text-right">${escapeHtml(formatMoney(Math.max(0, d.dealValue - (d.totalPaid || 0)), d.currency))}</td></tr>
         </tbody>
       </table>
-      <div class="footer-note">Issued under statutory RERA / DLD Escrow Governance. All stage payments route 70% into the Designated Project Construction Account.</div>`
+      <div className="footer-note">Issued under Indian State RERA Escrow Governance. All stage payments route 70% into the Designated RERA Project Construction Account.</div>`
     );
     if (!ok) showToast('Popup blocked — enable popups to print Allotment Letter.', 'info');
   };
@@ -493,7 +574,14 @@ export const RealEstateDealsView: React.FC = () => {
                       No deals in {stage}
                     </div>
                   ) : (
-                    items.map((d) => (
+                    items.map((d) => {
+                      const paidPct = d.dealValue > 0 ? ((d.totalPaid || 0) / d.dealValue) * 100 : 0;
+                      const preBbaWarn = d.bbaStatus !== 'Executed' && paidPct > 10;
+                      const tokenMs = d.tokenExpiresAt ? new Date(d.tokenExpiresAt).getTime() - Date.now() : null;
+                      const tokenDays = tokenMs !== null ? Math.ceil(tokenMs / 86400000) : null;
+                      const verifiedCount = d.legalClearanceSummary?.verifiedCount ?? 0;
+                      const totalLegal = d.legalClearanceSummary?.totalRequired ?? 0;
+                      return (
                       <div key={d._id} className={`${RE_CARD} p-3.5 space-y-2.5`}>
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
@@ -523,6 +611,28 @@ export const RealEstateDealsView: React.FC = () => {
                           </button>
                         </div>
 
+                        {(preBbaWarn || tokenDays !== null || totalLegal > 0) && (
+                          <div className="text-[10.5px] space-y-0.5 text-slate-600 dark:text-zinc-300">
+                            {preBbaWarn && (
+                              <p className="font-semibold text-amber-600 dark:text-amber-400">
+                                RERA 10% Pre-BBA Cap Alert ({paidPct.toFixed(1)}% paid before BBA)
+                              </p>
+                            )}
+                            {tokenDays !== null && (
+                              <p className={tokenDays < 0 ? 'font-semibold text-rose-600 dark:text-rose-400' : 'text-slate-500 dark:text-zinc-400'}>
+                                {tokenDays < 0
+                                  ? `Token expired ${Math.abs(tokenDays)}d ago`
+                                  : `Token hold: ${tokenDays}d remaining`}
+                              </p>
+                            )}
+                            {totalLegal > 0 && (
+                              <p className="text-slate-500 dark:text-zinc-400">
+                                Legal Clearance: {verifiedCount}/{totalLegal} verified
+                              </p>
+                            )}
+                          </div>
+                        )}
+
                         <div className="flex items-center justify-between text-xs pt-1">
                           <span className="font-extrabold text-slate-900 dark:text-white">
                             {formatCompactMoney(d.dealValue, d.currency)}
@@ -551,7 +661,8 @@ export const RealEstateDealsView: React.FC = () => {
                           )}
                         </div>
                       </div>
-                    ))
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -592,7 +703,19 @@ export const RealEstateDealsView: React.FC = () => {
                         {d.stage}
                       </span>
                     </td>
-                    <td className="py-3 px-4 text-slate-600 dark:text-zinc-300">{d.bbaStatus || 'Pending'}</td>
+                    <td className="py-3 px-4 text-slate-600 dark:text-zinc-300">
+                      <span>{d.bbaStatus || 'Pending'}</span>
+                      {d.dealValue > 0 && d.bbaStatus !== 'Executed' && ((d.totalPaid || 0) / d.dealValue) * 100 > 10 && (
+                        <p className="text-[10px] font-semibold text-amber-600 dark:text-amber-400">
+                          &gt;10% Pre-BBA Cap
+                        </p>
+                      )}
+                      {d.legalClearanceSummary?.totalRequired ? (
+                        <p className="text-[10px] text-slate-500 dark:text-zinc-400">
+                          Legal {d.legalClearanceSummary.verifiedCount}/{d.legalClearanceSummary.totalRequired}
+                        </p>
+                      ) : null}
+                    </td>
                     <td className="py-3 px-4 text-right font-bold text-slate-900 dark:text-white">
                       {formatMoney(d.dealValue, d.currency)}
                     </td>
@@ -724,15 +847,13 @@ export const RealEstateDealsView: React.FC = () => {
               />
             </div>
             <div>
-              <label className={RE_LABEL}>Market</label>
-              <select
-                value={dealForm.country}
-                onChange={(e) => setDealForm({ ...dealForm, country: e.target.value as 'IN' | 'AE' })}
-                className={RE_INPUT}
-              >
-                <option value="IN">India (INR)</option>
-                <option value="AE">Dubai (AED)</option>
-              </select>
+              <label className={RE_LABEL}>Jurisdiction</label>
+              <input
+                type="text"
+                readOnly
+                value="India (INR ₹)"
+                className={`${RE_INPUT} opacity-80`}
+              />
             </div>
             <div>
               <label className={RE_LABEL}>CP Slab %</label>
@@ -743,6 +864,28 @@ export const RealEstateDealsView: React.FC = () => {
                 max={25}
                 value={dealForm.commissionPercentage}
                 onChange={(e) => setDealForm({ ...dealForm, commissionPercentage: Number(e.target.value) })}
+                className={RE_INPUT}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={RE_LABEL}>Token Amount (₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={dealForm.tokenAmount}
+                onChange={(e) => setDealForm({ ...dealForm, tokenAmount: Number(e.target.value) })}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Token Hold Expiry</label>
+              <input
+                type="date"
+                value={dealForm.tokenExpiresAt}
+                onChange={(e) => setDealForm({ ...dealForm, tokenExpiresAt: e.target.value })}
                 className={RE_INPUT}
               />
             </div>
@@ -768,6 +911,28 @@ export const RealEstateDealsView: React.FC = () => {
               />
             </div>
           </div>
+
+          {complianceAlert && (
+            <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 space-y-2">
+              <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                Compliance Guard Blocked Action
+              </p>
+              <ul className="text-[11px] text-amber-900 dark:text-amber-200 list-disc pl-4 space-y-0.5">
+                {complianceAlert.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => void complianceAlert.onRetry()}
+                  className={RE_BTN_PRIMARY}
+                >
+                  {complianceAlert.retryLabel}
+                </button>
+              </div>
+            </div>
+          )}
         </form>
       </ReModal>
 
@@ -809,6 +974,35 @@ export const RealEstateDealsView: React.FC = () => {
       >
         {activeDeal && (
           <div className="space-y-4">
+            {complianceAlert && (
+              <div className="p-3 rounded-xl border border-amber-500/35 bg-amber-500/10 space-y-2">
+                <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                  Compliance Guard Blocked Transition
+                </p>
+                <ul className="text-[11px] text-amber-900 dark:text-amber-200 list-disc pl-4 space-y-0.5">
+                  {complianceAlert.warnings.map((w, i) => (
+                    <li key={i}>{w}</li>
+                  ))}
+                </ul>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setComplianceAlert(null)}
+                    className={RE_BTN_SECONDARY}
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void complianceAlert.onRetry()}
+                    className={RE_BTN_PRIMARY}
+                  >
+                    {complianceAlert.retryLabel}
+                  </button>
+                </div>
+              </div>
+            )}
+
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06]">
               <div>
                 <p className="text-[10px] text-slate-500 dark:text-zinc-400">Agreement Value</p>
@@ -829,12 +1023,70 @@ export const RealEstateDealsView: React.FC = () => {
                 </p>
               </div>
               <div>
-                <p className="text-[10px] text-slate-500 dark:text-zinc-400">BBA Status</p>
+                <p className="text-[10px] text-slate-500 dark:text-zinc-400">BBA &amp; Legal Clearance</p>
                 <p className="text-xs font-bold text-sky-600 dark:text-sky-400 mt-0.5">
                   {activeDeal.bbaStatus || 'Pending'}
+                  {activeDeal.legalClearanceSummary?.totalRequired
+                    ? ` · ${activeDeal.legalClearanceSummary.verifiedCount}/${activeDeal.legalClearanceSummary.totalRequired}`
+                    : ''}
                 </p>
               </div>
             </div>
+
+            {activeDeal.dealValue > 0 &&
+              activeDeal.bbaStatus !== 'Executed' &&
+              ((activeDeal.totalPaid || 0) / activeDeal.dealValue) * 100 > 10 && (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-300">
+                  <strong>RERA Section 13 Notice:</strong> Collected receipts represent{' '}
+                  {(((activeDeal.totalPaid || 0) / activeDeal.dealValue) * 100).toFixed(1)}% of agreement value prior to registered Builder-Buyer Agreement execution.
+                </div>
+              )}
+
+            {(activeDeal.legalChecklist && activeDeal.legalChecklist.length > 0) && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-bold text-slate-800 dark:text-zinc-200">
+                  Legal Due-Diligence Checklist
+                </h4>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto">
+                  {activeDeal.legalChecklist.map((doc) => (
+                    <label
+                      key={doc.docKey}
+                      className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#16161b] border border-slate-200/70 dark:border-white/[0.06] text-xs cursor-pointer"
+                    >
+                      <span className="text-slate-700 dark:text-zinc-200 truncate">
+                        {doc.label}
+                        {doc.required ? ' *' : ''}
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={doc.status === 'Verified'}
+                        onChange={async (e) => {
+                          const nextStatus = e.target.checked ? 'Verified' : 'Pending';
+                          const updatedList = (activeDeal.legalChecklist || []).map((item) =>
+                            item.docKey === doc.docKey ? { ...item, status: nextStatus } : item
+                          );
+                          try {
+                            const res = await apiClient<{ success: boolean; deal: RealEstateDeal }>(
+                              `/api/real-estate/deals/${activeDeal._id}/compliance`,
+                              {
+                                method: 'PATCH',
+                                body: JSON.stringify({ legalChecklist: updatedList })
+                              }
+                            );
+                            if (res?.deal) {
+                              setActiveDeal(res.deal);
+                              setDeals((prev) => prev.map((d) => (d._id === res.deal._id ? res.deal : d)));
+                            }
+                          } catch (err) {
+                            showToast(extractErrorMessage(err, 'Failed to update legal check.'), 'error');
+                          }
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Counter-Offer Log */}
             <div className="space-y-2">

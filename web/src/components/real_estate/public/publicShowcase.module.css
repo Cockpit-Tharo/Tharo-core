@@ -1,0 +1,415 @@
+/* macOS 26 (Tahoe / Golden Gate) Optical Liquid Glass controls & public showcase surfaces.
+   Material discipline: Liquid Glass sits strictly on the floating/overlay functional layer
+   (sticky header, bottom bar, over-media controls, lightbox chrome, segmented controls) —
+   never on static content cards or tables. Zero background gradients; all bevels use inset shadows. */
+
+.glassHeader {
+  background-color: rgba(255, 255, 255, 0.8);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  backdrop-filter: blur(24px) saturate(175%);
+  box-shadow:
+    inset 0 -1px 0 0 rgba(24, 23, 21, 0.06),
+    0 1px 12px rgba(24, 23, 21, 0.03);
+  transition: background-color 180ms ease, box-shadow 180ms ease;
+}
+
+.glassHeaderScrolled {
+  background-color: rgba(255, 255, 255, 0.88);
+  box-shadow:
+    inset 0 -1px 0 0 rgba(24, 23, 21, 0.09),
+    0 8px 28px rgba(24, 23, 21, 0.06);
+}
+
+:global(.dark) .glassHeader {
+  background-color: rgba(16, 17, 21, 0.78);
+  box-shadow:
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.08),
+    0 1px 14px rgba(0, 0, 0, 0.32);
+}
+
+:global(.dark) .glassHeaderScrolled {
+  background-color: rgba(16, 17, 21, 0.88);
+  box-shadow:
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.12),
+    0 10px 30px rgba(0, 0, 0, 0.48);
+}
+
+.glassBottomBar {
+  background-color: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(24px) saturate(175%);
+  backdrop-filter: blur(24px) saturate(175%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    0 -8px 28px rgba(24, 23, 21, 0.08);
+}
+
+:global(.dark) .glassBottomBar {
+  background-color: rgba(18, 19, 24, 0.86);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 -8px 28px rgba(0, 0, 0, 0.48);
+}
+
+/* Smoked Clear Liquid Glass for controls floating over bright architectural photography.
+   35%+ dark luminance backing keeps white symbols & labels >= 4.5:1 regardless of sky or marble.
+   Strict stationary hover invariant: transform: none so hit targets never shift under cursor. */
+.glassMediaControl {
+  background-color: rgba(16, 17, 22, 0.54);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  backdrop-filter: blur(18px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.28),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.14),
+    0 6px 20px rgba(0, 0, 0, 0.26);
+  color: #ffffff;
+  transform: none;
+  transition: opacity 120ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.glassMediaControl:hover {
+  background-color: rgba(16, 17, 22, 0.74);
+  border-color: rgba(255, 255, 255, 0.36);
+  transform: none;
+}
+
+.glassMediaControl::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.glassOverlayChrome {
+  background-color: rgba(22, 23, 28, 0.68);
+  -webkit-backdrop-filter: blur(20px) saturate(165%);
+  backdrop-filter: blur(20px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.1),
+    0 8px 24px rgba(0, 0, 0, 0.42);
+  color: #ffffff;
+  transform: none;
+  transition: opacity 120ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.glassOverlayChrome:hover {
+  background-color: rgba(34, 35, 42, 0.88);
+  border-color: rgba(255, 255, 255, 0.36);
+  transform: none;
+}
+
+.glassOverlayChrome::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
+
+.segmentedTrack {
+  background-color: rgba(24, 23, 21, 0.055);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(24, 23, 21, 0.06);
+  box-shadow: inset 0 1px 2px rgba(24, 23, 21, 0.04);
+}
+
+:global(.dark) .segmentedTrack {
+  background-color: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+/* Elevated Booking Sheet (static architectural layer with warm directional rim shadows) */
+.bookingSheet {
+  background-color: #ffffff;
+  border: 1px solid rgba(24, 23, 21, 0.09);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    0 16px 44px rgba(24, 23, 21, 0.08),
+    0 2px 6px rgba(24, 23, 21, 0.03);
+}
+
+:global(.dark) .bookingSheet {
+  background-color: #1a1a20;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.1),
+    0 18px 46px rgba(0, 0, 0, 0.5);
+}
+
+/* Accessible Press Feedback (never applied to .glassMediaControl or .glassOverlayChrome) */
+.tactileButton {
+  transition:
+    transform 120ms cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.tactileButton:active:not(:disabled) {
+  transform: scale(0.985);
+}
+
+/* Accessible WCAG AA WhatsApp Green Actions (5.02:1 solid; 8.64:1 light / 11.36:1 dark tinted) */
+.whatsappSolid {
+  background-color: #15803d;
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(21, 128, 61, 0.24);
+}
+
+.whatsappSolid:hover {
+  background-color: #166534;
+  box-shadow: 0 4px 14px rgba(21, 128, 61, 0.3);
+}
+
+.whatsappTinted {
+  background-color: #ecfdf3;
+  color: #14532d;
+  border: 1px solid rgba(21, 128, 61, 0.22);
+}
+
+.whatsappTinted:hover {
+  background-color: #dcfce7;
+  border-color: rgba(21, 128, 61, 0.34);
+}
+
+:global(.dark) .whatsappTinted {
+  background-color: #11261b;
+  color: #86efac;
+  border: 1px solid rgba(74, 222, 128, 0.24);
+}
+
+:global(.dark) .whatsappTinted:hover {
+  background-color: #163324;
+  border-color: rgba(74, 222, 128, 0.38);
+}
+
+.interactiveCard {
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    box-shadow 180ms ease;
+}
+
+.interactiveCard:hover {
+  box-shadow: 0 6px 18px rgba(24, 23, 21, 0.055);
+}
+
+:global(.dark) .interactiveCard:hover {
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.stickyColShadow {
+  box-shadow: 6px 0 14px -8px rgba(24, 23, 21, 0.12);
+}
+
+:global(.dark) .stickyColShadow {
+  box-shadow: 6px 0 14px -8px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes skeletonOpacityPulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.48;
+  }
+}
+
+.skeletonPulse {
+  animation: skeletonOpacityPulse 1.6s ease-in-out infinite;
+}
+
+/* Precision Apple-style Range Slider with transparent track so solid accent fill reads cleanly */
+.rangeInput {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 22px;
+  background-color: transparent;
+  cursor: pointer;
+}
+
+.rangeInput::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9999px;
+  background-color: transparent;
+}
+
+.rangeInput::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  margin-top: -6.5px;
+  width: 19px;
+  height: 19px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 1.5px solid #c8410b;
+  box-shadow:
+    0 2px 6px rgba(24, 23, 21, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: box-shadow 140ms ease;
+}
+
+.rangeInput:hover::-webkit-slider-thumb,
+.rangeInput:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 3px 10px rgba(200, 65, 11, 0.28),
+    0 0 0 4px rgba(200, 65, 11, 0.14);
+}
+
+:global(.dark) .rangeInput::-webkit-slider-thumb {
+  background-color: #f5f4f2;
+  border-color: #f97316;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.rangeInput::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background-color: transparent;
+}
+
+.rangeInput::-moz-range-thumb {
+  width: 19px;
+  height: 19px;
+  border-radius: 9999px;
+  background-color: #ffffff;
+  border: 1.5px solid #c8410b;
+  box-shadow: 0 2px 6px rgba(24, 23, 21, 0.22);
+}
+
+.hoverRevealControl {
+  opacity: 1;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hoverRevealControl {
+    opacity: 0;
+  }
+
+  .cardSurface:hover .hoverRevealControl,
+  .cardSurface:focus-within .hoverRevealControl {
+    opacity: 1;
+  }
+}
+
+/* Mandatory Accessibility & Compositor Fallback Blocks */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glassHeader,
+  .glassHeaderScrolled,
+  .glassBottomBar {
+    background-color: rgba(255, 255, 255, 0.96);
+  }
+
+  :global(.dark) .glassHeader,
+  :global(.dark) .glassHeaderScrolled,
+  :global(.dark) .glassBottomBar {
+    background-color: rgba(18, 18, 22, 0.96);
+  }
+
+  .glassMediaControl,
+  .glassOverlayChrome {
+    background-color: rgba(16, 17, 22, 0.9);
+  }
+
+  .segmentedTrack {
+    background-color: rgba(246, 245, 242, 0.96);
+  }
+
+  :global(.dark) .segmentedTrack {
+    background-color: rgba(28, 28, 34, 0.96);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .glassHeader,
+  .glassHeaderScrolled,
+  .glassBottomBar,
+  .glassMediaControl,
+  .glassOverlayChrome,
+  .segmentedTrack {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  .glassHeader,
+  .glassHeaderScrolled {
+    background-color: #ffffff;
+    box-shadow: inset 0 -1px 0 0 rgba(24, 23, 21, 0.22);
+  }
+
+  :global(.dark) .glassHeader,
+  :global(.dark) .glassHeaderScrolled {
+    background-color: #121216;
+    box-shadow: inset 0 -1px 0 0 rgba(255, 255, 255, 0.26);
+  }
+
+  .glassBottomBar {
+    background-color: #ffffff;
+    box-shadow: inset 0 1px 0 0 rgba(24, 23, 21, 0.22);
+  }
+
+  :global(.dark) .glassBottomBar {
+    background-color: #121216;
+    box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.26);
+  }
+
+  .glassMediaControl,
+  .glassOverlayChrome {
+    background-color: #141519;
+    border-color: rgba(255, 255, 255, 0.45);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5);
+  }
+
+  .segmentedTrack {
+    background-color: #eceae5;
+    border-color: rgba(24, 23, 21, 0.24);
+  }
+
+  :global(.dark) .segmentedTrack {
+    background-color: #27272a;
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .bookingSheet {
+    border-color: rgba(24, 23, 21, 0.26);
+  }
+
+  :global(.dark) .bookingSheet {
+    border-color: rgba(255, 255, 255, 0.28);
+  }
+
+  .whatsappTinted {
+    border-color: #15803d;
+  }
+
+  :global(.dark) .whatsappTinted {
+    border-color: #4ade80;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .glassHeader,
+  .glassHeaderScrolled,
+  .glassBottomBar,
+  .glassMediaControl,
+  .glassOverlayChrome,
+  .segmentedTrack,
+  .hoverRevealControl,
+  .tactileButton,
+  .interactiveCard,
+  .rangeInput::-webkit-slider-thumb {
+    transition-duration: 0.01ms !important;
+  }
+
+  .tactileButton:active:not(:disabled) {
+    transform: none !important;
+  }
+
+  .skeletonPulse {
+    animation: none !important;
+  }
+}

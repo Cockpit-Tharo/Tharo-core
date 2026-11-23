@@ -7,6 +7,17 @@
  */
 
 import React, { useState, useRef, useCallback, useEffect, useMemo } from "react";
+import {
+    Download,
+    Minus,
+    MousePointer,
+    Redo2,
+    Type,
+    Undo2,
+    X,
+    ZoomIn,
+    ZoomOut,
+} from "lucide-react";
 import { extractOuterPolygon } from "@/features/vastuflow/core/geometry/mapToPolygon";
 import html2canvas from "html2canvas";
 import jsPDF from "jspdf";
@@ -739,7 +750,7 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
     const gridStyle = useMemo(() => {
         const s = PX_PER_FT * zoom;
         return {
-            backgroundImage: `radial-gradient(circle, #D5D2CC ${Math.max(1, 1 * zoom)}px, transparent ${Math.max(1, 1 * zoom)}px)`,
+            backgroundImage: `radial-gradient(circle, var(--canvas-dot) ${Math.max(1, 1 * zoom)}px, transparent ${Math.max(1, 1 * zoom)}px)`,
             backgroundSize: `${s}px ${s}px`,
             backgroundPosition: `${pan.x % s}px ${pan.y % s}px`,
         };
@@ -765,41 +776,64 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
             {/* Toolbar */}
             <div className="map-toolbar">
                 <div className="map-toolbar-group">
-                    <button onClick={undo} title="Undo (Ctrl+Z)">↩</button>
-                    <button onClick={redo} title="Redo (Ctrl+Y)">↪</button>
+                    <button type="button" onClick={undo} title="Undo (Ctrl+Z)" aria-label="Undo">
+                        <Undo2 className="w-4 h-4" />
+                    </button>
+                    <button type="button" onClick={redo} title="Redo (Ctrl+Y)" aria-label="Redo">
+                        <Redo2 className="w-4 h-4" />
+                    </button>
                 </div>
                 <div className="map-toolbar-divider" />
                 <div className="map-toolbar-group">
-                    <button className={tool === "select" ? "active" : ""} onClick={() => { setTool("select"); setDrawStart(null); }} title="Select">◇</button>
-                    <button className={tool === "draw" ? "active" : ""} onClick={() => setTool("draw")} title="Draw Wall">┃</button>
-                    <button className={tool === "text" ? "active" : ""} onClick={() => { setTool("text"); setDrawStart(null); }} title="Add Text">T</button>
+                    <button type="button" className={tool === "select" ? "active" : ""} onClick={() => { setTool("select"); setDrawStart(null); }} title="Select" aria-label="Select tool">
+                        <MousePointer className="w-4 h-4" />
+                    </button>
+                    <button type="button" className={tool === "draw" ? "active" : ""} onClick={() => setTool("draw")} title="Draw Wall" aria-label="Draw wall tool">
+                        <Minus className="w-4 h-4" />
+                    </button>
+                    <button type="button" className={tool === "text" ? "active" : ""} onClick={() => { setTool("text"); setDrawStart(null); }} title="Add Text" aria-label="Add text tool">
+                        <Type className="w-4 h-4" />
+                    </button>
                 </div>
                 <div className="map-toolbar-divider" />
                 <span className="toolbar-label">Wall Thickness</span>
                 <input className="toolbar-input" type="number" defaultValue={150} min={50} max={500} />
                 <span className="toolbar-label">mm</span>
                 <div className="map-toolbar-divider" />
-                <button onClick={() => setZoom(z => Math.min(5, z * 1.2))} title="Zoom In">🔍+</button>
-                <button onClick={() => setZoom(z => Math.max(0.2, z * 0.8))} title="Zoom Out">🔍−</button>
+                <div className="map-toolbar-group">
+                    <button type="button" onClick={() => setZoom(z => Math.min(5, z * 1.2))} title="Zoom In" aria-label="Zoom in">
+                        <ZoomIn className="w-4 h-4" />
+                    </button>
+                    <button type="button" onClick={() => setZoom(z => Math.max(0.2, z * 0.8))} title="Zoom Out" aria-label="Zoom out">
+                        <ZoomOut className="w-4 h-4" />
+                    </button>
+                </div>
                 <div className="area-display">
-                    {totalArea > 0 && <span>⊞ {totalArea.toFixed(0)} ft²</span>}
-                    <span className="toolbar-label">|</span>
-                    <div className="map-toolbar-center">
-                        <span className="map-title">Map Builder</span>
-                    </div>
-                    <div className="map-toolbar-right" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <button className="save-btn" onClick={exportMapAsPDF}>↓ Download as PDF</button>
+                    {totalArea > 0 && <span>{totalArea.toFixed(0)} sq ft</span>}
+                    <div className="flex items-center gap-2">
+                        <button type="button" className="secondary-btn" onClick={exportMapAsPDF}>
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Save PDF</span>
+                        </button>
                         {onAnalyze && walls.length >= 3 && (
-                            <button className="save-btn" onClick={() => {
-                                const poly = extractOuterPolygon(walls);
-                                if (poly.length >= 3) {
-                                    onAnalyze(poly, walls, furniture, texts);
-                                } else {
-                                    alert("Could not detect a closed outer boundary. Please ensure your standard walls connect to form a closed room.");
-                                }
-                            }}>Analyze →</button>
+                            <button
+                                type="button"
+                                className="save-btn"
+                                onClick={() => {
+                                    const poly = extractOuterPolygon(walls);
+                                    if (poly.length >= 3) {
+                                        onAnalyze(poly, walls, furniture, texts);
+                                    } else {
+                                        alert("Connect the outer walls to form a closed boundary before checking layout.");
+                                    }
+                                }}
+                            >
+                                Check Layout
+                            </button>
                         )}
-                        <button className="icon-btn" onClick={onExit} title="Close">✕</button>
+                        <button type="button" onClick={onExit} title="Switch to Check Plan" aria-label="Close builder">
+                            <X className="w-4 h-4" />
+                        </button>
                     </div>
                 </div>
             </div>
@@ -808,16 +842,16 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                 {/* Sidebar */}
                 <div className="map-sidebar">
                     <div className="map-sidebar-section">
-                        <h4>Draw Walls</h4>
+                        <h4>Walls</h4>
                         <div className="wall-type-grid">
                             {(["standard", "inner", "beam"] as const).map(t => (
                                 <div key={t} className="wall-type-item">
-                                    <button className={`wall-type-btn ${wallType === t && tool === "draw" ? "active" : ""}`}
-                                        onClick={() => { setWallType(t); setTool("draw"); }}>
-                                        <span className="wall-type-icon">
-                                            {t === "standard" ? "═══" : t === "inner" ? "───" : "⋯⋯⋯"}
-                                        </span>
-                                        {t.charAt(0).toUpperCase() + t.slice(1)}
+                                    <button
+                                        type="button"
+                                        className={`wall-type-btn ${wallType === t && tool === "draw" ? "active" : ""}`}
+                                        onClick={() => { setWallType(t); setTool("draw"); }}
+                                    >
+                                        {t === "standard" ? "Outer Wall" : t === "inner" ? "Inner Wall" : "Beam"}
                                     </button>
                                     {t !== "standard" && (
                                         <input
@@ -834,10 +868,10 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                     </div>
 
                     <div className="map-sidebar-section">
-                        <h4>Object Library</h4>
+                        <h4>Library</h4>
                         <div className="map-sidebar-tabs">
                             {(["rooms", "furniture", "doors"] as const).map(tab => (
-                                <button key={tab} className={sidebarTab === tab ? "active" : ""} onClick={() => setSidebarTab(tab)}>
+                                <button type="button" key={tab} className={sidebarTab === tab ? "active" : ""} onClick={() => setSidebarTab(tab)}>
                                     {tab.charAt(0).toUpperCase() + tab.slice(1)}
                                 </button>
                             ))}
@@ -849,23 +883,46 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                                     {ROOM_PRESETS.map(p => (
                                         <div key={p.label} className="map-sidebar-item" onClick={() => placeRoom(p)}>
                                             <svg width={36} height={28} viewBox="0 0 36 28">
-                                                <rect x={1} y={1} width={34} height={26} fill="none" stroke="#8B7D6B" strokeWidth={2} rx={1} />
+                                                <rect x={1} y={1} width={34} height={26} fill="none" stroke="var(--text-secondary)" strokeWidth={1.6} rx={2} />
                                             </svg>
                                             <span className="item-label">{p.label}</span>
                                         </div>
                                     ))}
                                 </div>
-                                <div style={{ borderTop: "1px dashed #D4C4A8", marginTop: "16px", paddingTop: "16px", paddingLeft: "10px", paddingRight: "10px" }}>
-                                    <h5 style={{ margin: "0 0 10px 0", color: "#8B7D6B", fontSize: "11px", textTransform: "uppercase", letterSpacing: "1px" }}>Custom Room (ft)</h5>
-                                    <div style={{ display: "flex", gap: "6px", alignItems: "center" }}>
-                                        <input type="number" min="1" max="100" value={customRoomW} onChange={e => setCustomRoomW(e.target.value)} style={{ width: "100%", padding: "4px", border: "1px solid #C4B498", borderRadius: "4px", background: "#FAF8F5", color: "#3A352D", fontFamily: "var(--font-mono)" }} />
-                                        <span style={{ color: "#8B7D6B", fontSize: "12px" }}>×</span>
-                                        <input type="number" min="1" max="100" value={customRoomH} onChange={e => setCustomRoomH(e.target.value)} style={{ width: "100%", padding: "4px", border: "1px solid #C4B498", borderRadius: "4px", background: "#FAF8F5", color: "#3A352D", fontFamily: "var(--font-mono)" }} />
-                                        <button className="save-btn" style={{ padding: "4px 10px", minWidth: "50px", marginLeft: "4px" }} onClick={() => {
-                                            const w = parseFloat(customRoomW) || 10;
-                                            const h = parseFloat(customRoomH) || 10;
-                                            placeRoom({ wFt: w, hFt: h });
-                                        }}>Add</button>
+                                <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-white/[0.08]">
+                                    <div className="text-[11.5px] font-medium text-slate-600 dark:text-zinc-300 mb-2">
+                                        Custom Room (ft)
+                                    </div>
+                                    <div className="flex items-center gap-1.5">
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            max="100"
+                                            value={customRoomW}
+                                            onChange={e => setCustomRoomW(e.target.value)}
+                                            className="w-full px-2 py-1 rounded-md border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-zinc-900 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                                        />
+                                        <span className="text-xs text-slate-500">x</span>
+                                        <input
+                                            type="number"
+                                            min="1"
+                                            max="100"
+                                            value={customRoomH}
+                                            onChange={e => setCustomRoomH(e.target.value)}
+                                            className="w-full px-2 py-1 rounded-md border border-slate-200 dark:border-white/12 bg-slate-50 dark:bg-zinc-900 text-xs text-slate-900 dark:text-zinc-100 tabular-nums"
+                                        />
+                                        <button
+                                            type="button"
+                                            className="save-btn shrink-0"
+                                            style={{ padding: "0 10px", height: 28 }}
+                                            onClick={() => {
+                                                const w = parseFloat(customRoomW) || 10;
+                                                const h = parseFloat(customRoomH) || 10;
+                                                placeRoom({ wFt: w, hFt: h });
+                                            }}
+                                        >
+                                            Add
+                                        </button>
                                     </div>
                                 </div>
                             </>
@@ -887,10 +944,10 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                         {sidebarTab === "doors" && (
                             <div className="map-sidebar-grid">
                                 {[
-                                    { type: "singledoor", wFt: 3, hFt: 0.5, label: "Single Door", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={2} y={2} width={14} height={24} fill="none" stroke="#8B7D6B" strokeWidth={1.2} /><path d="M16 26 A14 14 0 0 0 16 2" fill="none" stroke="#8B7D6B" strokeWidth={0.8} strokeDasharray="2 1.5" /></svg>) },
-                                    { type: "doubledoor", wFt: 6, hFt: 0.5, label: "Double Door", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={1} y={2} width={12} height={24} fill="none" stroke="#8B7D6B" strokeWidth={1} /><rect x={23} y={2} width={12} height={24} fill="none" stroke="#8B7D6B" strokeWidth={1} /><path d="M13 26 A12 12 0 0 0 13 2" fill="none" stroke="#8B7D6B" strokeWidth={0.7} strokeDasharray="2 1.5" /><path d="M23 26 A12 12 0 0 1 23 2" fill="none" stroke="#8B7D6B" strokeWidth={0.7} strokeDasharray="2 1.5" /></svg>) },
-                                    { type: "window", wFt: 4, hFt: 0.5, label: "Window", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={2} y={8} width={32} height={12} rx={1} fill="none" stroke="#8B7D6B" strokeWidth={1.2} /><line x1={18} y1={8} x2={18} y2={20} stroke="#8B7D6B" strokeWidth={0.8} /><line x1={2} y1={14} x2={34} y2={14} stroke="#8B7D6B" strokeWidth={0.5} /></svg>) },
-                                    { type: "balcony", wFt: 6, hFt: 3, label: "Balcony", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={2} y={10} width={32} height={14} fill="#F8F6F2" stroke="#8B7D6B" strokeWidth={1} /><line x1={2} y1={13} x2={34} y2={13} stroke="#8B7D6B" strokeWidth={1} />{[2, 7, 12, 17, 22, 27, 32].map(x => <line key={x} x1={x} y1={10} x2={x} y2={13} stroke="#8B7D6B" strokeWidth={0.5} />)}</svg>) },
+                                    { type: "singledoor", wFt: 3, hFt: 0.5, label: "Single Door", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={2} y={2} width={14} height={24} fill="none" stroke="var(--text-secondary)" strokeWidth={1.2} /><path d="M16 26 A14 14 0 0 0 16 2" fill="none" stroke="var(--text-secondary)" strokeWidth={0.8} strokeDasharray="2 1.5" /></svg>) },
+                                    { type: "doubledoor", wFt: 6, hFt: 0.5, label: "Double Door", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={1} y={2} width={12} height={24} fill="none" stroke="var(--text-secondary)" strokeWidth={1} /><rect x={23} y={2} width={12} height={24} fill="none" stroke="var(--text-secondary)" strokeWidth={1} /><path d="M13 26 A12 12 0 0 0 13 2" fill="none" stroke="var(--text-secondary)" strokeWidth={0.7} strokeDasharray="2 1.5" /><path d="M23 26 A12 12 0 0 1 23 2" fill="none" stroke="var(--text-secondary)" strokeWidth={0.7} strokeDasharray="2 1.5" /></svg>) },
+                                    { type: "window", wFt: 4, hFt: 0.5, label: "Window", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={2} y={8} width={32} height={12} rx={1} fill="none" stroke="var(--text-secondary)" strokeWidth={1.2} /><line x1={18} y1={8} x2={18} y2={20} stroke="var(--text-secondary)" strokeWidth={0.8} /><line x1={2} y1={14} x2={34} y2={14} stroke="var(--text-secondary)" strokeWidth={0.5} /></svg>) },
+                                    { type: "balcony", wFt: 6, hFt: 3, label: "Balcony", icon: (<svg width={36} height={28} viewBox="0 0 36 28"><rect x={2} y={10} width={32} height={14} fill="var(--surface)" stroke="var(--text-secondary)" strokeWidth={1} /><line x1={2} y1={13} x2={34} y2={13} stroke="var(--text-secondary)" strokeWidth={1} />{[2, 7, 12, 17, 22, 27, 32].map(x => <line key={x} x1={x} y1={10} x2={x} y2={13} stroke="var(--text-secondary)" strokeWidth={0.5} />)}</svg>) },
                                 ].map(d => (
                                     <div key={d.label}
                                         className={`map-sidebar-item ${placingFurniture?.type === d.type ? "selected" : ""}`}
@@ -904,10 +961,10 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                     </div>
 
                     <div className="map-sidebar-section">
-                        <h4>Tools & View</h4>
+                        <h4>Display</h4>
                         <div className="map-toggle-row">
                             <span className="map-toggle-label">Wall Dimensions</span>
-                            <button className={`map-toggle ${showDims ? "on" : ""}`} onClick={() => setShowDims(!showDims)} />
+                            <button type="button" className={`map-toggle ${showDims ? "on" : ""}`} onClick={() => setShowDims(!showDims)} aria-label="Toggle wall dimensions" />
                         </div>
                     </div>
                 </div>
@@ -921,17 +978,17 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                         <g transform={`translate(${pan.x},${pan.y}) scale(${zoom})`}>
                             {/* Ruler labels */}
                             {visibleRulers.xs.map(i => (
-                                <text key={`rx-${i}`} x={i * PX_PER_FT} y={-8} fontSize={9 / zoom} fill="#B0AB9E" textAnchor="middle" fontFamily="var(--font-mono)">{i}&apos;</text>
+                                <text key={`rx-${i}`} x={i * PX_PER_FT} y={-8} fontSize={9 / zoom} fill="var(--text-tertiary)" textAnchor="middle" fontFamily="var(--font-sans)">{i}&apos;</text>
                             ))}
                             {visibleRulers.ys.map(i => (
-                                <text key={`ry-${i}`} x={-8} y={i * PX_PER_FT + 3} fontSize={9 / zoom} fill="#B0AB9E" textAnchor="end" fontFamily="var(--font-mono)">{i}&apos;</text>
+                                <text key={`ry-${i}`} x={-8} y={i * PX_PER_FT + 3} fontSize={9 / zoom} fill="var(--text-tertiary)" textAnchor="end" fontFamily="var(--font-sans)">{i}&apos;</text>
                             ))}
 
                             {/* Walls */}
                             {walls.map(w => (
                                 <g key={w.id}>
                                     {w.roomId && selectedRoomId === w.roomId && (
-                                        <line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke="#B8860B" strokeWidth={16 / zoom} opacity={0.3} strokeLinecap="round" />
+                                        <line x1={w.x1} y1={w.y1} x2={w.x2} y2={w.y2} stroke="var(--accent-gold)" strokeWidth={16 / zoom} opacity={0.28} strokeLinecap="round" />
                                     )}
                                     {w.type === "standard" ? (
                                         <g>
@@ -942,7 +999,7 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                                                 const radius = w.thickness / 2;
                                                 const nx = -(dy / len) * radius, ny = (dx / len) * radius;
                                                 const d = `M ${w.x1 + nx} ${w.y1 + ny} L ${w.x2 + nx} ${w.y2 + ny} A ${radius} ${radius} 0 0 0 ${w.x2 - nx} ${w.y2 - ny} L ${w.x1 - nx} ${w.y1 - ny} A ${radius} ${radius} 0 0 0 ${w.x1 + nx} ${w.y1 + ny} Z`;
-                                                return <path d={d} fill="#FFFFFF" stroke="#1C1A15" strokeWidth={1.5 / zoom} strokeLinejoin="round" />;
+                                                return <path d={d} fill="var(--surface)" stroke="var(--canvas-wall)" strokeWidth={1.5 / zoom} strokeLinejoin="round" />;
                                             })()}
                                         </g>
                                     ) : (
@@ -964,8 +1021,8 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                                                 const midY = (w.y1 + w.y2) / 2;
                                                 return Math.abs(dx) >= Math.abs(dy) ? midY - 14 / zoom : midY;
                                             })()}
-                                            fontSize={10 / zoom} fill="#7A7567" textAnchor="middle"
-                                            fontFamily="var(--font-mono)" fontWeight="500">
+                                            fontSize={10 / zoom} fill="var(--text-secondary)" textAnchor="middle"
+                                            fontFamily="var(--font-sans)" fontWeight="500">
                                             {fmtFt(w.lengthFt, w.lengthIn)}
                                         </text>
                                     )}
@@ -981,43 +1038,38 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                                     <g key={f.id}
                                         transform={`translate(${f.x + f.w / 2},${f.y + f.h / 2}) rotate(${f.rotation}) translate(${-f.w / 2},${-f.h / 2})`}
                                         onMouseDown={(e) => {
-                                            // Only start drag if no handle interaction was triggered by a child
                                             if ((tool === 'select' || tool === 'draw') && !resizing.current && !rotating.current) {
                                                 startDrag(e, f.id);
                                             }
                                         }}
                                         style={{ cursor: selected ? "move" : "pointer" }}>
-                                        {selected && <rect x={-2} y={-2} width={f.w + 4} height={f.h + 4} fill="none" stroke="#B8860B" strokeWidth={1.5 / zoom} strokeDasharray={`${3 / zoom} ${2 / zoom}`} rx={3 / zoom} />}
+                                        {selected && <rect x={-2} y={-2} width={f.w + 4} height={f.h + 4} fill="none" stroke="var(--accent-gold)" strokeWidth={1.5 / zoom} strokeDasharray={`${3 / zoom} ${2 / zoom}`} rx={3 / zoom} />}
                                         <g transform={`scale(${f.w / 36},${f.h / 28})`}>
-                                            {render ? render(36, 28) : <rect width={36} height={28} fill="#E8DCC8" stroke="#8B7D6B" strokeWidth={1} />}
+                                            {render ? render(36, 28) : <rect width={36} height={28} fill="var(--surface-2)" stroke="var(--text-secondary)" strokeWidth={1} />}
                                         </g>
-                                        <text x={f.w / 2} y={f.h + 10 / zoom} fontSize={8 / zoom} fill="#7A7567" textAnchor="middle" fontFamily="var(--font-mono)">{f.label}</text>
+                                        <text x={f.w / 2} y={f.h + 10 / zoom} fontSize={8 / zoom} fill="var(--text-secondary)" textAnchor="middle" fontFamily="var(--font-sans)">{f.label}</text>
 
                                         {selected && <>
-                                            {/* Rotate handle */}
-                                            <line x1={f.w / 2} y1={-2} x2={f.w / 2} y2={-20 / zoom} stroke="#B8860B" strokeWidth={1 / zoom} />
-                                            <circle cx={f.w / 2} cy={-20 / zoom} r={6 / zoom} fill="#fff" stroke="#B8860B" strokeWidth={1.2 / zoom}
+                                            <line x1={f.w / 2} y1={-2} x2={f.w / 2} y2={-20 / zoom} stroke="var(--accent-gold)" strokeWidth={1 / zoom} />
+                                            <circle cx={f.w / 2} cy={-20 / zoom} r={6 / zoom} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1.2 / zoom}
                                                 style={{ cursor: 'grab' }}
                                                 onMouseDown={e => { e.stopPropagation(); e.preventDefault(); startRotate(e, f.id); }} />
-                                            <text x={f.w / 2} y={-20 / zoom + 0.5} fontSize={7 / zoom} fill="#B8860B" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>↻</text>
+                                            <text x={f.w / 2} y={-20 / zoom + 0.5} fontSize={7 / zoom} fill="var(--accent-gold)" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>R</text>
 
-                                            {/* Invisible thick edge zones for resize */}
                                             <rect x={0} y={-hs} width={f.w} height={hs * 2} fill="transparent" style={{ cursor: 'n-resize' }} onMouseDown={e => startResize(e, f.id, 't')} />
                                             <rect x={0} y={f.h - hs} width={f.w} height={hs * 2} fill="transparent" style={{ cursor: 's-resize' }} onMouseDown={e => startResize(e, f.id, 'b')} />
                                             <rect x={-hs} y={0} width={hs * 2} height={f.h} fill="transparent" style={{ cursor: 'w-resize' }} onMouseDown={e => startResize(e, f.id, 'l')} />
                                             <rect x={f.w - hs} y={0} width={hs * 2} height={f.h} fill="transparent" style={{ cursor: 'e-resize' }} onMouseDown={e => startResize(e, f.id, 'r')} />
 
-                                            {/* Corner handles */}
-                                            <rect x={-hs} y={-hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ cursor: 'nw-resize' }} onMouseDown={e => startResize(e, f.id, 'tl')} />
-                                            <rect x={f.w - hs} y={-hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ cursor: 'ne-resize' }} onMouseDown={e => startResize(e, f.id, 'tr')} />
-                                            <rect x={-hs} y={f.h - hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ cursor: 'sw-resize' }} onMouseDown={e => startResize(e, f.id, 'bl')} />
-                                            <rect x={f.w - hs} y={f.h - hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ cursor: 'se-resize' }} onMouseDown={e => startResize(e, f.id, 'br')} />
+                                            <rect x={-hs} y={-hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ cursor: 'nw-resize' }} onMouseDown={e => startResize(e, f.id, 'tl')} />
+                                            <rect x={f.w - hs} y={-hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ cursor: 'ne-resize' }} onMouseDown={e => startResize(e, f.id, 'tr')} />
+                                            <rect x={-hs} y={f.h - hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ cursor: 'sw-resize' }} onMouseDown={e => startResize(e, f.id, 'bl')} />
+                                            <rect x={f.w - hs} y={f.h - hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ cursor: 'se-resize' }} onMouseDown={e => startResize(e, f.id, 'br')} />
 
-                                            {/* Edge center visual squares (display only) */}
-                                            <rect x={f.w / 2 - hs} y={-hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
-                                            <rect x={f.w / 2 - hs} y={f.h - hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
-                                            <rect x={-hs} y={f.h / 2 - hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
-                                            <rect x={f.w - hs} y={f.h / 2 - hs} width={hs * 2} height={hs * 2} fill="#fff" stroke="#B8860B" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
+                                            <rect x={f.w / 2 - hs} y={-hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
+                                            <rect x={f.w / 2 - hs} y={f.h - hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
+                                            <rect x={-hs} y={f.h / 2 - hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
+                                            <rect x={f.w - hs} y={f.h / 2 - hs} width={hs * 2} height={hs * 2} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1 / zoom} style={{ pointerEvents: 'none' }} />
                                         </>}
                                     </g>
                                 );
@@ -1039,23 +1091,23 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                                         onDoubleClick={(e) => { e.stopPropagation(); setEditingText(t.id); setSelectedFurniture(t.id); }}
                                         style={{ cursor: selected ? "move" : "pointer" }}>
                                         <rect x={-boxW / 2} y={-t.fontSize} width={boxW} height={t.fontSize * 2} fill="transparent" />
-                                        {selected && <rect x={-boxW / 2} y={-t.fontSize} width={boxW} height={t.fontSize * 2} fill="none" stroke="#B8860B" strokeWidth={1.5 / zoom} strokeDasharray={`${3 / zoom} ${2 / zoom}`} rx={3 / zoom} />}
-                                        <text x={0} y={0} fontSize={t.fontSize} fill="#1C1A15" textAnchor="middle" dominantBaseline="middle" fontFamily="var(--font-primary)" fontWeight={500} style={{ pointerEvents: 'none', userSelect: 'none' }}>{t.text}</text>
+                                        {selected && <rect x={-boxW / 2} y={-t.fontSize} width={boxW} height={t.fontSize * 2} fill="none" stroke="var(--accent-gold)" strokeWidth={1.5 / zoom} strokeDasharray={`${3 / zoom} ${2 / zoom}`} rx={3 / zoom} />}
+                                        <text x={0} y={0} fontSize={t.fontSize} fill="var(--text-primary)" textAnchor="middle" dominantBaseline="middle" fontFamily="var(--font-sans)" fontWeight={500} style={{ pointerEvents: 'none', userSelect: 'none' }}>{t.text}</text>
                                         {selected && <>
-                                            <line x1={0} y1={-(t.fontSize + 10)} x2={0} y2={-(t.fontSize + 25)} stroke="#B8860B" strokeWidth={1 / zoom} />
-                                            <circle cx={0} cy={-(t.fontSize + 25)} r={6 / zoom} fill="#fff" stroke="#B8860B" strokeWidth={1.2 / zoom}
+                                            <line x1={0} y1={-(t.fontSize + 10)} x2={0} y2={-(t.fontSize + 25)} stroke="var(--accent-gold)" strokeWidth={1 / zoom} />
+                                            <circle cx={0} cy={-(t.fontSize + 25)} r={6 / zoom} fill="var(--surface)" stroke="var(--accent-gold)" strokeWidth={1.2 / zoom}
                                                 style={{ cursor: 'grab' }}
                                                 onMouseDown={e => { e.stopPropagation(); e.preventDefault(); startRotate(e, t.id, true); }} />
-                                            <text x={0} y={-(t.fontSize + 25)} fontSize={7 / zoom} fill="#B8860B" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>↻</text>
-                                            <circle cx={boxW / 2 + 10} cy={-t.fontSize} r={8 / zoom} fill="#ff4d4d" stroke="#fff" strokeWidth={1 / zoom}
+                                            <text x={0} y={-(t.fontSize + 25)} fontSize={7 / zoom} fill="var(--accent-gold)" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>R</text>
+                                            <circle cx={boxW / 2 + 10} cy={-t.fontSize} r={8 / zoom} fill="#e11d48" stroke="#fff" strokeWidth={1 / zoom}
                                                 style={{ cursor: 'pointer' }}
                                                 onMouseDown={e => { e.stopPropagation(); setTexts(prev => prev.filter(x => x.id !== t.id)); setSelectedFurniture(null); setEditingText(null); }} />
-                                            <text x={boxW / 2 + 10} y={-t.fontSize} fontSize={10 / zoom} fill="#fff" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>✕</text>
-                                            <circle cx={boxW / 2 + 10} cy={-t.fontSize + 22} r={8 / zoom} fill="#4A90E2" stroke="#fff" strokeWidth={1 / zoom}
+                                            <text x={boxW / 2 + 10} y={-t.fontSize} fontSize={10 / zoom} fill="#fff" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>x</text>
+                                            <circle cx={boxW / 2 + 10} cy={-t.fontSize + 22} r={8 / zoom} fill="#059669" stroke="#fff" strokeWidth={1 / zoom}
                                                 style={{ cursor: 'pointer' }}
                                                 onMouseDown={e => { e.stopPropagation(); setTexts(prev => prev.map(x => x.id === t.id ? { ...x, fontSize: Math.min(100, x.fontSize + 2) } : x)); }} />
                                             <text x={boxW / 2 + 10} y={-t.fontSize + 22} fontSize={8 / zoom} fill="#fff" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>A+</text>
-                                            <circle cx={boxW / 2 + 10} cy={-t.fontSize + 44} r={8 / zoom} fill="#4A90E2" stroke="#fff" strokeWidth={1 / zoom}
+                                            <circle cx={boxW / 2 + 10} cy={-t.fontSize + 44} r={8 / zoom} fill="#059669" stroke="#fff" strokeWidth={1 / zoom}
                                                 style={{ cursor: 'pointer' }}
                                                 onMouseDown={e => { e.stopPropagation(); setTexts(prev => prev.map(x => x.id === t.id ? { ...x, fontSize: Math.max(8, x.fontSize - 2) } : x)); }} />
                                             <text x={boxW / 2 + 10} y={-t.fontSize + 44} fontSize={8 / zoom} fill="#fff" textAnchor="middle" dominantBaseline="middle" style={{ pointerEvents: 'none' }}>A-</text>
@@ -1067,19 +1119,19 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                             {/* Rubber band */}
                             {drawStart && tool === "draw" && (<>
                                 <line x1={drawStart.x} y1={drawStart.y} x2={mousePos.x} y2={mousePos.y}
-                                    stroke="#B8860B" strokeWidth={2 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`} />
-                                <circle cx={drawStart.x} cy={drawStart.y} r={4 / zoom} fill="#B8860B" />
+                                    stroke="var(--accent-gold)" strokeWidth={2 / zoom} strokeDasharray={`${4 / zoom} ${3 / zoom}`} />
+                                <circle cx={drawStart.x} cy={drawStart.y} r={4 / zoom} fill="var(--accent-gold)" />
                             </>)}
 
                             {/* Crosshair */}
-                            <line x1={mousePos.x - 8 / zoom} y1={mousePos.y} x2={mousePos.x + 8 / zoom} y2={mousePos.y} stroke="#B0AB9E" strokeWidth={0.5 / zoom} />
-                            <line x1={mousePos.x} y1={mousePos.y - 8 / zoom} x2={mousePos.x} y2={mousePos.y + 8 / zoom} stroke="#B0AB9E" strokeWidth={0.5 / zoom} />
+                            <line x1={mousePos.x - 8 / zoom} y1={mousePos.y} x2={mousePos.x + 8 / zoom} y2={mousePos.y} stroke="var(--text-tertiary)" strokeWidth={0.5 / zoom} />
+                            <line x1={mousePos.x} y1={mousePos.y - 8 / zoom} x2={mousePos.x} y2={mousePos.y + 8 / zoom} stroke="var(--text-tertiary)" strokeWidth={0.5 / zoom} />
 
                             {/* Placing furniture preview */}
                             {placingFurniture && tool === "furniture" && (
                                 <g transform={`translate(${mousePos.x},${mousePos.y})`} opacity={0.6}>
                                     <g transform={`scale(${placingFurniture.wFt * PX_PER_FT / 36},${placingFurniture.hFt * PX_PER_FT / 28})`}>
-                                        {FURN_ICONS[placingFurniture.type]?.(36, 28) ?? <rect width={36} height={28} fill="#E8DCC8" stroke="#B8860B" strokeWidth={1} />}
+                                        {FURN_ICONS[placingFurniture.type]?.(36, 28) ?? <rect width={36} height={28} fill="var(--surface-2)" stroke="var(--accent-gold)" strokeWidth={1} />}
                                     </g>
                                 </g>
                             )}
@@ -1100,7 +1152,7 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                                 <input value={dimIn} onChange={e => setDimIn(e.target.value)}
                                     onKeyDown={e => e.key === "Enter" && applyDim()} />
                                 <span className="dim-label">in</span>
-                                <button className="dim-done" onClick={applyDim}>Done</button>
+                                <button type="button" className="dim-done" onClick={applyDim}>Done</button>
                             </div>
                         );
                     })()}
@@ -1116,7 +1168,7 @@ export default function MapBuilder({ onExit, onAnalyze }: MapBuilderProps) {
                                 style={{ left: mx, top: my, minWidth: 200, transform: `translate(-50%, -50%) rotate(${t.rotation}deg)` }}
                                 onMouseDown={e => e.stopPropagation()}>
                                 <input
-                                    style={{ width: "100%", textAlign: "center", fontSize: t.fontSize * zoom, fontFamily: "var(--font-primary)", fontWeight: 500 }}
+                                    style={{ width: "100%", textAlign: "center", fontSize: t.fontSize * zoom, fontFamily: "var(--font-sans)", fontWeight: 500 }}
                                     value={t.text}
                                     onChange={e => setTexts(prev => prev.map(textItem => textItem.id === editingText ? { ...textItem, text: e.target.value } : textItem))}
                                     autoFocus

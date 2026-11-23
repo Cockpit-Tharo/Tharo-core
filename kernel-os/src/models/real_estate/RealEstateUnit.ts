@@ -19,6 +19,7 @@ export interface IVastuRoomAlignmentItem {
 export interface IVastuDetails {
   isCompliant: boolean;
   complianceScore: number; // 0 to 100
+  showOnPublic?: boolean;
   grade?: string;
   entranceFacing: string;
   kitchenPlacement: string;
@@ -94,21 +95,63 @@ export interface IRealEstateUnit extends Document {
   projectId: string;
   projectName: string;
   projectSlug?: string;
+  folderId?: string | null;
+  isPublicHidden?: boolean;
   unitNumber: string;
   slug: string;
   tower: string;
   floor: number;
-  unitType: '1BHK' | '2BHK' | '3BHK' | '4BHK' | 'Penthouse' | 'Office Suite' | 'Retail Shop';
+  unitType:
+    | '1RK / Studio'
+    | '1BHK'
+    | '2BHK'
+    | '3BHK'
+    | '4BHK'
+    | 'Duplex'
+    | 'Triplex'
+    | 'Penthouse'
+    | 'Row House'
+    | 'Office Suite'
+    | 'Bare-Shell Office'
+    | 'Warm-Shell Office'
+    | 'Retail Shop'
+    | 'Showroom'
+    | 'Plot'
+    | 'Warehouse'
+    | 'Farm Plot'
+    | 'Agricultural Land'
+    | 'Orchard / Estate'
+    | 'Farmhouse Plot';
   carpetAreaSqFt: number;
   superBuiltUpSqFt: number;
   balconyAreaSqFt?: number;
+  areaUnit?: 'Sq.Ft' | 'Acres' | 'Guntha' | 'Hectare';
+  landAreaValue?: number;
+  surveyNumber?: string;
+  naStatus?: 'Agricultural' | 'NA Applied' | 'NA Approved';
+  camPerSqFt?: number;
+  monthlyLeaseRent?: number;
   orientation?: string;
-  facing: 'North' | 'East' | 'West' | 'South' | 'Park Facing' | 'Sea View' | 'Burj Khalifa View';
+  facing:
+    | 'North'
+    | 'East'
+    | 'West'
+    | 'South'
+    | 'Park Facing'
+    | 'Sea View'
+    | 'Garden View'
+    | 'Main Road'
+    | 'Open Farm View'
+    | 'Burj Khalifa View';
   scenicViews?: string[];
   baseRatePerSqFt: number;
   floorRisePerSqFt: number;
   plcCharge: number;
   carParkingCost: number;
+  parkingType?: 'None' | 'Open' | 'Stilt' | 'Basement' | 'Podium' | 'MLCP' | 'Tower Parking';
+  parkingSlotsCount?: number;
+  circleRatePerSqFt?: number;
+  isOcReceived?: boolean;
   totalAgreementValue: number;
   currency: 'AED' | 'INR';
   status: 'Available' | 'Held' | 'Reserved' | 'Booked' | 'Sold';
@@ -148,13 +191,14 @@ export const VastuRoomAlignmentSchema = new Schema<IVastuRoomAlignmentItem>(
 
 export const VastuDetailsSchema = new Schema<IVastuDetails>(
   {
-    isCompliant: { type: Boolean, default: true },
-    complianceScore: { type: Number, default: 92 },
+    isCompliant: { type: Boolean },
+    complianceScore: { type: Number },
+    showOnPublic: { type: Boolean, default: true },
     grade: { type: String },
-    entranceFacing: { type: String, default: 'North-East (Ishanya)' },
-    kitchenPlacement: { type: String, default: 'South-East (Agneya)' },
-    masterBedroomPlacement: { type: String, default: 'South-West (Nairutya)' },
-    summary: { type: String, default: 'Excellent natural light and optimal positive energy alignment.' },
+    entranceFacing: { type: String },
+    kitchenPlacement: { type: String },
+    masterBedroomPlacement: { type: String },
+    summary: { type: String },
     brahmasthanOpen: { type: Boolean },
     brahmasthanNote: { type: String },
     harmoniousZones: { type: Number },
@@ -181,9 +225,9 @@ const ArchitecturalSpecSchema = new Schema<IArchitecturalSpec>(
 
 const UnitAssetsSchema = new Schema<IUnitAssets>(
   {
-    heroImage: { type: String, required: true },
+    heroImage: { type: String, default: '' },
     galleryImages: [{ type: String }],
-    floorPlanUrl: { type: String, required: true },
+    floorPlanUrl: { type: String, default: '' },
     interiorRenders: [{ type: String }],
     virtualTourUrl: { type: String },
     architecturalSpecs: [ArchitecturalSpecSchema]
@@ -245,22 +289,70 @@ const RealEstateUnitSchema = new Schema<IRealEstateUnit>(
     projectId: { type: String, required: true, index: true },
     projectName: { type: String, required: true },
     projectSlug: { type: String, trim: true, index: true },
+    folderId: { type: String, default: null, index: true },
+    isPublicHidden: { type: Boolean, default: false },
     unitNumber: { type: String, required: true, trim: true },
     slug: { type: String, trim: true, index: true },
     tower: { type: String, required: true },
     floor: { type: Number, required: true },
     unitType: {
       type: String,
-      enum: ['1BHK', '2BHK', '3BHK', '4BHK', 'Penthouse', 'Office Suite', 'Retail Shop'],
+      enum: [
+        '1RK / Studio',
+        '1BHK',
+        '2BHK',
+        '3BHK',
+        '4BHK',
+        'Duplex',
+        'Triplex',
+        'Penthouse',
+        'Row House',
+        'Office Suite',
+        'Bare-Shell Office',
+        'Warm-Shell Office',
+        'Retail Shop',
+        'Showroom',
+        'Plot',
+        'Warehouse',
+        'Farm Plot',
+        'Agricultural Land',
+        'Orchard / Estate',
+        'Farmhouse Plot'
+      ],
       default: '2BHK'
     },
     carpetAreaSqFt: { type: Number, required: true },
     superBuiltUpSqFt: { type: Number, required: true },
     balconyAreaSqFt: { type: Number, default: 0 },
+    areaUnit: {
+      type: String,
+      enum: ['Sq.Ft', 'Acres', 'Guntha', 'Hectare'],
+      default: 'Sq.Ft'
+    },
+    landAreaValue: { type: Number, min: 0 },
+    surveyNumber: { type: String, trim: true },
+    naStatus: {
+      type: String,
+      enum: ['Agricultural', 'NA Applied', 'NA Approved'],
+      default: 'Agricultural'
+    },
+    camPerSqFt: { type: Number, min: 0 },
+    monthlyLeaseRent: { type: Number, min: 0 },
     orientation: { type: String, default: 'North-East' },
     facing: {
       type: String,
-      enum: ['North', 'East', 'West', 'South', 'Park Facing', 'Sea View', 'Burj Khalifa View'],
+      enum: [
+        'North',
+        'East',
+        'West',
+        'South',
+        'Park Facing',
+        'Sea View',
+        'Garden View',
+        'Main Road',
+        'Open Farm View',
+        'Burj Khalifa View'
+      ],
       default: 'East'
     },
     scenicViews: [{ type: String }],
@@ -268,6 +360,14 @@ const RealEstateUnitSchema = new Schema<IRealEstateUnit>(
     floorRisePerSqFt: { type: Number, default: 0 },
     plcCharge: { type: Number, default: 0 },
     carParkingCost: { type: Number, default: 0 },
+    parkingType: {
+      type: String,
+      enum: ['None', 'Open', 'Stilt', 'Basement', 'Podium', 'MLCP', 'Tower Parking'],
+      default: 'Stilt'
+    },
+    parkingSlotsCount: { type: Number, default: 1, min: 0, max: 20 },
+    circleRatePerSqFt: { type: Number, min: 0 },
+    isOcReceived: { type: Boolean, default: false },
     totalAgreementValue: { type: Number, required: true },
     currency: { type: String, enum: ['AED', 'INR'], default: 'INR' },
     status: {

@@ -3236,6 +3236,35 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 123. India Real Estate Compliance & Circle-Rate Tax Engine, Desktop Finder Folder Workspace, Airbnb-Style Tahoe Public Showcase (`/p/...`), and Optional Floor-Plan Vastu Sync Workflow
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 23 November 2026
+* **What was added / modified**:
+  * **India RERA Compliance, Circle-Rate Tax Engine & Legal Vault (`kernel-os/src/models/real_estate/RealEstateSettings.ts`, `RealEstateDeal.ts`, `RealEstateProject.ts`, `RealEstateProperty.ts`, `RealEstateUnit.ts`, `realEstateRouter.ts`, `developerModulesRouter.ts`, `RealEstateComplianceDrawer.tsx`)**:
+    * Added tenant-scoped Indian compliance profiles (`MH`, `KA`, `DL`, `HR`, `UP`, `GJ`, `TN`, `KL`, `CUSTOM`), Ready Reckoner / Circle-Rate valuation floor (`Math.max(agreementValue, area * circleRate)`), OC Ready-to-Move `0%` GST exemption, Pre-BBA `10%` RERA cap & `30`-day token expiry guards (`'warn'` vs `'strict'` `422 COMPLIANCE_BLOCKED`), statutory FSI & 30/70 open-space fields, and category-scoped Indian legal checklists.
+    * Upgraded Developer OS & Broker OS modules (`RealEstateProjectsView.tsx`, `RealEstateInventoryView.tsx`, `RealEstateDealsView.tsx`, `RealEstateDealRoomView.tsx`, `BrokerInventoryView.tsx`, `BrokerDealsView.tsx`, `BrokerInspectorPanels.tsx`, `BrokerLegalRoomView.tsx`, `ReSelect.tsx`, `CommandSearchModal.tsx`, `UtilitySidePanels.tsx`) onto INR compliance and due-diligence workflows.
+  * **Desktop Finder Folder Workspace & Adaptive Categories (`RealEstateDirectory.ts`, `directoryRouter.ts`, `DesktopFolderExplorer.tsx`, `ExplorerInspectorPane.tsx`, `ExplorerModals.tsx`, `DirectoryShareModal.tsx`, `MediaAssetEditor.tsx`, `r2StorageService.ts`)**:
+    * Built unified Finder-style hierarchical workspace (`project_root`, `tower`, `folder`, `collection`), cycle-safe drag-and-drop moves, multi-select actions, granular public visibility redaction, adaptive category schemas (`Residential`, `Corporate`, `Agricultural`), and direct media upload (`POST /api/real-estate/media/upload` via R2 with local static fallback).
+  * **Airbnb-Style Tahoe Public Showcase (`web/src/components/real_estate/public/`, `web/src/app/p/[...slug]/page.tsx`)**:
+    * Redesigned public directory and unit/property cards (`PublicDirectoryView.tsx`, `PublicMicroListingView.tsx`, `PublicMediaGallery.tsx`, `PublicSpecBreakdownTable.tsx`, `PublicUnitComparison.tsx`, `PublicFinancialCalculators.tsx`, `PublicMapLandmarks.tsx`, `PublicMobileAccordion.tsx`, `PublicAnimatedCheckmark.tsx`, `publicFormatters.ts`, `publicShowcase.module.css`) adhering strictly to `ui-design-rules.md` (Warm Alabaster & Obsidian tokens, WhatsApp Green `#15803D`, Terracotta `#C8410B`, zero tags/pills, zero gradients).
+    * Added EMI, Circle-Rate Stamp Duty, and Commercial Lease Yield calculators; Google Maps & proximity landmarks; interactive touch gallery & zoomable floor plans; zero-horizontal-scroll mobile 2-column comparison & stacked room cards inside `PublicMobileAccordion` dropdowns; horizontal snap-scrolling **Explore Other Listings** carousel on mobile; and deterministic `#sec-overview` scroll-spy.
+  * **Optional Floor-Plan Vastu Audit & Save-and-Return Workflow (`RealEstateUnit.ts`, `vastuRouter.ts`, `directoryRouter.ts`, `realEstateRouter.ts`, `VastuWorkspaceShell.tsx`, `AnalysisPanel.tsx`, `/developer/vastu`, `/broker/vastu`)**:
+    * Removed hardcoded default `92` Vastu scores from `VastuDetailsSchema` and added `showOnPublic` visibility gating in `applyVisibilityPolicyToUnit`, `applyVisibilityPolicyToProperty`, and public showcase components so unaudited or hidden Vastu is excluded from public `/p/...` links.
+    * Added optional floor-plan Vastu triggers directly inside `MediaAssetEditor` and `ItemFormModal` (`ExplorerModals.tsx`) that persist the listing, redirect to Vastu Studio with `autoload=1` & `returnTo`, auto-load the floor plan (image or PDF), save computed telemetry via `POST /api/real-estate/vastu/sync`, and reopen the same folder/unit dialog with the live score.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit && npm run build` → **exited `0`**.
+  * `cd kernel-os && npx ts-node src/scripts/testRealEstateCompliance.ts` → **35 PASSED, 0 FAILED**.
+  * `cd kernel-os && npx ts-node src/scripts/testRealEstateDirectories.ts` → **52 PASSED, 0 FAILED**.
+  * `cd web && npx tsc --noEmit && npm run build` (`Next.js 16.4.6` Turbopack, `10/10` routes) → **exited `0`**.
+  * `git diff --check` → **exited `0`**.
+* **Why it was added**:
+  * Enables Indian real estate teams to enforce statutory RERA/circle-rate tax math, organize inventory cleanly in Finder folders, share high-craft mobile-responsive Airbnb-style public listing links, and run opt-in floor-plan Vastu audits without fabricated scores.
+* **Decision Rationale**:
+  * Enforcing public policy redaction (`hideExactPrice`, `hideCostSheet`, `hideLegalDocs`, `vastu.showOnPublic`) at the Express serialization boundary prevents data leaks on shared links, while deep-linked `autoload` & `returnTo` query orchestration provides seamless round-trip Vastu scoring back into the active inventory dialog.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

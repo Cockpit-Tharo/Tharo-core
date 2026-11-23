@@ -1,36 +1,56 @@
-@import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&family=DM+Mono:wght@300;400;500&family=Playfair+Display:wght@400;500;600;700&display=swap');
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Tharo Floor Plan Studio — macOS Tahoe / Adaptive Light & Dark Design System
+ * Clean System Sans typography, zero gradients, optical glass controls
+ * ═══════════════════════════════════════════════════════════════════════════ */
 
 .vastuflow-root {
-  --base: #FAFAF8;
-  --surface: #FFFFFF;
-  --surface-2: #F5F4F0;
-  --surface-3: #EEECEA;
-  --border: #E2DFD8;
-  --border-bright: #CCC9BF;
-  --text-primary: #1C1A15;
-  --text-secondary: #7A7567;
-  --text-tertiary: #B0AB9E;
-  --accent-gold: #B8860B;
-  --accent-gold-light: #D4A017;
-  --accent-gold-pale: #FDF5E0;
-  --signal: #C49A0A;
-  --signal-bg: #FEF9E7;
-  --good: #3D7A4F;
-  --good-soft: #5CB85C;
-  --good-bg: #EBF5EE;
-  --warning: #B87333;
-  --warning-bg: #FDF3E7;
-  --critical: #A83232;
-  --critical-bg: #FCEAEA;
-  --shadow-sm: 0 1px 3px rgba(28,26,21,0.06), 0 1px 2px rgba(28,26,21,0.04);
-  --shadow-md: 0 4px 12px rgba(28,26,21,0.08), 0 2px 4px rgba(28,26,21,0.04);
-  --shadow-lg: 0 8px 24px rgba(28,26,21,0.1), 0 4px 8px rgba(28,26,21,0.06);
-  --font-display: 'Playfair Display', Georgia, serif;
-  --font-serif: 'Cormorant Garamond', Georgia, serif;
-  --font-mono: 'DM Mono', ui-monospace, SFMono-Regular, monospace;
+  --base: #f8fafc;
+  --surface: #ffffff;
+  --surface-2: #f1f5f9;
+  --surface-3: #e2e8f0;
+  --border: rgba(15, 23, 42, 0.09);
+  --border-bright: rgba(15, 23, 42, 0.16);
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-tertiary: #64748b;
+
+  /* Tharo System Emerald Accent (aliased onto --accent-gold for SVG compatibility) */
+  --accent-gold: #059669;
+  --accent-gold-light: #10b981;
+  --accent-gold-pale: rgba(5, 150, 105, 0.09);
+  --signal: #d97706;
+  --signal-bg: rgba(217, 119, 6, 0.1);
+  --good: #059669;
+  --good-soft: #10b981;
+  --good-bg: rgba(5, 150, 105, 0.1);
+  --warning: #d97706;
+  --warning-bg: rgba(217, 119, 6, 0.1);
+  --critical: #e11d48;
+  --critical-bg: rgba(225, 29, 72, 0.1);
+
+  /* Canvas & Liquid Glass Layer Tokens */
+  --canvas-bg: #f8fafc;
+  --canvas-grid-major: rgba(15, 23, 42, 0.055);
+  --canvas-grid-minor: rgba(15, 23, 42, 0.025);
+  --canvas-dot: #cbd5e1;
+  --canvas-wall: #0f172a;
+  --glass-bg: rgba(255, 255, 255, 0.78);
+  --glass-bg-hover: rgba(255, 255, 255, 0.92);
+  --glass-border: rgba(15, 23, 42, 0.1);
+  --glass-highlight: rgba(255, 255, 255, 0.88);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 6px 18px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 14px 32px rgba(15, 23, 42, 0.12);
+
+  /* Clean System Font Stack */
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-display: var(--font-sans);
+  --font-serif: var(--font-sans);
+  --font-mono: var(--font-sans);
+
   background: var(--base);
   color: var(--text-primary);
-  font-family: var(--font-mono);
+  font-family: var(--font-sans);
   font-size: 13px;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -42,9 +62,47 @@
   position: relative;
 }
 
-:where(.vastuflow-root) ::-webkit-scrollbar { width: 4px; height: 4px; }
-:where(.vastuflow-root) ::-webkit-scrollbar-track { background: var(--surface-2); }
-:where(.vastuflow-root) ::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 2px; }
+:where(html.dark, .dark) .vastuflow-root {
+  --base: #0a0a0c;
+  --surface: #121216;
+  --surface-2: #18181d;
+  --surface-3: #232329;
+  --border: rgba(255, 255, 255, 0.09);
+  --border-bright: rgba(255, 255, 255, 0.16);
+  --text-primary: #f4f4f5;
+  --text-secondary: #a1a1aa;
+  --text-tertiary: #8e8e98;
+
+  --accent-gold: #10b981;
+  --accent-gold-light: #34d399;
+  --accent-gold-pale: rgba(16, 185, 129, 0.14);
+  --signal: #fbbf24;
+  --signal-bg: rgba(245, 158, 11, 0.14);
+  --good: #34d399;
+  --good-soft: #10b981;
+  --good-bg: rgba(16, 185, 129, 0.14);
+  --warning: #fbbf24;
+  --warning-bg: rgba(245, 158, 11, 0.14);
+  --critical: #fb7185;
+  --critical-bg: rgba(244, 63, 94, 0.14);
+
+  --canvas-bg: #0f1014;
+  --canvas-grid-major: rgba(255, 255, 255, 0.06);
+  --canvas-grid-minor: rgba(255, 255, 255, 0.025);
+  --canvas-dot: #32323c;
+  --canvas-wall: #e4e4e7;
+  --glass-bg: rgba(24, 24, 30, 0.76);
+  --glass-bg-hover: rgba(34, 34, 42, 0.88);
+  --glass-border: rgba(255, 255, 255, 0.14);
+  --glass-highlight: rgba(255, 255, 255, 0.18);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.36);
+  --shadow-lg: 0 18px 40px rgba(0, 0, 0, 0.48);
+}
+
+:where(.vastuflow-root) ::-webkit-scrollbar { width: 5px; height: 5px; }
+:where(.vastuflow-root) ::-webkit-scrollbar-track { background: transparent; }
+:where(.vastuflow-root) ::-webkit-scrollbar-thumb { background: var(--border-bright); border-radius: 4px; }
 :where(.vastuflow-root) ::selection { background: var(--accent-gold-pale); color: var(--text-primary); }
 
 @media (max-width: 768px) {
@@ -56,1399 +114,767 @@
   }
 }
 
-/* ═══════════════════════════════════════════════════════
-   VastuFlow Workspace — Component Styles
-   Matching Direction 3: Midnight Survey (Light)
-   Tokens: Playfair Display · Cormorant Garamond · DM Mono
-   ═══════════════════════════════════════════════════════ */
-
-/* ── TOP BAR ── */
+/* ── WORKFLOW PROGRESS STRIP (Clean, un-numbered, scannable) ── */
 .vastuflow-root .step-bar {
-    height: 52px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    padding: 0 24px;
-    box-shadow: var(--shadow-sm);
-    z-index: 50;
-    position: relative;
-}
-
-.vastuflow-root .step-bar-brand {
-    font-family: var(--font-display);
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--text-primary);
-    margin-right: 32px;
-    white-space: nowrap;
-    letter-spacing: 0.04em;
-}
-
-.vastuflow-root .step-bar-brand span {
-    color: var(--accent-gold);
+  height: 40px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 20px;
+  z-index: 15;
+  flex-shrink: 0;
 }
 
 .vastuflow-root .steps {
-    display: flex;
-    align-items: center;
-    flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.vastuflow-root .steps::-webkit-scrollbar {
+  display: none;
 }
 
 .vastuflow-root .step {
-    display: flex;
-    align-items: center;
-    cursor: pointer;
-    gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  white-space: nowrap;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.vastuflow-root .step.active {
+  background: var(--accent-gold-pale);
 }
 
 .vastuflow-root .step-node {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 9px;
-    font-weight: 500;
-    font-family: var(--font-mono);
-    border: 1.5px solid var(--border-bright);
-    color: var(--text-tertiary);
-    background: var(--surface);
-    transition: all 0.15s;
-    flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  flex-shrink: 0;
 }
 
 .vastuflow-root .step.done .step-node {
-    background: var(--accent-gold-pale);
-    border-color: var(--accent-gold-light);
-    color: var(--accent-gold);
+  color: var(--good);
 }
 
 .vastuflow-root .step.active .step-node {
-    background: var(--text-primary);
-    border-color: var(--text-primary);
-    color: var(--base);
-    box-shadow: 0 0 0 3px rgba(28, 26, 21, 0.08);
+  color: var(--accent-gold);
 }
 
 .vastuflow-root .step-label {
-    font-size: 8px;
-    color: var(--text-tertiary);
-    font-weight: 400;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  white-space: nowrap;
 }
 
 .vastuflow-root .step.done .step-label {
-    color: var(--accent-gold);
+  color: var(--text-secondary);
 }
 
 .vastuflow-root .step.active .step-label {
-    color: var(--text-primary);
-    font-weight: 500;
+  color: var(--accent-gold);
+  font-weight: 600;
 }
 
 .vastuflow-root .step-connector {
-    height: 1px;
-    width: 12px;
-    background: var(--border);
-    flex-shrink: 0;
-    margin: 0 4px;
+  width: 16px;
+  height: 1px;
+  background: var(--border-bright);
+  flex-shrink: 0;
 }
 
 .vastuflow-root .step-connector.done {
-    background: var(--accent-gold-light);
-    opacity: 0.4;
+  background: var(--accent-gold);
+  opacity: 0.45;
 }
 
 /* ── WORKSPACE LAYOUT ── */
 .vastuflow-root .workspace {
-    display: flex;
-    height: calc(100dvh - 104px);
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  height: calc(100dvh - 92px);
 }
 
-/* ── LEFT TOOL PANEL ── */
+/* ── LEFT TOOL PANEL (Opaque Content Layer) ── */
 .vastuflow-root .tool-panel {
-    width: 264px;
-    flex-shrink: 0;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    box-shadow: 2px 0 8px rgba(28, 26, 21, 0.03);
-    animation: fadeUp 0.3s ease;
+  width: 280px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
 }
 
 .vastuflow-root .panel-section {
-    border-bottom: 1px solid var(--border);
-    padding: 14px 16px;
+  border-bottom: 1px solid var(--border);
+  padding: 16px;
+}
+
+.vastuflow-root .panel-section:last-child {
+  border-bottom: none;
 }
 
 .vastuflow-root .panel-section-title {
-    font-size: 8px;
-    font-weight: 500;
-    letter-spacing: 0.2em;
-    text-transform: uppercase;
-    color: var(--text-tertiary);
-    margin-bottom: 10px;
-    font-family: var(--font-mono);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.vastuflow-root .panel-section-title::before {
-    content: '';
-    display: block;
-    width: 16px;
-    height: 1px;
-    background: var(--border-bright);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .vastuflow-root .panel-section.active-section {
-    background: linear-gradient(135deg, #FFFEF9 0%, var(--surface) 100%);
-    border-left: 3px solid var(--accent-gold);
-    padding-left: 13px;
+  background: var(--surface);
 }
 
-/* Upload */
+/* Upload Card & Dropzone */
 .vastuflow-root .upload-success {
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 10px 12px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 
 .vastuflow-root .upload-thumb {
-    width: 40px;
-    height: 40px;
-    background: var(--accent-gold-pale);
-    border: 1px solid rgba(184, 134, 11, 0.2);
-    border-radius: 6px;
-    flex-shrink: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-}
-
-.vastuflow-root .upload-thumb svg {
-    width: 18px;
-    height: 18px;
+  width: 42px;
+  height: 42px;
+  background: var(--accent-gold-pale);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
 .vastuflow-root .upload-name {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--text-primary);
-    font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
 }
 
 .vastuflow-root .upload-meta {
-    font-size: 9px;
-    color: var(--text-secondary);
-    margin-top: 2px;
-    font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
 }
 
 .vastuflow-root .status-loaded {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    font-size: 8px;
-    color: var(--good);
-    font-weight: 500;
-    margin-top: 3px;
-    font-family: var(--font-mono);
-}
-
-.vastuflow-root .status-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: var(--good);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: var(--good);
+  font-weight: 500;
+  margin-top: 3px;
 }
 
 .vastuflow-root .upload-dropzone {
-    border: 2px dashed var(--border);
-    border-radius: 8px;
-    padding: 32px 16px;
-    text-align: center;
-    color: var(--text-tertiary);
-    font-family: var(--font-mono);
-    font-size: 10px;
-    cursor: pointer;
+  border: 1.5px dashed var(--border-bright);
+  border-radius: 12px;
+  padding: 24px 14px;
+  text-align: center;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  background: var(--surface-2);
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .vastuflow-root .upload-dropzone:hover {
-    border-color: var(--accent-gold-light);
-    background: var(--accent-gold-pale);
+  border-color: var(--accent-gold);
+  background: var(--accent-gold-pale);
 }
 
-/* Buttons */
+/* Buttons (Desktop >= 28px height, readable 12px sans, single accent focus) */
 .vastuflow-root .btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 5px;
-    padding: 7px 14px;
-    font-family: var(--font-mono);
-    font-size: 9px;
-    font-weight: 500;
-    cursor: pointer;
-    border: 1.5px solid transparent;
-    border-radius: 6px;
-    transition: all 0.12s;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 7px 14px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  transition: background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
 }
 
 .vastuflow-root .btn-primary {
-    background: var(--text-primary);
-    color: var(--base);
-    border-color: var(--text-primary);
-    width: 100%;
-    margin-top: 8px;
-    box-shadow: var(--shadow-sm);
+  background: var(--accent-gold);
+  color: #ffffff;
+  width: 100%;
+  margin-top: 8px;
 }
 
 .vastuflow-root .btn-primary:hover {
-    background: #2A2820;
-    box-shadow: var(--shadow-md);
-    transform: translateY(-1px);
+  background: var(--accent-gold-light);
 }
 
 .vastuflow-root .btn-primary:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-    transform: none;
+  opacity: 0.42;
+  cursor: not-allowed;
 }
 
 .vastuflow-root .btn-ghost {
-    background: transparent;
-    color: var(--text-secondary);
-    border-color: var(--border-bright);
-    width: 100%;
-    margin-top: 6px;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--border);
+  width: 100%;
+  margin-top: 6px;
 }
 
 .vastuflow-root .btn-ghost:hover {
-    background: var(--surface-2);
-    color: var(--text-primary);
+  background: var(--surface-3);
+  border-color: var(--border-bright);
+}
+
+.vastuflow-root .btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* Sliders */
 .vastuflow-root input[type="range"] {
-    -webkit-appearance: none;
-    appearance: none;
-    background: transparent;
-    cursor: pointer;
-}
-
-.vastuflow-root input[type="range"]:focus {
-    outline: none;
-}
-
-.vastuflow-root input[type="range"]::-webkit-slider-thumb {
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    background: var(--surface);
-    border: 2.5px solid var(--accent-gold);
-    border-radius: 50%;
-    box-shadow: var(--shadow-sm);
-    transition: transform 0.1s;
-}
-
-.vastuflow-root input[type="range"]::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    background: var(--surface);
-    border: 2.5px solid var(--accent-gold);
-    border-radius: 50%;
-    box-shadow: var(--shadow-sm);
-    transition: transform 0.1s;
-}
-
-.vastuflow-root input[type="range"]::-webkit-slider-thumb:hover {
-    transform: scale(1.15);
-}
-
-.vastuflow-root input[type="range"]::-moz-range-thumb:hover {
-    transform: scale(1.15);
+  accent-color: var(--accent-gold);
+  cursor: pointer;
 }
 
 .vastuflow-root .info-row {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
 }
 
 .vastuflow-root .info-label {
-    font-size: 9px;
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-    letter-spacing: 0.06em;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-weight: 500;
 }
 
 .vastuflow-root .info-value {
-    font-size: 10px;
-    font-weight: 500;
-    color: var(--accent-gold);
-    font-variant-numeric: tabular-nums;
-    font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
-.vastuflow-root .slider-wrap {
-    margin-bottom: 12px;
-}
-
-.vastuflow-root .slider-track {
-    height: 3px;
-    background: var(--surface-3);
-    border-radius: 2px;
-    position: relative;
-}
-
-.vastuflow-root .slider-fill {
-    position: absolute;
-    left: 0;
-    top: 0;
-    height: 100%;
-    background: linear-gradient(90deg, var(--accent-gold-light), var(--accent-gold));
-    border-radius: 2px;
-}
-
-.vastuflow-root .slider-thumb {
-    position: absolute;
-    top: -5px;
-    width: 13px;
-    height: 13px;
-    background: var(--surface);
-    border: 2px solid var(--accent-gold);
-    border-radius: 50%;
-    transform: translateX(-50%);
-    box-shadow: var(--shadow-sm);
-}
-
-/* Point badge */
+/* Rectangular summary bar & guidance hints */
 .vastuflow-root .point-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-    background: var(--accent-gold-pale);
-    border: 1px solid rgba(184, 134, 11, 0.25);
-    border-radius: 20px;
-    padding: 3px 10px;
-    font-size: 9px;
-    color: var(--accent-gold);
-    font-weight: 500;
-    margin-bottom: 9px;
-    font-family: var(--font-mono);
-    letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--accent-gold-pale);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--accent-gold);
+  font-weight: 600;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .vastuflow-root .trace-hint {
-    font-size: 9px;
-    color: var(--text-secondary);
-    margin-bottom: 10px;
-    line-height: 1.7;
-    font-family: var(--font-mono);
-    background: var(--surface-2);
-    border-radius: 6px;
-    padding: 8px 10px;
-    border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--text-secondary);
+  margin-bottom: 10px;
+  line-height: 1.5;
+  background: var(--surface-2);
+  border-radius: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
 }
 
 .vastuflow-root .trace-hint strong {
-    color: var(--text-primary);
-    font-weight: 500;
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
-/* Layers */
-.vastuflow-root .layer-list {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-}
-
-.vastuflow-root .layer-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: 5px 8px;
-    border-radius: 6px;
-    transition: background 0.1s;
-}
-
-.vastuflow-root .layer-row:hover {
-    background: var(--surface-2);
-}
-
-.vastuflow-root .layer-name {
-    font-size: 9px;
-    color: var(--text-primary);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-family: var(--font-mono);
-    letter-spacing: 0.04em;
-}
-
-.vastuflow-root .layer-dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 2px;
-    flex-shrink: 0;
-}
-
-.vastuflow-root .eye-btn {
-    width: 22px;
-    height: 22px;
-    background: transparent;
-    border: 1px solid transparent;
-    border-radius: 4px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    transition: all 0.1s;
-}
-
-.vastuflow-root .eye-btn:hover {
-    background: var(--surface-3);
-    border-color: var(--border);
-}
-
-.vastuflow-root .eye-btn svg {
-    width: 11px;
-    height: 11px;
-}
-
-.vastuflow-root .eye-off {
-    opacity: 0.28;
-}
-
-/* ── CANVAS ── */
+/* ── CANVAS (Opaque Content Layer) ── */
 .vastuflow-root .canvas-area {
-    flex: 1;
-    background: #F7F6F2;
-    position: relative;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
+  flex: 1;
+  background: var(--canvas-bg);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
 }
 
 .vastuflow-root .canvas-area::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image:
-        linear-gradient(rgba(184, 134, 11, 0.06) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(184, 134, 11, 0.06) 1px, transparent 1px),
-        linear-gradient(rgba(184, 134, 11, 0.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(184, 134, 11, 0.03) 1px, transparent 1px);
-    background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px;
-    pointer-events: none;
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(var(--canvas-grid-major) 1px, transparent 1px),
+    linear-gradient(90deg, var(--canvas-grid-major) 1px, transparent 1px),
+    linear-gradient(var(--canvas-grid-minor) 1px, transparent 1px),
+    linear-gradient(90deg, var(--canvas-grid-minor) 1px, transparent 1px);
+  background-size: 80px 80px, 80px 80px, 16px 16px, 16px 16px;
+  pointer-events: none;
 }
 
-.vastuflow-root .canvas-area::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(28, 26, 21, 0.025) 100%);
-    pointer-events: none;
-}
-
+/* Floating Functional Glass Layers (Liquid Glass exclusively on controls over canvas) */
 .vastuflow-root .canvas-toolbar {
-    position: absolute;
-    top: 20px;
-    right: 20px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    z-index: 10;
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  z-index: 10;
 }
 
 .vastuflow-root .canvas-btn {
-    width: 32px;
-    height: 32px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    cursor: pointer;
-    box-shadow: var(--shadow-sm);
-    transition: all 0.1s;
+  width: 32px;
+  height: 32px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-sm);
+  transition: background-color 140ms ease, border-color 140ms ease;
 }
 
 .vastuflow-root .canvas-btn:hover {
-    background: var(--surface-2);
-    box-shadow: var(--shadow-md);
-    transform: translateY(-1px);
+  background: var(--glass-bg-hover);
+  border-color: var(--border-bright);
 }
 
-.vastuflow-root .canvas-btn svg {
-    width: 13px;
-    height: 13px;
+.vastuflow-root .canvas-info-bar {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid var(--glass-border);
+  border-radius: 10px;
+  padding: 6px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-md);
+  font-size: 11.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  white-space: nowrap;
 }
 
-.vastuflow-root .canvas-info-pill {
-    position: absolute;
-    bottom: 24px;
-    left: 50%;
-    transform: translateX(-50%);
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 20px;
-    padding: 5px 16px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    box-shadow: var(--shadow-md);
-    font-family: var(--font-mono);
-    font-size: 9px;
-    color: var(--text-secondary);
-    letter-spacing: 0.06em;
-}
-
-.vastuflow-root .canvas-info-pill-dot {
-    width: 4px;
-    height: 4px;
-    border-radius: 50%;
-    background: var(--border-bright);
+.vastuflow-root .canvas-info-sep {
+  width: 1px;
+  height: 12px;
+  background: var(--border-bright);
 }
 
 .vastuflow-root .scale-bar {
-    position: absolute;
-    bottom: 24px;
-    right: 60px;
-    display: flex;
-    align-items: center;
-    gap: 6px;
+  position: absolute;
+  bottom: 18px;
+  right: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .vastuflow-root .scale-line {
-    height: 8px;
-    width: 72px;
-    border-left: 1.5px solid var(--text-tertiary);
-    border-right: 1.5px solid var(--text-tertiary);
-    border-bottom: 1.5px solid var(--text-tertiary);
+  height: 7px;
+  width: 72px;
+  border-left: 1.5px solid var(--text-tertiary);
+  border-right: 1.5px solid var(--text-tertiary);
+  border-bottom: 1.5px solid var(--text-tertiary);
 }
 
 .vastuflow-root .scale-label {
-    font-size: 8px;
-    color: var(--text-tertiary);
-    font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .vastuflow-root .view-bar-floating {
-    position: absolute;
-    top: 20px;
-    left: 20px;
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    padding: 8px 14px;
-    box-shadow: var(--shadow-sm);
-    z-index: 10;
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  right: 60px;
+  width: fit-content;
+  max-width: calc(100% - 76px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(165%);
+  backdrop-filter: blur(22px) saturate(165%);
+  border: 1px solid var(--glass-border);
+  border-radius: 12px;
+  padding: 5px 8px;
+  box-shadow: inset 0 1px 0 var(--glass-highlight), var(--shadow-md);
+  z-index: 10;
 }
 
 .vastuflow-root .view-bar-item {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    cursor: pointer;
-    transition: opacity 0.15s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  cursor: pointer;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  transition: background-color 120ms ease, opacity 120ms ease, border-color 120ms ease;
 }
 
 .vastuflow-root .view-bar-item:hover {
-    opacity: 0.8 !important;
+  background: var(--surface-2);
+  border-color: var(--border);
 }
 
-/* ── RIGHT ANALYSIS PANEL ── */
+.vastuflow-root .layer-swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+}
+
+/* ── RIGHT ANALYSIS PANEL (Opaque Content Layer) ── */
 .vastuflow-root .analysis-panel {
-    width: 300px;
-    flex-shrink: 0;
-    background: var(--surface);
-    border-left: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    box-shadow: -2px 0 8px rgba(28, 26, 21, 0.03);
-    animation: fadeUp 0.3s ease;
+  width: 312px;
+  flex-shrink: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .vastuflow-root .analysis-header {
-    padding: 18px 18px 14px;
-    border-bottom: 1px solid var(--border);
-    background: linear-gradient(135deg, var(--surface) 0%, var(--accent-gold-pale) 100%);
+  padding: 16px 18px 14px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .vastuflow-root .analysis-title {
-    font-family: var(--font-display);
-    font-size: 18px;
-    font-weight: 600;
-    color: var(--text-primary);
-    letter-spacing: 0.02em;
-    margin-bottom: 2px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-bottom: 3px;
 }
 
 .vastuflow-root .analysis-subtitle {
-    font-size: 9px;
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
-    letter-spacing: 0.06em;
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.4;
 }
 
-/* Score */
+/* Score Ring */
 .vastuflow-root .score-ring-wrap {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    padding: 14px 18px;
-    border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
 }
 
 .vastuflow-root .score-ring {
-    position: relative;
-    width: 64px;
-    height: 64px;
-    flex-shrink: 0;
+  position: relative;
+  width: 64px;
+  height: 64px;
+  flex-shrink: 0;
 }
 
 .vastuflow-root .score-ring svg {
-    width: 64px;
-    height: 64px;
-    transform: rotate(-90deg);
+  width: 64px;
+  height: 64px;
+  transform: rotate(-90deg);
 }
 
 .vastuflow-root .score-ring-label {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
 }
 
 .vastuflow-root .score-num {
-    font-family: var(--font-display);
-    font-size: 18px;
-    font-weight: 700;
-    color: var(--text-primary);
-    line-height: 1;
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
 }
 
 .vastuflow-root .score-denom {
-    font-size: 8px;
-    color: var(--text-tertiary);
-    font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-tertiary);
 }
 
 .vastuflow-root .score-meta {
-    flex: 1;
+  flex: 1;
+  min-width: 0;
 }
 
 .vastuflow-root .score-house {
-    font-size: 11px;
-    font-weight: 500;
-    color: var(--text-primary);
-    font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .vastuflow-root .score-address {
-    font-size: 9px;
-    color: var(--text-secondary);
-    line-height: 1.5;
-    margin-top: 2px;
-    font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+  margin-top: 3px;
 }
 
 .vastuflow-root .score-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-top: 6px;
-    font-size: 8px;
-    font-weight: 500;
-    color: var(--warning);
-    background: var(--warning-bg);
-    padding: 3px 8px;
-    border-radius: 20px;
-    border: 1px solid rgba(184, 115, 51, 0.2);
-    font-family: var(--font-mono);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--good);
+  background: var(--good-bg);
+  padding: 3px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
 }
 
 /* Zone table */
 .vastuflow-root .zone-table-wrap {
-    flex: 1;
-    overflow-y: auto;
+  flex: 1;
+  overflow-y: auto;
 }
 
 .vastuflow-root .zone-table-header {
-    display: grid;
-    grid-template-columns: 52px 1fr 44px 60px;
-    padding: 6px 18px;
-    border-bottom: 1px solid var(--border);
-    position: sticky;
-    top: 0;
-    background: var(--surface-2);
-    z-index: 10;
+  display: grid;
+  grid-template-columns: 52px 1fr 52px 72px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  z-index: 5;
 }
 
 .vastuflow-root .zone-table-header span {
-    font-size: 7px;
-    font-weight: 500;
-    letter-spacing: 0.16em;
-    text-transform: uppercase;
-    color: var(--text-tertiary);
-    font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
 }
 
 .vastuflow-root .zone-row {
-    display: grid;
-    grid-template-columns: 52px 1fr 44px 60px;
-    padding: 7px 18px;
-    border-bottom: 1px solid var(--border);
-    align-items: center;
-    transition: background 0.1s;
+  display: grid;
+  grid-template-columns: 52px 1fr 52px 72px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border);
+  align-items: center;
+  transition: background-color 120ms ease;
 }
 
 .vastuflow-root .zone-row:hover {
-    background: var(--surface-2);
+  background: var(--surface-2);
 }
 
 .vastuflow-root .zone-dir {
-    font-family: var(--font-display);
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--text-primary);
-    letter-spacing: 0.04em;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
 }
 
 .vastuflow-root .zone-room {
-    font-size: 9px;
-    color: var(--text-secondary);
-    font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 .vastuflow-root .zone-score {
-    font-size: 10px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-/* Badges */
 .vastuflow-root .badge {
-    font-size: 7px;
-    font-weight: 500;
-    padding: 2px 7px;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
-    font-family: var(--font-mono);
-    border-radius: 20px;
-    white-space: nowrap;
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 6px;
+  white-space: nowrap;
 }
 
 .vastuflow-root .badge-good {
-    background: var(--good-bg);
-    color: var(--good);
+  background: var(--good-bg);
+  color: var(--good);
 }
 
 .vastuflow-root .badge-moderate {
-    background: var(--warning-bg);
-    color: var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
 }
 
 .vastuflow-root .badge-critical {
-    background: var(--critical-bg);
-    color: var(--critical);
+  background: var(--critical-bg);
+  color: var(--critical);
 }
 
 /* Report footer */
 .vastuflow-root .report-footer {
-    padding: 14px 18px;
-    border-top: 1px solid var(--border);
-    background: var(--surface);
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
 }
 
 .vastuflow-root .btn-report {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    width: 100%;
-    padding: 11px 18px;
-    background: var(--text-primary);
-    color: var(--base);
-    border: none;
-    border-radius: 8px;
-    font-family: var(--font-mono);
-    font-size: 9px;
-    font-weight: 500;
-    letter-spacing: 0.1em;
-    cursor: pointer;
-    text-transform: uppercase;
-    box-shadow: var(--shadow-md);
-    transition: all 0.15s;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 34px;
+  padding: 8px 14px;
+  background: var(--accent-gold);
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, opacity 140ms ease;
 }
 
-.vastuflow-root .btn-report:hover {
-    background: #2A2820;
-    box-shadow: var(--shadow-lg);
-    transform: translateY(-1px);
+.vastuflow-root .btn-report:hover:not(:disabled) {
+  background: var(--accent-gold-light);
 }
 
-/* ── Animations ── */
-@keyframes fadeUp {
-    from {
-        opacity: 0;
-        transform: translateY(6px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
+.vastuflow-root .btn-report:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
+.vastuflow-root .btn-report-secondary {
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border-color: var(--border);
+}
+
+.vastuflow-root .btn-report-secondary:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--border-bright);
+}
+
+/* Pulse Animation (disabled when reduced motion is active) */
 @keyframes pulse-ring {
-    0% {
-        transform: scale(0.95);
-        opacity: 0.6;
-    }
-
-    70% {
-        transform: scale(1.15);
-        opacity: 0;
-    }
-
-    100% {
-        transform: scale(0.95);
-        opacity: 0;
-    }
+  0% { transform: scale(0.95); opacity: 0.6; }
+  70% { transform: scale(1.15); opacity: 0; }
+  100% { transform: scale(0.95); opacity: 0; }
 }
 
 .vastuflow-root .vertex-pulse {
-    animation: pulse-ring 2s ease-out infinite;
+  animation: pulse-ring 2s ease-out infinite;
 }
 
-/* ═══════════════════════════════════════════════════════
-   RESPONSIVE BREAKPOINTS
-   ═══════════════════════════════════════════════════════ */
-
-/* ── Tablet (≤1024px) ── */
+/* ── RESPONSIVE BREAKPOINTS ── */
 @media (max-width: 1024px) {
-
-    .vastuflow-root .step-bar {
-        padding: 0 12px;
-        height: 44px;
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-    }
-
-    .vastuflow-root .step-bar-brand {
-        font-size: 14px;
-        margin-right: 16px;
-    }
-
-    .vastuflow-root .step-label {
-        display: none;
-    }
-
-    .vastuflow-root .step-connector {
-        width: 8px;
-        margin: 0 2px;
-    }
-
-    .vastuflow-root .tool-panel {
-        width: 220px;
-    }
-
-    .vastuflow-root .analysis-panel {
-        width: 240px;
-    }
-
-    .vastuflow-root .analysis-header {
-        padding: 12px 14px;
-    }
-
-    .vastuflow-root .analysis-title {
-        font-size: 15px;
-    }
-
-    .vastuflow-root .zone-table-header,
-.vastuflow-root .zone-row {
-        grid-template-columns: 44px 1fr 36px 52px;
-        padding: 5px 12px;
-    }
-
-    .vastuflow-root .score-ring-wrap {
-        padding: 10px 14px;
-        gap: 10px;
-    }
-
-    .vastuflow-root .report-footer {
-        padding: 10px 14px;
-    }
-
+  .vastuflow-root .tool-panel { width: 240px; }
+  .vastuflow-root .analysis-panel { width: 268px; }
 }
 
-/* ── Mobile (≤768px) ── */
 @media (max-width: 768px) {
+  .vastuflow-root .step-bar {
+    height: auto;
+    padding: 6px 12px;
+  }
 
-
-    /* Step bar: compact, scrollable */
-    .vastuflow-root .step-bar {
-        height: 40px;
-        padding: 0 10px;
-        gap: 0;
-    }
-
-    .vastuflow-root .step-bar-brand {
-        font-size: 13px;
-        margin-right: 10px;
-        flex-shrink: 0;
-    }
-
-    .vastuflow-root .steps {
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        scrollbar-width: none;
-    }
-
-    .vastuflow-root .steps::-webkit-scrollbar {
-        display: none;
-    }
-
-    .vastuflow-root .step-node {
-        width: 18px;
-        height: 18px;
-        font-size: 8px;
-    }
-
-    .vastuflow-root .step-connector {
-        width: 6px;
-        margin: 0 1px;
-    }
-
-    /* Workspace: vertical stack */
-    .vastuflow-root .workspace {
-        flex-direction: column;
-        height: auto;
-        min-height: calc(100vh - 40px);
-    }
-
-    /* Tool panel: full width, horizontal scroll for sections */
-    .vastuflow-root .tool-panel {
-        width: 100%;
-        flex-shrink: 0;
-        border-right: none;
-        border-bottom: 1px solid var(--border);
-        box-shadow: 0 2px 8px rgba(28, 26, 21, 0.03);
-        max-height: 260px;
-        overflow-y: auto;
-    }
-
-    .vastuflow-root .panel-section {
-        padding: 10px 14px;
-    }
-
-    .vastuflow-root .panel-section-title {
-        font-size: 7px;
-        margin-bottom: 6px;
-    }
-
-    .vastuflow-root .upload-dropzone {
-        padding: 20px 14px;
-    }
-
-    /* Canvas: full width, fixed height */
-    .vastuflow-root .canvas-area {
-        width: 100%;
-        min-height: 400px;
-        height: 50vh;
-    }
-
-    .vastuflow-root .canvas-toolbar {
-        top: 10px;
-        right: 10px;
-    }
-
-    .vastuflow-root .canvas-btn {
-        width: 28px;
-        height: 28px;
-        border-radius: 6px;
-    }
-
-    .vastuflow-root .canvas-btn svg {
-        width: 11px;
-        height: 11px;
-    }
-
-    .vastuflow-root .canvas-info-pill {
-        bottom: 10px;
-        padding: 4px 10px;
-        gap: 6px;
-        font-size: 7px;
-    }
-
-    .vastuflow-root .scale-bar {
-        bottom: 10px;
-        right: 10px;
-    }
-
-    .vastuflow-root .scale-line {
-        width: 48px;
-        height: 6px;
-    }
-
-    .vastuflow-root .scale-label {
-        font-size: 7px;
-    }
-
-    /* Analysis panel: full width */
-    .vastuflow-root .analysis-panel {
-        width: 100%;
-        border-left: none;
-        border-top: 1px solid var(--border);
-        box-shadow: 0 -2px 8px rgba(28, 26, 21, 0.03);
-    }
-
-    .vastuflow-root .analysis-header {
-        padding: 12px 16px 10px;
-    }
-
-    .vastuflow-root .analysis-title {
-        font-size: 16px;
-    }
-
-    .vastuflow-root .score-ring-wrap {
-        padding: 10px 16px;
-    }
-
-    .vastuflow-root .score-ring {
-        width: 52px;
-        height: 52px;
-    }
-
-    .vastuflow-root .score-ring svg {
-        width: 52px;
-        height: 52px;
-    }
-
-    .vastuflow-root .score-num {
-        font-size: 15px;
-    }
-
-    .vastuflow-root .zone-table-header,
-.vastuflow-root .zone-row {
-        grid-template-columns: 40px 1fr 36px 50px;
-        padding: 5px 14px;
-    }
-
-    .vastuflow-root .zone-table-header span {
-        font-size: 6px;
-    }
-
-    .vastuflow-root .zone-dir {
-        font-size: 10px;
-    }
-
-    .vastuflow-root .zone-room {
-        font-size: 8px;
-    }
-
-    .vastuflow-root .zone-score {
-        font-size: 9px;
-    }
-
-    .vastuflow-root .badge {
-        font-size: 6px;
-        padding: 2px 5px;
-    }
-
-    .vastuflow-root .report-footer {
-        padding: 10px 16px;
-    }
-
-    .vastuflow-root .btn-report {
-        padding: 10px 14px;
-        font-size: 8px;
-    }
-
-    /* Buttons */
-    .vastuflow-root .btn {
-        padding: 6px 12px;
-        font-size: 8px;
-    }
-
-    /* Layer rows */
-    .vastuflow-root .layer-row {
-        padding: 4px 6px;
-    }
-
-    .vastuflow-root .layer-name {
-        font-size: 8px;
-        gap: 6px;
-    }
-
-    .vastuflow-root .layer-dot {
-        width: 6px;
-        height: 6px;
-    }
-
-    .vastuflow-root .trace-hint {
-        font-size: 8px;
-        padding: 6px 8px;
-    }
-
-}
-
-/* ── Small phone (≤480px) ── */
-@media (max-width: 480px) {
-
-    .vastuflow-root .step-bar {
-        height: 36px;
-        padding: 0 8px;
-    }
-
-    .vastuflow-root .step-bar-brand {
-        font-size: 12px;
-        margin-right: 8px;
-    }
-
-    .vastuflow-root .step-node {
-        width: 16px;
-        height: 16px;
-        font-size: 7px;
-    }
-
-    .vastuflow-root .tool-panel {
-        max-height: 220px;
-    }
-
-    .vastuflow-root .canvas-area {
-        min-height: 320px;
-        height: 45vh;
-    }
-
-    .vastuflow-root .upload-dropzone {
-        padding: 16px 10px;
-        font-size: 9px;
-    }
-
-    .vastuflow-root .panel-section {
-        padding: 8px 10px;
-    }
-
-    .vastuflow-root .btn {
-        padding: 5px 10px;
-        font-size: 7px;
-    }
-
-    .vastuflow-root .btn-primary {
-        margin-top: 6px;
-    }
-
-    .vastuflow-root .analysis-title {
-        font-size: 14px;
-    }
-
-    .vastuflow-root .score-ring {
-        width: 44px;
-        height: 44px;
-    }
-
-    .vastuflow-root .score-ring svg {
-        width: 44px;
-        height: 44px;
-    }
-
-    .vastuflow-root .score-num {
-        font-size: 13px;
-    }
-
-}
-
-/* ── MODE SELECTOR (Workspace Landing Page) ── */
-.vastuflow-root .mode-selector-overlay {
-    position: relative;
-    height: calc(100dvh - 104px);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: #F7F6F2;
-    overflow: hidden;
-    animation: fadeIn 0.8s ease-out;
-}
-
-/* Subtle Geometric Pattern Background */
-.vastuflow-root .mode-selector-overlay::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background-image:
-        linear-gradient(rgba(184, 134, 11, 0.05) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(184, 134, 11, 0.05) 1px, transparent 1px),
-        linear-gradient(rgba(184, 134, 11, 0.02) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(184, 134, 11, 0.02) 1px, transparent 1px);
-    background-size: 100px 100px, 100px 100px, 20px 20px, 20px 20px;
-    background-position: center;
-    z-index: 0;
-}
-
-.vastuflow-root .mode-selector-overlay::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(circle at 50% 50%, transparent 20%, rgba(247, 246, 242, 0.9) 100%);
-    z-index: 1;
-}
-
-.vastuflow-root .vastu-bg-mandala {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 600px;
-    height: 600px;
-    opacity: 0.04;
-    pointer-events: none;
-    z-index: 1;
-    animation: slowRotate 150s linear infinite;
-}
-
-.vastuflow-root .mode-selector-content {
-    position: relative;
-    z-index: 10;
-    display: flex;
+  .vastuflow-root .workspace {
     flex-direction: column;
-    align-items: center;
-    gap: 48px;
-    animation: slideUp 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+    height: auto;
+    min-height: calc(100dvh - 88px);
+  }
+
+  .vastuflow-root .tool-panel {
+    width: 100%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    max-height: 280px;
+  }
+
+  .vastuflow-root .canvas-area {
+    width: 100%;
+    min-height: 380px;
+    height: 50vh;
+  }
+
+  .vastuflow-root .analysis-panel {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--border);
+  }
 }
 
-.vastuflow-root .mode-selector-title {
-    font: 600 36px var(--font-display);
-    color: var(--text-primary);
-    margin-bottom: 8px;
-    letter-spacing: 0.02em;
-    text-shadow: 0 2px 10px rgba(184, 134, 11, 0.1);
+/* ── ACCESSIBILITY & LIQUID GLASS FALLBACKS (macos-tahoe-design-standard §4) ── */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .vastuflow-root .canvas-btn,
+  .vastuflow-root .canvas-info-bar,
+  .vastuflow-root .view-bar-floating {
+    background: var(--surface);
+  }
 }
 
-.vastuflow-root .mode-selector-subtitle {
-    font: 400 14px var(--font-mono);
-    color: var(--accent-gold);
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .vastuflow-root .canvas-btn,
+  .vastuflow-root .canvas-info-bar,
+  .vastuflow-root .view-bar-floating {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--surface);
+    border-color: var(--border-bright);
+  }
 }
 
-.vastuflow-root .mode-selector {
-    display: flex;
-    gap: 32px;
-}
-
-.vastuflow-root .mode-card {
-    width: 280px;
-    background: rgba(255, 255, 255, 0.7);
-    backdrop-filter: blur(12px);
-    border: 1px solid rgba(184, 134, 11, 0.15);
-    border-radius: 16px;
-    padding: 40px 32px;
-    text-align: center;
-    cursor: pointer;
-    transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-    box-shadow: 0 8px 32px rgba(28, 26, 21, 0.03);
-    position: relative;
-    overflow: hidden;
-}
-
-.vastuflow-root .mode-card::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 4px;
-    background: linear-gradient(90deg, transparent, var(--accent-gold), transparent);
-    opacity: 0;
-    transition: opacity 0.4s;
-}
-
-.vastuflow-root .mode-card:hover {
-    transform: translateY(-8px);
-    box-shadow: 0 16px 48px rgba(184, 134, 11, 0.12);
-    border-color: rgba(184, 134, 11, 0.4);
-    background: rgba(255, 255, 255, 0.9);
-}
-
-.vastuflow-root .mode-card:hover::before {
-    opacity: 1;
-}
-
-.vastuflow-root .mode-icon {
-    font-size: 42px;
-    margin-bottom: 24px;
-    display: inline-block;
-    transition: transform 0.4s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.vastuflow-root .mode-card:hover .mode-icon {
-    transform: scale(1.1) translateY(-4px);
-}
-
-.vastuflow-root .mode-card h3 {
-    font-family: var(--font-display);
-    font-weight: 600;
-    font-size: 20px;
-    color: var(--text-primary);
-    margin-bottom: 12px;
-}
-
-.vastuflow-root .mode-card p {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--text-secondary);
-    line-height: 1.6;
-}
-
-@keyframes slideUp {
-    from {
-        opacity: 0;
-        transform: translateY(30px);
-    }
-
-    to {
-        opacity: 1;
-        transform: translateY(0);
-    }
-}
-
-@keyframes slowRotate {
-    from {
-        transform: translate(-50%, -50%) rotate(0deg);
-    }
-
-    to {
-        transform: translate(-50%, -50%) rotate(360deg);
-    }
+@media (prefers-reduced-motion: reduce) {
+  .vastuflow-root *,
+  .vastuflow-root .vertex-pulse {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

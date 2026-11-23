@@ -499,10 +499,10 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                             >
                               <div className="min-w-0 flex-1">
                                 <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                                  VastuFlow Studio
+                                  Floor Plan Studio
                                 </div>
                                 <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                                  Analyse Floor Plan &amp; Make Project
+                                  Check Vastu and draw layouts
                                 </div>
                               </div>
                               <span
@@ -514,6 +514,27 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                               >
                                 <span className="h-4 w-4 rounded-full bg-white shadow-xs" />
                               </span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                handleClose();
+                                if (typeof window !== 'undefined') {
+                                  window.dispatchEvent(new CustomEvent('tharo:open-re-compliance-settings'));
+                                }
+                              }}
+                              data-testid="open-re-compliance-settings-btn"
+                              className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                                  Compliance &amp; Tax Rules
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                                  India State Presets, Circle Rate &amp; RERA Caps
+                                </div>
+                              </div>
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
                             </button>
                           </div>
                         )}

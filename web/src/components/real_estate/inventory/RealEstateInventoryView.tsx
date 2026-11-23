@@ -2,7 +2,15 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api';
-import { CostSheetBreakdown, RealEstateProject, RealEstateUnit, UnitStatus } from '@/types/realEstate';
+import {
+  CostSheetBreakdown,
+  IndianStateTaxPresetCode,
+  ParkingType,
+  RealEstateProject,
+  RealEstateSettings,
+  RealEstateUnit,
+  UnitStatus
+} from '@/types/realEstate';
 import {
   Building2,
   Calculator,
@@ -48,6 +56,7 @@ import {
   formatMoney,
   openPrintableHtml
 } from '../shared/realEstateUtils';
+import { ReSelect } from '../shared/ReSelect';
 
 export const RealEstateInventoryView: React.FC = () => {
   const { toast, showToast, clearToast } = useReToast();
@@ -73,6 +82,47 @@ export const RealEstateInventoryView: React.FC = () => {
     return () => clearInterval(timer);
   }, [hasHeldUnits]);
 
+  const [reSettings, setReSettings] = useState<RealEstateSettings | null>(null);
+  const [costStatePreset, setCostStatePreset] = useState<IndianStateTaxPresetCode>('MH');
+  const [costCircleRate, setCostCircleRate] = useState(0);
+  const [costIsOc, setCostIsOc] = useState(false);
+  const [costIsAffordable, setCostIsAffordable] = useState(false);
+  const [costIsCommercial, setCostIsCommercial] = useState(false);
+  const [costFemaleBuyer, setCostFemaleBuyer] = useState(false);
+  const [costParkingType, setCostParkingType] = useState<ParkingType>('Stilt');
+  const [costParkingSlots, setCostParkingSlots] = useState(1);
+  const [costClubhouse, setCostClubhouse] = useState(0);
+
+  const loadComplianceSettings = useCallback(async () => {
+    try {
+      const res = await apiClient<{ success: boolean; settings: RealEstateSettings }>(
+        '/api/real-estate/settings'
+      );
+      if (res?.settings) {
+        setReSettings(res.settings);
+        setCostStatePreset(res.settings.taxProfile.activeStatePreset);
+        if (res.settings.taxProfile.defaultCircleRatePerSqFt > 0) {
+          setCostCircleRate(res.settings.taxProfile.defaultCircleRatePerSqFt);
+        }
+      }
+    } catch {
+      // Keep fallback defaults if settings fail to load
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      if (active) void loadComplianceSettings();
+    });
+    const handler = () => void loadComplianceSettings();
+    window.addEventListener('tharo:re-settings-updated', handler);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:re-settings-updated', handler);
+    };
+  }, [loadComplianceSettings]);
+
   // Create / Edit Unit Modal
   const [unitModalOpen, setUnitModalOpen] = useState(false);
   const [editingUnit, setEditingUnit] = useState<RealEstateUnit | null>(null);
@@ -91,6 +141,10 @@ export const RealEstateInventoryView: React.FC = () => {
     floorRisePerSqFt: 150,
     plcCharge: 500000,
     carParkingCost: 1200000,
+    parkingType: 'Stilt' as ParkingType,
+    parkingSlotsCount: 1,
+    circleRatePerSqFt: 0,
+    isOcReceived: false,
     currency: 'INR' as 'INR' | 'AED'
   });
 
@@ -217,7 +271,11 @@ export const RealEstateInventoryView: React.FC = () => {
       floorRisePerSqFt: 150,
       plcCharge: 500000,
       carParkingCost: 1200000,
-      currency: prj?.country === 'AE' ? 'AED' : 'INR'
+      parkingType: 'Stilt',
+      parkingSlotsCount: 1,
+      circleRatePerSqFt: prj?.taxOverrides?.circleRatePerSqFt ?? reSettings?.taxProfile?.defaultCircleRatePerSqFt ?? 0,
+      isOcReceived: Boolean(prj?.statutoryApprovals?.ocVerified || prj?.status === 'Ready to Move'),
+      currency: 'INR'
     });
     setUnitModalOpen(true);
   };
@@ -238,6 +296,10 @@ export const RealEstateInventoryView: React.FC = () => {
       floorRisePerSqFt: u.floorRisePerSqFt,
       plcCharge: u.plcCharge,
       carParkingCost: u.carParkingCost,
+      parkingType: u.parkingType || 'Stilt',
+      parkingSlotsCount: u.parkingSlotsCount ?? 1,
+      circleRatePerSqFt: u.circleRatePerSqFt || 0,
+      isOcReceived: Boolean(u.isOcReceived),
       currency: u.currency
     });
     setUnitModalOpen(true);
@@ -362,14 +424,32 @@ export const RealEstateInventoryView: React.FC = () => {
     }
   };
 
-  const calculateUnitCostSheet = async (u: RealEstateUnit, discountAmount: number) => {
+  const calculateUnitCostSheet = async (
+    u: RealEstateUnit,
+    discountAmount: number,
+    overrides?: {
+      statePreset?: IndianStateTaxPresetCode;
+      circleRatePerSqFt?: number;
+      isOcReceived?: boolean;
+      isAffordable?: boolean;
+      isCommercial?: boolean;
+      femaleBuyer?: boolean;
+      parkingType?: ParkingType;
+      parkingSlotsCount?: number;
+      clubhouseCharges?: number;
+    }
+  ) => {
     try {
       setCalcLoading(true);
+      const matchedProject = projects.find(
+        (p) => p.projectCode === u.projectId || p.name.toLowerCase() === u.projectName.toLowerCase()
+      );
       const res = await apiClient<{ success: boolean; costSheet: CostSheetBreakdown }>(
         '/api/real-estate/calculate-cost-sheet',
         {
           method: 'POST',
           body: JSON.stringify({
+            projectId: matchedProject?._id,
             unitNumber: u.unitNumber,
             projectName: u.projectName,
             tower: u.tower,
@@ -379,8 +459,16 @@ export const RealEstateInventoryView: React.FC = () => {
             floorRisePerSqFt: u.floorRisePerSqFt,
             plcCharge: u.plcCharge,
             carParkingCost: u.carParkingCost,
+            parkingType: overrides?.parkingType ?? costParkingType,
+            parkingSlotsCount: overrides?.parkingSlotsCount ?? costParkingSlots,
+            clubhouseCharges: overrides?.clubhouseCharges ?? costClubhouse,
             discountAmount,
-            country: u.currency === 'AED' ? 'AE' : 'IN'
+            statePreset: overrides?.statePreset ?? costStatePreset,
+            circleRatePerSqFt: overrides?.circleRatePerSqFt ?? costCircleRate,
+            isOcReceived: overrides?.isOcReceived ?? costIsOc,
+            isAffordable: overrides?.isAffordable ?? costIsAffordable,
+            isCommercial: overrides?.isCommercial ?? costIsCommercial,
+            femaleBuyer: overrides?.femaleBuyer ?? costFemaleBuyer
           })
         }
       );
@@ -393,9 +481,51 @@ export const RealEstateInventoryView: React.FC = () => {
   };
 
   const openCostSheetModal = (u: RealEstateUnit) => {
+    const matchedProject = projects.find(
+      (p) => p.projectCode === u.projectId || p.name.toLowerCase() === u.projectName.toLowerCase()
+    );
+    const initialPreset: IndianStateTaxPresetCode =
+      (matchedProject?.taxOverrides?.statePreset as IndianStateTaxPresetCode | undefined) ||
+      reSettings?.taxProfile?.activeStatePreset ||
+      'MH';
+    const initialCircle =
+      u.circleRatePerSqFt ||
+      matchedProject?.taxOverrides?.circleRatePerSqFt ||
+      reSettings?.taxProfile?.defaultCircleRatePerSqFt ||
+      0;
+    const initialOc = Boolean(
+      u.isOcReceived ||
+        matchedProject?.statutoryApprovals?.ocVerified ||
+        matchedProject?.status === 'Ready to Move'
+    );
+    const initialCommercial =
+      u.unitType === 'Office Suite' || u.unitType === 'Retail Shop' || u.unitType === 'Warehouse';
+    const initialParking = u.parkingType || 'Stilt';
+    const initialSlots = u.parkingSlotsCount ?? 1;
+
     setCostUnit(u);
     setDiscountInput(0);
-    calculateUnitCostSheet(u, 0);
+    setCostStatePreset(initialPreset);
+    setCostCircleRate(initialCircle);
+    setCostIsOc(initialOc);
+    setCostIsCommercial(initialCommercial);
+    setCostIsAffordable(false);
+    setCostFemaleBuyer(false);
+    setCostParkingType(initialParking);
+    setCostParkingSlots(initialSlots);
+    setCostClubhouse(0);
+
+    void calculateUnitCostSheet(u, 0, {
+      statePreset: initialPreset,
+      circleRatePerSqFt: initialCircle,
+      isOcReceived: initialOc,
+      isAffordable: false,
+      isCommercial: initialCommercial,
+      femaleBuyer: false,
+      parkingType: initialParking,
+      parkingSlotsCount: initialSlots,
+      clubhouseCharges: 0
+    });
   };
 
   const handlePrintCostSheet = () => {
@@ -410,10 +540,14 @@ export const RealEstateInventoryView: React.FC = () => {
       `Statutory Cost Sheet · ${costSheet.unitNumber}`,
       `<div class="doc-header">
         <div>
-          <div class="doc-brand">STATUTORY UNIT COST SHEET</div>
+          <div class="doc-brand">INDIA RERA STATUTORY UNIT COST SHEET</div>
           <div class="doc-sub">${escapeHtml(costSheet.projectName)} · ${escapeHtml(costSheet.tower)} · Unit ${escapeHtml(costSheet.unitNumber)}</div>
         </div>
-        <div class="doc-meta"><div>RERA Carpet: <strong>${escapeHtml(costSheet.carpetAreaSqFt)} Sq.Ft</strong></div></div>
+        <div class="doc-meta">
+          <div>RERA Carpet: <strong>${escapeHtml(costSheet.carpetAreaSqFt)} Sq.Ft</strong></div>
+          <div>Jurisdiction: <strong>${escapeHtml(costSheet.statePresetName || costSheet.statePresetUsed || 'India')}</strong></div>
+          <div>Status: <strong>${costSheet.isOcGstExempt ? 'OC Received (0% GST)' : 'Under Construction'}</strong></div>
+        </div>
       </div>
       <table>
         <thead><tr><th>Consideration Component</th><th class="text-right">Amount (${escapeHtml(costSheet.currency)})</th></tr></thead>
@@ -421,13 +555,19 @@ export const RealEstateInventoryView: React.FC = () => {
           <tr><td>Basic Unit Value</td><td class="text-right">${escapeHtml(formatMoney(costSheet.basePrice, costSheet.currency))}</td></tr>
           <tr><td>Floor Rise Escalation</td><td class="text-right">${escapeHtml(formatMoney(costSheet.floorRise, costSheet.currency))}</td></tr>
           <tr><td>Preferential Location Charge (PLC)</td><td class="text-right">${escapeHtml(formatMoney(costSheet.plcCharge, costSheet.currency))}</td></tr>
-          <tr><td>Covered Car Parking Right</td><td class="text-right">${escapeHtml(formatMoney(costSheet.carParkingCost, costSheet.currency))}</td></tr>
+          <tr><td>Car Parking (${escapeHtml(costSheet.parkingType || 'Stilt')} · ${escapeHtml(costSheet.parkingSlotsCount ?? 1)} slot)</td><td class="text-right">${escapeHtml(formatMoney(costSheet.carParkingCost, costSheet.currency))}</td></tr>
           ${
             (costSheet.discountAmount || 0) > 0
               ? `<tr><td>Promotional Benefit / Discount</td><td class="text-right">-${escapeHtml(formatMoney(costSheet.discountAmount || 0, costSheet.currency))}</td></tr>`
               : ''
           }
           <tr><td><strong>Net Agreement Value</strong></td><td class="text-right"><strong>${escapeHtml(formatMoney(costSheet.netAgreementValue, costSheet.currency))}</strong></td></tr>
+          ${
+            (costSheet.circleRateFloor || 0) > 0
+              ? `<tr><td>Ready Reckoner / Circle Rate Valuation (${escapeHtml(costSheet.circleRatePerSqFt || 0)}/sq.ft)</td><td class="text-right">${escapeHtml(formatMoney(costSheet.circleRateFloor || 0, costSheet.currency))}</td></tr>
+                 <tr><td>Stamp Duty Taxable Consideration (Max of Agreement vs Circle Rate)</td><td class="text-right">${escapeHtml(formatMoney(costSheet.stampDutyBase || costSheet.netAgreementValue, costSheet.currency))}</td></tr>`
+              : ''
+          }
           ${costSheet.statutoryCharges
             .map(
               (c) => `<tr><td>${escapeHtml(c.label)}</td><td class="text-right">${escapeHtml(formatMoney(c.amount, costSheet.currency))}</td></tr>`
@@ -699,6 +839,16 @@ export const RealEstateInventoryView: React.FC = () => {
                       </p>
                     </div>
                   </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-zinc-400 px-0.5">
+                    <span>
+                      Parking: <strong className="text-slate-700 dark:text-zinc-200">{u.parkingType || 'Stilt'}</strong>
+                      {u.parkingSlotsCount ? ` (${u.parkingSlotsCount})` : ''}
+                    </span>
+                    <span>
+                      {u.circleRatePerSqFt ? `Circle ₹${u.circleRatePerSqFt.toLocaleString('en-IN')}/sq.ft` : 'Circle rate synced on Cost Sheet'}
+                      {u.isOcReceived ? ' / OC Verified (0% GST)' : ''}
+                    </span>
+                  </div>
                 </div>
 
                 <div className="pt-2.5 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-1.5">
@@ -808,13 +958,26 @@ export const RealEstateInventoryView: React.FC = () => {
             <div>
               <label className={RE_LABEL}>Config</label>
               <select value={unitForm.unitType} onChange={(e) => setUnitForm({ ...unitForm, unitType: e.target.value as RealEstateUnit['unitType'] })} className={RE_INPUT}>
-                <option value="1BHK">1BHK</option>
-                <option value="2BHK">2BHK</option>
-                <option value="3BHK">3BHK</option>
-                <option value="4BHK">4BHK</option>
-                <option value="Penthouse">Penthouse</option>
-                <option value="Office Suite">Office Suite</option>
-                <option value="Retail Shop">Retail Shop</option>
+                {Array.from(
+                  new Set([
+                    '1RK / Studio',
+                    '1BHK',
+                    '2BHK',
+                    '3BHK',
+                    '4BHK',
+                    'Duplex',
+                    'Triplex',
+                    'Penthouse',
+                    'Row House',
+                    'Office Suite',
+                    'Retail Shop',
+                    'Plot',
+                    'Warehouse',
+                    ...(reSettings?.taxonomyConfig?.customUnitTypes || [])
+                  ])
+                ).map((t) => (
+                  <option key={t} value={t}>{t}</option>
+                ))}
               </select>
             </div>
             <div>
@@ -826,7 +989,8 @@ export const RealEstateInventoryView: React.FC = () => {
                 <option value="West">West</option>
                 <option value="South">South</option>
                 <option value="Park Facing">Park Facing</option>
-                <option value="Burj Khalifa View">Burj Khalifa View</option>
+                <option value="Garden View">Garden View</option>
+                <option value="Main Road">Main Road</option>
               </select>
             </div>
           </div>
@@ -846,11 +1010,56 @@ export const RealEstateInventoryView: React.FC = () => {
             </div>
             <div>
               <label className={RE_LABEL}>Currency</label>
-              <select value={unitForm.currency} onChange={(e) => setUnitForm({ ...unitForm, currency: e.target.value as 'INR' | 'AED' })} className={RE_INPUT}>
-                <option value="INR">INR (₹)</option>
-                <option value="AED">AED</option>
+              <input type="text" readOnly value="INR (₹)" className={`${RE_INPUT} opacity-80`} />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 items-end">
+            <div>
+              <label className={RE_LABEL}>Parking Type</label>
+              <select
+                value={unitForm.parkingType}
+                onChange={(e) => setUnitForm({ ...unitForm, parkingType: e.target.value as ParkingType })}
+                className={RE_INPUT}
+              >
+                {(reSettings?.taxonomyConfig?.parkingTypes && reSettings.taxonomyConfig.parkingTypes.length > 0
+                  ? reSettings.taxonomyConfig.parkingTypes.map((p) => p.label)
+                  : ['Stilt', 'Basement', 'Podium', 'MLCP', 'Tower Parking', 'Open', 'None']
+                ).map((p) => (
+                  <option key={p} value={p}>{p}</option>
+                ))}
               </select>
             </div>
+            <div>
+              <label className={RE_LABEL}>Parking Slots</label>
+              <input
+                type="number"
+                min={0}
+                max={10}
+                value={unitForm.parkingSlotsCount}
+                onChange={(e) => setUnitForm({ ...unitForm, parkingSlotsCount: Number(e.target.value) })}
+                className={RE_INPUT}
+              />
+            </div>
+            <div>
+              <label className={RE_LABEL}>Circle Rate / SqFt (₹)</label>
+              <input
+                type="number"
+                min={0}
+                value={unitForm.circleRatePerSqFt}
+                onChange={(e) => setUnitForm({ ...unitForm, circleRatePerSqFt: Number(e.target.value) })}
+                className={RE_INPUT}
+              />
+            </div>
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 pb-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={unitForm.isOcReceived}
+                onChange={(e) => setUnitForm({ ...unitForm, isOcReceived: e.target.checked })}
+                className="rounded border-slate-300 dark:border-zinc-600"
+              />
+              OC Received (0% GST)
+            </label>
           </div>
         </form>
       </ReModal>
@@ -904,9 +1113,12 @@ export const RealEstateInventoryView: React.FC = () => {
             <div>
               <label className={RE_LABEL}>Config</label>
               <select value={bulkForm.unitType} onChange={(e) => setBulkForm({ ...bulkForm, unitType: e.target.value as RealEstateUnit['unitType'] })} className={RE_INPUT}>
+                <option value="1RK / Studio">1RK / Studio</option>
+                <option value="1BHK">1BHK</option>
                 <option value="2BHK">2BHK</option>
                 <option value="3BHK">3BHK</option>
                 <option value="4BHK">4BHK</option>
+                <option value="Duplex">Duplex</option>
                 <option value="Penthouse">Penthouse</option>
               </select>
             </div>
@@ -1045,25 +1257,141 @@ export const RealEstateInventoryView: React.FC = () => {
       >
         {costUnit && (
           <div className="space-y-4 text-xs">
-            <div className="flex flex-col sm:flex-row sm:items-end gap-2 p-3 rounded-xl bg-slate-50 dark:bg-[#16161b] border border-slate-200/70 dark:border-white/[0.06]">
-              <div className="flex-1">
-                <label className={RE_LABEL}>Negotiated Launch Waiver / Discount ({costUnit.currency})</label>
-                <input
-                  type="number"
-                  min={0}
-                  value={discountInput}
-                  onChange={(e) => setDiscountInput(Number(e.target.value))}
-                  className={RE_INPUT}
-                />
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#16161b] border border-slate-200/70 dark:border-white/[0.06] space-y-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className={RE_LABEL}>Indian State Preset</label>
+                  <ReSelect
+                    value={costStatePreset}
+                    onChange={(val) => {
+                      const preset = val as IndianStateTaxPresetCode;
+                      setCostStatePreset(preset);
+                      void calculateUnitCostSheet(costUnit, discountInput, { statePreset: preset });
+                    }}
+                    options={[
+                      { value: 'MH', label: 'Maharashtra (MH)' },
+                      { value: 'KA', label: 'Karnataka (KA)' },
+                      { value: 'DL', label: 'Delhi NCT (DL)' },
+                      { value: 'HR', label: 'Haryana (HR)' },
+                      { value: 'UP', label: 'Uttar Pradesh (UP)' },
+                      { value: 'GJ', label: 'Gujarat (GJ)' },
+                      { value: 'TN', label: 'Tamil Nadu (TN)' },
+                      { value: 'KL', label: 'Kerala (KL)' }
+                    ]}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Circle Rate / SqFt (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={costCircleRate}
+                    onChange={(e) => setCostCircleRate(Number(e.target.value))}
+                    className={RE_INPUT}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Waiver / Discount (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={discountInput}
+                    onChange={(e) => setDiscountInput(Number(e.target.value))}
+                    className={RE_INPUT}
+                  />
+                </div>
               </div>
-              <button
-                type="button"
-                disabled={calcLoading}
-                onClick={() => calculateUnitCostSheet(costUnit, discountInput)}
-                className={RE_BTN_SECONDARY}
-              >
-                {calcLoading ? 'Calculating...' : 'Apply Waiver'}
-              </button>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={costIsOc}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setCostIsOc(next);
+                      void calculateUnitCostSheet(costUnit, discountInput, { isOcReceived: next });
+                    }}
+                  />
+                  OC Ready (0% GST)
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={costFemaleBuyer}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setCostFemaleBuyer(next);
+                      void calculateUnitCostSheet(costUnit, discountInput, { femaleBuyer: next });
+                    }}
+                  />
+                  Female Rebate
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={costIsAffordable}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setCostIsAffordable(next);
+                      if (next) setCostIsCommercial(false);
+                      void calculateUnitCostSheet(costUnit, discountInput, {
+                        isAffordable: next,
+                        isCommercial: next ? false : costIsCommercial
+                      });
+                    }}
+                  />
+                  Affordable (1% GST)
+                </label>
+                <label className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={costIsCommercial}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setCostIsCommercial(next);
+                      if (next) setCostIsAffordable(false);
+                      void calculateUnitCostSheet(costUnit, discountInput, {
+                        isCommercial: next,
+                        isAffordable: next ? false : costIsAffordable
+                      });
+                    }}
+                  />
+                  Commercial (12% GST)
+                </label>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 items-end">
+                <div>
+                  <label className={RE_LABEL}>Clubhouse / Society (₹)</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={costClubhouse}
+                    onChange={(e) => setCostClubhouse(Number(e.target.value))}
+                    className={RE_INPUT}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Parking Slots ({costParkingType})</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    value={costParkingSlots}
+                    onChange={(e) => setCostParkingSlots(Number(e.target.value))}
+                    className={RE_INPUT}
+                  />
+                </div>
+                <button
+                  type="button"
+                  disabled={calcLoading}
+                  onClick={() => calculateUnitCostSheet(costUnit, discountInput)}
+                  className={RE_BTN_SECONDARY}
+                >
+                  {calcLoading ? 'Calculating...' : 'Recalculate Cost Sheet'}
+                </button>
+              </div>
             </div>
 
             {costSheet && (
@@ -1078,7 +1406,9 @@ export const RealEstateInventoryView: React.FC = () => {
                     <span className="font-semibold text-slate-900 dark:text-white">{formatMoney(costSheet.floorRise, costSheet.currency)}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-slate-500 dark:text-zinc-400">PLC &amp; Covered Car Parking</span>
+                    <span className="text-slate-500 dark:text-zinc-400">
+                      PLC &amp; {costSheet.parkingType || costParkingType} Parking ({costSheet.parkingSlotsCount ?? costParkingSlots})
+                    </span>
                     <span className="font-semibold text-slate-900 dark:text-white">
                       {formatMoney(costSheet.plcCharge + costSheet.carParkingCost, costSheet.currency)}
                     </span>
@@ -1093,10 +1423,34 @@ export const RealEstateInventoryView: React.FC = () => {
                     <span>Net Agreement Value</span>
                     <span>{formatMoney(costSheet.netAgreementValue, costSheet.currency)}</span>
                   </div>
+                  {(costSheet.circleRateFloor || 0) > 0 && (
+                    <div className="pt-1.5 space-y-1 text-[11px] text-slate-600 dark:text-zinc-300">
+                      <div className="flex justify-between">
+                        <span>Ready Reckoner / Circle Rate Value ({costSheet.circleRatePerSqFt}/sqft)</span>
+                        <span>{formatMoney(costSheet.circleRateFloor || 0, costSheet.currency)}</span>
+                      </div>
+                      {(costSheet.circleRateFloor || 0) > costSheet.netAgreementValue && (
+                        <div className="flex justify-between font-semibold text-amber-600 dark:text-amber-400">
+                          <span>Stamp Duty Valuation Floor Applied</span>
+                          <span>{formatMoney(costSheet.stampDutyBase || costSheet.netAgreementValue, costSheet.currency)}</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.06] space-y-1.5">
-                  <p className="font-bold text-slate-700 dark:text-zinc-200 mb-1">Statutory Taxes &amp; Society Infrastructure</p>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <p className="font-bold text-slate-700 dark:text-zinc-200">
+                      Indian Statutory Taxes ({costSheet.statePresetName || costSheet.statePresetUsed || 'MH'})
+                    </p>
+                    <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      {costSheet.isOcGstExempt ? 'OC Received: 0% GST' : `GST ${costSheet.effectiveGstPct ?? 5}%`}
+                      {(costSheet.effectiveTaxProfile?.registrationCap || 0) > 0
+                        ? ` / Cap ₹${(costSheet.effectiveTaxProfile?.registrationCap || 0).toLocaleString('en-IN')}`
+                        : ''}
+                    </span>
+                  </div>
                   {[...costSheet.statutoryCharges, ...costSheet.otherCharges].map((c, idx) => (
                     <div key={idx} className="flex justify-between text-slate-600 dark:text-zinc-300">
                       <span>{c.label}</span>

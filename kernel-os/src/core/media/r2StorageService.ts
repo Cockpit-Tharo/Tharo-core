@@ -94,9 +94,17 @@ export async function uploadDirectBufferToR2(
   tenantId: string,
   fileName: string,
   fileBuffer: Buffer,
-  mimeType: string
+  mimeType: string,
+  options?: {
+    r2Subdir?: string;
+    localSubdir?: string;
+    localUrlPrefix?: string;
+  }
 ): Promise<string> {
-  const r2Key = `tenants/${tenantId}/documents/${fileName}`;
+  const r2Subdir = options?.r2Subdir || 'documents';
+  const localSubdir = options?.localSubdir || 'dental-media';
+  const localUrlPrefix = options?.localUrlPrefix || '/api/dental/media/files';
+  const r2Key = `tenants/${tenantId}/${r2Subdir}/${fileName}`;
 
   try {
     if (R2_ACCOUNT_ID && R2_ACCESS_KEY_ID) {
@@ -117,13 +125,13 @@ export async function uploadDirectBufferToR2(
     const fs = await import('node:fs/promises');
     const path = await import('node:path');
     const safeFileName = `${Date.now()}-${path.basename(String(fileName)).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const uploadsDir = path.join(process.cwd(), 'uploads', 'dental-media');
+    const uploadsDir = path.join(process.cwd(), 'uploads', localSubdir);
     await fs.mkdir(uploadsDir, { recursive: true });
     await fs.writeFile(path.join(uploadsDir, safeFileName), fileBuffer);
-    console.warn('[Cloudflare R2] Credentials missing. Stored document locally at', safeFileName);
-    return `/api/dental/media/files/${safeFileName}`;
+    console.warn(`[Cloudflare R2] Credentials missing. Stored media locally at ${localSubdir}/${safeFileName}`);
+    return `${localUrlPrefix}/${safeFileName}`;
   } catch (err: any) {
     console.error('[Cloudflare R2 Upload Error]', err.message);
-    return `https://mock-cdn.local/documents/${fileName}`;
+    return `https://mock-cdn.local/${r2Subdir}/${fileName}`;
   }
 }
