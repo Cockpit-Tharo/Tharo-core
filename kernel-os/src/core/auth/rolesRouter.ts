@@ -394,6 +394,10 @@ async function ensureRolesSeeded(tenantId: string, vertical: CanonicalAuditVerti
   if (existing.length > 0) {
     return existing as unknown as IWorkspaceRole[];
   }
+  const smallMode = await (await import('../tenant/Tenant')).isSmallSeedMode(tenantId, vertical);
+  if (smallMode) {
+    return [];
+  }
 
   if (vertical === 'dental') {
     const dentalRoles = await DentalRole.find({ tenantId, isActive: true }).sort({ createdAt: 1 }).lean();
@@ -666,7 +670,10 @@ router.get('/', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
-    const vertical = normalizeWorkspaceVertical(req.query.vertical) || 'dental';
+    const vertical =
+      normalizeWorkspaceVertical(req.query.vertical) ||
+      normalizeWorkspaceVertical(req.headers['x-active-vertical']) ||
+      'dental';
 
     const roles = await ensureRolesSeeded(tenantId, vertical);
     return res.status(200).json({ roles, vertical });

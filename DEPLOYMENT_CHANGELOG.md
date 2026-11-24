@@ -3265,6 +3265,34 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 124. Multi-OS Tiered Demo Datasets (`No Data`: `0` / `Medium`: `10` / `Large`: `100`), Strict OS Isolation, Default-Branch Anchoring & Startup Resilience Fixes
+* **Author / Contributor**: Khush Joshi (`KhushJ-17`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 24 November 2026
+* **What was added / modified**:
+  * **3-Tier Per-OS Demo Dataset Switcher & Persistence (`kernel-os/src/core/tenant/Tenant.ts`, `devRouter.ts`, `web/src/context/BranchContext.tsx`, `web/src/components/layout/UtilitySidePanels.tsx`, `web/src/app/page.tsx`)**:
+    * Added **`No Data` (`no_data` — `0` records)** alongside **`Medium` (`10` records per operation)** and **`Large` (`100` records per operation)** in the Settings **Dataset Size** 3-segment control (`No Data` | `Medium` | `Large`), including per-OS reset (`Load <Tier> Dataset`) and cross-OS reset (`Apply <Tier> to All 4 OSes`) with `POST /api/dev/seed-all-os` and `GET /api/dev/demo-seed-state`.
+    * Legacy `size=small` normalizes cleanly to `medium` (`10`), while `no_data` persists in `Tenant.demoSeedState` and activates `isSmallSeedMode(tenantId, vertical)` so lazy auto-seeders across `dentalRouter.ts`, `salonRouter.ts`, `realEstateRouter.ts`, `developerDefaults.ts`, `workflowRouter.ts`, `rolesRouter.ts`, and `templateSyncService.ts` stay suppressed instead of repopulating cleared modules on subsequent `GET` requests.
+    * Updated `POST /api/dev/seed-demo` and `handleSeedDemo` (`page.tsx`) so resetting another OS does not re-inject bootstrap Dental sample contacts when Dental has been set to `no_data`.
+  * **OS-Isolated & Exact Count Seed Engines (`kernel-os/src/core/seed/sharedOsSeed.ts`, `dentalSeed.ts`, `salonSeed.ts`, `developerSeed.ts`, `brokerSeed.ts`)**:
+    * Replaced generic shared mock data with dedicated domain-specific seed engines for **Dental OS**, **Salon OS**, **Developer OS**, **Broker OS**, and **Shared Messaging** (`Customers`, `Messages`, `MetaTemplates`, `BroadcastCampaigns`, `Workflows`, `WorkspaceRoles`), seeding exact `0` / `10` / `100` records per operational collection while keeping `SalonInventorySettings` singleton upsert and `Professional_Supply` backbar `commissionRate: 0` intact.
+    * Anchored Dental OS records on primary branch `branch_calicut` and Salon OS operational records on primary studio `main` so default UI tables and tabs consistently render exact `0` / `10` / `100` records instead of splitting counts across secondary branches.
+    * Tagged `RealEstateDeal`, `RealEstateLead`, `RealEstateProperty`, and `RealEstateSiteVisit` with `vertical: 'developer_os' | 'broker_os'` and split `/api/real-estate/developer/seed-mock` vs `/api/real-estate/broker/seed-mock` (`developerConfig.tsx`, `brokerConfig.tsx`, `realEstateRouter.ts`, `developerModulesRouter.ts`, `BrokerDealsView.tsx`, `BrokerBuyersView.tsx`, `BrokerCommissionsView.tsx`, `BrokerMarketingView.tsx`) so Developer OS and Broker OS resets never overwrite or leak into each other.
+  * **Cross-OS Query Scoping, Pagination & Startup Resilience (`dentalRouter.ts`, `campaignRouter.ts`, `customerRouter.ts`, `ChatsView.tsx`, `ContactsView.tsx`, `BroadcastView.tsx`, `TemplatesView.tsx`, `SalonInventoryView.tsx`, `api.ts`)**:
+    * Scoped `GET /api/dental/patients` to `{ 'customFields.vertical': 'dental' }` (or unset `vertical`) so Salon/Developer/Broker contacts do not appear in Dental EMR, and guarded `GET /api/dental/branches` to return `[]` / `currentBranch: null` cleanly when empty (`no_data`).
+    * Raised default pagination limits from `20`/`30`/`50` to `100` across `GET /api/dental/prescriptions`, `GET /api/campaigns`, `GET /api/customers` (`GET /`, `/:id/messages`, `handleContactsQuery`), `ChatsView.tsx`, and `ContactsView.tsx` (defaulting `optOutMode` to `'all'`) so `Large` (`100`) loads completely without silent truncation.
+    * Added resilient retry handling (`5` retries at `1500ms`) with `console.warn` fallback in `SalonInventoryView.tsx` and friendly HTTP 500 empty-body handling in `api.ts` so `nodemon` backend restarts do not trigger dev Console Error overlays.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit && npm run build` → **exited `0`**.
+  * `cd web && npx tsc --noEmit && npm run build` → **exited `0`**.
+  * Live 4-OS & Salon API end-to-end verification suites (`0` in `no_data`, `10` in `medium`, `100` in `large`) → **ALL ASSERTIONS PASSED (`0` failures)**.
+* **Why it was added**:
+  * Enables testing empty-state onboarding (`No Data`: `0`), balanced demos (`Medium`: `10`), and high-volume stress/pagination testing (`Large`: `100`) independently across all 4 Operating Systems with zero cross-OS contamination or teammate merge regressions.
+* **Decision Rationale**:
+  * Modularizing each vertical's seed logic under `kernel-os/src/core/seed/` with vertical-scoped queries and `Tenant.demoSeedState` guards keeps `medium`/`large` counts deterministic, respects existing India Real Estate compliance & Finder directory schemas on `develop`, and prevents background lazy-seeders from undoing explicit resets.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

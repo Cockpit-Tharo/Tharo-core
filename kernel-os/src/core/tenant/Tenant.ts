@@ -20,10 +20,29 @@ export interface IWhatsAppChannel {
   dailyUniqueContactsResetAt?: Date;
 }
 
+export type DemoDatasetSize = 'no_data' | 'medium' | 'large';
+export type DemoOsVertical = 'dental' | 'salon' | 'developer_os' | 'broker_os';
+
+export function normalizeDemoSize(raw: unknown, fallback: DemoDatasetSize = 'medium'): DemoDatasetSize {
+  if (typeof raw !== 'string') return fallback;
+  const v = raw.trim().toLowerCase();
+  if (v === 'no_data' || v === 'no data' || v === 'nodata' || v === 'none' || v === 'empty' || v === 'zero' || v === '0') {
+    return 'no_data';
+  }
+  if (v === 'large' || v === 'full') return 'large';
+  return 'medium';
+}
+
 export interface ITenant extends Document {
   name: string;
   slug: string;
   vertical: 'dental' | 'salon' | 'clinic' | 'real_estate' | 'retail' | 'general';
+  demoSeedState?: {
+    dental?: DemoDatasetSize;
+    salon?: DemoDatasetSize;
+    developer_os?: DemoDatasetSize;
+    broker_os?: DemoDatasetSize;
+  };
   planTier: 'standard_pro' | 'enterprise';
   billingStatus: 'active' | 'past_due' | 'cancelled';
   
@@ -147,6 +166,12 @@ const TenantSchema = new Schema<ITenant>({
     type: String, 
     enum: ['dental', 'salon', 'clinic', 'real_estate', 'retail', 'general'], 
     default: 'general' 
+  },
+  demoSeedState: {
+    dental: { type: String, enum: ['no_data', 'medium', 'large'] },
+    salon: { type: String, enum: ['no_data', 'medium', 'large'] },
+    developer_os: { type: String, enum: ['no_data', 'medium', 'large'] },
+    broker_os: { type: String, enum: ['no_data', 'medium', 'large'] }
   },
   planTier: { 
     type: String, 
@@ -275,5 +300,43 @@ export async function invalidateTenantCache(tenant: ITenant): Promise<void> {
         await cacheDel(`cache:tenant:phone:${ch.phoneNumberId}`);
       }
     }
+  }
+}
+
+async function resolveTenantDocForSeed(tenantId: string) {
+  if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+    const byId = await Tenant.findById(tenantId).select('_id demoSeedState slug').lean();
+    if (byId) return byId;
+  }
+  if (tenantId) {
+    const bySlug = await Tenant.findOne({ slug: tenantId.toLowerCase() }).select('_id demoSeedState slug').lean();
+    if (bySlug) return bySlug;
+  }
+  return Tenant.findOne({ slug: 'tharo-demo' }).select('_id demoSeedState slug').lean();
+}
+
+export async function isSmallSeedMode(tenantId: string, vertical: DemoOsVertical): Promise<boolean> {
+  try {
+    const doc = await resolveTenantDocForSeed(tenantId);
+    return (doc as any)?.demoSeedState?.[vertical] === 'no_data';
+  } catch {
+    return false;
+  }
+}
+
+export async function setTenantSeedMode(
+  tenantId: string,
+  vertical: DemoOsVertical,
+  size: DemoDatasetSize
+): Promise<void> {
+  try {
+    const doc = await resolveTenantDocForSeed(tenantId);
+    if (!doc?._id) return;
+    await Tenant.updateOne(
+      { _id: doc._id },
+      { $set: { [`demoSeedState.${vertical}`]: size } }
+    );
+  } catch (err) {
+    console.warn('[Tenant] Could not persist demoSeedState:', err);
   }
 }

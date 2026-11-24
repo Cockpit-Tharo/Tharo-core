@@ -28,7 +28,8 @@ import {
   DemoPlanTier,
   AppLanguage,
   getBranchDoctors,
-  isDoctorDutyActive
+  isDoctorDutyActive,
+  DemoDatasetSize
 } from '@/context/BranchContext';
 import { IndustryVerticalId } from '@/config/verticals/types';
 import { SettingsSectionId } from '@/components/profile/UserProfileModal';
@@ -46,7 +47,7 @@ interface UtilitySidePanelsProps {
   onOpenSettings: (section?: SettingsSectionId | null) => void;
   onOpenSystemLogs: () => void;
   onSelectVertical: (vertical: IndustryVerticalId) => void;
-  onSeedDemo: () => Promise<void>;
+  onSeedDemo: (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => Promise<void>;
   isLoadingDemo: boolean;
 }
 
@@ -82,6 +83,8 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     switchBranch,
     demoPlan,
     setDemoPlan,
+    activeDemoSize,
+    setDemoSizeForOs,
     openUpgradeModal,
     canViewAuditLogs,
     vastuEnabledByOs,
@@ -90,6 +93,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
   const [selectedSubmenu, setActiveSubmenu] = useState<SettingsSubmenuId>(null);
   const [osSearchQuery, setOsSearchQuery] = useState('');
+  const [pendingSeedAction, setPendingSeedAction] = useState<'single' | 'all' | null>(null);
   const hoverArmedRef = useRef(false);
   const activeSubmenu = activePanel === 'settings' ? selectedSubmenu : null;
 
@@ -97,6 +101,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
     hoverArmedRef.current = false;
     setActiveSubmenu(null);
     setOsSearchQuery('');
+    setPendingSeedAction(null);
     onClose();
   };
 
@@ -107,6 +112,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
       queueMicrotask(() => {
         setActiveSubmenu(null);
         setOsSearchQuery('');
+        setPendingSeedAction(null);
       });
       return;
     }
@@ -785,19 +791,115 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           </div>
                         </div>
 
-                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleClose();
-                              void onSeedDemo();
-                            }}
-                            disabled={isLoadingDemo}
-                            className="w-full py-2 px-3 rounded-xl bg-slate-900/6 dark:bg-white/8 hover:bg-slate-900/10 dark:hover:bg-white/14 text-slate-900 dark:text-white text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        <div className="border-t border-slate-200/70 dark:border-white/10 pt-2 space-y-2">
+                          <div className="px-1 text-[11.5px] font-semibold text-slate-400 dark:text-zinc-500">
+                            Dataset Size
+                          </div>
+                          <div
+                            role="radiogroup"
+                            aria-label="Dataset Size"
+                            className="grid grid-cols-3 gap-0.5 p-0.5 rounded-[9px] bg-slate-900/6 dark:bg-white/8"
                           >
-                            <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
-                            <span>Reset & Re-Seed Mock Datasets</span>
-                          </button>
+                            {(
+                              [
+                                { id: 'no_data', label: 'No Data' },
+                                { id: 'medium', label: 'Medium' },
+                                { id: 'large', label: 'Large' }
+                              ] as { id: DemoDatasetSize; label: string }[]
+                            ).map((opt) => {
+                              const selected = activeDemoSize === opt.id;
+                              return (
+                                <button
+                                  key={opt.id}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={selected}
+                                  onClick={() => {
+                                    setDemoSizeForOs(activeVertical, opt.id);
+                                    setPendingSeedAction(null);
+                                  }}
+                                  className={`py-1.5 rounded-[7px] text-[11.5px] font-medium transition-all cursor-pointer ${
+                                    selected
+                                      ? 'bg-white dark:bg-zinc-800 text-slate-950 dark:text-white shadow-xs'
+                                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                                  }`}
+                                >
+                                  {opt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <div className="px-1 text-[11px] text-slate-500 dark:text-zinc-400 leading-snug">
+                            {activeDemoSize === 'no_data'
+                              ? '0 demo records across all operations and modules for this OS'
+                              : activeDemoSize === 'medium'
+                                ? '10 demo records in every operation and module for this OS'
+                                : '100 demo records in every operation and module for this OS'}
+                          </div>
+
+                          {(() => {
+                            const demoSizeLabel =
+                              activeDemoSize === 'no_data'
+                                ? 'No Data'
+                                : activeDemoSize === 'large'
+                                  ? 'Large'
+                                  : 'Medium';
+                            return pendingSeedAction === null ? (
+                              <div className="space-y-1.5 pt-0.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingSeedAction('single')}
+                                  disabled={isLoadingDemo}
+                                  className="w-full py-2 px-3 rounded-xl bg-slate-900/6 dark:bg-white/8 hover:bg-slate-900/10 dark:hover:bg-white/14 text-slate-900 dark:text-white text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                                >
+                                  <RotateCw className={`w-3.5 h-3.5 ${isLoadingDemo ? 'animate-spin' : ''}`} />
+                                  <span>Load {demoSizeLabel} Dataset</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setPendingSeedAction('all')}
+                                  disabled={isLoadingDemo}
+                                  className="w-full py-1.5 px-3 rounded-xl text-slate-600 dark:text-zinc-300 hover:bg-slate-900/5 dark:hover:bg-white/6 text-[11.5px] font-medium flex items-center justify-center transition-colors cursor-pointer"
+                                >
+                                  <span>Apply {demoSizeLabel} to All 4 OSes</span>
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="rounded-xl bg-slate-900/5 dark:bg-white/7 p-2.5 space-y-2">
+                                <div className="text-[11px] text-slate-700 dark:text-zinc-200 leading-snug">
+                                  {pendingSeedAction === 'all'
+                                    ? activeDemoSize === 'no_data'
+                                      ? 'Clear all 4 OS datasets to 0 records'
+                                      : `Replace all 4 OS datasets with the ${demoSizeLabel.toLowerCase()} tier`
+                                    : activeDemoSize === 'no_data'
+                                      ? `Clear ${verticalConfig.shortName || verticalConfig.displayName} dataset to 0 records`
+                                      : `Replace ${verticalConfig.shortName || verticalConfig.displayName} dataset with the ${demoSizeLabel.toLowerCase()} tier`}
+                                </div>
+                                <div className="grid grid-cols-2 gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingSeedAction(null)}
+                                    className="py-1.5 px-2.5 rounded-lg bg-white/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[11.5px] font-medium hover:bg-white dark:hover:bg-white/15 transition-colors cursor-pointer"
+                                  >
+                                    Cancel
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const applyAll = pendingSeedAction === 'all';
+                                      setPendingSeedAction(null);
+                                      handleClose();
+                                      void onSeedDemo({ size: activeDemoSize, applyAllOs: applyAll });
+                                    }}
+                                    disabled={isLoadingDemo}
+                                    className="py-1.5 px-2.5 rounded-lg bg-[#008069] hover:bg-[#00705b] text-white text-[11.5px] font-semibold transition-colors cursor-pointer"
+                                  >
+                                    Confirm Reset
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     )}

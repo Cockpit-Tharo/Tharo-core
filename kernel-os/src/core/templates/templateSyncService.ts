@@ -1,7 +1,7 @@
 import axios from 'axios';
 import mongoose from 'mongoose';
 import MetaTemplate from './MetaTemplate';
-import Tenant from '../tenant/Tenant';
+import Tenant, { isSmallSeedMode, DemoOsVertical } from '../tenant/Tenant';
 import Snippet from '../messaging/Snippet';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
@@ -174,11 +174,22 @@ export async function syncAllTenantsTemplates(): Promise<void> {
 /**
  * Get approved templates for a tenant (from local DB cache, not Meta API).
  */
-export async function getTenantApprovedTemplates(tenantId: string, category?: string) {
-  await seedDefaultTemplatesIfEmpty(tenantId);
+export async function getTenantApprovedTemplates(
+  tenantId: string,
+  category?: string,
+  vertical?: DemoOsVertical
+) {
+  await seedDefaultTemplatesIfEmpty(tenantId, 'waba_mock_001', vertical);
   const query: any = { tenantId, status: 'APPROVED' };
   if (category && category !== 'ALL') query.category = category;
-  
+  if (vertical) {
+    if (vertical === 'dental') {
+      query.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
+    } else {
+      query.vertical = vertical;
+    }
+  }
+
   return MetaTemplate.find(query)
     .sort({ category: 1, name: 1 })
     .lean();
@@ -194,8 +205,18 @@ export async function getTemplateDetail(tenantId: string, templateName: string, 
 /**
  * Seeds default enterprise WhatsApp templates if none exist for the tenant.
  */
-export async function seedDefaultTemplatesIfEmpty(tenantId: string, wabaId = 'waba_mock_001'): Promise<number> {
-  const count = await MetaTemplate.countDocuments({ tenantId });
+export async function seedDefaultTemplatesIfEmpty(
+  tenantId: string,
+  wabaId = 'waba_mock_001',
+  vertical: DemoOsVertical = 'dental'
+): Promise<number> {
+  if (await isSmallSeedMode(tenantId, vertical)) return 0;
+  const count = await MetaTemplate.countDocuments({
+    tenantId,
+    ...(vertical === 'dental'
+      ? { $or: [{ vertical: 'dental' }, { vertical: { $exists: false } }] }
+      : { vertical })
+  });
   if (count > 0) return count;
 
   const defaults = [
@@ -410,11 +431,28 @@ export async function seedDefaultTemplatesIfEmpty(tenantId: string, wabaId = 'wa
  */
 export async function getTenantTemplatesList(
   tenantId: string,
-  options: { status?: string; category?: string; search?: string } = {}
+  options: { status?: string; category?: string; search?: string; vertical?: DemoOsVertical } = {}
 ) {
-  await seedDefaultTemplatesIfEmpty(tenantId);
+  await seedDefaultTemplatesIfEmpty(tenantId, 'waba_mock_001', options.vertical);
+
+  const baseMatch: any = { tenantId: new mongoose.Types.ObjectId(tenantId) };
+  if (options.vertical) {
+    if (options.vertical === 'dental') {
+      baseMatch.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
+    } else {
+      baseMatch.vertical = options.vertical;
+    }
+  }
 
   const query: any = { tenantId };
+  const andConditions: any[] = [];
+  if (options.vertical) {
+    if (options.vertical === 'dental') {
+      andConditions.push({ $or: [{ vertical: 'dental' }, { vertical: { $exists: false } }] });
+    } else {
+      andConditions.push({ vertical: options.vertical });
+    }
+  }
 
   if (options.status && options.status !== 'ALL') {
     query.status = options.status.toUpperCase();
@@ -426,17 +464,23 @@ export async function getTenantTemplatesList(
 
   if (options.search && options.search.trim()) {
     const term = options.search.trim();
-    query.$or = [
-      { name: { $regex: term, $options: 'i' } },
-      { displayName: { $regex: term, $options: 'i' } },
-      { 'components.text': { $regex: term, $options: 'i' } }
-    ];
+    andConditions.push({
+      $or: [
+        { name: { $regex: term, $options: 'i' } },
+        { displayName: { $regex: term, $options: 'i' } },
+        { 'components.text': { $regex: term, $options: 'i' } }
+      ]
+    });
+  }
+
+  if (andConditions.length > 0) {
+    query.$and = andConditions;
   }
 
   const [templates, allCounts] = await Promise.all([
     MetaTemplate.find(query).sort({ status: 1, name: 1 }).lean(),
     MetaTemplate.aggregate([
-      { $match: { tenantId: new mongoose.Types.ObjectId(tenantId) } },
+      { $match: baseMatch },
       { $group: { _id: '$status', count: { $sum: 1 } } }
     ])
   ]);

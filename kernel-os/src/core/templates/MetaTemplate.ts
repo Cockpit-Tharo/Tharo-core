@@ -13,6 +13,7 @@ export interface ITemplateComponent {
 
 export interface IMetaTemplate extends Document {
   tenantId: mongoose.Types.ObjectId;
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os';
   wabaId: string;           // WhatsApp Business Account ID this template belongs to
   
   // Template Identity (from Meta API)
@@ -41,6 +42,11 @@ export interface IMetaTemplate extends Document {
 
 const MetaTemplateSchema = new Schema<IMetaTemplate>({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  vertical: {
+    type: String,
+    enum: ['dental', 'salon', 'developer_os', 'broker_os'],
+    index: true
+  },
   wabaId: { type: String, required: true },
   
   metaTemplateId: { type: String, required: true },

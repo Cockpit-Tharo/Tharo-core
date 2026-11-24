@@ -4,6 +4,7 @@ export type CampaignStatus = 'draft' | 'scheduled' | 'running' | 'paused' | 'com
 
 export interface IBroadcastCampaign extends Document {
   tenantId: mongoose.Types.ObjectId;
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os';
   createdBy: mongoose.Types.ObjectId; // User who created it
   
   name: string;
@@ -68,6 +69,11 @@ export interface IBroadcastCampaign extends Document {
 
 const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  vertical: {
+    type: String,
+    enum: ['dental', 'salon', 'developer_os', 'broker_os'],
+    index: true
+  },
   createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   
   name: { type: String, required: true, trim: true },

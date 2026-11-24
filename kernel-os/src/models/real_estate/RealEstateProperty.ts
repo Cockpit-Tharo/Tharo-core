@@ -21,6 +21,7 @@ export interface ITenPointChecklistRecord {
 
 export interface IRealEstateProperty extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
   folderId?: string | null;
   category?: 'Residential' | 'Corporate' | 'Agricultural';
   isPublicHidden?: boolean;
@@ -140,6 +141,7 @@ export interface IRealEstateProperty extends Document {
 const RealEstatePropertySchema = new Schema<IRealEstateProperty>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'broker_os', index: true },
     folderId: { type: String, default: null, index: true },
     category: {
       type: String,

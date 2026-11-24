@@ -114,7 +114,7 @@ export const BrokerCommissionsView: React.FC = () => {
             </div>
             <div>
               <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(totalGross || 1082500)}
+                {formatINR(totalGross)}
               </div>
               <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1">Invoiced across developer deals</div>
             </div>
@@ -129,7 +129,7 @@ export const BrokerCommissionsView: React.FC = () => {
             </div>
             <div>
               <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(totalDue || 866000)}
+                {formatINR(totalDue)}
               </div>
               <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1">Linked to ATS and bank disbursements</div>
             </div>
@@ -144,7 +144,7 @@ export const BrokerCommissionsView: React.FC = () => {
             </div>
             <div>
               <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(totalTds || 54125)}
+                {formatINR(totalTds)}
               </div>
               <div className="text-[11.5px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
                 Form 26AS Reconciled
@@ -161,7 +161,7 @@ export const BrokerCommissionsView: React.FC = () => {
             </div>
             <div>
               <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                {formatINR(totalNetProfit || 420300)}
+                {formatINR(totalNetProfit)}
               </div>
               <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1">After sub-agent splits and deal expenses</div>
             </div>

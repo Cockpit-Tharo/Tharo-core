@@ -2,6 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IRealEstateSiteVisit extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
   clientName: string;
   clientPhone: string;
   agentName: string;
@@ -20,6 +21,7 @@ export interface IRealEstateSiteVisit extends Document {
 const RealEstateSiteVisitSchema = new Schema<IRealEstateSiteVisit>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'developer_os', index: true },
     clientName: { type: String, required: true },
     clientPhone: { type: String, required: true },
     agentName: { type: String, required: true },

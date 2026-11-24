@@ -521,7 +521,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
 
     try {
-      let url = `/api/customers?tenantId=${tenant.id}&page=${pageToFetch}&limit=50`;
+      let url = `/api/customers?tenantId=${tenant.id}&page=${pageToFetch}&limit=100`;
       if (selectedQueue === 'urgent') {
         url += `&queue=urgent`;
       } else if (selectedQueue === 'sla') {
@@ -616,7 +616,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       fetchLabels();
     };
     window.addEventListener('tharo:metadata_updated', handleSync);
-    return () => window.removeEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('tharo:vertical_changed', handleSync);
+    return () => {
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('tharo:vertical_changed', handleSync);
+    };
   }, [tenant, selectedQueue, selectedLabel, debouncedSearch]);
 
   useEffect(() => {

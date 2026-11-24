@@ -136,7 +136,7 @@ router.get('/', async (req: Request, res: Response) => {
 
   try {
     const page = parseInt(req.query.page as string) || 1;
-    const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
+    const limit = Math.min(parseInt(req.query.limit as string) || 100, 100);
     const skip = (page - 1) * limit;
 
     const query: any = {};
@@ -144,6 +144,18 @@ router.get('/', async (req: Request, res: Response) => {
       query.tenantId = tenantId;
     } else if (req.query.tenantId) {
       query.tenantId = req.query.tenantId;
+    }
+
+    const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
+    const vertical = rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
+      ? rawVert.trim().toLowerCase()
+      : undefined;
+    if (vertical) {
+      if (vertical === 'dental') {
+        query.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
+      } else {
+        query.vertical = vertical;
+      }
     }
 
     const [campaigns, total] = await Promise.all([

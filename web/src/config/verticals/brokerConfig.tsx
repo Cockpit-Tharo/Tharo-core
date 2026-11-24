@@ -186,7 +186,7 @@ export const brokerConfig: VerticalConfig = {
     }
   ],
   seeder: {
-    endpoint: '/api/real-estate/seed-mock',
+    endpoint: '/api/real-estate/broker/seed-mock',
     resetParam: '?reset=true',
     successNotice: 'Broker OS demo listings, active buyers, viewing tours, and commissions loaded successfully.'
   },

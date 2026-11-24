@@ -69,12 +69,19 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   let token = await getAuthToken();
   const tenantId = getStoredTenantId();
 
-  const buildHeaders = (authToken: string): Record<string, string> => ({
-    'Content-Type': 'application/json',
-    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-    ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
-    ...((options.headers as Record<string, string>) || {}),
-  });
+  const buildHeaders = (authToken: string): Record<string, string> => {
+    const activeVertical =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('tharo_active_vertical') || 'dental'
+        : 'dental';
+    return {
+      'Content-Type': 'application/json',
+      'x-active-vertical': activeVertical,
+      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+      ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+      ...((options.headers as Record<string, string>) || {}),
+    };
+  };
 
   let res = await fetch(path, { ...options, headers: buildHeaders(token) });
 

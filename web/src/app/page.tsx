@@ -35,7 +35,7 @@ import { PersonalProfileModal, SettingsModal, SettingsSectionId } from '@/compon
 import { SystemLogsModal } from '@/components/admin/SystemLogsModal';
 import { ClientResolutionAlertBanner } from '@/components/notifications/ClientResolutionAlertBanner';
 import { useMobileKeyboardViewport } from '@/hooks/useMobileKeyboardViewport';
-import { BranchProvider, useBranch } from '@/context/BranchContext';
+import { BranchProvider, useBranch, DemoDatasetSize } from '@/context/BranchContext';
 import { UpgradePlanModal } from '@/components/profile/UpgradePlanModal';
 import { EditWidgetsModal } from '@/components/widgets/EditWidgetsModal';
 import { useDashboardWidgets } from '@/hooks/useDashboardWidgets';
@@ -77,7 +77,10 @@ function HomeContent() {
     isSuperAdmin,
     isPlatformDeveloper,
     canViewAuditLogs,
-    canEditAuditLogs
+    canEditAuditLogs,
+    activeDemoSize,
+    setDemoSizeForOs,
+    applyBranchesAndStaffForSize
   } = useBranch();
   const [activeTab, setActiveTab] = useState<TabType>('chats');
   const [dentalSubTab, setDentalSubTab] = useState<string>('appointments');
@@ -591,21 +594,41 @@ function HomeContent() {
     fetchTenantData();
   }, []);
 
-  const handleSeedDemo = async () => {
+  const handleSeedDemo = async (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => {
+    const targetSize: DemoDatasetSize = options?.size || activeDemoSize || 'medium';
+    const applyAllOs = Boolean(options?.applyAllOs);
     setIsLoadingDemo(true);
     try {
       await getAuthToken(true);
-      await apiClient('/api/dev/seed-demo', { method: 'POST' });
-      await getAuthToken(true);
-      await fetchTenantData(true);
+      if (!tenant?.id) {
+        await apiClient('/api/dev/seed-demo', { method: 'POST' });
+        await getAuthToken(true);
+        await fetchTenantData(true);
+      }
 
       const vertical = getVerticalConfig(activeVertical);
-      try {
-        await apiClient(`${vertical.seeder.endpoint}${vertical.seeder.resetParam}`, { method: 'POST' });
-      } catch (e) {
-        console.warn(`${vertical.displayName} seeder note:`, e);
+      if (applyAllOs) {
+        await apiClient('/api/dev/seed-all-os', {
+          method: 'POST',
+          body: JSON.stringify({ size: targetSize })
+        });
+        (['dental', 'salon', 'developer_os', 'broker_os'] as IndustryVerticalId[]).forEach((v) => {
+          setDemoSizeForOs(v, targetSize);
+          applyBranchesAndStaffForSize(v, targetSize);
+        });
+        setSeedNotice(`Loaded ${targetSize} demo datasets across all 4 Operating Systems.`);
+      } else {
+        setDemoSizeForOs(activeVertical, targetSize);
+        applyBranchesAndStaffForSize(activeVertical, targetSize);
+        const sep = vertical.seeder.resetParam.includes('?') ? '&' : '?';
+        const url = `${vertical.seeder.endpoint}${vertical.seeder.resetParam}${sep}size=${encodeURIComponent(targetSize)}`;
+        try {
+          await apiClient(url, { method: 'POST' });
+        } catch (e) {
+          console.warn(`${vertical.displayName} seeder note:`, e);
+        }
+        setSeedNotice(`${vertical.displayName} (${targetSize}) demo dataset loaded successfully.`);
       }
-      setSeedNotice(`${vertical.displayName} demo data loaded successfully. All mock data, templates and conversations ready.`);
       setTimeout(() => setSeedNotice(null), 4000);
       if (typeof window !== 'undefined') {
         window.location.reload();

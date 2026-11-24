@@ -90,6 +90,8 @@ export const DEMO_PERSONAS: DemoPersona[] = [
   }
 ];
 
+export type DemoDatasetSize = 'no_data' | 'medium' | 'large';
+
 export interface BranchContextType {
   // Vertical Configuration & Terminology
   activeVertical: IndustryVerticalId;
@@ -116,6 +118,10 @@ export interface BranchContextType {
   planTier: 'STARTER' | 'PRO' | 'ENTERPRISE';
   demoPlan: DemoPlanTier;
   setDemoPlan: (plan: DemoPlanTier) => void;
+  demoSizeByOs: Record<IndustryVerticalId, DemoDatasetSize>;
+  activeDemoSize: DemoDatasetSize;
+  setDemoSizeForOs: (vertical: IndustryVerticalId, size: DemoDatasetSize) => void;
+  applyBranchesAndStaffForSize: (vertical: IndustryVerticalId, size: DemoDatasetSize) => void;
   branchLimit: number;
   canAddBranch: boolean;
   isLoadingBranches: boolean;
@@ -161,9 +167,30 @@ export interface BranchProviderProps {
   onVerticalChange?: (vertical: IndustryVerticalId) => void;
 }
 
-function getDefaultBranchesForVertical(verticalId: IndustryVerticalId): DentalBranch[] {
+const DEFAULT_DEMO_SIZE_MAP: Record<IndustryVerticalId, DemoDatasetSize> = {
+  dental: 'medium',
+  salon: 'medium',
+  developer_os: 'medium',
+  broker_os: 'medium',
+  real_estate: 'medium'
+};
+
+function isStoredNoDataTier(verticalId: IndustryVerticalId): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    const raw = localStorage.getItem('tharo_demo_size_by_os');
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return parsed?.[verticalId] === 'no_data';
+  } catch {
+    return false;
+  }
+}
+
+function getDefaultBranchesForVertical(verticalId: IndustryVerticalId, size?: DemoDatasetSize): DentalBranch[] {
+  if (size === 'no_data') return [];
   const cfg = getVerticalConfig(verticalId);
-  return cfg.defaultBranches.map((b) => ({
+  const mapped = cfg.defaultBranches.map((b) => ({
     id: b.id,
     branchId: b.branchId,
     name: b.name,
@@ -188,6 +215,8 @@ function getDefaultBranchesForVertical(verticalId: IndustryVerticalId): DentalBr
     isPrimary: b.isPrimary,
     isActive: b.isActive
   }));
+  if (size === 'medium') return mapped.slice(0, 2);
+  return mapped;
 }
 
 function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBranch[] {
@@ -196,16 +225,17 @@ function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBra
       const saved = localStorage.getItem(`tharo_branches_${verticalId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && (parsed.length > 0 || isStoredNoDataTier(verticalId))) return parsed;
       }
     } catch {}
   }
-  return getDefaultBranchesForVertical(verticalId);
+  return getDefaultBranchesForVertical(verticalId, isStoredNoDataTier(verticalId) ? 'no_data' : undefined);
 }
 
-function getDefaultStaffForVertical(verticalId: IndustryVerticalId): DentalStaff[] {
+function getDefaultStaffForVertical(verticalId: IndustryVerticalId, size?: DemoDatasetSize): DentalStaff[] {
+  if (size === 'no_data') return [];
   const cfg = getVerticalConfig(verticalId);
-  return cfg.defaultStaff.map((s) => ({
+  const mapped: DentalStaff[] = cfg.defaultStaff.map((s) => ({
     id: s.id,
     staffId: s.staffId,
     name: s.name,
@@ -223,6 +253,8 @@ function getDefaultStaffForVertical(verticalId: IndustryVerticalId): DentalStaff
     additionalPrivileges: s.additionalPrivileges || [],
     dutyStatus: 'inclinic'
   }));
+  if (size === 'medium') return mapped.slice(0, Math.min(4, mapped.length));
+  return mapped;
 }
 
 function getStoredStaffForVertical(verticalId: IndustryVerticalId): DentalStaff[] {
@@ -231,16 +263,17 @@ function getStoredStaffForVertical(verticalId: IndustryVerticalId): DentalStaff[
       const saved = localStorage.getItem(`tharo_staff_${verticalId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && (parsed.length > 0 || isStoredNoDataTier(verticalId))) return parsed;
       }
     } catch {}
   }
-  return getDefaultStaffForVertical(verticalId);
+  return getDefaultStaffForVertical(verticalId, isStoredNoDataTier(verticalId) ? 'no_data' : undefined);
 }
 
-function getDefaultRolesForVertical(verticalId: IndustryVerticalId): DentalRole[] {
+function getDefaultRolesForVertical(verticalId: IndustryVerticalId, size?: DemoDatasetSize): DentalRole[] {
+  if (size === 'no_data') return [];
   const cfg = getVerticalConfig(verticalId);
-  return cfg.defaultRoles.map((r) => ({
+  const mapped: DentalRole[] = cfg.defaultRoles.map((r) => ({
     id: r.id,
     roleId: r.roleId,
     name: r.name,
@@ -253,6 +286,8 @@ function getDefaultRolesForVertical(verticalId: IndustryVerticalId): DentalRole[
     isSystemDefault: r.isSystemDefault,
     isActive: true
   }));
+  if (size === 'medium') return mapped.slice(0, Math.min(3, mapped.length));
+  return mapped;
 }
 
 function getStoredRolesForVertical(verticalId: IndustryVerticalId): DentalRole[] {
@@ -261,11 +296,11 @@ function getStoredRolesForVertical(verticalId: IndustryVerticalId): DentalRole[]
       const saved = localStorage.getItem(`tharo_roles_${verticalId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        if (Array.isArray(parsed) && (parsed.length > 0 || isStoredNoDataTier(verticalId))) return parsed;
       }
     } catch {}
   }
-  return getDefaultRolesForVertical(verticalId);
+  return getDefaultRolesForVertical(verticalId, isStoredNoDataTier(verticalId) ? 'no_data' : undefined);
 }
 
 const BranchContext = createContext<BranchContextType | undefined>(undefined);
@@ -306,6 +341,54 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     developer_os: boolean;
     broker_os: boolean;
   }>({ developer_os: true, broker_os: true });
+  const [demoSizeByOs, setDemoSizeByOs] = useState<Record<IndustryVerticalId, DemoDatasetSize>>(
+    () => ({ ...DEFAULT_DEMO_SIZE_MAP })
+  );
+
+  const activeDemoSize: DemoDatasetSize = demoSizeByOs[activeVertical] || 'medium';
+
+  const applyBranchesAndStaffForSize = useCallback(
+    (verticalId: IndustryVerticalId, size: DemoDatasetSize) => {
+      const nextBranches = getDefaultBranchesForVertical(verticalId, size);
+      const nextStaff = getDefaultStaffForVertical(verticalId, size);
+      const nextRoles = getDefaultRolesForVertical(verticalId, size);
+
+      try {
+        localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(nextBranches));
+        localStorage.setItem(`tharo_staff_${verticalId}`, JSON.stringify(nextStaff));
+        localStorage.setItem(`tharo_roles_${verticalId}`, JSON.stringify(nextRoles));
+      } catch {}
+
+      if (verticalId === activeVertical) {
+        setBranches(nextBranches);
+        setStaff(nextStaff);
+        setRoles(nextRoles);
+        const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
+        if (primary) {
+          const newId = primary.id || primary.branchId || '';
+          setSelectedBranchId(newId);
+          try {
+            localStorage.setItem('tharo_active_branch_id', newId);
+          } catch {}
+        }
+      }
+    },
+    [activeVertical]
+  );
+
+  const setDemoSizeForOs = useCallback(
+    (verticalId: IndustryVerticalId, size: DemoDatasetSize) => {
+      setDemoSizeByOs((prev) => {
+        const next = { ...prev, [verticalId]: size };
+        try {
+          localStorage.setItem('tharo_demo_size_by_os', JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+      applyBranchesAndStaffForSize(verticalId, size);
+    },
+    [applyBranchesAndStaffForSize]
+  );
 
   const toggleVastuModule = useCallback((os: 'developer_os' | 'broker_os', enabled?: boolean) => {
     setVastuEnabledByOs((prev) => {
@@ -472,9 +555,57 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
           });
         });
       }
+
+      const normalizeTierMap = (rawMap: Record<string, unknown>) => {
+        const sanitized: Partial<Record<IndustryVerticalId, DemoDatasetSize>> = {};
+        for (const [k, v] of Object.entries(rawMap)) {
+          sanitized[k as IndustryVerticalId] =
+            v === 'large' ? 'large' : v === 'no_data' ? 'no_data' : 'medium';
+        }
+        return sanitized;
+      };
+
+      const storedSizesRaw = localStorage.getItem('tharo_demo_size_by_os');
+      if (storedSizesRaw) {
+        const parsedSizes = JSON.parse(storedSizesRaw) as Record<string, unknown>;
+        if (parsedSizes && typeof parsedSizes === 'object') {
+          const normalized = normalizeTierMap(parsedSizes);
+          queueMicrotask(() => {
+            setDemoSizeByOs((prev) => ({ ...prev, ...normalized }));
+          });
+        }
+      }
     } catch {
       // Safe fallback
     }
+
+    // Reconcile per-OS dataset tier from backend tenant record
+    void (async () => {
+      try {
+        const res = await apiClient('/api/dev/demo-seed-state');
+        if (res?.success && res?.demoSeedState && typeof res.demoSeedState === 'object') {
+          const normalized: Partial<Record<IndustryVerticalId, DemoDatasetSize>> = {};
+          for (const [k, v] of Object.entries(res.demoSeedState as Record<string, unknown>)) {
+            normalized[k as IndustryVerticalId] =
+              v === 'large' ? 'large' : v === 'no_data' ? 'no_data' : 'medium';
+          }
+          setDemoSizeByOs((prev) => {
+            const next = { ...prev, ...normalized };
+            try {
+              localStorage.setItem('tharo_demo_size_by_os', JSON.stringify(next));
+            } catch {}
+            return next;
+          });
+          for (const [k, v] of Object.entries(normalized)) {
+            if (v === 'no_data') {
+              applyBranchesAndStaffForSize(k as IndustryVerticalId, 'no_data');
+            }
+          }
+        }
+      } catch {
+        // Optional when offline or unauthenticated
+      }
+    })();
   }, []);
 
   const setLanguage = useCallback((lang: AppLanguage) => {
@@ -1166,6 +1297,10 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         planTier,
         demoPlan,
         setDemoPlan,
+        demoSizeByOs,
+        activeDemoSize,
+        setDemoSizeForOs,
+        applyBranchesAndStaffForSize,
         branchLimit,
         canAddBranch,
         isLoadingBranches,

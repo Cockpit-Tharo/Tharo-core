@@ -44,6 +44,9 @@ import RealEstateSettings, {
 import developerModulesRouter from './developerModulesRouter';
 import { createVastuRouter } from './vastuRouter';
 import { ensureDeveloperModulesSeeded } from './developerDefaults';
+import { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
+import { seedDeveloperDataset } from '../seed/developerSeed';
+import { seedBrokerDataset } from '../seed/brokerSeed';
 import {
   clampNumber,
   escapeRegex,
@@ -53,6 +56,21 @@ import {
   resolveTenantId,
   sanitizeInput
 } from './realEstateSecurity';
+
+function resolveReVertical(req: Request): 'developer_os' | 'broker_os' | undefined {
+  const raw = req.query.vertical ?? req.headers['x-active-vertical'];
+  if (typeof raw !== 'string') return undefined;
+  const val = raw.trim().toLowerCase();
+  if (val === 'broker_os' || val === 'broker') return 'broker_os';
+  if (val === 'developer_os' || val === 'developer' || val === 'real_estate') return 'developer_os';
+  return undefined;
+}
+
+function buildVerticalMatch(vertical: 'developer_os' | 'broker_os') {
+  return vertical === 'broker_os'
+    ? { vertical: 'broker_os' }
+    : { $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] };
+}
 
 const router = Router();
 const { publicDirectoryRouter, authenticatedDirectoryRouter } = createDirectoryRouters((tId) =>
@@ -1707,55 +1725,31 @@ const DEFAULT_SOCIETIES = [
 
 const seedingInFlight = new Map<string, Promise<void>>();
 
-const handleSeedMock = async (req: Request, res: Response) => {
+const handleSeedMock = async (req: Request, res: Response, forcedVertical?: 'developer_os' | 'broker_os') => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
-    const reset = req.query.reset === 'true';
+
+    const rawSize = req.query.size ?? req.body?.size;
+    const size = normalizeDemoSize(rawSize, 'medium');
+    const reset =
+      req.query.reset === 'true' ||
+      req.body?.reset === true ||
+      rawSize !== undefined;
+    const targetVertical = forcedVertical || resolveReVertical(req);
 
     const existingJob = seedingInFlight.get(tenantId);
     if (existingJob) await existingJob;
 
     const job = (async () => {
-      if (reset) {
-        await Promise.all([
-          RealEstateLead.deleteMany({ tenantId }),
-          RealEstateProperty.deleteMany({ tenantId }),
-          RealEstateProject.deleteMany({ tenantId }),
-          RealEstateUnit.deleteMany({ tenantId }),
-          RealEstateDeal.deleteMany({ tenantId }),
-          RealEstateSiteVisit.deleteMany({ tenantId }),
-          RealEstateCommission.deleteMany({ tenantId }),
-          RealEstateLease.deleteMany({ tenantId }),
-          RealEstateSociety.deleteMany({ tenantId }),
-          RealEstateMilestone.deleteMany({ tenantId }),
-          RealEstateSnag.deleteMany({ tenantId }),
-          RealEstateChannelPartner.deleteMany({ tenantId }),
-          RealEstateDemand.deleteMany({ tenantId }),
-          RealEstateCampaign.deleteMany({ tenantId })
-        ]);
+      if (targetVertical === 'developer_os') {
+        await seedDeveloperDataset(tenantId, size, reset);
+      } else if (targetVertical === 'broker_os') {
+        await seedBrokerDataset(tenantId, size, reset);
+      } else {
+        await seedDeveloperDataset(tenantId, size, reset);
+        await seedBrokerDataset(tenantId, size, reset);
       }
-
-      const [existingProjects, existingProps] = await Promise.all([
-        RealEstateProject.countDocuments({ tenantId }),
-        RealEstateProperty.countDocuments({ tenantId })
-      ]);
-
-      if ((existingProjects === 0 && existingProps === 0) || reset) {
-        await Promise.all([
-          RealEstateProperty.insertMany(DEFAULT_PROPERTIES.map(p => ({ ...p, tenantId }))),
-          RealEstateProject.insertMany(DEFAULT_PROJECTS.map(p => ({ ...p, tenantId }))),
-          RealEstateUnit.insertMany(DEFAULT_UNITS.map(u => ({ ...u, tenantId }))),
-          RealEstateLead.insertMany(DEFAULT_LEADS.map(l => ({ ...l, tenantId }))),
-          RealEstateDeal.insertMany(DEFAULT_DEALS.map(d => ({ ...d, tenantId }))),
-          RealEstateSiteVisit.insertMany(DEFAULT_SITE_VISITS.map(s => ({ ...s, tenantId }))),
-          RealEstateCommission.insertMany(DEFAULT_COMMISSIONS.map(c => ({ ...c, tenantId }))),
-          RealEstateLease.insertMany(DEFAULT_LEASES.map(l => ({ ...l, tenantId }))),
-          RealEstateSociety.insertMany(DEFAULT_SOCIETIES.map(s => ({ ...s, tenantId })))
-        ]);
-      }
-
-      await ensureDeveloperModulesSeeded(tenantId);
     })();
 
     seedingInFlight.set(tenantId, job);
@@ -1765,40 +1759,50 @@ const handleSeedMock = async (req: Request, res: Response) => {
       seedingInFlight.delete(tenantId);
     }
 
-    systemLogService.logInfo(
-      'REAL_ESTATE',
-      'REAL_ESTATE_MOCK_SEEDED',
-      'Seeded Dubai & India Developer OS portfolio, milestones, and inventory units.',
-      {
-        tenantId,
-        vertical: 'developer_os',
-        req,
-        details: { reset }
-      }
-    );
-    systemLogService.logInfo(
-      'REAL_ESTATE',
-      'REAL_ESTATE_MOCK_SEEDED',
-      'Seeded Dubai & India Broker OS buyer leads, deal room, and commissions.',
-      {
-        tenantId,
-        vertical: 'broker_os',
-        req,
-        details: { reset }
-      }
-    );
+    if (!targetVertical || targetVertical === 'developer_os') {
+      systemLogService.logInfo(
+        'REAL_ESTATE',
+        'REAL_ESTATE_MOCK_SEEDED',
+        `Seeded ${size} Developer OS portfolio, milestones, and inventory units.`,
+        {
+          tenantId,
+          vertical: 'developer_os',
+          req,
+          details: { reset, size }
+        }
+      );
+    }
+    if (!targetVertical || targetVertical === 'broker_os') {
+      systemLogService.logInfo(
+        'REAL_ESTATE',
+        'REAL_ESTATE_MOCK_SEEDED',
+        `Seeded ${size} Broker OS buyer leads, deal room, and commissions.`,
+        {
+          tenantId,
+          vertical: 'broker_os',
+          req,
+          details: { reset, size }
+        }
+      );
+    }
 
     res.json({
       success: true,
-      message: 'Real Estate OS demo environment loaded with realistic Dubai and India portfolios.'
+      size,
+      vertical: targetVertical || 'all',
+      message: `${targetVertical === 'broker_os' ? 'Broker OS' : targetVertical === 'developer_os' ? 'Developer OS' : 'Real Estate OS'} (${size}) demo dataset loaded.`
     });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }
 };
 
-router.get('/seed-mock', handleSeedMock);
-router.post('/seed-mock', handleSeedMock);
+router.get('/seed-mock', (req, res) => handleSeedMock(req, res));
+router.post('/seed-mock', (req, res) => handleSeedMock(req, res));
+router.get('/developer/seed-mock', (req, res) => handleSeedMock(req, res, 'developer_os'));
+router.post('/developer/seed-mock', (req, res) => handleSeedMock(req, res, 'developer_os'));
+router.get('/broker/seed-mock', (req, res) => handleSeedMock(req, res, 'broker_os'));
+router.post('/broker/seed-mock', (req, res) => handleSeedMock(req, res, 'broker_os'));
 
 // Auto-seed helper (strictly isolated to single tenantId + concurrency locked)
 const ensureSeeded = async (tenantId: string) => {
@@ -1809,24 +1813,22 @@ const ensureSeeded = async (tenantId: string) => {
   }
 
   const runSeed = async () => {
-    const [propCount, projCount] = await Promise.all([
-      RealEstateProperty.countDocuments({ tenantId }),
-      RealEstateProject.countDocuments({ tenantId })
+    const [smallDev, smallBrk, projCount, propCount] = await Promise.all([
+      isSmallSeedMode(tenantId, 'developer_os'),
+      isSmallSeedMode(tenantId, 'broker_os'),
+      RealEstateProject.countDocuments({ tenantId }),
+      RealEstateProperty.countDocuments({ tenantId })
     ]);
-    if (propCount === 0 && projCount === 0) {
-      await Promise.all([
-        RealEstateProperty.insertMany(DEFAULT_PROPERTIES.map(p => ({ ...p, tenantId }))),
-        RealEstateProject.insertMany(DEFAULT_PROJECTS.map(p => ({ ...p, tenantId }))),
-        RealEstateUnit.insertMany(DEFAULT_UNITS.map(u => ({ ...u, tenantId }))),
-        RealEstateLead.insertMany(DEFAULT_LEADS.map(l => ({ ...l, tenantId }))),
-        RealEstateDeal.insertMany(DEFAULT_DEALS.map(d => ({ ...d, tenantId }))),
-        RealEstateSiteVisit.insertMany(DEFAULT_SITE_VISITS.map(s => ({ ...s, tenantId }))),
-        RealEstateCommission.insertMany(DEFAULT_COMMISSIONS.map(c => ({ ...c, tenantId }))),
-        RealEstateLease.insertMany(DEFAULT_LEASES.map(l => ({ ...l, tenantId }))),
-        RealEstateSociety.insertMany(DEFAULT_SOCIETIES.map(s => ({ ...s, tenantId })))
-      ]);
+
+    if (projCount === 0 && !smallDev) {
+      await seedDeveloperDataset(tenantId, 'medium', false);
     }
-    await ensureDeveloperModulesSeeded(tenantId);
+    if (propCount === 0 && !smallBrk) {
+      await seedBrokerDataset(tenantId, 'medium', false);
+    }
+    if (!smallDev) {
+      await ensureDeveloperModulesSeeded(tenantId);
+    }
   };
 
   const p = runSeed();
@@ -1846,11 +1848,14 @@ router.get('/kpis', async (req: Request, res: Response) => {
     if (!tenantId) return;
     await ensureSeeded(tenantId);
 
+    const activeVertical = resolveReVertical(req) || 'developer_os';
+    const vertFilter = buildVerticalMatch(activeVertical);
+
     const [leads, units, deals, visits, demands, snags, cps] = await Promise.all([
-      RealEstateLead.find({ tenantId }),
+      RealEstateLead.find({ tenantId, ...vertFilter }),
       RealEstateUnit.find({ tenantId }),
-      RealEstateDeal.find({ tenantId }),
-      RealEstateSiteVisit.find({ tenantId }),
+      RealEstateDeal.find({ tenantId, ...vertFilter }),
+      RealEstateSiteVisit.find({ tenantId, ...vertFilter }),
       RealEstateDemand.find({ tenantId }),
       RealEstateSnag.find({ tenantId, status: { $ne: 'Verified Closed' } }),
       RealEstateChannelPartner.countDocuments({ tenantId, verificationStatus: 'Verified' })
@@ -1887,7 +1892,9 @@ router.get('/kpis', async (req: Request, res: Response) => {
 // ── 2. LEADS CRUD & PIPELINE ─────────────────────────────────────────────────
 
 const ALLOWED_LEAD_FIELDS = [
+  'vertical',
   'name',
+  'fullName',
   'phone',
   'email',
   'country',
@@ -1899,6 +1906,11 @@ const ALLOWED_LEAD_FIELDS = [
   'currency',
   'preferredType',
   'preferredLocations',
+  'preferredCommunity',
+  'preferredCity',
+  'bedroomPreference',
+  'propertyTypeInterest',
+  'rating',
   'interestedProject',
   'channelPartnerName',
   'eoiAmount',
@@ -1919,6 +1931,12 @@ router.get('/leads', async (req: Request, res: Response) => {
     await ensureSeeded(tenantId);
 
     const { search, stage, country, source } = req.query;
+    const activeVertical = resolveReVertical(req);
+    const andClauses: any[] = [];
+    if (activeVertical) {
+      andClauses.push(buildVerticalMatch(activeVertical));
+    }
+
     const query: Record<string, any> = { tenantId };
 
     if (stage && stage !== 'all') query.stage = String(stage).slice(0, 40);
@@ -1926,12 +1944,20 @@ router.get('/leads', async (req: Request, res: Response) => {
     if (source && source !== 'all') query.source = String(source).slice(0, 40);
     if (search) {
       const safeSearch = escapeRegex(search);
-      query.$or = [
-        { name: { $regex: safeSearch, $options: 'i' } },
-        { phone: { $regex: safeSearch, $options: 'i' } },
-        { email: { $regex: safeSearch, $options: 'i' } },
-        { interestedProject: { $regex: safeSearch, $options: 'i' } }
-      ];
+      andClauses.push({
+        $or: [
+          { name: { $regex: safeSearch, $options: 'i' } },
+          { fullName: { $regex: safeSearch, $options: 'i' } },
+          { phone: { $regex: safeSearch, $options: 'i' } },
+          { email: { $regex: safeSearch, $options: 'i' } },
+          { interestedProject: { $regex: safeSearch, $options: 'i' } },
+          { preferredCommunity: { $regex: safeSearch, $options: 'i' } }
+        ]
+      });
+    }
+
+    if (andClauses.length > 0) {
+      query.$and = andClauses;
     }
 
     const leads = await RealEstateLead.find(query).sort({ updatedAt: -1 });
@@ -1947,6 +1973,9 @@ router.post('/leads', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const clean = pickFields<any>(req.body, ALLOWED_LEAD_FIELDS);
+    clean.vertical = clean.vertical || resolveReVertical(req) || 'developer_os';
+    if (!clean.name && clean.fullName) clean.name = clean.fullName;
+    if (!clean.fullName && clean.name) clean.fullName = clean.name;
     clean.score = clampNumber(clean.score, 0, 100, 75);
     clean.budgetMin = clampNumber(clean.budgetMin, 0, 100000000000, 0);
     clean.budgetMax = clampNumber(clean.budgetMax, clean.budgetMin, 100000000000, clean.budgetMin);
@@ -2998,6 +3027,7 @@ router.post('/calculate-cost-sheet', async (req: Request, res: Response) => {
 // ── 6. DEALS & NEGOTIATION CRUD ──────────────────────────────────────────────
 
 const ALLOWED_DEAL_FIELDS = [
+  'vertical',
   'dealNumber',
   'allotmentNumber',
   'bbaStatus',
@@ -3088,7 +3118,13 @@ router.get('/deals', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
     await ensureSeeded(tenantId);
-    const deals = await RealEstateDeal.find({ tenantId }).sort({ createdAt: -1 });
+
+    const activeVertical = resolveReVertical(req);
+    const query: Record<string, any> = { tenantId };
+    if (activeVertical) {
+      Object.assign(query, buildVerticalMatch(activeVertical));
+    }
+    const deals = await RealEstateDeal.find(query).sort({ createdAt: -1 });
     res.json({ success: true, deals });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -3102,6 +3138,7 @@ router.post('/deals', async (req: Request, res: Response) => {
 
     const settings = await getOrCreateRealEstateSettings(tenantId);
     const clean = pickFields<any>(req.body, ALLOWED_DEAL_FIELDS);
+    clean.vertical = clean.vertical || resolveReVertical(req) || 'developer_os';
     clean.dealValue = clampNumber(clean.dealValue, 1000, 100000000000, 0);
     clean.commissionPercentage = clampNumber(clean.commissionPercentage, 0, 25, 2);
     clean.grossCommission = clampNumber(
@@ -3318,6 +3355,7 @@ router.delete('/deals/:id', async (req: Request, res: Response) => {
 // ── 7. SITE VISITS CRUD ──────────────────────────────────────────────────────
 
 const ALLOWED_VISIT_FIELDS = [
+  'vertical',
   'clientName',
   'clientPhone',
   'agentName',
@@ -3338,15 +3376,26 @@ router.get('/site-visits', async (req: Request, res: Response) => {
     await ensureSeeded(tenantId);
 
     const { status, search } = req.query;
+    const activeVertical = resolveReVertical(req);
+    const andClauses: any[] = [];
+    if (activeVertical) {
+      andClauses.push(buildVerticalMatch(activeVertical));
+    }
+
     const query: Record<string, any> = { tenantId };
     if (status && status !== 'all') query.status = String(status).slice(0, 30);
     if (search) {
       const safe = escapeRegex(search);
-      query.$or = [
-        { clientName: { $regex: safe, $options: 'i' } },
-        { clientPhone: { $regex: safe, $options: 'i' } },
-        { projectNameOrProperty: { $regex: safe, $options: 'i' } }
-      ];
+      andClauses.push({
+        $or: [
+          { clientName: { $regex: safe, $options: 'i' } },
+          { clientPhone: { $regex: safe, $options: 'i' } },
+          { projectNameOrProperty: { $regex: safe, $options: 'i' } }
+        ]
+      });
+    }
+    if (andClauses.length > 0) {
+      query.$and = andClauses;
     }
 
     const visits = await RealEstateSiteVisit.find(query).sort({ scheduledAt: -1 });
@@ -3362,6 +3411,7 @@ router.post('/site-visits', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const clean = pickFields<any>(req.body, ALLOWED_VISIT_FIELDS);
+    clean.vertical = clean.vertical || resolveReVertical(req) || 'developer_os';
     if (clean.feedbackRating !== undefined) {
       clean.feedbackRating = clampNumber(clean.feedbackRating, 1, 5, 5);
     }
@@ -3706,8 +3756,8 @@ router.get('/broker/cockpit-summary', async (req: Request, res: Response) => {
       RealEstateCommission.find({ tenantId }),
       RealEstateLease.find({ tenantId }),
       RealEstateProperty.find({ tenantId }),
-      RealEstateDeal.find({ tenantId }),
-      RealEstateLead.find({ tenantId })
+      RealEstateDeal.find({ tenantId, vertical: 'broker_os' }),
+      RealEstateLead.find({ tenantId, vertical: 'broker_os' })
     ]);
 
     // Financial aggregates

@@ -41,7 +41,8 @@ import DentalAuditLog, { DentalAuditAction, DentalAuditEntityType } from '../../
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
-import Tenant from '../tenant/Tenant';
+import Tenant, { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
+import { seedDentalDataset } from '../seed/dentalSeed';
 import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
 import { systemLogService } from '../logging';
 import { broadcastRealtimeEvent } from '../events/pusherService';
@@ -207,7 +208,7 @@ async function getActiveBranchChairs(tenantId: string, branchId: string, fallbac
     .sort({ operatoryNumber: 1, createdAt: 1 })
     .lean();
 
-  if (existingChairs.length > 0) {
+  if (existingChairs.length > 0 || (await isSmallSeedMode(tenantId, 'dental'))) {
     return existingChairs;
   }
 
@@ -4528,14 +4529,19 @@ router.get('/patients', async (req: Request, res: Response) => {
     const searchQuery = (req.query.q as string)?.trim().toLowerCase();
     const branchFilter = buildBranchFilter(req.query.branchId);
 
-    // Query customers with dental tag or find all
-    const query: any = { tenantId, isDeleted: { $ne: true } };
+    // Scope patients strictly to Dental OS contacts so other OS verticals never bleed into EMR
+    const andConditions: any[] = [
+      { $or: [{ 'customFields.vertical': 'dental' }, { 'customFields.vertical': { $exists: false } }] }
+    ];
     if (searchQuery) {
-      query.$or = [
-        { name: { $regex: searchQuery, $options: 'i' } },
-        { phone: { $regex: searchQuery, $options: 'i' } }
-      ];
+      andConditions.push({
+        $or: [
+          { name: { $regex: searchQuery, $options: 'i' } },
+          { phone: { $regex: searchQuery, $options: 'i' } }
+        ]
+      });
     }
+    const query: any = { tenantId, isDeleted: { $ne: true }, $and: andConditions };
 
     const customers = await Customer.find(query).limit(100);
 
@@ -5011,7 +5017,8 @@ router.get('/prescriptions', async (req: Request, res: Response) => {
     const filter: any = { tenantId, ...buildBranchFilter(req.query.branchId) };
     if (customerId) filter.customerId = customerId;
 
-    const prescriptions = await DentalPrescription.find(filter).sort({ date: -1 }).limit(30);
+    const limit = Math.min(200, Math.max(10, Number(req.query.limit) || 100));
+    const prescriptions = await DentalPrescription.find(filter).sort({ date: -1 }).limit(limit);
     return res.status(200).json({ prescriptions });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -5271,7 +5278,7 @@ router.get('/lab-orders', async (req: Request, res: Response) => {
     const anyExisting = await DentalLabOrder.countDocuments({ tenantId });
 
     // Fallback seed realistic Indian lab orders if tenant has none yet
-    if (anyExisting === 0) {
+    if (anyExisting === 0 && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const seedBranchId = branchFilter.branchId || 'branch_calicut';
       const resolveCustomerIdForSeed = async (name: string, phone: string): Promise<string> => {
         let cust = await Customer.findOne({ tenantId, phone });
@@ -5575,7 +5582,7 @@ router.get('/vendors', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const existingCount = await DentalLabVendor.countDocuments({ tenantId });
-    if (existingCount === 0) {
+    if (existingCount === 0 && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const seedVendors = [
         {
           tenantId,
@@ -5779,7 +5786,7 @@ router.post('/vendors/:id/pay', async (req: Request, res: Response) => {
 // ─────────────────────────────────────────────────────────────────────────────
 async function ensureDefaultDentalBranches(tenantId: string) {
   let dbBranches = await DentalBranch.find({ tenantId, isActive: true }).sort({ isPrimary: -1, createdAt: 1 }).lean();
-  if (!dbBranches || dbBranches.length === 0) {
+  if ((!dbBranches || dbBranches.length === 0) && !(await isSmallSeedMode(tenantId, 'dental'))) {
     const defaultSeeds = [
       {
         tenantId,
@@ -5876,7 +5883,7 @@ router.get('/branches', async (req: Request, res: Response) => {
       isActive: Boolean(b.isActive)
     }));
 
-    const visibleBranches = isMultiBranch ? formatted : [formatted[0]];
+    const visibleBranches = isMultiBranch ? formatted : formatted.length > 0 ? [formatted[0]] : [];
     const canAddBranch = isMultiBranch && formatted.length < branchLimit;
 
     return res.status(200).json({
@@ -5885,7 +5892,7 @@ router.get('/branches', async (req: Request, res: Response) => {
       branchLimit,
       canAddBranch,
       branchesCount: formatted.length,
-      currentBranch: formatted.find((b: any) => b.isPrimary) || formatted[0],
+      currentBranch: formatted.find((b: any) => b.isPrimary) || formatted[0] || null,
       branches: visibleBranches
     });
   } catch (err: any) {
@@ -6121,7 +6128,7 @@ router.delete('/branches/:id', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async
 // ─────────────────────────────────────────────────────────────────────────────
 async function ensureDefaultDentalStaff(tenantId: string) {
   let staffMembers = await DentalStaff.find({ tenantId }).sort({ createdAt: 1 }).lean();
-  if (!staffMembers || staffMembers.length === 0) {
+  if ((!staffMembers || staffMembers.length === 0) && !(await isSmallSeedMode(tenantId, 'dental'))) {
     const defaultStaff = [
       {
         tenantId,
@@ -6476,7 +6483,7 @@ router.get('/roles', async (req: Request, res: Response) => {
     let roles = await DentalRole.find({ tenantId, isActive: true }).sort({ createdAt: 1 }).lean();
 
     // Auto-seed default clinical roles if none exist
-    if (!roles || roles.length === 0) {
+    if ((!roles || roles.length === 0) && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const defaultRoles = [
         {
           tenantId,
@@ -6657,7 +6664,7 @@ router.get('/services', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     let services = await DentalService.find({ tenantId }).sort({ category: 1, name: 1 }).lean();
-    if (!services || services.length === 0) {
+    if ((!services || services.length === 0) && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const defaultServices = [
         {
           tenantId,
@@ -6939,7 +6946,7 @@ router.get('/inventory', async (req: Request, res: Response) => {
     const branchFilter = buildBranchFilter(req.query.branchId);
     const totalCount = await DentalInventoryItem.countDocuments({ tenantId });
 
-    if (totalCount === 0) {
+    if (totalCount === 0 && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const seedBranch = branchId === 'all' ? 'branch_calicut' : branchId;
       const defaultInventory = [
         {
@@ -7202,7 +7209,7 @@ router.get('/expenses', async (req: Request, res: Response) => {
 
     const branchFilter = buildBranchFilter(req.query.branchId);
     const totalCount = await DentalExpense.countDocuments({ tenantId });
-    if (totalCount === 0) {
+    if (totalCount === 0 && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const defaultExpenses = [
         {
           tenantId,
@@ -7370,7 +7377,7 @@ router.get('/attendance', async (req: Request, res: Response) => {
     const dateStr = (req.query.date as string) || new Date().toISOString().split('T')[0];
     const totalForDate = await DentalAttendance.countDocuments({ tenantId, date: dateStr });
 
-    if (totalForDate === 0) {
+    if (totalForDate === 0 && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const defaultAttendance = [
         {
           tenantId,
@@ -7530,7 +7537,7 @@ router.get('/payroll', async (req: Request, res: Response) => {
 
     let records = await DentalPayroll.find({ tenantId, month: monthStr }).lean();
 
-    if (!records || records.length === 0) {
+    if ((!records || records.length === 0) && !(await isSmallSeedMode(tenantId, 'dental'))) {
       await ensureDefaultDentalStaff(tenantId);
       const activeStaff = await DentalStaff.find({
         tenantId,
@@ -7920,8 +7927,42 @@ router.post('/seed-mock', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    // Support resetting mock data if requested
+    const rawSize = req.query.size ?? req.body?.size;
     const isReset = req.query.reset === 'true' || req.body?.reset === true;
+    const hasExplicitSize = rawSize !== undefined && rawSize !== null && String(rawSize).trim() !== '';
+
+    if (req.query.legacySeed !== 'true') {
+      if (!isReset && !hasExplicitSize) {
+        const count = await DentalAppointment.countDocuments({ tenantId });
+        if (count > 0) {
+          return res.status(200).json({ message: 'Dental data already exists', seeded: false, count });
+        }
+      }
+
+      const size = normalizeDemoSize(rawSize, 'medium');
+      const summary = await seedDentalDataset(tenantId, size, true);
+
+      systemLogService.logInfo(
+        'CLINICAL',
+        'CLINICAL_MOCK_SEEDED',
+        `Seeded ${size} Dental OS dataset (${summary.appointmentsCount} appointments, ${summary.invoicesCount} invoices, ${summary.patientsCount} patients).`,
+        {
+          tenantId,
+          req,
+          vertical: 'dental',
+          details: { ...summary, isReset },
+          target: { type: 'clinical_dataset', id: tenantId.toString() }
+        }
+      );
+
+      return res.status(201).json({
+        message: `Seeded Dental OS (${size}) mock dataset successfully`,
+        seeded: true,
+        ...summary
+      });
+    }
+
+    // Legacy fallback path preserved when legacySeed=true
     if (isReset) {
       await DentalAppointment.deleteMany({ tenantId });
       await DentalInvoice.deleteMany({ tenantId });
@@ -10067,7 +10108,7 @@ router.get('/sterilization', async (req: Request, res: Response) => {
     if (!tenantId) return;
 
     const existingCount = await DentalSterilizationCycle.countDocuments({ tenantId });
-    if (existingCount === 0) {
+    if (existingCount === 0 && !(await isSmallSeedMode(tenantId, 'dental'))) {
       const seedBranch =
         req.query.branchId && req.query.branchId !== 'all' ? String(req.query.branchId) : 'branch_calicut';
       await DentalSterilizationCycle.insertMany([
