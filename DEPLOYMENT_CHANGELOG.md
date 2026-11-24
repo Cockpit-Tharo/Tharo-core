@@ -3293,7 +3293,29 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
-### 125. macOS 26 Tahoe (Golden Gate) WhatsApp Suite Across All 4 OSes (`Chats`, `Contacts`, `Templates`, `Broadcast`) & Clinic/Salon OS Responsive Workspace Overhaul (`c94f6f3`)
+### 125. Clinic OS & Salon OS Responsive Workspace Overhaul: Viewport-Budget Paged Drawers, macOS Tahoe Sub-Hour Calendar Grids, Compact Overflow Toolbars, Interactive Widgets & Backend Schedule Hardening (`c94f6f3`, Part 1)
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 23 November 2026
+* **What was added / modified**:
+  * **Viewport-Budget Bin-Packed Paged Drawers & Aligned 2-Column Forms (`web/src/lib/pagedFormLayout.ts`, `DentalPagedForm.tsx`, `SalonPagedForm.tsx`, `.agents/rules/macos-tahoe-design-standard.md` Section 7)**:
+    * Replaced fixed per-page input chunking with dynamic height-budget bin packing (`computeInspectorBodyBudget`) measured from the outer inspector bounding container (floating overlay max-height, docked workspace height, or mobile detent ceiling), packing as many controls per page as fit cleanly without creating sparse trailing pages or ResizeObserver shrink loops.
+    * Enforced consistent `flex flex-col justify-end` baseline alignment across every `grid-cols-2` / `sm:grid-cols-2` form row in Clinic OS and Salon OS so side-by-side inputs stay horizontally level regardless of label length.
+  * **Adaptive Dual-Drawer Workspace & Compact Toolbar Overflow System (`web/src/hooks/useAdaptiveWorkspaceLayout.ts`, `ToolbarCompactContext.tsx`, `DentalToolbarPrimitives.tsx`, `SalonToolbarPrimitives.tsx`, `globals.css`, `page.tsx`)**:
+    * Synchronized left Filter drawers, right Add/Edit inspectors, and the Pipo AI panel via `useAdaptiveWorkspaceLayout`: both drawers dock cleanly on full-width desktops (`>= 1220px`) when Pipo is closed, and smoothly switch to floating Layer-0 Tahoe glass overlays whenever Pipo AI opens or viewport width narrows (`< 1220px`).
+    * Added automatic toolbar compaction (`ToolbarCompactProvider`) when drawers or Pipo AI constrain center width: sub-page segmented tabs morph into a `Layers` icon button (click for dropdown switcher, double-click to cycle pages in order), secondary action icons collapse into a `...` overflow menu, primary Add CTAs compact to `+` icon buttons, and `Filters` / `Search` / `Pagination` remain overlap-free.
+  * **macOS Tahoe & Golden Gate Calendar Grids, Custom Date Pickers & Sub-Hour Scheduling Backend (`web/src/components/shared/calendar/CalendarGridPrimitives.tsx`, `CalendarGridPrimitives.module.css`, `web/src/lib/scheduleGrid.ts`, `DentalDatePicker.tsx`, `SalonDatePicker.tsx`, `AppointmentsSplitView.tsx`, `SalonScheduleView.tsx`, `dentalRouter.ts`, `salonRouter.ts`)**:
+    * Built unified `CalendarGridPrimitives` (day/week/month grids, multi-lane overlap geometry, hover-free quarter-hour quick-add slots, inline popover composer with `10–240` min presets, and zero scroll jitter) and macOS Tahoe Liquid Glass `DentalDatePicker` / `SalonDatePicker` components replacing browser-native date inputs across forms, filters, reports, and public booking pages.
+    * Upgraded `dentalRouter.ts` (`computeBranchAvailability` supporting `15`-minute intervals and `10–240` minute durations) and `salonRouter.ts` (shared `handleUpdateSalonAppointment` for `PATCH /appointments/:id/status` & `PUT /appointments/:id` with sub-hour rescheduling, duration updates, stylist conflict detection, and holiday/weekly-off `409` guards with override support).
+  * **Clinic OS & Salon OS All-Module Table, Tooltip & Widget Polish (`web/src/components/{dental,salon,shared,widgets}/`, `TahoeHoverPill.tsx`, `WidgetGlass.module.css`, `WidgetWrapper.tsx`)**:
+    * Removed rigid `whitespace-nowrap` / clipping `min-w` table constraints and added multi-line cell stacking (`whitespace-normal`, wrapped action groups, visible hairline row & column grid lines) across every Clinic OS and Salon OS module (`Appointments`, `Patients`/`Clients`, `Services`, `Staff & Payroll`, `POS`, `Invoices`, `Inventory`, `Expenses`, `Forms`, `Insurance`, `Lab`, `Prescriptions`, `Sterilization`, `Waitlist`, `Loyalty`, `Migration`).
+    * Removed duplicate KPI summary chips from feature upper toolbars, removed inconsistent green border highlights from widgets (`WidgetWrapper.tsx`), auto-disabled the `Hide/Show Widgets` toggle when a view has no widgets (`DentalHubView.tsx`, `SalonHubView.tsx`), made dashboard & feature KPI widgets (`DentalKpiStrip.tsx`, `SalonKpiStrip.tsx`) directly interactive to deep-link into relevant views/filters/drawers, eliminated jarring view-switch slide animations, and added portal-clamped instant `<TahoeHoverPill />` tooltips on icon-only controls (`TahoeHoverPill.tsx`).
+* **Verification**:
+  * Built cleanly and verified visually across full, medium, and drawer-open viewport widths in Clinic OS and Salon OS.
+
+---
+
+### 126. macOS 26 Tahoe (Golden Gate) WhatsApp Suite Across All 4 OSes (`Chats`, `Contacts`, `Templates`, `Broadcast`) & Legacy `vastuflow-app/` Cleanup (`c94f6f3`, Part 2)
 * **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
 * **Target Environment**: `develop` Branch, Staging & Production
 * **Date**: 24 November 2026
@@ -3306,19 +3328,17 @@ All team members contributing to Tharo Core must append their entries adhering t
     * Upgraded `ChatsView.tsx`, `CustomerDrawer.tsx`, `CallCustomerModal.tsx`, `EditProfileModal.tsx`, `ForwardMessageModal.tsx`, `SnippetsModal.tsx`, `QuickButtonsModal.tsx`, `PdfModal.tsx`, and `ConfirmActionModal.tsx` to Tahoe split-view/inspector glass shells with Escape handling, `tabular-nums`, `items-end` 2-col input grids, and `<TahoeDelegatedTooltips />`.
     * Upgraded `ContactsView.tsx` and `ContactsModals.tsx` with Layer-1 Tahoe glass tray, Specular Glass header commands, animated `AnimatePresence` bulk toolbar, gliding `layoutId="contacts-window-segment"` `24h Window` switcher, and responsive hairline tables with row/column dividers.
     * Wired `useBranch().activeVertical` (`getVerticalWhatsAppProfile`) into `TemplatesView.tsx` and `BroadcastView.tsx` alongside 4-OS smart connectors (`dental`, `salon`, `developer_os`, `broker_os`), gliding `layoutId="broadcast-pipeline-tab"`, and `items-end` form grids while preserving 100% of existing API payloads and workflows.
-  * **Clinic OS & Salon OS Responsive Workspace, Paged Drawers, Calendar Grid & Interactive Widgets (`web/src/components/{dental,salon,shared,widgets}/`, `web/src/hooks/useAdaptiveWorkspaceLayout.ts`, `web/src/lib/{pagedFormLayout.ts,scheduleGrid.ts}`, `dentalRouter.ts`, `salonRouter.ts`)**:
-    * Extracted shared adaptive layout and packing utilities (`useAdaptiveWorkspaceLayout.ts`, `pagedFormLayout.ts`, `scheduleGrid.ts`), compact overflow toolbar primitives (`ToolbarCompactContext.tsx`, `DentalToolbarPrimitives.tsx`, `SalonToolbarPrimitives.tsx`), and shared delegated Tahoe hover tooltips (`TahoeHoverPill.tsx`).
-    * Upgraded paged form packing (`DentalPagedForm.tsx`, `SalonPagedForm.tsx`), split inspectors (`DentalInspectorContext.tsx`, `SalonSplitInspector.tsx`), macOS Tahoe/Golden Gate schedule & date pickers (`CalendarGridPrimitives.tsx`, `DentalDatePicker.tsx`, `SalonDatePicker.tsx`, `AppointmentsSplitView.tsx`, `SalonScheduleView.tsx`), clickable KPI/widget navigation (`DentalHubView.tsx`, `SalonHubView.tsx`, `DentalKpiStrip.tsx`, `SalonKpiStrip.tsx`, `WidgetWrapper.tsx`), and multi-line cell alignment across all Clinic OS & Salon OS feature tables.
-    * Cleaned standalone untracked prototype folder `vastuflow-app/` after verifying VastuFlow Studio is fully integrated in `web/src/features/vastuflow/` and `kernel-os/src/core/real_estate/vastuRouter.ts`.
+  * **Workspace Cleanup (`vastuflow-app/`)**:
+    * Verified VastuFlow Studio is fully integrated inside `web/src/features/vastuflow/` (`/developer/vastu`, `/broker/vastu`) and `kernel-os/src/core/real_estate/vastuRouter.ts` with zero references/dependencies pointing to the untracked standalone `vastuflow-app/` folder, then removed `vastuflow-app/`.
 * **Verification**:
   * Static UI rule audit across `web/src/components/{chats,contacts,templates,broadcast}` → `0` TSX rule hits (`font-mono`, `bg-gradient-*`, `uppercase`, `animate-pulse` dots).
   * `cd kernel-os && npx tsc --noEmit && npm run build` → **exited `0`**.
   * `cd web && npx tsc --noEmit && npm run build` (`Next.js 16.4.6` Turbopack) → **exited `0`**.
   * Live server health check (`http://localhost:3000` & `http://localhost:5000/`) → HTTP `200` on both endpoints.
 * **Why it was added**:
-  * Delivers consistent macOS 26 Tahoe / Golden Gate WhatsApp UI/UX parity across all 4 OSes and resolves overflowing toolbars, cropped drawers, table cell overlaps, and input misalignment across Clinic OS and Salon OS at all viewport widths.
+  * Delivers consistent macOS 26 Tahoe / Golden Gate WhatsApp UI/UX parity across all 4 OSes and eliminates redundant untracked workspace directories.
 * **Decision Rationale**:
-  * Extracting shared `<WhatsAppThreadPreview />`, `getVerticalWhatsAppProfile`, `CalendarGridPrimitives`, `pagedFormLayout`, and `ToolbarCompactContext` guarantees visual and behavioral consistency across Clinic, Salon, Developer, and Broker OS without duplicating layout or preview logic.
+  * Extracting shared `<WhatsAppThreadPreview />` and `getVerticalWhatsAppProfile` guarantees visual and domain parity across Clinic, Salon, Developer, and Broker OS without duplicating template or campaign simulator UI.
 
 ---
 
