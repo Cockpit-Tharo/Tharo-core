@@ -9,7 +9,9 @@ export interface IRealEstateLeadActivity {
 
 export interface IRealEstateLead extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
   name: string;
+  fullName?: string;
   phone: string;
   email?: string;
   country: 'AE' | 'IN' | 'GLOBAL';
@@ -32,6 +34,11 @@ export interface IRealEstateLead extends Document {
   currency: 'AED' | 'INR';
   preferredType: 'Apartment' | 'Villa' | 'Penthouse' | 'Commercial Office' | 'Retail Shop' | 'Plot';
   preferredLocations: string[];
+  preferredCommunity?: string;
+  preferredCity?: string;
+  bedroomPreference?: string;
+  propertyTypeInterest?: string;
+  rating?: 'Hot' | 'Warm' | 'Cold';
   interestedProject?: string;
   channelPartnerName?: string;
   eoiAmount?: number;
@@ -65,7 +72,9 @@ const RealEstateLeadActivitySchema = new Schema<IRealEstateLeadActivity>(
 const RealEstateLeadSchema = new Schema<IRealEstateLead>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'developer_os', index: true },
     name: { type: String, required: true, trim: true },
+    fullName: { type: String, trim: true },
     phone: { type: String, required: true, trim: true, index: true },
     email: { type: String, trim: true },
     country: { type: String, enum: ['AE', 'IN', 'GLOBAL'], default: 'IN' },
@@ -101,6 +110,11 @@ const RealEstateLeadSchema = new Schema<IRealEstateLead>(
       default: 'Apartment'
     },
     preferredLocations: [{ type: String }],
+    preferredCommunity: { type: String, trim: true },
+    preferredCity: { type: String, trim: true },
+    bedroomPreference: { type: String, trim: true },
+    propertyTypeInterest: { type: String, trim: true },
+    rating: { type: String, enum: ['Hot', 'Warm', 'Cold'], default: 'Warm' },
     interestedProject: { type: String, trim: true },
     channelPartnerName: { type: String, trim: true },
     eoiAmount: { type: Number, min: 0, default: 0 },

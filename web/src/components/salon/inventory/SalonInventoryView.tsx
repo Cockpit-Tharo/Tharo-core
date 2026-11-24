@@ -981,34 +981,43 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   };
 
   // Fetch Inventory and Stats with auto-retry resilience
-  const fetchInventory = async (silent = false, retries = 2) => {
+  const fetchInventory = async (silent = false, retries = 5) => {
     if (!silent) setIsLoading(true);
     try {
-      const [prodsRes, statsRes] = await Promise.all([
-        apiClient<{ success: boolean; products: SalonProduct[] }>(`/api/salon/products?tenantId=${tenantId}`),
-        apiClient<{ success: boolean; stats: InventoryStats }>(`/api/salon/inventory/stats?tenantId=${tenantId}`)
-      ]);
+      let lastErr: any = null;
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          const [prodsRes, statsRes] = await Promise.all([
+            apiClient<{ success: boolean; products: SalonProduct[] }>(`/api/salon/products?tenantId=${tenantId}`),
+            apiClient<{ success: boolean; stats: InventoryStats }>(`/api/salon/inventory/stats?tenantId=${tenantId}`)
+          ]);
 
-      if (prodsRes?.products) {
-        setProducts(prodsRes.products);
-        setInspectProduct((prev) =>
-          prev ? prodsRes.products.find((item) => item._id === prev._id) || prev : null
-        );
+          if (prodsRes?.products) {
+            setProducts(prodsRes.products);
+            setInspectProduct((prev) =>
+              prev ? prodsRes.products.find((item) => item._id === prev._id) || prev : null
+            );
+          }
+          if (statsRes?.stats) {
+            setStats(statsRes.stats);
+          }
+          setStatusMessage((prev) => (prev?.type === 'error' ? null : prev));
+          return;
+        } catch (err: any) {
+          lastErr = err;
+          const isTransient = !err?.status || err.status >= 500;
+          if (!isTransient || attempt === retries) {
+            break;
+          }
+          // Backend service (nodemon / embedded MongoDB) may be restarting; retry briefly
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+        }
       }
-      if (statsRes?.stats) {
-        setStats(statsRes.stats);
-      }
-      setStatusMessage((prev) => (prev?.type === 'error' ? null : prev));
-    } catch (err: any) {
-      if (retries > 0) {
-        // Backend service might be starting up; retry after brief delay
-        await new Promise((resolve) => setTimeout(resolve, 1200));
-        return fetchInventory(silent, retries - 1);
-      }
-      console.error('[SalonInventoryView] Fetch error:', err);
+
+      console.warn('[SalonInventoryView] Fetch warning:', lastErr?.message || lastErr);
       setStatusMessage({
         type: 'error',
-        text: err?.message || 'Failed to load inventory. Please check server connection.'
+        text: lastErr?.message || 'Failed to load inventory. Please check server connection.'
       });
     } finally {
       if (!silent) setIsLoading(false);

@@ -57,7 +57,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [sessionWindow, setSessionWindow] = useState<'all' | 'active' | 'expired'>('all');
   const [slaBreachedOnly, setSlaBreachedOnly] = useState<boolean>(false);
-  const [optOutMode, setOptOutMode] = useState<'active_only' | 'all' | 'opted_out'>('active_only');
+  const [optOutMode, setOptOutMode] = useState<'active_only' | 'all' | 'opted_out'>('all');
   const [inactiveDays, setInactiveDays] = useState<string>('');
 
   const [searchInput, setSearchInput] = useState<string>('');
@@ -131,7 +131,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           inactiveDays: inactiveDays ? parseInt(inactiveDays, 10) : undefined,
           search: debouncedSearch || undefined,
           page,
-          limit: 50
+          limit: 100
         })
       });
 
@@ -176,7 +176,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       fetchContacts();
     };
     window.addEventListener('tharo:metadata_updated', handleMetadataSync);
-    return () => window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
+    window.addEventListener('tharo:vertical_changed', handleMetadataSync);
+    return () => {
+      window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
+      window.removeEventListener('tharo:vertical_changed', handleMetadataSync);
+    };
   }, [tenant, fetchTags, fetchContacts]);
 
   useEffect(() => {

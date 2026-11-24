@@ -181,7 +181,7 @@ export const developerConfig: VerticalConfig = {
     }
   ],
   seeder: {
-    endpoint: '/api/real-estate/seed-mock',
+    endpoint: '/api/real-estate/developer/seed-mock',
     resetParam: '?reset=true',
     successNotice: 'Developer OS demo environment loaded successfully.'
   },

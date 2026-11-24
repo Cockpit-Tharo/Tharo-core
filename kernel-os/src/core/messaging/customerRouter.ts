@@ -151,9 +151,29 @@ async function applyAgentQueueScope(req: Request, query: Record<string, any>, ra
   }
 }
 
-async function listTenantTagCounts(tenantObjectId: mongoose.Types.ObjectId) {
+async function applyVerticalCustomerFilter(req: Request, query: Record<string, any>) {
+  const rawVert = req.query.vertical ?? req.headers['x-active-vertical'];
+  if (typeof rawVert !== 'string' || !rawVert.trim() || rawVert.trim() === 'all') return;
+  const v = rawVert.trim().toLowerCase();
+  if (v === 'salon' || v === 'developer_os' || v === 'broker_os') {
+    query['customFields.vertical'] = v;
+  } else if (v === 'dental') {
+    query.$and = [
+      ...(Array.isArray(query.$and) ? query.$and : []),
+      { $or: [{ 'customFields.vertical': 'dental' }, { 'customFields.vertical': { $exists: false } }] }
+    ];
+  }
+}
+
+async function listTenantTagCounts(tenantObjectId: mongoose.Types.ObjectId, vertical?: string) {
+  const matchStage: Record<string, any> = { tenantId: tenantObjectId, isDeleted: { $ne: true } };
+  if (vertical === 'salon' || vertical === 'developer_os' || vertical === 'broker_os') {
+    matchStage['customFields.vertical'] = vertical;
+  } else if (vertical === 'dental') {
+    matchStage.$or = [{ 'customFields.vertical': 'dental' }, { 'customFields.vertical': { $exists: false } }];
+  }
   const tagsAgg = await Customer.aggregate([
-    { $match: { tenantId: tenantObjectId, isDeleted: { $ne: true } } },
+    { $match: matchStage },
     { $unwind: '$tags' },
     { $group: { _id: '$tags', count: { $sum: 1 } } },
     { $sort: { count: -1, _id: 1 } }
@@ -171,7 +191,7 @@ router.get('/', async (req: Request, res: Response) => {
 
   try {
     const page = parseInt(req.query.page as string) || 1;
-    const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
+    const limit = Math.min(parseInt(req.query.limit as string) || 100, 200);
     const skip = (page - 1) * limit;
 
     const query: any = { 
@@ -195,6 +215,7 @@ router.get('/', async (req: Request, res: Response) => {
       query.tags = req.query.tag;
     }
 
+    await applyVerticalCustomerFilter(req, query);
     await applyAgentQueueScope(req, query, req.query.chatQueue);
 
     if (req.query.search) {
@@ -317,7 +338,9 @@ router.get('/tags', async (req: Request, res: Response) => {
   }
 
   try {
-    const tags = await listTenantTagCounts(new mongoose.Types.ObjectId(tenantId));
+    const rawVert = (req.query.vertical ?? req.headers['x-active-vertical']) as string | undefined;
+    const vertical = rawVert ? rawVert.trim().toLowerCase() : undefined;
+    const tags = await listTenantTagCounts(new mongoose.Types.ObjectId(tenantId), vertical);
     return res.status(200).json({ tags });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -337,6 +360,7 @@ router.get('/summary', async (req: Request, res: Response) => {
       tenantId: new mongoose.Types.ObjectId(tenantId),
       isDeleted: { $ne: true }
     };
+    await applyVerticalCustomerFilter(req, baseQuery);
     await applyAgentQueueScope(req, baseQuery);
 
     const [facetResult] = await Customer.aggregate([
@@ -645,7 +669,7 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
 
   try {
     const page = parseInt(req.query.page as string) || 1;
-    const limit = Math.min(parseInt(req.query.limit as string) || 50, 200);
+    const limit = Math.min(parseInt(req.query.limit as string) || 100, 200);
     const skip = (page - 1) * limit;
 
     let targetCustomerId = req.params.id;
@@ -1649,7 +1673,7 @@ async function handleContactsQuery(req: Request, res: Response) {
     optOutMode = 'all',
     search,
     page = 1,
-    limit = 50
+    limit = 100
   } = req.body;
 
   try {
@@ -1710,6 +1734,7 @@ async function handleContactsQuery(req: Request, res: Response) {
     if (andClauses.length > 0) {
       query.$and = andClauses;
     }
+    await applyVerticalCustomerFilter(req, query);
 
     const safePage = Math.max(1, Number(page) || 1);
     const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 500);

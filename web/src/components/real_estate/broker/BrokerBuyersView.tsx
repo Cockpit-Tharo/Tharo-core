@@ -44,7 +44,7 @@ export const BrokerBuyersView: React.FC<BrokerBuyersViewProps> = ({
   const fetchLeads = async () => {
     try {
       setLoading(true);
-      const res = await apiClient('/api/real-estate/leads');
+      const res = await apiClient('/api/real-estate/leads?vertical=broker_os');
       if (res?.leads) {
         setLeads(res.leads);
         if (res.leads.length > 0) setSelectedLead(res.leads[0]);
@@ -185,10 +185,11 @@ export const BrokerBuyersView: React.FC<BrokerBuyersViewProps> = ({
                       </div>
                       <div>
                         <span className="font-semibold text-sm text-slate-900 dark:text-zinc-100 block">
-                          {lead.fullName}
+                          {lead.fullName || lead.name}
                         </span>
                         <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                          {lead.preferredCommunity || 'Bandra / Worli'}, {lead.preferredCity || 'Mumbai'}
+                          {lead.preferredCommunity || lead.preferredLocations?.[0] || 'Unassigned'}
+                          {lead.preferredCity ? `, ${lead.preferredCity}` : ''}
                         </span>
                       </div>
                     </div>
@@ -198,9 +199,9 @@ export const BrokerBuyersView: React.FC<BrokerBuyersViewProps> = ({
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 pt-1">
-                    <span>{lead.bedroomPreference || '3 BHK'} · Source: {lead.source || '99acres'}</span>
+                    <span>{lead.bedroomPreference || lead.preferredType || '—'} · Source: {lead.source || 'Direct'}</span>
                     <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                      {lead.rating || 'Hot Lead'} · Score 94
+                      {lead.rating ? `${lead.rating} Lead` : 'Unrated'} · Score {lead.score ?? '—'}
                     </span>
                   </div>
                 </div>

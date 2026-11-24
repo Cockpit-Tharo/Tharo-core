@@ -34,7 +34,7 @@ export const BrokerDealsView: React.FC = () => {
   const fetchDeals = async () => {
     try {
       setLoading(true);
-      const res = await apiClient('/api/real-estate/deals');
+      const res = await apiClient('/api/real-estate/deals?vertical=broker_os');
       if (res?.deals) {
         setDeals(res.deals);
       }

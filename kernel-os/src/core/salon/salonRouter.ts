@@ -31,7 +31,8 @@ import SalonPackageTemplate from '../../models/salon/SalonPackage';
 import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
-import Tenant from '../tenant/Tenant';
+import Tenant, { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
+import { seedSalonDataset } from '../seed/salonSeed';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
@@ -413,7 +414,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
     const tenantId = tenantDoc ? tenantDoc._id.toString() : (headerTenant || 'tharo-demo');
     const tenantScope = await getTenantQueryValue(tenantId);
 
-    if (await isDemoTenantId(tenantId)) {
+    if ((await isDemoTenantId(tenantId)) && !(await isSmallSeedMode(tenantId, 'salon'))) {
       const svcCount = await SalonService.countDocuments({ tenantId: tenantScope, isActive: true });
       if (svcCount === 0) {
         await SalonService.insertMany(DEFAULT_SALON_SERVICES.map((s) => ({ ...s, tenantId, branchId: 'main' })));
@@ -828,7 +829,7 @@ router.get('/services', async (req: Request, res: Response) => {
     const { category, search } = req.query;
 
     const tenantScope = await getTenantQueryValue(tenantId);
-    if (await isDemoTenantId(tenantId)) {
+    if ((await isDemoTenantId(tenantId)) && !(await isSmallSeedMode(tenantId, 'salon'))) {
       const totalCount = await SalonService.countDocuments({ tenantId: tenantScope });
       if (totalCount === 0) {
         const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId, branchId: 'main' }));
@@ -972,7 +973,7 @@ router.get('/clients', async (req: Request, res: Response) => {
     const { segment, search } = req.query;
 
     const tenantScope = await getTenantQueryValue(tenantId);
-    if (await isDemoTenantId(tenantId)) {
+    if ((await isDemoTenantId(tenantId)) && !(await isSmallSeedMode(tenantId, 'salon'))) {
       const totalCount = await SalonClient.countDocuments({ tenantId: tenantScope });
       if (totalCount === 0) {
         const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId, branchId: 'main' }));
@@ -1721,7 +1722,7 @@ const DEFAULT_SALON_STYLISTS = [
  * Seed initial salon staff if empty
  */
 const seedStaffIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonStaff.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
@@ -1850,7 +1851,7 @@ const seedStaffIfEmpty = async (tenantId: string) => {
  * Seed initial attendance for a specific date if empty
  */
 const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const staffList = await SalonStaff.find({ tenantId, isActive: true });
   for (let idx = 0; idx < staffList.length; idx++) {
     const st = staffList[idx];
@@ -1882,7 +1883,7 @@ const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
  * Seed initial salon retail products if empty
  */
 const seedProductsIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const existingCount = await SalonProduct.countDocuments({ tenantId: tenantScope });
   if (existingCount > 0) {
@@ -2172,7 +2173,7 @@ const seedProductsIfEmpty = async (tenantId: string) => {
  * Seed initial invoices if empty
  */
 const seedInvoicesIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonInvoice.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
@@ -2437,7 +2438,7 @@ const seedInvoicesIfEmpty = async (tenantId: string) => {
  * Seed initial salon operational expenses if empty
  */
 const seedExpensesIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonExpense.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
@@ -2555,7 +2556,7 @@ const seedExpensesIfEmpty = async (tenantId: string) => {
  * Seed initial salon appointments for today
  */
 const seedAppointmentsIfEmpty = async (tenantId: string) => {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonAppointment.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
@@ -2670,7 +2671,7 @@ router.get('/public/info', async (req: Request, res: Response) => {
     await seedStaffIfEmpty(tenantId);
 
     const servicesCount = await SalonService.countDocuments({ tenantId: { $in: tenantCandidates }, isActive: true });
-    if (servicesCount === 0) {
+    if (servicesCount === 0 && !(await isSmallSeedMode(tenantId, 'salon'))) {
       await SalonService.insertMany(DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId })));
     }
 
@@ -5360,7 +5361,7 @@ const DEFAULT_SALON_WAITLIST = [
 ];
 
 async function seedWaitlistIfEmpty(tenantId: string) {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonWaitlist.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
@@ -5730,7 +5731,7 @@ const DEFAULT_SALON_PACKAGE_TEMPLATES = [
 ];
 
 async function seedPackagesIfEmpty(tenantId: string) {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonPackageTemplate.countDocuments({ tenantId: tenantScope });
   if (count === 0) {
@@ -6288,85 +6289,41 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
         error: 'Mock dataset seeding is restricted to demo workspaces unless explicitly confirmed.'
       });
     }
+    const rawSize = req.query.size ?? req.body?.size;
     const isReset = req.query.reset === 'true' || req.body?.reset === true;
+    const hasExplicitSize = rawSize !== undefined && rawSize !== null && String(rawSize).trim() !== '';
 
-    if (isReset) {
-      await SalonService.deleteMany({ tenantId });
-      await SalonClient.deleteMany({ tenantId });
-      await SalonStaff.deleteMany({ tenantId });
-      await SalonAttendance.deleteMany({ tenantId });
-      await SalonProduct.deleteMany({ tenantId });
-      await SalonAppointment.deleteMany({ tenantId });
-      await SalonInvoice.deleteMany({ tenantId });
-      await SalonExpense.deleteMany({ tenantId });
-      await SalonWaitlist.deleteMany({ tenantId });
-      await SalonPackageTemplate.deleteMany({ tenantId });
+    if (!isReset && !hasExplicitSize) {
+      const existingCount = await SalonAppointment.countDocuments({ tenantId });
+      if (existingCount > 0) {
+        return res.status(200).json({
+          message: 'Salon data already exists',
+          seeded: false,
+          appointmentsCount: existingCount
+        });
+      }
     }
 
-    // Seed Services if empty
-    const servicesCount = await SalonService.countDocuments({ tenantId });
-    if (servicesCount === 0) {
-      const seeded = DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId }));
-      await SalonService.insertMany(seeded);
-    }
-
-    // Seed Clients if empty
-    const clientsCount = await SalonClient.countDocuments({ tenantId });
-    if (clientsCount === 0) {
-      const seeded = DEFAULT_SALON_CLIENTS.map(c => ({ ...c, tenantId }));
-      await SalonClient.insertMany(seeded);
-    }
-
-    // Seed Staff, Attendance, Products, Appointments, Invoices, Expenses
-    await seedStaffIfEmpty(tenantId);
-    const todayStr = new Date().toISOString().split('T')[0];
-    await seedAttendanceIfEmpty(tenantId, todayStr);
-    await seedProductsIfEmpty(tenantId);
-    await seedAppointmentsIfEmpty(tenantId);
-    await seedInvoicesIfEmpty(tenantId);
-    await seedExpensesIfEmpty(tenantId);
-    await seedWaitlistIfEmpty(tenantId);
-    await seedPackagesIfEmpty(tenantId);
-
-    const [staffCount, apptsCount, productsCount, invoicesCount, expensesCount] = await Promise.all([
-      SalonStaff.countDocuments({ tenantId }),
-      SalonAppointment.countDocuments({ tenantId }),
-      SalonProduct.countDocuments({ tenantId }),
-      SalonInvoice.countDocuments({ tenantId }),
-      SalonExpense.countDocuments({ tenantId })
-    ]);
+    const size = normalizeDemoSize(rawSize, 'medium');
+    const summary = await seedSalonDataset(tenantId, size, true);
 
     systemLogService.logInfo(
       'SALON',
       'SALON_MOCK_SEEDED',
-      `Salon mock dataset seeded (${apptsCount} appointments, ${staffCount} stylists, ${productsCount} retail products, ${invoicesCount} invoices).`,
+      `Salon ${size} mock dataset seeded (${summary.appointmentsCount} appointments, ${summary.staffCount} stylists, ${summary.productsCount} products, ${summary.invoicesCount} invoices).`,
       {
         tenantId,
         req,
         vertical: 'salon',
-        details: {
-          staffCount,
-          apptsCount,
-          productsCount,
-          invoicesCount,
-          expensesCount,
-          isReset
-        },
-        target: {
-          type: 'salon_dataset',
-          id: tenantId
-        }
+        details: { ...summary, isReset },
+        target: { type: 'salon_dataset', id: tenantId }
       }
     );
 
     return res.status(201).json({
-      message: 'Seeded Salon & Spa OS mock dataset successfully',
+      message: `Seeded Salon & Spa OS (${size}) mock dataset successfully`,
       seeded: true,
-      staffCount,
-      appointmentsCount: apptsCount,
-      productsCount,
-      invoicesCount,
-      expensesCount
+      ...summary
     });
   } catch (err: any) {
     console.error('[SalonRouter] POST /seed-mock error:', err);
@@ -6629,7 +6586,7 @@ const DEFAULT_SALON_TEMPLATES = [
 ];
 
 async function ensureSalonTemplates(tenantId: string) {
-  if (!(await isDemoTenantId(tenantId))) return;
+  if (!(await isDemoTenantId(tenantId)) || (await isSmallSeedMode(tenantId, 'salon'))) return;
   const tenantScope = await getTenantQueryValue(tenantId);
   const count = await SalonFormTemplate.countDocuments({ tenantId: tenantScope });
   if (count === 0) {

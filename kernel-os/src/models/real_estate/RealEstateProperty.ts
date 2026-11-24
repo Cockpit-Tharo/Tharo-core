@@ -3,6 +3,7 @@ import { IVastuDetails, VastuDetailsSchema } from './RealEstateUnit';
 
 export interface IRealEstateProperty extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
   title: string;
   propertyCode: string;
   country: 'AE' | 'IN' | 'GLOBAL';
@@ -70,6 +71,7 @@ export interface IRealEstateProperty extends Document {
 const RealEstatePropertySchema = new Schema<IRealEstateProperty>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'broker_os', index: true },
     title: { type: String, required: true, trim: true },
     propertyCode: { type: String, required: true, trim: true, index: true },
     country: { type: String, enum: ['AE', 'IN', 'GLOBAL'], default: 'IN' },

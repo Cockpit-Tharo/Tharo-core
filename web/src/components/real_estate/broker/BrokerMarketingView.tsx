@@ -95,10 +95,10 @@ export const BrokerMarketingView: React.FC = () => {
             </div>
             <div>
               <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                18 Listings Live
+                {properties.filter((p) => p.portalSyndication?.ninetyNineAcres).length} Listings Live
               </div>
               <div className="text-[11.5px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
-                Generated 42 leads this week
+                Synced from Broker Mandate Vault
               </div>
             </div>
           </div>
@@ -112,10 +112,10 @@ export const BrokerMarketingView: React.FC = () => {
             </div>
             <div>
               <div className="text-2xl font-bold text-slate-900 dark:text-zinc-100">
-                14 Listings Live
+                {properties.filter((p) => p.portalSyndication?.magicBricks).length} Listings Live
               </div>
               <div className="text-[11.5px] text-emerald-600 dark:text-emerald-400 font-semibold mt-1">
-                Generated 31 leads this week
+                Active portal syndication feed
               </div>
             </div>
           </div>

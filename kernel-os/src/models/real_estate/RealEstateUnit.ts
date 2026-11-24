@@ -289,7 +289,6 @@ const RealEstateUnitSchema = new Schema<IRealEstateUnit>(
 
 // Compound index for fast lookup
 RealEstateUnitSchema.index({ tenantId: 1, projectId: 1, unitNumber: 1 });
-RealEstateUnitSchema.index({ slug: 1 });
 
 export default mongoose.models.RealEstateUnit ||
   mongoose.model<IRealEstateUnit>('RealEstateUnit', RealEstateUnitSchema);

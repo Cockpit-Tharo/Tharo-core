@@ -7,6 +7,11 @@ import User from '../auth/User';
 import { signAccessToken } from '../auth/authService';
 import { processWebhookPayload } from '../webhook/webhookRouter';
 import { handleCronDispatch } from '../queue/dispatchEngine';
+import { normalizeDemoSize, DemoOsVertical } from '../tenant/Tenant';
+import { seedDentalDataset } from '../seed/dentalSeed';
+import { seedSalonDataset } from '../seed/salonSeed';
+import { seedDeveloperDataset } from '../seed/developerSeed';
+import { seedBrokerDataset } from '../seed/brokerSeed';
 
 const devRouter = Router();
 
@@ -76,6 +81,7 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
   try {
     // 1. Create or update Demo Tenant
     let tenant = await Tenant.findOne({ slug: 'tharo-demo' });
+    const isNewTenant = !tenant;
     if (!tenant) {
       tenant = await Tenant.create({
         name: 'Tharo Flagship Clinic & Salon',
@@ -143,12 +149,12 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
       });
     }
 
-    // 2. Create Sample Customers
+    // 2. Create Sample Customers (skip if existing tenant explicitly cleared Dental to 'no_data')
     const now = new Date();
+    const dentalInNoData = !isNewTenant && (tenant as any)?.demoSeedState?.dental === 'no_data';
 
-    // Customer 1: Active 24-hr window with voice notes & interactive history
-    let cust1 = await Customer.findOne({ tenantId: tenant._id, phone: '+919811122233' });
-    if (!cust1) {
+    let cust1 = dentalInNoData ? null : await Customer.findOne({ tenantId: tenant._id, phone: '+919811122233' });
+    if (!dentalInNoData && !cust1) {
       cust1 = await Customer.create({
         tenantId: tenant._id,
         name: 'Ramesh Gupta',
@@ -161,6 +167,7 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
         lastMessageReceivedAt: new Date(now.getTime() - 25 * 60 * 1000), // 25 mins ago (Window OPEN)
         lastInteraction: new Date(now.getTime() - 25 * 60 * 1000),
         customFields: new Map([
+          ['vertical', 'dental'],
           ['plannedTreatment', 'Invisible Aligners (Invisalign)'],
           ['toothNumber', 'Upper Arch'],
           ['treatingDoctor', 'Dr. Saachi']
@@ -214,8 +221,8 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
     }
 
     // Customer 2: SLA Breached customer (>30 mins without agent reply)
-    let cust2 = await Customer.findOne({ tenantId: tenant._id, phone: '+919822233344' });
-    if (!cust2) {
+    let cust2 = dentalInNoData ? null : await Customer.findOne({ tenantId: tenant._id, phone: '+919822233344' });
+    if (!dentalInNoData && !cust2) {
       cust2 = await Customer.create({
         tenantId: tenant._id,
         name: 'Priya Sharma',
@@ -229,6 +236,7 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
         lastMessageReceivedAt: new Date(now.getTime() - 48 * 60 * 1000), // 48 mins ago
         lastInteraction: new Date(now.getTime() - 48 * 60 * 1000),
         customFields: new Map([
+          ['vertical', 'dental'],
           ['urgency', 'high'],
           ['plannedTreatment', 'Root Canal Treatment (RCT)']
         ]),
@@ -251,8 +259,8 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
     }
 
     // Customer 3: CoEx Muted customer (staff replied from phone app)
-    let cust3 = await Customer.findOne({ tenantId: tenant._id, phone: '+919833344455' });
-    if (!cust3) {
+    let cust3 = dentalInNoData ? null : await Customer.findOne({ tenantId: tenant._id, phone: '+919833344455' });
+    if (!dentalInNoData && !cust3) {
       cust3 = await Customer.create({
         tenantId: tenant._id,
         name: 'Amit Verma',
@@ -266,6 +274,7 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
         lastMessageReceivedAt: new Date(now.getTime() - 10 * 60 * 1000),
         lastInteraction: new Date(now.getTime() - 7 * 60 * 1000),
         customFields: new Map([
+          ['vertical', 'dental'],
           ['treatingDoctor', 'Dr. Mehra'],
           ['toothNumber', '#18']
         ]),
@@ -406,6 +415,63 @@ devRouter.post('/trigger-cron', async (req: Request, res: Response) => {
   // Synthesize authorization header
   req.headers.authorization = `Bearer ${process.env.CRON_SECRET || 'kernel_cron_secret_123'}`;
   return handleCronDispatch(req, res);
+});
+
+/**
+ * 5. GET /api/dev/demo-seed-state
+ * Returns current persisted demo dataset tier ('no_data' | 'medium' | 'large') for each of the 4 OS verticals.
+ */
+devRouter.get('/demo-seed-state', async (_req: Request, res: Response) => {
+  try {
+    const tenant = (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({}).lean());
+    const state = (tenant as any)?.demoSeedState || {};
+    return res.status(200).json({
+      success: true,
+      demoSeedState: {
+        dental: normalizeDemoSize(state.dental, 'medium'),
+        salon: normalizeDemoSize(state.salon, 'medium'),
+        developer_os: normalizeDemoSize(state.developer_os, 'medium'),
+        broker_os: normalizeDemoSize(state.broker_os, 'medium')
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * 6. POST /api/dev/seed-all-os
+ * Sequentially seeds all 4 OS verticals with distinct, OS-isolated datasets at the requested size tier.
+ */
+devRouter.post('/seed-all-os', async (req: Request, res: Response) => {
+  try {
+    const size = normalizeDemoSize(req.body?.size ?? req.query.size, 'medium');
+    let tenant = await Tenant.findOne({ slug: 'tharo-demo' });
+    if (!tenant) {
+      tenant = await Tenant.findOne({});
+    }
+    if (!tenant) {
+      return res.status(404).json({ success: false, error: 'Demo tenant not found. Run /api/dev/seed-demo first.' });
+    }
+    const tenantId = tenant._id.toString();
+
+    const results: Record<DemoOsVertical, any> = {
+      dental: await seedDentalDataset(tenantId, size, true),
+      salon: await seedSalonDataset(tenantId, size, true),
+      developer_os: await seedDeveloperDataset(tenantId, size, true),
+      broker_os: await seedBrokerDataset(tenantId, size, true)
+    };
+
+    return res.status(201).json({
+      success: true,
+      size,
+      results,
+      message: `All 4 OS datasets reset to ${size} tier cleanly.`
+    });
+  } catch (err: any) {
+    console.error('[DevSeedAll] Error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
 });
 
 export default devRouter;

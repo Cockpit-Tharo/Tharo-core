@@ -10,6 +10,7 @@ export interface IRealEstateOffer {
 
 export interface IRealEstateDeal extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
   dealNumber: string;
   allotmentNumber?: string;
   bbaStatus?: 'Draft' | 'Sent for Signature' | 'Executed';
@@ -78,6 +79,7 @@ const RealEstateOfferSchema = new Schema<IRealEstateOffer>(
 const RealEstateDealSchema = new Schema<IRealEstateDeal>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'developer_os', index: true },
     dealNumber: { type: String, required: true, trim: true, index: true },
     allotmentNumber: { type: String, trim: true },
     bbaStatus: {

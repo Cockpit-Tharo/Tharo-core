@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { requireAuth } from '../auth/authMiddleware';
 import Workflow from './Workflow';
 import WorkflowRun from './WorkflowRun';
-import Tenant from '../tenant/Tenant';
+import Tenant, { isSmallSeedMode } from '../tenant/Tenant';
 import {
   enrollContactsInWorkflow,
   retryFailedWorkflowRun,
@@ -114,11 +114,25 @@ router.get('/', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
 
-    let workflows = await Workflow.find({ tenantId: new mongoose.Types.ObjectId(tenantId) })
-      .sort({ updatedAt: -1 });
+    const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
+    const vertical =
+      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
+        ? (rawVert.trim().toLowerCase() as 'dental' | 'salon' | 'developer_os' | 'broker_os')
+        : undefined;
 
-    if (workflows.length === 0) {
-      const seeded = await Workflow.create(getDefaultSeededWorkflow(tenantId));
+    const query: any = { tenantId: new mongoose.Types.ObjectId(tenantId) };
+    if (vertical === 'dental') {
+      query.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
+    } else if (vertical) {
+      query.vertical = vertical;
+    }
+
+    let workflows = await Workflow.find(query).sort({ updatedAt: -1 });
+
+    if (workflows.length === 0 && !(await isSmallSeedMode(tenantId, vertical || 'dental'))) {
+      const seededDoc: any = getDefaultSeededWorkflow(tenantId);
+      if (vertical) seededDoc.vertical = vertical;
+      const seeded = await Workflow.create(seededDoc);
       workflows = [seeded];
     }
 
@@ -140,9 +154,20 @@ router.get('/health', async (req: Request, res: Response) => {
 
     const tenantObjId = new mongoose.Types.ObjectId(tenantId);
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
+    const vertical =
+      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
+        ? rawVert.trim().toLowerCase()
+        : undefined;
+    const wfQuery: any = { tenantId: tenantObjId };
+    if (vertical === 'dental') {
+      wfQuery.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
+    } else if (vertical) {
+      wfQuery.vertical = vertical;
+    }
 
     const [workflows, recentFailures, activeRuns] = await Promise.all([
-      Workflow.find({ tenantId: tenantObjId }).sort({ updatedAt: -1 }).lean(),
+      Workflow.find(wfQuery).sort({ updatedAt: -1 }).lean(),
       WorkflowRun.find({
         tenantId: tenantObjId,
         status: 'failed',

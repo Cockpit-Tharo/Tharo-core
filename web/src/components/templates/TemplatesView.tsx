@@ -342,7 +342,11 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
       fetchTemplates();
     };
     window.addEventListener('tharo:metadata_updated', handleSync);
-    return () => window.removeEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('tharo:vertical_changed', handleSync);
+    return () => {
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('tharo:vertical_changed', handleSync);
+    };
   }, [fetchTemplates]);
 
   const selectTemplate = (tpl: MetaTemplate, openMobilePreview = false) => {

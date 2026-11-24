@@ -25,6 +25,21 @@ import {
 import { ensureDeveloperModulesSeeded } from './developerDefaults';
 import { systemLogService } from '../logging';
 
+function resolveModulesVertical(req: Request): 'developer_os' | 'broker_os' | undefined {
+  const raw = req.query.vertical ?? req.headers['x-active-vertical'];
+  if (typeof raw !== 'string') return undefined;
+  const val = raw.trim().toLowerCase();
+  if (val === 'broker_os' || val === 'broker') return 'broker_os';
+  if (val === 'developer_os' || val === 'developer' || val === 'real_estate') return 'developer_os';
+  return undefined;
+}
+
+function buildVerticalScope(vertical: 'developer_os' | 'broker_os') {
+  return vertical === 'broker_os'
+    ? { vertical: 'broker_os' }
+    : { $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] };
+}
+
 const router = Router();
 
 // ── 1. CIVIL CONSTRUCTION MILESTONES & DEMAND GENERATION ─────────────────────
@@ -1037,10 +1052,13 @@ router.get('/intelligence/summary', async (req: Request, res: Response) => {
     if (!tenantId) return;
     await ensureDeveloperModulesSeeded(tenantId);
 
+    const activeVertical = resolveModulesVertical(req) || 'developer_os';
+    const vertFilter = buildVerticalScope(activeVertical);
+
     const [leads, units, deals, demands, milestones, snags] = await Promise.all([
-      RealEstateLead.find({ tenantId }),
+      RealEstateLead.find({ tenantId, ...vertFilter }),
       RealEstateUnit.find({ tenantId }),
-      RealEstateDeal.find({ tenantId }),
+      RealEstateDeal.find({ tenantId, ...vertFilter }),
       RealEstateDemand.find({ tenantId }),
       RealEstateMilestone.find({ tenantId }),
       RealEstateSnag.find({ tenantId })
@@ -1191,6 +1209,8 @@ router.get('/telemetry', async (req: Request, res: Response) => {
 
     const timeScope = normalizeWidgetTimeScope(req.query.timeScope, 'month');
     const country = typeof req.query.country === 'string' ? req.query.country.toUpperCase() : 'GLOBAL';
+    const activeVertical = resolveModulesVertical(req) || 'developer_os';
+    const vertFilter = buildVerticalScope(activeVertical);
     const win = buildTimeScopeWindow(timeScope);
     const now = new Date();
     const thirtyDaysLater = new Date(now.getTime() + 30 * 86400000);
@@ -1210,10 +1230,10 @@ router.get('/telemetry', async (req: Request, res: Response) => {
       properties,
       campaigns
     ] = await Promise.all([
-      RealEstateLead.find({ tenantId }).lean(),
+      RealEstateLead.find({ tenantId, ...vertFilter }).lean(),
       RealEstateUnit.find({ tenantId }).lean(),
-      RealEstateDeal.find({ tenantId }).lean(),
-      RealEstateSiteVisit.find({ tenantId }).lean(),
+      RealEstateDeal.find({ tenantId, ...vertFilter }).lean(),
+      RealEstateSiteVisit.find({ tenantId, ...vertFilter }).lean(),
       RealEstateProject.find({ tenantId }).lean(),
       RealEstateMilestone.find({ tenantId }).lean(),
       RealEstateDemand.find({ tenantId }).lean(),

@@ -21,6 +21,7 @@ export interface IWorkflowEdge {
 
 export interface IWorkflow extends Document {
   tenantId: mongoose.Types.ObjectId;
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os';
   name: string;
   description?: string;
   enabled: boolean;
@@ -62,6 +63,11 @@ const WorkflowEdgeSchema = new Schema<IWorkflowEdge>({
 
 const WorkflowSchema = new Schema<IWorkflow>({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
+  vertical: {
+    type: String,
+    enum: ['dental', 'salon', 'developer_os', 'broker_os'],
+    index: true
+  },
   name: { type: String, required: true, trim: true },
   description: { type: String, default: '' },
   enabled: { type: Boolean, default: true, index: true },

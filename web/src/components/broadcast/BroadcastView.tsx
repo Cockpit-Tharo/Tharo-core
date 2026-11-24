@@ -280,7 +280,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       fetchCampaigns();
     };
     window.addEventListener('tharo:metadata_updated', handleMetadataSync);
-    return () => window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
+    window.addEventListener('tharo:vertical_changed', handleMetadataSync);
+    return () => {
+      window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
+      window.removeEventListener('tharo:vertical_changed', handleMetadataSync);
+    };
   }, [tenant]);
 
   // Initial contacts rule populated from Contacts view or Templates view

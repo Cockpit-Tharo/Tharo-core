@@ -1,3 +1,4 @@
+import { isSmallSeedMode } from '../tenant/Tenant';
 import RealEstateMilestone from '../../models/real_estate/RealEstateMilestone';
 import RealEstateSnag from '../../models/real_estate/RealEstateSnag';
 import RealEstateChannelPartner from '../../models/real_estate/RealEstateChannelPartner';
@@ -346,6 +347,9 @@ export const DEFAULT_CAMPAIGNS = [
 ];
 
 export async function ensureDeveloperModulesSeeded(tenantId: string): Promise<void> {
+  if (await isSmallSeedMode(tenantId, 'developer_os')) {
+    return;
+  }
   const [mCount, sCount, cpCount, dCount, cCount] = await Promise.all([
     RealEstateMilestone.countDocuments({ tenantId }),
     RealEstateSnag.countDocuments({ tenantId }),

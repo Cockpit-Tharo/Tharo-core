@@ -306,10 +306,16 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
     }
 
     const { status, category, search } = req.query;
+    const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
+    const vertical =
+      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
+        ? (rawVert.trim().toLowerCase() as 'dental' | 'salon' | 'developer_os' | 'broker_os')
+        : undefined;
     const result = await getTenantTemplatesList(tenant._id.toString(), {
       status: status as string,
       category: category as string,
-      search: search as string
+      search: search as string,
+      vertical
     });
 
     return res.status(200).json(result);
@@ -413,11 +419,18 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
 
     const wabaId = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
 
+    const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
+    const vertical =
+      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
+        ? rawVert.trim().toLowerCase()
+        : undefined;
+
     const template = await MetaTemplate.findOneAndUpdate(
       { tenantId: tenant._id, name: cleanName, language },
       {
         $set: {
           tenantId: tenant._id,
+          ...(vertical ? { vertical } : {}),
           wabaId,
           metaTemplateId: `meta_${Date.now()}`,
           name: cleanName,
@@ -492,8 +505,20 @@ app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_A
       });
     }
 
-    const seeded = await seedDefaultTemplatesIfEmpty(tenant._id.toString());
-    const count = await MetaTemplate.countDocuments({ tenantId: tenant._id });
+    const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
+    const vertical =
+      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
+        ? (rawVert.trim().toLowerCase() as 'dental' | 'salon' | 'developer_os' | 'broker_os')
+        : 'dental';
+
+    await seedDefaultTemplatesIfEmpty(tenant._id.toString(), 'waba_mock_001', vertical);
+    const countQuery: any = { tenantId: tenant._id };
+    if (vertical === 'dental') {
+      countQuery.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
+    } else {
+      countQuery.vertical = vertical;
+    }
+    const count = await MetaTemplate.countDocuments(countQuery);
 
     return res.status(200).json({
       message: 'Templates successfully synchronized with Meta WhatsApp Business Account.',
