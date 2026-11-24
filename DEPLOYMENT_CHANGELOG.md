@@ -3293,6 +3293,35 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 125. macOS 26 Tahoe (Golden Gate) WhatsApp Suite Across All 4 OSes (`Chats`, `Contacts`, `Templates`, `Broadcast`) & Clinic/Salon OS Responsive Workspace Overhaul (`c94f6f3`)
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 24 November 2026
+* **What was added / modified**:
+  * **Shared Tahoe Optical Liquid Glass & 4-OS WhatsApp Registry (`ChatsView.module.css`, `WhatsAppThreadPreview.tsx`, `verticalWhatsAppPresets.ts`, `macos-tahoe-design-standard.md`, `globals.css`)**:
+    * Introduced a 5-layer Optical Liquid Glass surface system (`trayGlass*`, `sidebarGlass*`, `rowCard*`, `chatCanvas*`, `floatingHeader*`, `floatingComposer*`, `bubbleOutbound*`, `bubbleInbound*`, `specularPill*`, `segmentedTrack*`, `activeSegment*`, `inspectorGlass*`, `modalGlass*`), edge-feathered `scrollViewport` masks, and `@supports` / `prefers-reduced-transparency` / `prefers-reduced-motion` fallbacks.
+    * Added `getVerticalWhatsAppProfile(vertical)` in `verticalWhatsAppPresets.ts` providing context-aware 1-click template/broadcast presets, preview samples, terminology, staff labels, and LTV copy across **Clinic OS** (`dental`), **Salon OS** (`salon`), **Developer OS** (`developer_os` / `real_estate`), and **Broker OS** (`broker_os`).
+    * Built unified `<WhatsAppThreadPreview />` matching `ChatsView` 1:1 and embedded it across `TemplatesView.tsx`, `CreateTemplateModal.tsx`, `DispatchTemplateModal.tsx`, `BroadcastView.tsx`, and `QuickButtonsModal.tsx`.
+  * **Unified WhatsApp Suite Upgrade (`ChatsView.tsx`, `CustomerDrawer.tsx`, `ContactsView.tsx`, `ContactsView.module.css`, `ContactsModals.tsx`, `TemplatesView.tsx`, `BroadcastView.tsx` & Chat Modals)**:
+    * Upgraded `ChatsView.tsx`, `CustomerDrawer.tsx`, `CallCustomerModal.tsx`, `EditProfileModal.tsx`, `ForwardMessageModal.tsx`, `SnippetsModal.tsx`, `QuickButtonsModal.tsx`, `PdfModal.tsx`, and `ConfirmActionModal.tsx` to Tahoe split-view/inspector glass shells with Escape handling, `tabular-nums`, `items-end` 2-col input grids, and `<TahoeDelegatedTooltips />`.
+    * Upgraded `ContactsView.tsx` and `ContactsModals.tsx` with Layer-1 Tahoe glass tray, Specular Glass header commands, animated `AnimatePresence` bulk toolbar, gliding `layoutId="contacts-window-segment"` `24h Window` switcher, and responsive hairline tables with row/column dividers.
+    * Wired `useBranch().activeVertical` (`getVerticalWhatsAppProfile`) into `TemplatesView.tsx` and `BroadcastView.tsx` alongside 4-OS smart connectors (`dental`, `salon`, `developer_os`, `broker_os`), gliding `layoutId="broadcast-pipeline-tab"`, and `items-end` form grids while preserving 100% of existing API payloads and workflows.
+  * **Clinic OS & Salon OS Responsive Workspace, Paged Drawers, Calendar Grid & Interactive Widgets (`web/src/components/{dental,salon,shared,widgets}/`, `web/src/hooks/useAdaptiveWorkspaceLayout.ts`, `web/src/lib/{pagedFormLayout.ts,scheduleGrid.ts}`, `dentalRouter.ts`, `salonRouter.ts`)**:
+    * Extracted shared adaptive layout and packing utilities (`useAdaptiveWorkspaceLayout.ts`, `pagedFormLayout.ts`, `scheduleGrid.ts`), compact overflow toolbar primitives (`ToolbarCompactContext.tsx`, `DentalToolbarPrimitives.tsx`, `SalonToolbarPrimitives.tsx`), and shared delegated Tahoe hover tooltips (`TahoeHoverPill.tsx`).
+    * Upgraded paged form packing (`DentalPagedForm.tsx`, `SalonPagedForm.tsx`), split inspectors (`DentalInspectorContext.tsx`, `SalonSplitInspector.tsx`), macOS Tahoe/Golden Gate schedule & date pickers (`CalendarGridPrimitives.tsx`, `DentalDatePicker.tsx`, `SalonDatePicker.tsx`, `AppointmentsSplitView.tsx`, `SalonScheduleView.tsx`), clickable KPI/widget navigation (`DentalHubView.tsx`, `SalonHubView.tsx`, `DentalKpiStrip.tsx`, `SalonKpiStrip.tsx`, `WidgetWrapper.tsx`), and multi-line cell alignment across all Clinic OS & Salon OS feature tables.
+    * Cleaned standalone untracked prototype folder `vastuflow-app/` after verifying VastuFlow Studio is fully integrated in `web/src/features/vastuflow/` and `kernel-os/src/core/real_estate/vastuRouter.ts`.
+* **Verification**:
+  * Static UI rule audit across `web/src/components/{chats,contacts,templates,broadcast}` → `0` TSX rule hits (`font-mono`, `bg-gradient-*`, `uppercase`, `animate-pulse` dots).
+  * `cd kernel-os && npx tsc --noEmit && npm run build` → **exited `0`**.
+  * `cd web && npx tsc --noEmit && npm run build` (`Next.js 16.4.6` Turbopack) → **exited `0`**.
+  * Live server health check (`http://localhost:3000` & `http://localhost:5000/`) → HTTP `200` on both endpoints.
+* **Why it was added**:
+  * Delivers consistent macOS 26 Tahoe / Golden Gate WhatsApp UI/UX parity across all 4 OSes and resolves overflowing toolbars, cropped drawers, table cell overlaps, and input misalignment across Clinic OS and Salon OS at all viewport widths.
+* **Decision Rationale**:
+  * Extracting shared `<WhatsAppThreadPreview />`, `getVerticalWhatsAppProfile`, `CalendarGridPrimitives`, `pagedFormLayout`, and `ToolbarCompactContext` guarantees visual and behavioral consistency across Clinic, Salon, Developer, and Broker OS without duplicating layout or preview logic.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
