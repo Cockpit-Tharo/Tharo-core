@@ -43,6 +43,11 @@ import Message from '../messaging/Message';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant, { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
 import { seedDentalDataset } from '../seed/dentalSeed';
+import {
+  resolveAppointmentConfirmationTemplate,
+  buildCompletionWhatsAppCopy,
+  BookingCompletionAction
+} from '../messaging/smartInterceptor';
 import { DentalAdapter } from '../../adapters/dental/DentalAdapter';
 import { systemLogService } from '../logging';
 import { broadcastRealtimeEvent } from '../events/pusherService';
@@ -1391,6 +1396,9 @@ async function dispatchDentalWhatsApp(params: {
   phone: string;
   patientName?: string;
   text: string;
+  templateName?: string;
+  templateLanguage?: string;
+  templateParams?: string[];
   mediaUrl?: string;
   mediaType?: 'image' | 'video' | 'document';
   fileName?: string;
@@ -1402,6 +1410,9 @@ async function dispatchDentalWhatsApp(params: {
     phone,
     patientName,
     text,
+    templateName,
+    templateLanguage,
+    templateParams,
     mediaUrl,
     mediaType = 'document',
     senderRole = 'agent'
@@ -1439,6 +1450,7 @@ async function dispatchDentalWhatsApp(params: {
       tenantId: tenantId.toString(),
       customerId: customer._id.toString(),
       customText: text,
+      ...(templateName ? { templateName, templateLanguage, templateParams } : {}),
       mediaUrl,
       ...(mediaUrl ? { mediaType } : {}),
       senderRole
@@ -1446,6 +1458,7 @@ async function dispatchDentalWhatsApp(params: {
     if (smartRes && smartRes.wamid) {
       return {
         dispatchedLive: true,
+        messageId: smartRes.messageId,
         wamid: smartRes.wamid
       };
     }
@@ -2681,27 +2694,42 @@ router.post('/appointments', async (req: Request, res: Response) => {
     const apptDateFormatted = new Date(scheduledTime).toLocaleDateString('en-IN', {
       weekday: 'short',
       month: 'short',
-      day: 'numeric'
+      day: 'numeric',
+      timeZone: 'Asia/Kolkata'
     });
     const apptTimeFormatted = new Date(scheduledTime).toLocaleTimeString('en-IN', {
       hour: '2-digit',
-      minute: '2-digit'
+      minute: '2-digit',
+      timeZone: 'Asia/Kolkata'
     });
     const chairLabel = (data.chairId || 'chair_1').replace('_', ' ').toUpperCase();
 
     // 1. Instant Automated WhatsApp Confirmation Message
+    let whatsappConfirmation: { dispatchedLive: boolean; messageId?: string; wamid?: string } = {
+      dispatchedLive: false
+    };
     try {
       const tenantDoc = await Tenant.findById(tenantId);
       const clinicName = tenantDoc?.name || 'Dental Clinic';
 
       const confirmationContent = `Hello ${data.patientName}, your dental appointment with ${data.doctorName} (${chairLabel}) for ${data.reasonForVisit} is confirmed for ${apptDateFormatted} at ${apptTimeFormatted} at ${clinicName}. Please arrive 5 minutes early. Reply to this chat if you have any questions!`;
 
-      await dispatchDentalWhatsApp({
+      const templateOptions = await resolveAppointmentConfirmationTemplate({
+        tenantId: tenantId.toString(),
+        customerName: data.patientName,
+        serviceName: data.reasonForVisit,
+        providerName: data.doctorName,
+        dateTimeLabel: `${apptDateFormatted} at ${apptTimeFormatted}`,
+        businessName: clinicName
+      });
+
+      whatsappConfirmation = await dispatchDentalWhatsApp({
         tenantId,
         customerId: customer._id.toString(),
         phone: data.patientPhone,
         patientName: data.patientName,
         text: confirmationContent,
+        ...templateOptions,
         senderRole: 'agent'
       });
 
@@ -2769,7 +2797,7 @@ router.post('/appointments', async (req: Request, res: Response) => {
       branchId: data.branchId
     }).catch(() => {});
 
-    return res.status(201).json({ appointment });
+    return res.status(201).json({ appointment, whatsappConfirmation });
   } catch (err: any) {
     systemLogService.logError(
       'CLINICAL',
@@ -2825,16 +2853,34 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     await appointment.save();
 
     // Outbound WhatsApp booking confirmation upon booking confirmation
+    let whatsappDispatch: { dispatchedLive: boolean; messageId?: string; wamid?: string } = { dispatchedLive: false };
+    let followUpAppointment: any = null;
+
     if ((status === 'confirmed' || status === 'booked') && prevStatus !== 'confirmed' && prevStatus !== 'booked') {
       try {
-        const apptDate = appointment.scheduledTime ? new Date(appointment.scheduledTime).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric' }) : 'today';
-        const apptTime = appointment.scheduledTime ? new Date(appointment.scheduledTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '';
-        await dispatchDentalWhatsApp({
+        const tenantDoc = await Tenant.findById(tenantId).select('name').lean();
+        const clinicName = (tenantDoc as any)?.name || 'Dental Clinic';
+        const apptDate = appointment.scheduledTime
+          ? new Date(appointment.scheduledTime).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Kolkata' })
+          : 'today';
+        const apptTime = appointment.scheduledTime
+          ? new Date(appointment.scheduledTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+          : '';
+        const templateOptions = await resolveAppointmentConfirmationTemplate({
+          tenantId: tenantId.toString(),
+          customerName: appointment.patientName,
+          serviceName: appointment.reasonForVisit || 'Dental Consultation',
+          providerName: appointment.doctorName,
+          dateTimeLabel: `${apptDate} at ${apptTime}`,
+          businessName: clinicName
+        });
+        whatsappDispatch = await dispatchDentalWhatsApp({
           tenantId,
           customerId: appointment.customerId,
           phone: appointment.patientPhone,
           patientName: appointment.patientName,
-          text: customMessage || `Hello ${appointment.patientName}, your dental appointment with ${appointment.doctorName} on ${apptDate} at ${apptTime} is confirmed. Please arrive 10 mins prior. Reply here if you need directions.`
+          text: customMessage || `Hello ${appointment.patientName}, your dental appointment with ${appointment.doctorName} on ${apptDate} at ${apptTime} at ${clinicName} is confirmed. Please arrive 5 minutes early. Reply here if you need directions.`,
+          ...templateOptions
         });
       } catch (err) {
         console.warn('[DentalRouter] Warning sending booking confirmation:', err);
@@ -2853,7 +2899,7 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
         }
 
         if (status === 'cancelled') {
-          await dispatchDentalWhatsApp({
+          whatsappDispatch = await dispatchDentalWhatsApp({
             tenantId,
             customerId: appointment.customerId,
             phone: appointment.patientPhone,
@@ -2868,50 +2914,14 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
 
     // Trigger completion actions and adapter domain hooks if completed
     if (status === 'completed' && prevStatus !== 'completed') {
-      if (completionAction === 'review_and_thank_you') {
-        try {
-          await dispatchDentalWhatsApp({
-            tenantId,
-            customerId: appointment.customerId,
-            phone: appointment.patientPhone,
-            patientName: appointment.patientName,
-            text: customMessage || `Dear ${appointment.patientName}, thank you for visiting our dental clinic today! ${appointment.doctorName} was pleased to care for you. If you had a comfortable visit, we would appreciate your feedback. Keep smiling!`
-          });
-        } catch (err) {
-          console.warn('[DentalRouter] Warning sending review request:', err);
-        }
-      } else if (completionAction === 'thank_you_only') {
-        try {
-          await dispatchDentalWhatsApp({
-            tenantId,
-            customerId: appointment.customerId,
-            phone: appointment.patientPhone,
-            patientName: appointment.patientName,
-            text: customMessage || `Dear ${appointment.patientName}, thank you for choosing our clinic today! Please follow any post-treatment care instructions given by ${appointment.doctorName}. Feel free to message us here if you have any questions or sensitivity.`
-          });
-        } catch (err) {
-          console.warn('[DentalRouter] Warning sending thank you message:', err);
-        }
-      } else if (completionAction === 'schedule_followup') {
-        try {
-          await dispatchDentalWhatsApp({
-            tenantId,
-            customerId: appointment.customerId,
-            phone: appointment.patientPhone,
-            patientName: appointment.patientName,
-            text: customMessage || `Dear ${appointment.patientName}, your dental follow-up visit has been scheduled. Keep smiling!`
-          });
-        } catch (err) {
-          console.warn('[DentalRouter] Warning sending follow-up confirmation message:', err);
-        }
-      }
+      const normalizedAction = (completionAction || 'complete_only') as BookingCompletionAction;
 
       // Schedule follow-up visit if requested
-      if (followUpBooking && followUpBooking.date) {
+      if (normalizedAction === 'schedule_followup' && followUpBooking && followUpBooking.date) {
         try {
           const followUpTimeStr = followUpBooking.time || '11:00';
           const scheduledDateTime = new Date(`${followUpBooking.date}T${followUpTimeStr}:00`);
-          const newFollowUp = await DentalAppointment.create({
+          followUpAppointment = await DentalAppointment.create({
             tenantId,
             branchId: appointment.branchId || 'branch_default',
             customerId: appointment.customerId,
@@ -2931,10 +2941,42 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
           });
 
           broadcastRealtimeEvent(tenantId, 'appointment:created', {
-            appointment: newFollowUp
+            appointment: followUpAppointment
           });
         } catch (fErr) {
           console.warn('[DentalRouter] Warning creating follow-up appointment:', fErr);
+        }
+      }
+
+      if (normalizedAction !== 'complete_only') {
+        try {
+          const tenantDoc = await Tenant.findById(tenantId).select('name').lean();
+          const clinicName = (tenantDoc as any)?.name || 'Dental Clinic';
+          const followUpDateLabel = followUpBooking?.date
+            ? new Date(`${followUpBooking.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+            : undefined;
+          const autoCopy = buildCompletionWhatsAppCopy({
+            vertical: 'dental',
+            action: normalizedAction,
+            customerName: appointment.patientName,
+            businessName: clinicName,
+            providerName: appointment.doctorName,
+            followUpDateLabel,
+            followUpTimeLabel: followUpBooking?.time,
+            followUpSubject: followUpBooking?.reason || appointment.reasonForVisit
+          });
+          const textToSend = customMessage || autoCopy;
+          if (textToSend) {
+            whatsappDispatch = await dispatchDentalWhatsApp({
+              tenantId,
+              customerId: appointment.customerId,
+              phone: appointment.patientPhone,
+              patientName: appointment.patientName,
+              text: textToSend
+            });
+          }
+        } catch (err) {
+          console.warn('[DentalRouter] Warning sending completion WhatsApp message:', err);
         }
       }
       try {
@@ -3020,7 +3062,7 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
       }
     });
 
-    return res.status(200).json({ appointment });
+    return res.status(200).json({ appointment, followUpAppointment, whatsappDispatch });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

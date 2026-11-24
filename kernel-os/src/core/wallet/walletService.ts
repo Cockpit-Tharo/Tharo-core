@@ -59,6 +59,7 @@ export async function withMongoTransaction<T>(
       await session.withTransaction(async () => {
         result = await callback(session);
       }, {
+        readPreference: 'primary',
         readConcern: { level: 'snapshot' },
         writeConcern: { w: 'majority' }
       });

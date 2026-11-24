@@ -24,6 +24,43 @@ export interface IAIReplyOptions {
  * - In-Context Clinic/Business Knowledge Base & RAG FAQ Injection
  * - CoEx Human Takeover Lock (botMutedUntil)
  */
+/**
+ * Returns true if current wall-clock time in tenant timezone is outside business hours or on a closed day/holiday.
+ */
+function isOutsideBusinessHours(settings?: ITenant['settings']): boolean {
+  if (!settings?.businessHours) return false;
+  const tz = settings.businessHours.timezone || 'Asia/Kolkata';
+  const now = new Date();
+  const fmt = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(now).map((p) => [p.type, p.value]));
+  const dateIso = `${parts.year}-${parts.month}-${parts.day}`;
+  const weekdayMap: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const dayIdx = weekdayMap[parts.weekday] ?? now.getDay();
+
+  if (Array.isArray(settings.weeklyOffDays) && settings.weeklyOffDays.includes(dayIdx)) {
+    return true;
+  }
+  if (Array.isArray(settings.holidays) && settings.holidays.some((h) => h.date === dateIso)) {
+    return true;
+  }
+
+  const [sH, sM] = String(settings.businessHours.start || '09:00').split(':').map(Number);
+  const [eH, eM] = String(settings.businessHours.end || '20:00').split(':').map(Number);
+  const currentMin = Number(parts.hour) * 60 + Number(parts.minute);
+  const startMin = (Number.isFinite(sH) ? sH : 9) * 60 + (Number.isFinite(sM) ? sM : 0);
+  const endMin = (Number.isFinite(eH) ? eH : 20) * 60 + (Number.isFinite(eM) ? eM : 0);
+  return currentMin < startMin || currentMin > endMin;
+}
+
 export async function handleAIAutoReply(options: IAIReplyOptions): Promise<{ replied: boolean; replyText?: string; reason?: string }> {
   const { tenant, customer, incomingText } = options;
 
@@ -37,6 +74,22 @@ export async function handleAIAutoReply(options: IAIReplyOptions): Promise<{ rep
   if (customer.botMutedUntil && new Date(customer.botMutedUntil) > now) {
     const minutesLeft = Math.ceil((new Date(customer.botMutedUntil).getTime() - now.getTime()) / (60 * 1000));
     return { replied: false, reason: `CoEx bot muted for human staff (${minutesLeft} mins remaining)` };
+  }
+
+  // 2.5 After-Hours Auto-Responder (works whenever enabled, even without AI LLM generation)
+  if (tenant.settings?.afterHoursAutoReplyEnabled && isOutsideBusinessHours(tenant.settings)) {
+    const start = tenant.settings.businessHours?.start || '09:00';
+    const end = tenant.settings.businessHours?.end || '20:00';
+    const afterHoursCopy =
+      tenant.settings.afterHoursMessage?.trim() ||
+      `Hello! Thanks for reaching out to ${tenant.name}. Our team is currently offline (hours: ${start}–${end}). Leave your message here and we will respond first thing when we open.`;
+    await sendWhatsAppSmartMessage({
+      tenantId: tenant._id.toString(),
+      customerId: customer._id.toString(),
+      customText: afterHoursCopy,
+      senderRole: 'ai'
+    });
+    return { replied: true, replyText: afterHoursCopy };
   }
 
   // 3. Guard: Check if AI is enabled for this tenant

@@ -66,10 +66,19 @@ import {
   Square,
   Sliders,
   Search,
-  Filter
+  Filter,
+  CreditCard
 } from 'lucide-react';
 
-export type SettingsSectionId = 'roles' | 'clinic' | 'integrations' | 'billing' | 'security';
+export type SettingsSectionId =
+  | 'roles'
+  | 'clinic'
+  | 'integrations'
+  | 'billing'
+  | 'security'
+  | 'ai_receptionist'
+  | 'payments_gst'
+  | 'operating_hours';
 export type SectionId = 'profile' | SettingsSectionId;
 
 export interface PersonalProfileModalProps {
@@ -258,6 +267,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       subtitle: 'Authentication, active sessions, 2FA, data privacy & support access.',
       icon: <Lock className="w-5 h-5 text-rose-600 dark:text-rose-400" />,
       iconBg: 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-800'
+    },
+    {
+      id: 'ai_receptionist',
+      title: 'AI Receptionist & Auto-Reply',
+      subtitle: 'AI toggle, instructions, after-hours responder and human takeover mute duration',
+      icon: <Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400" />,
+      iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
+    },
+    {
+      id: 'payments_gst',
+      title: 'Payments, UPI & GST Invoicing',
+      subtitle: 'UPI VPA, Razorpay keys, business GSTIN, invoice prefix and receipt footer',
+      icon: <CreditCard className="w-5 h-5 text-sky-600 dark:text-sky-400" />,
+      iconBg: 'bg-sky-50 dark:bg-sky-950/60 border-sky-200 dark:border-sky-800'
+    },
+    {
+      id: 'operating_hours',
+      title: 'Operating Hours & Capacity',
+      subtitle: 'Business working hours, weekly closed days, holidays and chair/slot capacity',
+      icon: <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400" />,
+      iconBg: 'bg-amber-50 dark:bg-amber-950/60 border-amber-200 dark:border-amber-800'
     }
   ], [terminology, verticalConfig]);
 
@@ -274,6 +304,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   if (!isOpen) return null;
 
+  const isTwoStateAvailability = activeVertical === 'dental' || activeVertical === 'salon';
+  const availablePresenceStatuses: PresenceStatus[] = isTwoStateAvailability
+    ? ['online', 'offline']
+    : ['online', 'inclinic', 'away', 'offline'];
+
   const presenceLabels: Record<PresenceStatus, { label: string; color: string; dot: string }> = {
     online: { label: 'Online', color: 'text-emerald-700 bg-emerald-50 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700', dot: 'bg-emerald-500' },
     inclinic: { label: terminology.presenceInOfficeLabel, color: 'text-amber-700 bg-amber-50 dark:bg-amber-950 dark:text-amber-300 border-amber-300 dark:border-amber-700', dot: 'bg-amber-500' },
@@ -281,7 +316,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     offline: { label: 'Offline', color: 'text-rose-700 bg-rose-50 dark:bg-rose-950 dark:text-rose-300 border-rose-300 dark:border-rose-700', dot: 'bg-rose-500' }
   };
 
-  const currentPresence = presenceLabels[presenceStatus] || presenceLabels.online;
+  const normalizedPresenceStatus: PresenceStatus = isTwoStateAvailability
+    ? presenceStatus === 'offline' || presenceStatus === 'away'
+      ? 'offline'
+      : 'online'
+    : presenceStatus;
+  const currentPresence = presenceLabels[normalizedPresenceStatus] || presenceLabels.online;
   const adminName = selectedPersona.name;
   const dynamicInitials = selectedPersona.avatarInitials || computeInitials(adminName);
 
@@ -349,22 +389,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
                     Availability
                   </div>
-                  {(['online', 'inclinic', 'away', 'offline'] as PresenceStatus[]).map((st) => (
+                  {availablePresenceStatuses.map((st) => (
                     <button
                       key={st}
                       type="button"
                       onClick={() => {
-                        setPresenceStatus(st);
+                        void setPresenceStatus(st);
                         setPresenceMenuOpen(false);
                       }}
                       className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                        presenceStatus === st
+                        normalizedPresenceStatus === st
                           ? 'bg-slate-900/7 dark:bg-white/10 text-slate-900 dark:text-white'
                           : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-900/4 dark:hover:bg-white/6'
                       }`}
                     >
                       <span>{presenceLabels[st].label}</span>
-                      {presenceStatus === st && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />}
+                      {normalizedPresenceStatus === st && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />}
                     </button>
                   ))}
                 </div>
@@ -461,6 +501,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
               {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
               {activeSection === 'security' && <SectionSecurityPrivacy />}
+              {activeSection === 'ai_receptionist' && <SectionAIReceptionist tenant={tenant} />}
+              {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
+              {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
             </div>
           )}
         </div>
@@ -2744,5 +2787,944 @@ function SectionSecurityPrivacy() {
         </div>
       </div>
     </div>
+  );
+}
+
+interface TenantOperationalSettingsPayload {
+  settings: {
+    slaThresholdMinutes: number;
+    autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
+    humanTakeoverMuteMinutes: number;
+    afterHoursAutoReplyEnabled: boolean;
+    afterHoursMessage: string;
+    weeklyOffDays: number[];
+    holidays: Array<{ date: string; name: string }>;
+    defaultSlotDurationMinutes: number;
+    defaultCapacityCount: number;
+    businessHours: {
+      start: string;
+      end: string;
+      timezone: string;
+    };
+  };
+  aiConfig: {
+    enabled: boolean;
+    provider: 'groq' | 'openai' | 'custom';
+    model: string;
+    customEndpoint: string;
+    systemPromptOverride: string;
+    knowledgeBaseText: string;
+    temperature: number;
+    maxTokens: number;
+  };
+  paymentGateways: {
+    upiDirect: {
+      enabled: boolean;
+      vpa: string;
+      payeeName: string;
+    };
+    razorpay: {
+      enabled: boolean;
+      keyId: string;
+      keySecret?: string;
+      webhookSecret?: string;
+      keySecretMasked?: string;
+      webhookSecretMasked?: string;
+    };
+  };
+  invoicing: {
+    gstin: string;
+    legalName: string;
+    invoicePrefix: string;
+    defaultTaxRate: number;
+    receiptFooterText: string;
+  };
+}
+
+function useTenantOperationalSettings(tenant: Tenant | null) {
+  const { selectedBranchId } = useBranch();
+  const tenantSlug = tenant?.slug || tenant?.id || 'tharo-demo';
+  const [data, setData] = useState<TenantOperationalSettingsPayload>({
+    settings: {
+      slaThresholdMinutes: 15,
+      autoAssignPolicy: 'round_robin',
+      humanTakeoverMuteMinutes: 45,
+      afterHoursAutoReplyEnabled: false,
+      afterHoursMessage: '',
+      weeklyOffDays: [0],
+      holidays: [],
+      defaultSlotDurationMinutes: 30,
+      defaultCapacityCount: 3,
+      businessHours: { start: '09:00', end: '20:00', timezone: 'Asia/Kolkata' }
+    },
+    aiConfig: {
+      enabled: true,
+      provider: 'groq',
+      model: 'llama-3.3-70b-versatile',
+      customEndpoint: '',
+      systemPromptOverride: '',
+      knowledgeBaseText: '',
+      temperature: 0.6,
+      maxTokens: 250
+    },
+    paymentGateways: {
+      upiDirect: { enabled: true, vpa: '', payeeName: tenant?.name || '' },
+      razorpay: { enabled: false, keyId: '', keySecret: '', webhookSecret: '' }
+    },
+    invoicing: {
+      gstin: '',
+      legalName: tenant?.name || '',
+      invoicePrefix: 'TH-INV',
+      defaultTaxRate: 18,
+      receiptFooterText: ''
+    }
+  });
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useEffect(() => {
+    let mounted = true;
+    (async () => {
+      try {
+        setLoading(true);
+        const res = await apiClient<Partial<TenantOperationalSettingsPayload>>(
+          `/api/tenants/${encodeURIComponent(tenantSlug)}/settings`
+        );
+        if (!mounted || !res) return;
+        setData((prev) => ({
+          settings: { ...prev.settings, ...(res.settings || {}), businessHours: { ...prev.settings.businessHours, ...(res.settings?.businessHours || {}) } },
+          aiConfig: { ...prev.aiConfig, ...(res.aiConfig || {}) },
+          paymentGateways: {
+            upiDirect: { ...prev.paymentGateways.upiDirect, ...(res.paymentGateways?.upiDirect || {}) },
+            razorpay: {
+              ...prev.paymentGateways.razorpay,
+              ...(res.paymentGateways?.razorpay || {}),
+              keySecret: '',
+              webhookSecret: ''
+            }
+          },
+          invoicing: { ...prev.invoicing, ...(res.invoicing || {}) }
+        }));
+      } catch {
+        // Keep clean defaults when backend is initializing
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [tenantSlug]);
+
+  const saveSection = async (patch: Record<string, any>, successMessage: string) => {
+    setSaving(true);
+    setFeedback(null);
+    try {
+      await apiClient(`/api/tenants/${encodeURIComponent(tenantSlug)}/settings`, {
+        method: 'PUT',
+        body: JSON.stringify({ ...patch, branchId: selectedBranchId })
+      });
+      setFeedback({ type: 'success', text: successMessage });
+      setTimeout(() => setFeedback(null), 4000);
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err?.message || 'Could not save settings' });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return { data, setData, loading, saving, feedback, saveSection };
+}
+
+const SETTINGS_FIELD_CLASS =
+  'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-[#18181D] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#008069]';
+
+function SettingsSwitch({
+  checked,
+  onChange,
+  label
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
+        checked ? 'bg-[#008069]' : 'bg-slate-300 dark:bg-zinc-700'
+      }`}
+    >
+      <span
+        className={`block w-4 h-4 rounded-full bg-white transition-transform ${
+          checked ? 'translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 7. SECTION: AI RECEPTIONIST & AUTO-REPLY SETTINGS
+// ─────────────────────────────────────────────────────────────────────────────
+function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
+  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveSection(
+      {
+        aiConfig: data.aiConfig,
+        settings: {
+          humanTakeoverMuteMinutes: data.settings.humanTakeoverMuteMinutes,
+          afterHoursAutoReplyEnabled: data.settings.afterHoursAutoReplyEnabled,
+          afterHoursMessage: data.settings.afterHoursMessage
+        }
+      },
+      'AI Receptionist & auto-reply settings saved'
+    );
+  };
+
+  return (
+    <form onSubmit={handleSave} className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              AI Receptionist & Auto-Reply
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Automatically answer client WhatsApp messages using your business instructions
+            </p>
+          </div>
+          <SettingsSwitch
+            checked={data.aiConfig.enabled}
+            onChange={(val) => setData((prev) => ({ ...prev, aiConfig: { ...prev.aiConfig, enabled: val } }))}
+            label="Toggle AI Auto-Reply"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              AI Model Provider
+            </label>
+            <select
+              value={data.aiConfig.provider}
+              disabled={loading}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, provider: e.target.value as 'groq' | 'openai' | 'custom' }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="groq">Groq (Llama 3.3 70B)</option>
+              <option value="openai">OpenAI</option>
+              <option value="custom">Custom Endpoint</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Human-Takeover Mute Duration
+            </label>
+            <select
+              value={data.settings.humanTakeoverMuteMinutes}
+              disabled={loading}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, humanTakeoverMuteMinutes: Number(e.target.value) }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value={15}>15 minutes</option>
+              <option value={30}>30 minutes</option>
+              <option value={45}>45 minutes (Default)</option>
+              <option value={60}>60 minutes</option>
+              <option value={120}>120 minutes</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="space-y-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Tone &amp; Receptionist Instructions
+            </label>
+            <textarea
+              rows={3}
+              disabled={loading}
+              value={data.aiConfig.systemPromptOverride}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, systemPromptOverride: e.target.value }
+                }))
+              }
+              placeholder="Keep replies warm, concise, and invite patients or buyers to confirm an appointment time..."
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Services, Pricing &amp; FAQ Knowledge Base
+            </label>
+            <textarea
+              rows={3}
+              disabled={loading}
+              value={data.aiConfig.knowledgeBaseText}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, knowledgeBaseText: e.target.value }
+                }))
+              }
+              placeholder="Paste key consultation fees, parking info, service timings, or property highlights for AI answers..."
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              After-Hours Auto-Responder
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Send a custom reply outside working hours ({data.settings.businessHours.start} to {data.settings.businessHours.end})
+            </p>
+          </div>
+          <SettingsSwitch
+            checked={data.settings.afterHoursAutoReplyEnabled}
+            onChange={(val) =>
+              setData((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, afterHoursAutoReplyEnabled: val }
+              }))
+            }
+            label="Toggle After-Hours Auto-Responder"
+          />
+        </div>
+
+        <textarea
+          rows={2}
+          disabled={loading}
+          value={data.settings.afterHoursMessage}
+          onChange={(e) =>
+            setData((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, afterHoursMessage: e.target.value }
+            }))
+          }
+          placeholder="Thanks for messaging us. Our desk is closed right now and will respond as soon as we open."
+          className={SETTINGS_FIELD_CLASS}
+        />
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={saving || loading}
+          className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{saving ? 'Saving...' : 'Save AI Settings'}</span>
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 8. SECTION: PAYMENTS, UPI & GST INVOICING
+// ─────────────────────────────────────────────────────────────────────────────
+function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
+  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveSection(
+      {
+        paymentGateways: {
+          upiDirect: data.paymentGateways.upiDirect,
+          razorpay: {
+            enabled: data.paymentGateways.razorpay.enabled,
+            keyId: data.paymentGateways.razorpay.keyId,
+            ...(data.paymentGateways.razorpay.keySecret ? { keySecret: data.paymentGateways.razorpay.keySecret } : {}),
+            ...(data.paymentGateways.razorpay.webhookSecret ? { webhookSecret: data.paymentGateways.razorpay.webhookSecret } : {})
+          }
+        },
+        invoicing: data.invoicing
+      },
+      'Payments, UPI & GST invoicing settings saved'
+    );
+  };
+
+  return (
+    <form onSubmit={handleSave} className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              UPI Direct Collections
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Used for payment links and invoice QR requests sent over WhatsApp
+            </p>
+          </div>
+          <SettingsSwitch
+            checked={data.paymentGateways.upiDirect.enabled}
+            onChange={(val) =>
+              setData((prev) => ({
+                ...prev,
+                paymentGateways: { ...prev.paymentGateways, upiDirect: { ...prev.paymentGateways.upiDirect, enabled: val } }
+              }))
+            }
+            label="Toggle UPI Direct"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              UPI VPA
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.paymentGateways.upiDirect.vpa}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  paymentGateways: { ...prev.paymentGateways, upiDirect: { ...prev.paymentGateways.upiDirect, vpa: e.target.value } }
+                }))
+              }
+              placeholder="business@okaxis"
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Payee Display Name
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.paymentGateways.upiDirect.payeeName}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  paymentGateways: { ...prev.paymentGateways, upiDirect: { ...prev.paymentGateways.upiDirect, payeeName: e.target.value } }
+                }))
+              }
+              placeholder="Clinic or Business Name"
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              Razorpay Payment Links
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Connect live or test Razorpay keys for automated checkout reconciliation
+            </p>
+          </div>
+          <SettingsSwitch
+            checked={data.paymentGateways.razorpay.enabled}
+            onChange={(val) =>
+              setData((prev) => ({
+                ...prev,
+                paymentGateways: { ...prev.paymentGateways, razorpay: { ...prev.paymentGateways.razorpay, enabled: val } }
+              }))
+            }
+            label="Toggle Razorpay"
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Key ID
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.paymentGateways.razorpay.keyId}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  paymentGateways: { ...prev.paymentGateways, razorpay: { ...prev.paymentGateways.razorpay, keyId: e.target.value } }
+                }))
+              }
+              placeholder="rzp_live_..."
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Key Secret
+            </label>
+            <input
+              type="password"
+              disabled={loading}
+              value={data.paymentGateways.razorpay.keySecret || ''}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  paymentGateways: { ...prev.paymentGateways, razorpay: { ...prev.paymentGateways.razorpay, keySecret: e.target.value } }
+                }))
+              }
+              placeholder={data.paymentGateways.razorpay.keySecretMasked || 'Leave blank to keep existing'}
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Webhook Secret
+            </label>
+            <input
+              type="password"
+              disabled={loading}
+              value={data.paymentGateways.razorpay.webhookSecret || ''}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  paymentGateways: { ...prev.paymentGateways, razorpay: { ...prev.paymentGateways.razorpay, webhookSecret: e.target.value } }
+                }))
+              }
+              placeholder={data.paymentGateways.razorpay.webhookSecretMasked || 'Leave blank to keep existing'}
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+        <div>
+          <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+            GST &amp; Invoice Numbering
+          </h4>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            Applied to PDF invoices and WhatsApp billing receipts across active branches
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Legal Business Name
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.invoicing.legalName}
+              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, legalName: e.target.value } }))}
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              GSTIN
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.invoicing.gstin}
+              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, gstin: e.target.value.toUpperCase() } }))}
+              placeholder="27AAACT1234F1Z5"
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Invoice Number Prefix
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.invoicing.invoicePrefix}
+              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, invoicePrefix: e.target.value.toUpperCase() } }))}
+              placeholder="TH-INV"
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Default GST Rate (%)
+            </label>
+            <select
+              disabled={loading}
+              value={data.invoicing.defaultTaxRate}
+              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, defaultTaxRate: Number(e.target.value) } }))}
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value={0}>0% (Exempt / Healthcare)</option>
+              <option value={5}>5%</option>
+              <option value={12}>12%</option>
+              <option value={18}>18%</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+            Receipt Footer Note
+          </label>
+          <input
+            type="text"
+            disabled={loading}
+            value={data.invoicing.receiptFooterText}
+            onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, receiptFooterText: e.target.value } }))}
+            placeholder="Thank you for choosing us. Reply to this WhatsApp thread for billing queries."
+            className={SETTINGS_FIELD_CLASS}
+          />
+        </div>
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={saving || loading}
+          className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{saving ? 'Saving...' : 'Save Payment & Tax Settings'}</span>
+        </button>
+      </div>
+    </form>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 9. SECTION: OPERATING HOURS, HOLIDAYS & SLOT CAPACITY
+// ─────────────────────────────────────────────────────────────────────────────
+function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
+  const { currentBranch } = useBranch();
+  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+  const [newHolidayDate, setNewHolidayDate] = useState('');
+  const [newHolidayName, setNewHolidayName] = useState('');
+
+  const DAYS = [
+    { idx: 0, label: 'Sun' },
+    { idx: 1, label: 'Mon' },
+    { idx: 2, label: 'Tue' },
+    { idx: 3, label: 'Wed' },
+    { idx: 4, label: 'Thu' },
+    { idx: 5, label: 'Fri' },
+    { idx: 6, label: 'Sat' }
+  ];
+
+  const toggleOffDay = (dayIdx: number) => {
+    setData((prev) => {
+      const exists = prev.settings.weeklyOffDays.includes(dayIdx);
+      const next = exists
+        ? prev.settings.weeklyOffDays.filter((d) => d !== dayIdx)
+        : [...prev.settings.weeklyOffDays, dayIdx];
+      return { ...prev, settings: { ...prev.settings, weeklyOffDays: next } };
+    });
+  };
+
+  const handleAddHoliday = () => {
+    if (!newHolidayDate || !newHolidayName.trim()) return;
+    setData((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        holidays: [...prev.settings.holidays, { date: newHolidayDate, name: newHolidayName.trim() }]
+      }
+    }));
+    setNewHolidayDate('');
+    setNewHolidayName('');
+  };
+
+  const handleRemoveHoliday = (date: string) => {
+    setData((prev) => ({
+      ...prev,
+      settings: {
+        ...prev.settings,
+        holidays: prev.settings.holidays.filter((h) => h.date !== date)
+      }
+    }));
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveSection(
+      {
+        settings: {
+          businessHours: data.settings.businessHours,
+          weeklyOffDays: data.settings.weeklyOffDays,
+          holidays: data.settings.holidays,
+          defaultSlotDurationMinutes: data.settings.defaultSlotDurationMinutes,
+          defaultCapacityCount: data.settings.defaultCapacityCount
+        }
+      },
+      'Operating hours, holidays & capacity saved'
+    );
+  };
+
+  return (
+    <form onSubmit={handleSave} className="space-y-4">
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+          }`}
+        >
+          {feedback.text}
+        </div>
+      )}
+
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+        <div>
+          <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+            Business Hours &amp; Slot Defaults
+          </h4>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            Synced for {currentBranch?.name || 'your primary branch'} across booking calendars and after-hours automation
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Opening Time
+            </label>
+            <input
+              type="time"
+              disabled={loading}
+              value={data.settings.businessHours.start}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, businessHours: { ...prev.settings.businessHours, start: e.target.value } }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Closing Time
+            </label>
+            <input
+              type="time"
+              disabled={loading}
+              value={data.settings.businessHours.end}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, businessHours: { ...prev.settings.businessHours, end: e.target.value } }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Timezone
+            </label>
+            <select
+              disabled={loading}
+              value={data.settings.businessHours.timezone}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, businessHours: { ...prev.settings.businessHours, timezone: e.target.value } }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
+              <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+              <option value="UTC">UTC</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Default Appointment Duration
+            </label>
+            <select
+              disabled={loading}
+              value={data.settings.defaultSlotDurationMinutes}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, defaultSlotDurationMinutes: Number(e.target.value) }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value={15}>15 minutes</option>
+              <option value={30}>30 minutes</option>
+              <option value={45}>45 minutes</option>
+              <option value={60}>60 minutes</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Active Chairs / Stations / Rooms
+            </label>
+            <input
+              type="number"
+              min={1}
+              max={50}
+              disabled={loading}
+              value={data.settings.defaultCapacityCount}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, defaultCapacityCount: Number(e.target.value) || 1 }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+        <div>
+          <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+            Weekly Closed Days &amp; Holidays
+          </h4>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            Select recurring off days and upcoming closure dates
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {DAYS.map((d) => {
+            const isClosed = data.settings.weeklyOffDays.includes(d.idx);
+            return (
+              <button
+                key={d.idx}
+                type="button"
+                onClick={() => toggleOffDay(d.idx)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  isClosed
+                    ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white'
+                    : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/5'
+                }`}
+              >
+                {d.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-2 text-xs">
+          <input
+            type="date"
+            value={newHolidayDate}
+            onChange={(e) => setNewHolidayDate(e.target.value)}
+            className={`${SETTINGS_FIELD_CLASS} sm:w-44`}
+          />
+          <input
+            type="text"
+            value={newHolidayName}
+            onChange={(e) => setNewHolidayName(e.target.value)}
+            placeholder="Holiday name (e.g. Diwali Closure)"
+            className={SETTINGS_FIELD_CLASS}
+          />
+          <button
+            type="button"
+            onClick={handleAddHoliday}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/5 shrink-0 cursor-pointer"
+          >
+            Add Holiday
+          </button>
+        </div>
+
+        {data.settings.holidays.length > 0 && (
+          <div className="space-y-1.5 text-xs">
+            {data.settings.holidays.map((h) => (
+              <div
+                key={`${h.date}-${h.name}`}
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#18181D]"
+              >
+                <div>
+                  <span className="font-semibold text-slate-900 dark:text-white">{h.name}</span>
+                  <span className="text-slate-500 dark:text-zinc-400 ml-2">{h.date}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveHoliday(h.date)}
+                  className="text-rose-600 dark:text-rose-400 text-xs font-medium cursor-pointer hover:underline"
+                >
+                  Remove
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end">
+        <button
+          type="submit"
+          disabled={saving || loading}
+          className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+        >
+          <Save className="w-3.5 h-3.5" />
+          <span>{saving ? 'Saving...' : 'Save Hours & Capacity'}</span>
+        </button>
+      </div>
+    </form>
   );
 }

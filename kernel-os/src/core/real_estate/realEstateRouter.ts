@@ -47,6 +47,17 @@ import { ensureDeveloperModulesSeeded } from './developerDefaults';
 import { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
 import { seedDeveloperDataset } from '../seed/developerSeed';
 import { seedBrokerDataset } from '../seed/brokerSeed';
+import Customer from '../messaging/Customer';
+import Message from '../messaging/Message';
+import Tenant from '../tenant/Tenant';
+import ScheduledMessage from '../queue/ScheduledMessage';
+import {
+  sendWhatsAppSmartMessage,
+  resolveAppointmentConfirmationTemplate,
+  buildCompletionWhatsAppCopy,
+  BookingCompletionAction
+} from '../messaging/smartInterceptor';
+import { broadcastRealtimeEvent } from '../events/pusherService';
 import {
   clampNumber,
   escapeRegex,
@@ -70,6 +81,102 @@ function buildVerticalMatch(vertical: 'developer_os' | 'broker_os') {
   return vertical === 'broker_os'
     ? { vertical: 'broker_os' }
     : { $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] };
+}
+
+function normalizeRealEstatePhone(rawPhone: string): string {
+  const trimmed = String(rawPhone || '').trim();
+  const digits = trimmed.replace(/[^0-9]/g, '');
+  if (!digits) return '';
+  if (trimmed.startsWith('+')) return `+${digits}`;
+  if (digits.length === 10) return `+91${digits}`;
+  return `+${digits}`;
+}
+
+async function dispatchRealEstateWhatsApp(params: {
+  tenantId: string;
+  clientName: string;
+  clientPhone: string;
+  text: string;
+  templateName?: string;
+  templateLanguage?: string;
+  templateParams?: string[];
+  sourceTag?: string;
+}): Promise<{ dispatchedLive: boolean; cleanPhone: string; customerId?: string; messageId?: string; wamid?: string }> {
+  const cleanPhone = normalizeRealEstatePhone(params.clientPhone);
+  if (!cleanPhone || !mongoose.Types.ObjectId.isValid(params.tenantId)) {
+    return { dispatchedLive: false, cleanPhone };
+  }
+
+  let customer = await Customer.findOne({ tenantId: params.tenantId, phone: cleanPhone });
+  if (!customer) {
+    customer = await Customer.create({
+      tenantId: new mongoose.Types.ObjectId(params.tenantId),
+      name: (params.clientName || 'Prospect').trim(),
+      phone: cleanPhone,
+      chatStatus: 'open',
+      leadStage: 'site_visit_booked',
+      tags: ['Real Estate', ...(params.sourceTag ? [params.sourceTag] : [])],
+      lastInteraction: new Date(),
+      slaBreached: false,
+      optOut: false,
+      customFields: new Map([['vertical', 'real_estate']])
+    });
+  }
+
+  try {
+    const smartRes = await sendWhatsAppSmartMessage({
+      tenantId: params.tenantId,
+      customerId: customer._id.toString(),
+      customText: params.text,
+      ...(params.templateName
+        ? {
+            templateName: params.templateName,
+            templateLanguage: params.templateLanguage,
+            templateParams: params.templateParams
+          }
+        : {}),
+      senderRole: 'agent'
+    });
+    if (smartRes && smartRes.wamid) {
+      return {
+        dispatchedLive: true,
+        cleanPhone,
+        customerId: customer._id.toString(),
+        messageId: smartRes.messageId,
+        wamid: smartRes.wamid
+      };
+    }
+  } catch (err: any) {
+    console.warn('[RealEstateRouter] WhatsApp smart dispatch notice (falling back to CRM thread):', err.message);
+  }
+
+  try {
+    const logged = await Message.create({
+      tenantId: new mongoose.Types.ObjectId(params.tenantId),
+      customerId: customer._id,
+      senderType: 'agent',
+      direction: 'outbound',
+      messageType: 'text',
+      status: 'sent',
+      content: params.text,
+      whatsappMessageId: `wamid.re_${Date.now()}`
+    });
+    customer.lastInteraction = new Date();
+    customer.chatStatus = 'open';
+    await customer.save();
+    await broadcastRealtimeEvent(params.tenantId, 'message:new', {
+      customerId: customer._id.toString(),
+      message: logged
+    }).catch(() => {});
+    return {
+      dispatchedLive: false,
+      cleanPhone,
+      customerId: customer._id.toString(),
+      messageId: logged._id.toString()
+    };
+  } catch {
+    return { dispatchedLive: false, cleanPhone, customerId: customer._id.toString() };
+  }
 }
 
 const router = Router();
@@ -3366,7 +3473,9 @@ const ALLOWED_VISIT_FIELDS = [
   'cabPickupLocation',
   'feedbackRating',
   'feedbackNotes',
-  'nextStep'
+  'nextStep',
+  'completionAction',
+  'notes'
 ] as const;
 
 router.get('/site-visits', async (req: Request, res: Response) => {
@@ -3405,6 +3514,116 @@ router.get('/site-visits', async (req: Request, res: Response) => {
   }
 });
 
+async function handleSiteVisitLifecycleTransition(params: {
+  tenantId: string;
+  visit: any;
+  prevStatus: string;
+  nextStatus: string;
+  completionAction?: string;
+  customMessage?: string;
+  followUpBooking?: { date?: string; time?: string; projectNameOrProperty?: string; agentName?: string };
+}) {
+  const { tenantId, visit, prevStatus, nextStatus, completionAction, customMessage, followUpBooking } = params;
+  const tenantDoc = await Tenant.findById(tenantId).select('name').lean();
+  const orgName = (tenantDoc as any)?.name || 'Tharo Realty';
+  const cleanPhone = normalizeRealEstatePhone(visit.clientPhone);
+
+  let whatsappDispatch: any = { dispatchedLive: false, cleanPhone };
+  let followUpVisit: any = null;
+
+  const visitDateLabel = visit.scheduledAt
+    ? new Date(visit.scheduledAt).toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Kolkata' })
+    : 'upcoming';
+  const visitTimeLabel = visit.scheduledAt
+    ? new Date(visit.scheduledAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' })
+    : '';
+
+  if ((nextStatus === 'Confirmed' || nextStatus === 'Booked') && prevStatus !== nextStatus) {
+    const tplOptions = await resolveAppointmentConfirmationTemplate({
+      tenantId,
+      customerName: visit.clientName,
+      serviceName: `Property Tour (${visit.projectNameOrProperty})`,
+      providerName: visit.agentName || 'Relationship Manager',
+      dateTimeLabel: `${visitDateLabel} at ${visitTimeLabel}`,
+      businessName: orgName
+    });
+    const cabInfo = visit.driverAssigned ? ` Chauffeur: ${visit.driverAssigned} (${visit.cabPickupLocation || 'Pickup confirmed'}).` : '';
+    whatsappDispatch = await dispatchRealEstateWhatsApp({
+      tenantId,
+      clientName: visit.clientName,
+      clientPhone: cleanPhone,
+      text:
+        customMessage ||
+        `Hello ${visit.clientName}, your VIP site visit for ${visit.projectNameOrProperty} with ${visit.agentName} is confirmed for ${visitDateLabel} at ${visitTimeLabel}.${cabInfo} Reply here anytime if you need directions or to reschedule.`,
+      ...tplOptions,
+      sourceTag: 'Site Visit Confirmed'
+    });
+  } else if (nextStatus === 'Cancelled' && prevStatus !== 'Cancelled') {
+    if (whatsappDispatch.cleanPhone) {
+      await ScheduledMessage.updateMany(
+        { tenantId: new mongoose.Types.ObjectId(tenantId), recipientPhone: cleanPhone, jobType: 'appointment_reminder', status: 'pending' },
+        { $set: { status: 'cancelled' } }
+      ).catch(() => {});
+    }
+    whatsappDispatch = await dispatchRealEstateWhatsApp({
+      tenantId,
+      clientName: visit.clientName,
+      clientPhone: cleanPhone,
+      text: `Hello ${visit.clientName}, your site visit for ${visit.projectNameOrProperty} has been cancelled. Reply here anytime when you'd like to pick another slot.`,
+      sourceTag: 'Site Visit Cancelled'
+    });
+  } else if (nextStatus === 'Completed' && prevStatus !== 'Completed') {
+    const normalizedAction = (completionAction || 'complete_only') as BookingCompletionAction;
+
+    if (normalizedAction === 'schedule_followup' && followUpBooking?.date) {
+      const timeStr = followUpBooking.time || '11:00';
+      const followUpDate = new Date(`${followUpBooking.date}T${timeStr}:00+05:30`);
+      followUpVisit = await RealEstateSiteVisit.create({
+        tenantId,
+        clientName: visit.clientName,
+        clientPhone: cleanPhone,
+        agentName: followUpBooking.agentName || visit.agentName || 'Relationship Manager',
+        projectNameOrProperty: followUpBooking.projectNameOrProperty || visit.projectNameOrProperty,
+        scheduledAt: followUpDate,
+        status: 'Confirmed',
+        driverAssigned: visit.driverAssigned,
+        cabPickupLocation: visit.cabPickupLocation
+      });
+      await RealEstateSiteVisit.findByIdAndUpdate(visit._id, {
+        $set: { followUpVisitId: followUpVisit._id.toString() }
+      });
+    }
+
+    if (normalizedAction !== 'complete_only') {
+      const followUpDateLabel = followUpBooking?.date
+        ? new Date(`${followUpBooking.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })
+        : undefined;
+      const autoCopy = buildCompletionWhatsAppCopy({
+        vertical: 'real_estate',
+        action: normalizedAction,
+        customerName: visit.clientName,
+        businessName: orgName,
+        providerName: visit.agentName,
+        followUpDateLabel,
+        followUpTimeLabel: followUpBooking?.time,
+        followUpSubject: followUpBooking?.projectNameOrProperty || visit.projectNameOrProperty
+      });
+      const textToSend = customMessage || autoCopy;
+      if (textToSend) {
+        whatsappDispatch = await dispatchRealEstateWhatsApp({
+          tenantId,
+          clientName: visit.clientName,
+          clientPhone: cleanPhone,
+          text: textToSend,
+          sourceTag: 'Site Visit Completed'
+        });
+      }
+    }
+  }
+
+  return { whatsappDispatch, followUpVisit };
+}
+
 router.post('/site-visits', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
@@ -3415,16 +3634,121 @@ router.post('/site-visits', async (req: Request, res: Response) => {
     if (clean.feedbackRating !== undefined) {
       clean.feedbackRating = clampNumber(clean.feedbackRating, 1, 5, 5);
     }
+    if (!clean.status) clean.status = 'Booked';
 
     const visit = new RealEstateSiteVisit({ ...clean, tenantId });
     await visit.save();
-    systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_SCHEDULED', `Scheduled site walkthrough for ${(visit as any).clientName || 'Buyer'} at ${(visit as any).propertyTitle || 'Property'}.`, {
+
+    let whatsappConfirmation: any = { dispatchedLive: false };
+    try {
+      const tenantDoc = await Tenant.findById(tenantId).select('name').lean();
+      const orgName = (tenantDoc as any)?.name || 'Tharo Realty';
+      const dt = new Date(visit.scheduledAt);
+      const dateStr = dt.toLocaleDateString('en-IN', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'Asia/Kolkata' });
+      const timeStr = dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+      const cabInfo = visit.driverAssigned ? ` Chauffeur: ${visit.driverAssigned} (${visit.cabPickupLocation || 'Pickup scheduled'}).` : '';
+
+      const tplOptions = await resolveAppointmentConfirmationTemplate({
+        tenantId,
+        customerName: visit.clientName,
+        serviceName: `Site Visit (${visit.projectNameOrProperty})`,
+        providerName: visit.agentName || 'Relationship Manager',
+        dateTimeLabel: `${dateStr} at ${timeStr}`,
+        businessName: orgName
+      });
+
+      whatsappConfirmation = await dispatchRealEstateWhatsApp({
+        tenantId,
+        clientName: visit.clientName,
+        clientPhone: visit.clientPhone,
+        text: `Hello ${visit.clientName}, your site visit for ${visit.projectNameOrProperty} with ${visit.agentName} is booked for ${dateStr} at ${timeStr}.${cabInfo} Reply here anytime if you need directions.`,
+        ...tplOptions,
+        sourceTag: 'Site Visit Booked'
+      });
+
+      if (whatsappConfirmation.customerId && mongoose.Types.ObjectId.isValid(whatsappConfirmation.customerId)) {
+        const twoHoursBefore = new Date(dt.getTime() - 2 * 60 * 60 * 1000);
+        const reminderTarget = twoHoursBefore.getTime() > Date.now() ? twoHoursBefore : new Date(Date.now() + 2 * 60 * 1000);
+        await ScheduledMessage.create({
+          tenantId: new mongoose.Types.ObjectId(tenantId),
+          customerId: new mongoose.Types.ObjectId(whatsappConfirmation.customerId),
+          recipientPhone: whatsappConfirmation.cleanPhone || visit.clientPhone,
+          jobType: 'appointment_reminder',
+          priority: 1,
+          scheduledAt: reminderTarget,
+          status: 'pending',
+          payload: {
+            templateName: 'appointment_reminder',
+            templateLanguage: 'en',
+            customText: `Hello ${visit.clientName}, reminder: your site tour for ${visit.projectNameOrProperty} with ${visit.agentName} is coming up at ${timeStr}.`,
+            components: [visit.clientName, visit.agentName, dateStr, timeStr]
+          }
+        });
+      }
+    } catch (msgErr: any) {
+      console.warn('[RealEstateRouter] Warning sending site visit WhatsApp confirmation:', msgErr.message);
+    }
+
+    systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_SCHEDULED', `Scheduled site walkthrough for ${(visit as any).clientName || 'Buyer'} at ${(visit as any).projectNameOrProperty || 'Property'}.`, {
       tenantId,
       vertical: 'broker_os',
       req,
       target: { type: 'site_visit', id: visit._id.toString() }
     });
-    res.status(201).json({ success: true, visit });
+    res.status(201).json({ success: true, visit, whatsappConfirmation });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+router.patch('/site-visits/:id/status', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'site visit ID')) return;
+
+    const { status, feedbackRating, feedbackNotes, nextStep, completionAction, customMessage, followUpBooking } = req.body;
+    const allowedStatuses = ['Scheduled', 'Booked', 'Confirmed', 'On Site', 'In Chair', 'Completed', 'Cancelled', 'No Show'];
+    if (!status || !allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, error: 'Invalid site visit status.' });
+    }
+
+    const existing = await RealEstateSiteVisit.findOne({ _id: req.params.id, tenantId });
+    if (!existing) return res.status(404).json({ success: false, error: 'Site visit not found' });
+
+    const prevStatus = existing.status;
+    existing.status = status;
+    if (feedbackRating !== undefined) existing.feedbackRating = clampNumber(feedbackRating, 1, 5, 5);
+    if (feedbackNotes !== undefined) existing.feedbackNotes = String(feedbackNotes).trim();
+    if (nextStep) existing.nextStep = nextStep;
+    if ((status === 'On Site' || status === 'In Chair') && !existing.tourStartTime) {
+      existing.tourStartTime = new Date();
+      if (!existing.checkInTime) existing.checkInTime = new Date();
+    }
+    if (status === 'Completed') {
+      existing.completedAt = existing.completedAt || new Date();
+      existing.completionAction = (completionAction || 'complete_only') as any;
+    }
+    await existing.save();
+
+    const { whatsappDispatch, followUpVisit } = await handleSiteVisitLifecycleTransition({
+      tenantId,
+      visit: existing,
+      prevStatus,
+      nextStatus: status,
+      completionAction,
+      customMessage,
+      followUpBooking
+    });
+
+    systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_STATUS_UPDATED', `Updated site visit for ${existing.clientName} from ${prevStatus} to ${status}.`, {
+      tenantId,
+      vertical: 'broker_os',
+      req,
+      target: { type: 'site_visit', id: existing._id.toString() }
+    });
+
+    res.json({ success: true, visit: existing, followUpVisit, whatsappDispatch });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
   }
@@ -3436,9 +3760,20 @@ router.put('/site-visits/:id', async (req: Request, res: Response) => {
     if (!tenantId) return;
     if (!requireValidObjectId(req.params.id, res, 'site visit ID')) return;
 
+    const existing = await RealEstateSiteVisit.findOne({ _id: req.params.id, tenantId });
+    if (!existing) return res.status(404).json({ success: false, error: 'Site visit not found' });
+    const prevStatus = existing.status;
+
     const clean = pickFields<any>(req.body, ALLOWED_VISIT_FIELDS);
     if (clean.feedbackRating !== undefined) {
       clean.feedbackRating = clampNumber(clean.feedbackRating, 1, 5, 5);
+    }
+    if ((clean.status === 'On Site' || clean.status === 'In Chair') && !existing.tourStartTime) {
+      clean.tourStartTime = new Date();
+    }
+    if (clean.status === 'Completed') {
+      clean.completedAt = new Date();
+      if (req.body.completionAction) clean.completionAction = req.body.completionAction;
     }
 
     const visit = await RealEstateSiteVisit.findOneAndUpdate(
@@ -3447,15 +3782,63 @@ router.put('/site-visits/:id', async (req: Request, res: Response) => {
       { new: true, runValidators: true }
     );
     if (!visit) return res.status(404).json({ success: false, error: 'Site visit not found' });
+
+    const { whatsappDispatch, followUpVisit } = clean.status
+      ? await handleSiteVisitLifecycleTransition({
+          tenantId,
+          visit,
+          prevStatus,
+          nextStatus: clean.status,
+          completionAction: req.body.completionAction,
+          customMessage: req.body.customMessage,
+          followUpBooking: req.body.followUpBooking
+        })
+      : { whatsappDispatch: { dispatchedLive: false }, followUpVisit: null };
+
     systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_UPDATED', `Updated site visit status to ${(visit as any).status || 'Updated'}.`, {
       tenantId,
       vertical: 'broker_os',
       req,
       target: { type: 'site_visit', id: visit._id.toString() }
     });
-    res.json({ success: true, visit });
+    res.json({ success: true, visit, followUpVisit, whatsappDispatch });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+/**
+ * POST /api/real-estate/whatsapp/send
+ * Live WhatsApp Cloud API dispatcher for Developer OS & Broker OS (Leads, Buyers, Rentals, Inventory Brochures, Channel Partners).
+ */
+router.post('/whatsapp/send', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
+    const { clientName, phone, text, sourceTag } = req.body;
+    if (!phone || !text) {
+      return res.status(400).json({ success: false, error: 'Recipient phone and message text are required.' });
+    }
+
+    const dispatch = await dispatchRealEstateWhatsApp({
+      tenantId,
+      clientName: String(clientName || 'Prospect').trim(),
+      clientPhone: String(phone).trim(),
+      text: String(text).trim(),
+      sourceTag: sourceTag ? String(sourceTag) : 'Real Estate Outreach'
+    });
+
+    systemLogService.logInfo('REAL_ESTATE', 'RE_WHATSAPP_DISPATCHED', `Dispatched WhatsApp (${sourceTag || 'Real Estate'}) to ${dispatch.cleanPhone}.`, {
+      tenantId,
+      vertical: 'broker_os',
+      req,
+      details: dispatch
+    });
+
+    return res.status(200).json({ success: true, ...dispatch });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error.message });
   }
 });
 

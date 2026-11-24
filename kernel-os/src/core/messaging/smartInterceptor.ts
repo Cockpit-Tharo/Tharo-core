@@ -1,4 +1,5 @@
 import axios from 'axios';
+import mongoose from 'mongoose';
 import Tenant, { ITenant, IWhatsAppChannel } from '../tenant/Tenant';
 import Customer, { ICustomer } from './Customer';
 import Message from './Message';
@@ -71,6 +72,122 @@ export interface ISendMessageOptions {
   };
   senderRole?: string;
   userRole?: string;
+}
+
+export const APPOINTMENT_CONFIRMATION_TEMPLATE_NAME = 'tharo_appointment_confirmation_v1';
+
+export type BookingCompletionAction =
+  | 'complete_only'
+  | 'thank_you_only'
+  | 'review_and_thank_you'
+  | 'schedule_followup';
+
+/**
+ * Builds domain-appropriate completion WhatsApp copy for Dental, Salon, and Real Estate bookings.
+ */
+export function buildCompletionWhatsAppCopy(params: {
+  vertical: 'dental' | 'salon' | 'real_estate';
+  action: BookingCompletionAction;
+  customerName: string;
+  businessName: string;
+  providerName?: string;
+  reviewUrl?: string;
+  followUpDateLabel?: string;
+  followUpTimeLabel?: string;
+  followUpSubject?: string;
+}): string | null {
+  if (params.action === 'complete_only') return null;
+
+  const {
+    vertical,
+    action,
+    customerName,
+    businessName,
+    providerName,
+    reviewUrl,
+    followUpDateLabel,
+    followUpTimeLabel,
+    followUpSubject
+  } = params;
+
+  const defaultReviewUrl =
+    reviewUrl ||
+    (vertical === 'dental'
+      ? 'https://g.page/r/tharo-dental-review'
+      : vertical === 'salon'
+      ? 'https://g.page/r/tharo-salon-review'
+      : 'https://g.page/r/tharo-realty-review');
+
+  if (action === 'review_and_thank_you') {
+    if (vertical === 'dental') {
+      return `Dear ${customerName}, thank you for visiting ${businessName} today! ${providerName || 'Our dental team'} was pleased to care for you. If you had a comfortable visit, we would appreciate a quick review here: ${defaultReviewUrl}`;
+    }
+    if (vertical === 'salon') {
+      return `Hello ${customerName}, thank you for visiting ${businessName} today! We hope you loved your session with ${providerName || 'our styling team'}. We'd love your quick review here: ${defaultReviewUrl}`;
+    }
+    return `Hello ${customerName}, thank you for touring ${followUpSubject || 'our property'} with ${businessName} today! ${providerName ? `Hosted by ${providerName}. ` : ''}Share your experience with a quick review here: ${defaultReviewUrl}`;
+  }
+
+  if (action === 'thank_you_only') {
+    if (vertical === 'dental') {
+      return `Dear ${customerName}, thank you for choosing ${businessName} today! Please follow the post-treatment instructions shared by ${providerName || 'your dentist'}. Reply here anytime if you have any questions.`;
+    }
+    if (vertical === 'salon') {
+      return `Hello ${customerName}, thank you for visiting ${businessName} today! We hope you enjoy your fresh look with ${providerName || 'our team'}. Reply anytime for styling care tips or your next booking.`;
+    }
+    return `Hello ${customerName}, thank you for visiting ${followUpSubject || 'the site'} with ${businessName} today! Let us know if you would like the floor plan, cost sheet, or payment schedule sent over WhatsApp.`;
+  }
+
+  // schedule_followup
+  const when = followUpDateLabel
+    ? `${followUpDateLabel}${followUpTimeLabel ? ` at ${followUpTimeLabel}` : ''}`
+    : 'your upcoming slot';
+  if (vertical === 'dental') {
+    return `Dear ${customerName}, thank you for visiting ${businessName} today! Your follow-up dental visit${followUpSubject ? ` (${followUpSubject})` : ''} with ${providerName || 'our clinic'} is confirmed for ${when}. Reply anytime if you need to reschedule.`;
+  }
+  if (vertical === 'salon') {
+    return `Hello ${customerName}, thank you for visiting ${businessName} today! Your follow-up appointment${followUpSubject ? ` for ${followUpSubject}` : ''} with ${providerName || 'our stylist'} is confirmed for ${when}. Reply anytime to adjust your timing.`;
+  }
+  return `Hello ${customerName}, thank you for your site tour with ${businessName} today! Your 2nd visit${followUpSubject ? ` at ${followUpSubject}` : ''} with ${providerName || 'our relationship manager'} is confirmed for ${when}. Reply anytime if you need chauffeur pickup.`;
+}
+
+/**
+ * Resolves approved appointment confirmation template options when Meta has approved the utility template.
+ */
+export async function resolveAppointmentConfirmationTemplate(params: {
+  tenantId: string;
+  customerName: string;
+  serviceName: string;
+  providerName: string;
+  dateTimeLabel: string;
+  businessName: string;
+}): Promise<{ templateName?: string; templateLanguage?: string; templateParams?: string[] }> {
+  if (!params.tenantId || !mongoose.Types.ObjectId.isValid(params.tenantId)) {
+    return {};
+  }
+  const tpl = await MetaTemplate.findOne({
+    tenantId: params.tenantId,
+    name: APPOINTMENT_CONFIRMATION_TEMPLATE_NAME,
+    status: 'APPROVED'
+  })
+    .select('name language')
+    .lean();
+
+  if (!tpl) {
+    return {};
+  }
+
+  return {
+    templateName: tpl.name,
+    templateLanguage: tpl.language || 'en',
+    templateParams: [
+      params.customerName,
+      params.serviceName,
+      params.providerName,
+      params.dateTimeLabel,
+      params.businessName
+    ]
+  };
 }
 
 /**
@@ -265,7 +382,10 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     console.log(`[Smart Interceptor] Dispatched interactive ${interactive.type} to ${cleanPhone} (Cost: ₹0)`);
   } else if (sendAsFreeForm) {
     // ── SENDING AS FREE-FORM (₹0 META COST) ──────────────────────────────────
-    if (mediaUrl) {
+    const isPublicMediaUrl = Boolean(
+      mediaUrl && /^https:\/\/(?!(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$))/i.test(mediaUrl)
+    );
+    if (mediaUrl && isPublicMediaUrl) {
       payload.type = mediaType;
       payload[mediaType] = {
         link: mediaUrl,
@@ -273,15 +393,21 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       };
       finalContent = resolvedText ? `[${mediaType.toUpperCase()}] ${resolvedText}` : `[${mediaType.toUpperCase()}]`;
     } else {
+      const bodyWithFallbackLink =
+        mediaUrl && resolvedText && !resolvedText.includes(mediaUrl)
+          ? `${resolvedText}\n\nDocument link: ${mediaUrl}`
+          : resolvedText || (mediaUrl ? `Document link: ${mediaUrl}` : 'Hello from our team!');
       payload.type = 'text';
-      payload.text = { body: resolvedText || 'Hello from our team!' };
+      payload.text = { body: bodyWithFallbackLink };
       finalContent = payload.text.body;
     }
 
     if (templateName) {
-      console.log(`[Smart Interceptor] 24h window OPEN! Successfully converted template "${templateName}" to FREE-FORM text for ${cleanPhone}. (Wallet Cost: ₹0.00, Saved: ₹0.85)`);
-    } else {
+      console.log(`[Smart Interceptor] 24h window OPEN! Converted template "${templateName}" to FREE-FORM text for ${cleanPhone}. (Cost: ₹0.00, Saved: ₹0.85)`);
+    } else if (isWindowOpen) {
       console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${cleanPhone} (Cost: ₹0)`);
+    } else {
+      console.log(`[Smart Interceptor] Dispatched outbound text to ${cleanPhone} (24h window closed — free-form delivery requires prior customer reply)`);
     }
   } else if (templateName) {
     // ── SENDING AS PAID META TEMPLATE ───────────────────────────────────────
@@ -303,6 +429,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       }
       if (templateDoc.status === 'REJECTED') {
         throw new Error(`Template "${templateName}" was REJECTED by Meta (${templateDoc.rejectionReason || 'Policy check failed'}).`);
+      }
+      if (templateDoc.status === 'PENDING' || templateDoc.status === 'DISABLED') {
+        throw new Error(`Template "${templateName}" is currently ${templateDoc.status} on Meta and cannot be sent until approved.`);
       }
       // Auto-pad missing params to prevent Meta 132015 parameter count mismatch error
       const requiredVars = templateDoc.bodyVariableCount || 0;
@@ -402,12 +531,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
         throw new Error(`Phone number +${cleanPhone} is not registered on WhatsApp. (Meta Error ${errorCode}: Message undeliverable)`);
       }
 
-      if (process.env.NODE_ENV === 'development' || !process.env.META_APP_SECRET) {
-        console.warn(`[Smart Interceptor] Meta Graph API returned error (${apiErr.message}). Falling back to simulated wamid for local testing.`);
-        wamid = `wamid.dev_${Date.now()}`;
-      } else {
-        throw apiErr;
-      }
+      throw apiErr;
     }
   }
 
@@ -417,7 +541,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     customerId: customer._id,
     phoneNumberId: channel.phoneNumberId,
     channelLabel: channel.label,
-    senderType: 'agent',
+    senderType: options.senderRole === 'ai' ? 'ai' : 'agent',
     direction: 'outbound',
     messageType: interactive ? 'interactive' : (sendAsFreeForm ? (mediaUrl ? mediaType : 'text') : 'template'),
     interactiveData: interactive ? { rawPayload: interactive } : undefined,
@@ -456,5 +580,5 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     message: savedMsg
   });
 
-  return { success: true, wamid, isFreeForm: sendAsFreeForm };
+  return { success: true, wamid, messageId: savedMsg._id.toString(), isFreeForm: sendAsFreeForm };
 }

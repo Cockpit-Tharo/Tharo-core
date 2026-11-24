@@ -692,8 +692,13 @@ export async function processWebhookPayload(payload: any) {
           }
         }
 
-        // 8. AUTOMATED AI RECEPTIONIST DISPATCH (Respects CoEx lock & tenant aiConfig)
-        if (!isBotMuted && !adapterAutoReplied && content && tenant.aiConfig?.enabled) {
+        // 8. AUTOMATED AI RECEPTIONIST DISPATCH (Respects CoEx lock, after-hours responder & tenant aiConfig)
+        if (
+          !isBotMuted &&
+          !adapterAutoReplied &&
+          content &&
+          (tenant.aiConfig?.enabled || tenant.settings?.afterHoursAutoReplyEnabled)
+        ) {
           handleAIAutoReply({ tenant, customer, incomingText: content })
             .catch(aiErr => console.error('[AI Auto-Reply Ingestion Error]', aiErr.message));
         }

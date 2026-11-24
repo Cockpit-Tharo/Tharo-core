@@ -2,6 +2,7 @@ import axios from 'axios';
 import { IWhatsAppChannel } from '../tenant/Tenant';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const cloudApiUnsupportedContactsPhones = new Set<string>();
 
 export interface INumberCheckResult {
   phone: string;
@@ -72,7 +73,15 @@ export async function checkWhatsAppNumberExists(
     };
   }
 
-  // 3. Live Meta Cloud API Verification
+  // 3. Live Meta Cloud API Verification (skip if this Phone Number ID already reported deprecated On-Prem /contacts)
+  if (cloudApiUnsupportedContactsPhones.has(channel.phoneNumberId)) {
+    return {
+      phone: cleanPhone,
+      isOnWhatsApp: true,
+      waId: cleanPhone
+    };
+  }
+
   try {
     const response = await axios.post(
       `${GRAPH_URL}/${channel.phoneNumberId}/contacts`,
@@ -109,6 +118,16 @@ export async function checkWhatsAppNumberExists(
     const errorData = err.response?.data?.error;
     const errorCode = errorData?.code;
     const errorMsg = errorData?.message || err.message;
+
+    // Meta Cloud API (v22.0+) deprecated /{phoneNumberId}/contacts and defers validation to /messages (error 131026)
+    if (errorCode === 100 || /unsupported post request/i.test(String(errorMsg || ''))) {
+      cloudApiUnsupportedContactsPhones.add(channel.phoneNumberId);
+      return {
+        phone: cleanPhone,
+        isOnWhatsApp: true,
+        waId: cleanPhone
+      };
+    }
 
     console.warn(`[NumberVerifier] Meta contacts verification error: ${errorMsg} (Code: ${errorCode})`);
 

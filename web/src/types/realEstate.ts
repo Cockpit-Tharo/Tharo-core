@@ -769,12 +769,18 @@ export interface RealEstateSiteVisit {
   agentName: string;
   projectNameOrProperty: string;
   scheduledAt: string;
-  status: 'Scheduled' | 'Completed' | 'Cancelled' | 'No Show';
+  status: 'Scheduled' | 'Booked' | 'Confirmed' | 'On Site' | 'In Chair' | 'Completed' | 'Cancelled' | 'No Show';
   driverAssigned?: string;
   cabPickupLocation?: string;
   feedbackRating?: number; // 1 to 5
   feedbackNotes?: string;
   nextStep?: 'Send Cost Sheet' | 'Schedule 2nd Visit' | 'Make Offer' | 'Not Interested';
+  completionAction?: 'complete_only' | 'thank_you_only' | 'review_and_thank_you' | 'schedule_followup';
+  checkInTime?: string;
+  tourStartTime?: string;
+  completedAt?: string;
+  followUpVisitId?: string;
+  notes?: string;
   createdAt: string;
   updatedAt: string;
 }

@@ -1,5 +1,15 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export type SiteVisitStatus =
+  | 'Scheduled'
+  | 'Booked'
+  | 'Confirmed'
+  | 'On Site'
+  | 'In Chair'
+  | 'Completed'
+  | 'Cancelled'
+  | 'No Show';
+
 export interface IRealEstateSiteVisit extends Document {
   tenantId: string;
   vertical?: 'developer_os' | 'broker_os';
@@ -8,12 +18,18 @@ export interface IRealEstateSiteVisit extends Document {
   agentName: string;
   projectNameOrProperty: string;
   scheduledAt: Date;
-  status: 'Scheduled' | 'Completed' | 'Cancelled' | 'No Show';
+  status: SiteVisitStatus;
   driverAssigned?: string;
   cabPickupLocation?: string;
   feedbackRating?: number;
   feedbackNotes?: string;
   nextStep?: 'Send Cost Sheet' | 'Schedule 2nd Visit' | 'Make Offer' | 'Not Interested';
+  completionAction?: 'complete_only' | 'thank_you_only' | 'review_and_thank_you' | 'schedule_followup';
+  checkInTime?: Date;
+  tourStartTime?: Date;
+  completedAt?: Date;
+  followUpVisitId?: string;
+  notes?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -29,8 +45,8 @@ const RealEstateSiteVisitSchema = new Schema<IRealEstateSiteVisit>(
     scheduledAt: { type: Date, required: true },
     status: {
       type: String,
-      enum: ['Scheduled', 'Completed', 'Cancelled', 'No Show'],
-      default: 'Scheduled'
+      enum: ['Scheduled', 'Booked', 'Confirmed', 'On Site', 'In Chair', 'Completed', 'Cancelled', 'No Show'],
+      default: 'Booked'
     },
     driverAssigned: { type: String },
     cabPickupLocation: { type: String },
@@ -39,7 +55,16 @@ const RealEstateSiteVisitSchema = new Schema<IRealEstateSiteVisit>(
     nextStep: {
       type: String,
       enum: ['Send Cost Sheet', 'Schedule 2nd Visit', 'Make Offer', 'Not Interested']
-    }
+    },
+    completionAction: {
+      type: String,
+      enum: ['complete_only', 'thank_you_only', 'review_and_thank_you', 'schedule_followup']
+    },
+    checkInTime: { type: Date },
+    tourStartTime: { type: Date },
+    completedAt: { type: Date },
+    followUpVisitId: { type: String },
+    notes: { type: String }
   },
   { timestamps: true }
 );

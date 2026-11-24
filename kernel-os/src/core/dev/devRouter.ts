@@ -99,11 +99,11 @@ devRouter.post('/seed-demo', async (_req: Request, res: Response) => {
         channels: [
           {
             channelId: 'main_desk',
-            label: 'Main Clinic Line',
-            wabaId: 'waba_tharo_demo_001',
-            phoneNumberId: '100200300',
-            displayPhoneNumber: '+919876543210',
-            accessToken: 'EAADemoMetaAccessTokenForTesting123',
+            label: process.env.META_TEST_PHONE_NUMBER_ID ? 'Meta Sandbox Test Line' : 'Main Clinic Line',
+            wabaId: process.env.META_TEST_WABA_ID || 'waba_tharo_demo_001',
+            phoneNumberId: process.env.META_TEST_PHONE_NUMBER_ID || '100200300',
+            displayPhoneNumber: process.env.META_TEST_DISPLAY_NUMBER || '+919876543210',
+            accessToken: process.env.META_TEST_ACCESS_TOKEN || 'EAADemoMetaAccessTokenForTesting123',
             qualityRating: 'GREEN',
             messagingLimitTier: 'TIER_10K',
             isDefault: true,
@@ -470,6 +470,313 @@ devRouter.post('/seed-all-os', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     console.error('[DevSeedAll] Error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * 7. POST /api/dev/seed-test-suite
+ * Additive sandbox seeder that upserts a live test contact (default: Himank / +919167672850)
+ * across all 4 vertical systems (Clinic OS, Salon OS, Developer OS, Broker OS) and optionally syncs
+ * the 24-hour customer reply window.
+ */
+devRouter.post('/seed-test-suite', async (req: Request, res: Response) => {
+  try {
+    const name = String(req.body?.name || 'Himank').trim();
+    const rawPhone = String(req.body?.phone || '+919167672850').trim();
+    const digits = rawPhone.replace(/[^0-9]/g, '');
+    const phone = rawPhone.startsWith('+')
+      ? `+${digits}`
+      : digits.length === 10
+      ? `+91${digits}`
+      : `+${digits}`;
+    const gender = (req.body?.gender || 'male') as 'male' | 'female' | 'other';
+    const dob = String(req.body?.dob || '14/08/2004').trim();
+    const age = Number(req.body?.age || 22);
+    const syncSessionWindow = req.body?.syncSessionWindow !== false;
+
+    const tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne({}));
+    if (!tenant) {
+      return res.status(404).json({ error: 'No tenant found to seed test suite.' });
+    }
+    const tenantId = tenant._id.toString();
+
+    // 1. Core CRM Customer (+ optional live 24h session window sync)
+    let customer = await Customer.findOne({ tenantId: tenant._id, phone });
+    if (!customer) {
+      customer = await Customer.create({
+        tenantId: tenant._id,
+        name,
+        phone,
+        tags: ['sandbox_test', 'dental_patient', 'Salon Client', 'Real Estate'],
+        chatStatus: 'open',
+        leadStage: 'consultation_booked',
+        lastInteraction: new Date(),
+        ...(syncSessionWindow ? { lastMessageReceivedAt: new Date() } : {}),
+        slaBreached: false,
+        optOut: false,
+        customFields: new Map<string, any>([
+          ['gender', gender],
+          ['dob', dob],
+          ['age', age]
+        ])
+      });
+    } else {
+      customer.name = name;
+      if (syncSessionWindow) {
+        customer.lastMessageReceivedAt = new Date();
+      }
+      customer.lastInteraction = new Date();
+      customer.optOut = false;
+      const cf = customer.customFields || new Map<string, any>();
+      cf.set('gender', gender);
+      cf.set('dob', dob);
+      cf.set('age', age);
+      customer.customFields = cf;
+      await customer.save();
+    }
+
+    const mongooseMod = await import('mongoose');
+    const tomorrowMorning = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    tomorrowMorning.setHours(11, 0, 0, 0);
+    const tomorrowAfternoon = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    tomorrowAfternoon.setHours(15, 30, 0, 0);
+    const tomorrowEvening = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    tomorrowEvening.setHours(17, 30, 0, 0);
+
+    // Dynamically load vertical models cleanly
+    const [
+      { default: DentalAppointment },
+      { default: DentalInvoice },
+      { default: DentalConsentForm },
+      { default: SalonClient },
+      { default: SalonAppointment },
+      { default: SalonWaitlist },
+      { default: RealEstateLead },
+      { default: RealEstateSiteVisit },
+      { default: RealEstateLease }
+    ] = await Promise.all([
+      import('../../models/dental/DentalAppointment'),
+      import('../../models/dental/DentalInvoice'),
+      import('../../models/dental/DentalConsentForm'),
+      import('../../models/salon/SalonClient'),
+      import('../../models/salon/SalonAppointment'),
+      import('../../models/salon/SalonWaitlist'),
+      import('../../models/real_estate/RealEstateLead'),
+      import('../../models/real_estate/RealEstateSiteVisit'),
+      import('../../models/real_estate/RealEstateLease')
+    ]);
+
+    // 2. Clinic OS (Dental) Test Records
+    let dentalAppt = await DentalAppointment.findOne({ tenantId, patientPhone: phone, status: { $in: ['booked', 'pending', 'confirmed', 'checked_in', 'in_process'] } });
+    if (!dentalAppt) {
+      dentalAppt = await DentalAppointment.create({
+        tenantId,
+        branchId: 'branch_default',
+        customerId: customer._id.toString(),
+        patientName: name,
+        patientPhone: phone,
+        patientAge: age,
+        patientGender: gender,
+        doctorId: 'doc_aarav',
+        doctorName: 'Dr. Aarav Mehta',
+        chairId: 'chair_1',
+        scheduledTime: tomorrowMorning,
+        durationMinutes: 30,
+        reasonForVisit: 'Dental Consultation & Scaling',
+        status: 'booked',
+        slotAssigned: true,
+        source: 'manual',
+        notes: `DOB: ${dob}`
+      });
+    }
+
+    let dentalInvoice = await DentalInvoice.findOne({ tenantId, patientPhone: phone });
+    if (!dentalInvoice) {
+      dentalInvoice = await DentalInvoice.create({
+        tenantId,
+        branchId: 'branch_default',
+        customerId: customer._id.toString(),
+        patientName: name,
+        patientPhone: phone,
+        invoiceNumber: `INV-TEST-${Date.now().toString().slice(-4)}`,
+        doctorId: 'doc_aarav',
+        doctorName: 'Dr. Aarav Mehta',
+        items: [
+          {
+            procedureCode: 'CONS-01',
+            description: 'Dental Consultation & Ultrasonic Scaling',
+            quantity: 1,
+            unitPrice: 1200,
+            netAmount: 1200
+          }
+        ],
+        subtotal: 1200,
+        totalAmount: 1200,
+        grandTotal: 1200,
+        paidAmount: 0,
+        paymentStatus: 'pending'
+      });
+    }
+
+    let dentalForm = await DentalConsentForm.findOne({ tenantId, patientPhone: phone });
+    if (!dentalForm) {
+      dentalForm = await DentalConsentForm.create({
+        tenantId,
+        branchId: 'branch_default',
+        customerId: customer._id.toString(),
+        patientName: name,
+        patientPhone: phone,
+        doctorName: 'Dr. Aarav Mehta',
+        title: 'Dental Procedure Informed Consent',
+        content:
+          'I hereby consent to undergo the recommended dental examination, scaling, or restorative procedure after reviewing risks, benefits, and aftercare guidance.',
+        category: 'general_intake',
+        status: 'pending_signature'
+      });
+    }
+
+    // 3. Salon OS Test Records
+    let salonClient = await SalonClient.findOne({ tenantId, phone });
+    if (!salonClient) {
+      salonClient = await SalonClient.create({
+        tenantId,
+        name,
+        phone,
+        gender,
+        notes: `DOB: ${dob} | Sandbox Test Profile`
+      });
+    }
+
+    let salonAppt = await SalonAppointment.findOne({ tenantId, clientPhone: phone, status: { $in: ['pending', 'booked', 'confirmed', 'checked_in', 'in_chair'] } });
+    if (!salonAppt) {
+      salonAppt = await SalonAppointment.create({
+        tenantId,
+        branchId: 'main',
+        clientId: salonClient._id.toString(),
+        clientName: name,
+        clientPhone: phone,
+        serviceName: 'Precision Haircut & Styling',
+        serviceCategory: 'Haircuts & Styling',
+        stylistName: 'Riya Kapoor',
+        chairNumber: 'Station 2',
+        scheduledTime: tomorrowAfternoon,
+        endTime: new Date(tomorrowAfternoon.getTime() + 45 * 60000),
+        durationMinutes: 45,
+        price: 799,
+        status: 'booked',
+        source: 'manual',
+        notes: `DOB: ${dob}`
+      });
+    }
+
+    let salonWaitlist = await SalonWaitlist.findOne({ tenantId, clientPhone: phone });
+    if (!salonWaitlist) {
+      salonWaitlist = await SalonWaitlist.create({
+        tenantId,
+        clientName: name,
+        clientPhone: phone,
+        serviceName: 'Hair Spa & Scalp Therapy',
+        stylistName: 'Riya Kapoor',
+        requestedDate: tomorrowAfternoon.toISOString().split('T')[0],
+        preferredTime: '04:00 PM',
+        status: 'Waiting'
+      });
+    }
+
+    // 4. Developer OS & Broker OS (Real Estate) Test Records
+    let reDeveloperLead = await RealEstateLead.findOne({ tenantId, phone, preferredType: 'Apartment' });
+    if (!reDeveloperLead) {
+      reDeveloperLead = await RealEstateLead.create({
+        tenantId,
+        name,
+        phone,
+        budgetMin: 25000000,
+        budgetMax: 35000000,
+        preferredLocations: ['Worli', 'BKC'],
+        preferredType: 'Apartment',
+        interestedProject: 'Skyline Elysium',
+        stage: 'Site Visit Scheduled',
+        source: 'Meta Ads',
+        assignedAgent: 'Aarav Mehta',
+        notes: `Gender: ${gender} | DOB: ${dob} | Developer OS Test Lead`
+      });
+    }
+
+    let reBrokerBuyer = await RealEstateLead.findOne({ tenantId, phone, preferredType: 'Penthouse' });
+    if (!reBrokerBuyer) {
+      reBrokerBuyer = await RealEstateLead.create({
+        tenantId,
+        name,
+        phone,
+        budgetMin: 40000000,
+        budgetMax: 55000000,
+        preferredLocations: ['Bandra West', 'Pali Hill'],
+        preferredType: 'Penthouse',
+        interestedProject: 'Lodha Parkside Resale',
+        stage: 'Contacted',
+        source: 'Channel Partner',
+        assignedAgent: 'Kabir Sharma',
+        notes: `Gender: ${gender} | DOB: ${dob} | Broker OS Buyer Requirement`
+      });
+    }
+
+    let reSiteVisit = await RealEstateSiteVisit.findOne({ tenantId, clientPhone: phone, status: { $in: ['Scheduled', 'Booked', 'Confirmed', 'On Site', 'In Chair'] } });
+    if (!reSiteVisit) {
+      reSiteVisit = await RealEstateSiteVisit.create({
+        tenantId,
+        clientName: name,
+        clientPhone: phone,
+        agentName: 'Aarav Mehta',
+        projectNameOrProperty: 'Skyline Elysium Experience Centre',
+        scheduledAt: tomorrowEvening,
+        status: 'Booked',
+        driverAssigned: 'Mercedes V-Class · Chauffeur #12',
+        cabPickupLocation: 'BKC Main Entrance',
+        notes: `DOB: ${dob}`
+      });
+    }
+
+    const leaseEnd = new Date(Date.now() + 45 * 24 * 60 * 60 * 1000);
+    let reLease = await RealEstateLease.findOne({ tenantId, tenantPhone: phone });
+    if (!reLease) {
+      reLease = await RealEstateLease.create({
+        tenantId,
+        leaseNumber: `LSE-TEST-${Date.now().toString().slice(-4)}`,
+        propertyTitle: 'Pali Hill Terrace Residence #402',
+        ownerName: 'Rohan Malhotra',
+        tenantName: name,
+        tenantPhone: phone,
+        monthlyRent: 135000,
+        securityDeposit: 500000,
+        escalationPercent: 7,
+        leaseStartDate: new Date(Date.now() - 320 * 24 * 60 * 60 * 1000),
+        leaseEndDate: leaseEnd,
+        nextRentDueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        status: 'Active'
+      });
+    }
+
+    void mongooseMod;
+
+    return res.status(200).json({
+      success: true,
+      profile: { name, phone, gender, dob, age, syncSessionWindow },
+      tenantId,
+      customerId: customer._id.toString(),
+      records: {
+        dental: { appointmentId: dentalAppt._id, invoiceId: dentalInvoice._id, consentFormId: dentalForm._id },
+        salon: { clientId: salonClient._id, appointmentId: salonAppt._id, waitlistId: salonWaitlist._id },
+        developerAndBroker: {
+          developerLeadId: reDeveloperLead._id,
+          brokerLeadId: reBrokerBuyer._id,
+          siteVisitId: reSiteVisit._id,
+          leaseId: reLease._id
+        }
+      }
+    });
+  } catch (err: any) {
+    console.error('[Dev Test Suite Seed Error]', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });

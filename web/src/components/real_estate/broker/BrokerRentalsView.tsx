@@ -260,9 +260,24 @@ export const BrokerRentalsView: React.FC = () => {
                   <div className="flex items-center gap-2 self-end md:self-center">
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         const msg = `Dear ${lease.tenantName}, this is a gentle reminder that your 11-month Leave & License agreement for ${lease.propertyTitle} is expiring soon. The revised rent with ${escalationPct}% annual escalation is ${formatINR(revisedRent)}/month. Kindly confirm to process the draft extension.`;
-                        window.open(`https://wa.me/${lease.tenantPhone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                        try {
+                          const res = await apiClient('/api/real-estate/whatsapp/send', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              clientName: lease.tenantName,
+                              phone: lease.tenantPhone,
+                              text: msg,
+                              sourceTag: 'Rental Escalation Notice'
+                            })
+                          });
+                          if (!res?.dispatchedLive) {
+                            window.open(`https://wa.me/${lease.tenantPhone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                          }
+                        } catch {
+                          window.open(`https://wa.me/${lease.tenantPhone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                        }
                       }}
                       className={`px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-medium text-xs rounded-lg flex items-center gap-1.5 transition-colors ${styles.stationaryHover}`}
                     >

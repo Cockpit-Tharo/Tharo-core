@@ -1827,7 +1827,26 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       );
     }
 
-    if (appt.status === 'checked_in' || appt.status === 'in_process') {
+    if (appt.status === 'checked_in') {
+      return (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              await onUpdateStatus(appt._id, 'in_process');
+              showToast(`${appt.patientName} is now In Chair`);
+            } catch (err: unknown) {
+              showToast(`Could not move to chair: ${getErrorMessage(err, 'Request failed')}`);
+            }
+          }}
+          className={DENTAL_ROW_CTA_CLASS}
+        >
+          In Chair
+        </button>
+      );
+    }
+
+    if (appt.status === 'in_process') {
       return (
         <button
           type="button"
@@ -3098,6 +3117,22 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         className="px-3 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition cursor-pointer"
                       >
                         Check In
+                      </button>
+                    )}
+                    {appt.status === 'checked_in' && (
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          try {
+                            await onUpdateStatus(appt._id, 'in_process');
+                            showToast(`${appt.patientName} moved to In Chair`);
+                          } catch (err: unknown) {
+                            showToast(`Could not start chair: ${getErrorMessage(err, 'Request failed')}`);
+                          }
+                        }}
+                        className="px-3 py-1.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition cursor-pointer"
+                      >
+                        In Chair
                       </button>
                     )}
                     <button

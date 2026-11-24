@@ -3342,6 +3342,41 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 127. Live Meta Cloud API Wiring Across All 4 OSes, Unified 4-Stage Booking Lifecycles, Additive Tenant Settings & 2-State Clinic/Salon Availability
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 24 November 2026
+* **What was added / modified**:
+  * **Meta WhatsApp Cloud API Resilience, Wallet ACID Fix & Smart Interceptor Hardening (`kernel-os/src/core/messaging/{numberVerifier.ts,smartInterceptor.ts}`, `wallet/walletService.ts`, `dev/devRouter.ts`, `server.ts`)**:
+    * Fixed MongoDB transaction error (`Read preference in a transaction must be primary, not: secondaryPreferred`) in `withMongoTransaction` (`walletService.ts`) when debiting tenant prepaid wallet balances on paid template dispatches.
+    * Added Cloud API v22.0 `/contacts` endpoint deprecation detection and negative caching in `numberVerifier.ts` to eliminate repeated Code `100` (`Unsupported post request`) failures and false blocks while checking cold recipient numbers.
+    * Upgraded `smartInterceptor.ts`: added `resolveAppointmentConfirmationTemplate` (`tharo_appointment_confirmation_v1`), `BookingCompletionAction` + `buildCompletionWhatsAppCopy` shared across all 4 OSes, `PENDING`/`DISABLED` template pre-flight guards, `https://` non-localhost public media URL validation (falling back cleanly to document link in text when local PDFs aren't publicly reachable by Meta), preserved `senderRole`, returned `messageId`, and removed silent `wamid.dev_` mock masking on real Meta token API rejections.
+    * Added sandbox channel auto-attach in `server.ts` (`bootstrap()`) reading `META_TEST_*` env vars when configured, plus `POST /api/dev/seed-test-suite` (`devRouter.ts`) to upsert unified sandbox test records and optionally sync active 24h customer sessions across Clinic OS, Salon OS, Developer OS, and Broker OS.
+  * **Unified 4-Stage Booking Lifecycle & 4-Option Completion Flow Across Clinic, Salon, Developer & Broker OS (`dentalRouter.ts`, `salonRouter.ts`, `salonHelpers.ts`, `realEstateRouter.ts`, `SalonAppointment.ts`, `RealEstateSiteVisit.ts`, `AppointmentsSplitView.tsx`, `SalonScheduleView.tsx`, `RealEstateSiteVisitsView.tsx`, `BrokerBuyersView.tsx`, `BrokerRentalsView.tsx`, `web/src/types/{salon.ts,realEstate.ts}`)**:
+    * Standardized the 4-stage operational workflow (**Booked $\rightarrow$ Confirmed $\rightarrow$ Check In / In Chair / On Site $\rightarrow$ Completed**) and all 4 completion actions (**Complete Only**, **Thank You Only**, **Thank You & Review Link**, **Schedule Follow-Up / 2nd Visit**) consistently across Clinic OS, Salon OS, Developer OS, and Broker OS.
+    * Added instant WhatsApp booking confirmation + 2-hour `ScheduledMessage` reminders to Salon `POST /api/salon/appointments` and Real Estate `POST /api/real-estate/site-visits`, alongside confirmation, cancellation cleanup, follow-up booking creation, and review/thank-you WhatsApp triggers in `PATCH /api/salon/appointments/:id/status` and `PATCH /api/real-estate/site-visits/:id/status` (plus `PUT /api/real-estate/site-visits/:id`).
+    * Added `POST /api/real-estate/whatsapp/send` (`dispatchRealEstateWhatsApp`) and wired Broker Buyer outreach, AI property match dispatches, and 45-day Rental Escalation alerts in `BrokerBuyersView.tsx` and `BrokerRentalsView.tsx` to dispatch live via Meta Cloud API with CRM thread logging and `wa.me` fallback.
+    * Added inline & inspector **In Chair** step in Dental `AppointmentsSplitView.tsx`, added the **Complete Salon Visit** inspector panel in `SalonScheduleView.tsx`, and upgraded `RealEstateSiteVisitsView.tsx` cards & completion modal (`ui-design-rules.md` compliant).
+  * **Additive Persistent Tenant Settings & 2-State Clinic/Salon Profile Availability (`Tenant.ts`, `server.ts`, `aiReplyEngine.ts`, `webhookRouter.ts`, `BranchContext.tsx`, `UtilitySidePanels.tsx`, `UserProfileModal.tsx`)**:
+    * Extended `Tenant` schema (`settings.afterHoursAutoReplyEnabled`, `afterHoursMessage`, `weeklyOffDays`, `holidays`, `defaultSlotDurationMinutes`, `defaultCapacityCount`, and `invoicing` tax/GST fields) and added `GET/PUT /api/tenants/:slug/settings` in `server.ts` with masked Razorpay secret handling, Redis cache invalidation, and `DentalBranch`/`SalonSettings` sync.
+    * Wired timezone-aware `isOutsideBusinessHours` after-hours auto-responder checks into `aiReplyEngine.ts` and `webhookRouter.ts` alongside existing `humanTakeoverMuteMinutes` (`botMutedUntil`).
+    * Added 3 additive Control Centre Settings sections (**AI Receptionist & Auto-Reply**, **Payments, UPI & GST Invoicing**, and **Operating Hours & Capacity**) in `UtilitySidePanels.tsx` and `UserProfileModal.tsx` without removing any existing Settings controls, Switch OS, or Demo & Simulation options.
+    * Restricted operator availability toggles in `BranchContext.tsx`, `UtilitySidePanels.tsx`, and `UserProfileModal.tsx` strictly to **Online** and **Offline** for **Clinic OS (`dental`)** and **Salon OS (`salon`)**, while retaining field statuses for Developer OS and Broker OS.
+* **Verification**:
+  * **TypeScript & Builds (Post-Rebase on `develop`)**:
+    * `cd kernel-os && npx tsc --noEmit && npm run build` $\rightarrow$ **exited `0`**.
+    * `cd web && npx tsc --noEmit && npm run build` (`Next.js 16.4.6` Turbopack, `10/10` routes) $\rightarrow$ **exited `0`**.
+  * **Live Meta Graph API v22.0 & 4-System E2E Runs**:
+    * Verified `POST /api/dev/seed-test-suite` (`200`), Clinic OS (`Booked` $\rightarrow$ `Confirmed` $\rightarrow$ `CheckedIn` $\rightarrow$ `InChair` $\rightarrow$ `Completed` across all 4 completion modes + Consent Form `[200, true]` & Invoice `[200, true]` WhatsApp sends), Salon OS (4-stage progression + all 4 completion modes + Follow-up appointment creation + Waitlist notify `whatsapp_api`), Developer OS & Broker OS Site Visits + Cloud API outreach (`POST /api/real-estate/whatsapp/send`), and `POST /api/dev/trigger-cron` (`200`) returning live Meta `wamid` receipts with zero wallet/verifier errors.
+  * **Tenant Settings & Presence Round-Trip**:
+    * Verified `GET` $\rightarrow$ `PUT` $\rightarrow$ `GET /api/tenants/tharo-demo/settings` (`200`) persisted AI config, after-hours auto-responder, `humanTakeoverMuteMinutes`, holidays, slot capacity, UPI VPA, masked Razorpay secrets (`••••••••9876`), and GSTIN/invoice prefix; `PUT /api/agents/status` returned `200` for `offline` and `online`.
+* **Why it was added**:
+  * Ensures real Meta WhatsApp Cloud API delivery, wallet ledger integrity, consistent 4-stage booking/completion workflows across all four Tharo operating systems, and real MongoDB-persisted AI receptionist, UPI/Razorpay/GST invoicing, and operating-hours configuration.
+* **Decision Rationale**:
+  * Centralizing template resolution and completion copy in `smartInterceptor.ts` and sharing a single `useTenantOperationalSettings` hook across the new Settings panels avoids vertical duplication, preserves all existing workspace/demo tools cleanly, and keeps all new UI strictly compliant with `ui-design-rules.md`.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

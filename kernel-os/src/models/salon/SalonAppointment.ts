@@ -13,8 +13,13 @@ export interface ISalonAppointment extends Document {
   scheduledTime: Date;
   durationMinutes: number;
   price: number;
-  status: 'pending' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
+  status: 'pending' | 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
   completionProcessed?: boolean;
+  completionAction?: 'complete_only' | 'thank_you_only' | 'review_and_thank_you' | 'schedule_followup';
+  checkedInAt?: Date;
+  chairStartedAt?: Date;
+  completedAt?: Date;
+  followUpAppointmentId?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -36,11 +41,19 @@ const SalonAppointmentSchema = new Schema<ISalonAppointment>(
     price: { type: Number, required: true, default: 0 },
     status: {
       type: String,
-      enum: ['pending', 'confirmed', 'checked_in', 'in_chair', 'completed', 'cancelled', 'no_show'],
+      enum: ['pending', 'booked', 'confirmed', 'checked_in', 'in_chair', 'completed', 'cancelled', 'no_show'],
       default: 'confirmed',
       index: true
     },
     completionProcessed: { type: Boolean, default: false },
+    completionAction: {
+      type: String,
+      enum: ['complete_only', 'thank_you_only', 'review_and_thank_you', 'schedule_followup']
+    },
+    checkedInAt: { type: Date },
+    chairStartedAt: { type: Date },
+    completedAt: { type: Date },
+    followUpAppointmentId: { type: String, trim: true },
     notes: { type: String, trim: true }
   },
   {

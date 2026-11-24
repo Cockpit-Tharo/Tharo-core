@@ -516,8 +516,21 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [newHolidayName, setNewHolidayName] = useState<string>('');
 
   // Unified Side Inspector Panel State (Split View beside Calendar, un-dimmed)
-  const activeSidePanel: 'booking' | 'details' | 'holidays' | 'dispatch' | null = isBookingModalOpen
+  const [completingAppointment, setCompletingAppointment] = useState<SalonAppointment | null>(null);
+  const [salonCompletionOption, setSalonCompletionOption] = useState<
+    'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only'
+  >('review_and_thank_you');
+  const [salonCustomCompletionMessage, setSalonCustomCompletionMessage] = useState('');
+  const [salonFollowUpPreset, setSalonFollowUpPreset] = useState<'2w' | '1m' | '3m' | 'custom'>('1m');
+  const [salonFollowUpDate, setSalonFollowUpDate] = useState('');
+  const [salonFollowUpTime, setSalonFollowUpTime] = useState('15:00');
+  const [salonFollowUpService, setSalonFollowUpService] = useState('');
+  const [isSubmittingSalonCompletion, setIsSubmittingSalonCompletion] = useState(false);
+
+  const activeSidePanel: 'booking' | 'details' | 'holidays' | 'dispatch' | 'complete' | null = isBookingModalOpen
     ? 'booking'
+    : completingAppointment
+    ? 'complete'
     : selectedAppointment
     ? 'details'
     : isHolidayModalOpen
@@ -588,6 +601,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const closeAllPanels = () => {
     setIsBookingModalOpen(false);
     setSelectedAppointment(null);
+    setCompletingAppointment(null);
     setIsHolidayModalOpen(false);
     setIsQuickDispatchOpen(false);
   };
@@ -1484,12 +1498,106 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
+  const getSalonPresetDate = (preset: '2w' | '1m' | '3m') => {
+    const d = new Date();
+    if (preset === '2w') d.setDate(d.getDate() + 14);
+    else if (preset === '1m') d.setMonth(d.getMonth() + 1);
+    else d.setMonth(d.getMonth() + 3);
+    return d.toISOString().split('T')[0];
+  };
+
+  const buildSalonCompletionCopy = (
+    appt: SalonAppointment,
+    action: 'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only',
+    fDate: string,
+    fTime: string,
+    fService: string
+  ) => {
+    if (action === 'complete_only') return '';
+    if (action === 'review_and_thank_you') {
+      return `Hello ${appt.clientName}, thank you for visiting ${tenant?.name || 'our salon'} today! We hope you loved your ${appt.serviceName} with ${appt.stylistName}. Share your quick review here: https://g.page/r/tharo-salon-review`;
+    }
+    if (action === 'thank_you_only') {
+      return `Hello ${appt.clientName}, thank you for visiting ${tenant?.name || 'our salon'} today! We hope you enjoy your ${appt.serviceName} session with ${appt.stylistName}. Reply anytime for care tips or your next booking.`;
+    }
+    return `Hello ${appt.clientName}, thank you for visiting ${tenant?.name || 'our salon'} today! Your follow-up ${fService} with ${appt.stylistName} is confirmed for ${fDate} at ${fTime}. Reply anytime to adjust your timing.`;
+  };
+
+  const openCompleteSalonPanel = (appt: SalonAppointment) => {
+    const defaultDate = getSalonPresetDate('1m');
+    const defaultService = `Follow-up: ${appt.serviceName}`;
+    closeAllPanels();
+    setCompletingAppointment(appt);
+    setSalonCompletionOption('review_and_thank_you');
+    setSalonFollowUpPreset('1m');
+    setSalonFollowUpDate(defaultDate);
+    setSalonFollowUpTime('15:00');
+    setSalonFollowUpService(defaultService);
+    setSalonCustomCompletionMessage(
+      buildSalonCompletionCopy(appt, 'review_and_thank_you', defaultDate, '15:00', defaultService)
+    );
+  };
+
+  const handleCompleteSalonVisit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!completingAppointment) return;
+    setIsSubmittingSalonCompletion(true);
+    try {
+      const res: any = await apiClient(`/api/salon/appointments/${completingAppointment._id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'completed',
+          stylistName: completingAppointment.stylistName,
+          completionAction: salonCompletionOption,
+          customMessage: salonCompletionOption !== 'complete_only' ? salonCustomCompletionMessage : undefined,
+          followUpBooking:
+            salonCompletionOption === 'schedule_followup' && salonFollowUpDate
+              ? {
+                  date: salonFollowUpDate,
+                  time: salonFollowUpTime,
+                  serviceName: salonFollowUpService || `Follow-up: ${completingAppointment.serviceName}`,
+                  stylistName: completingAppointment.stylistName,
+                  chairNumber: completingAppointment.chairNumber
+                }
+              : undefined
+        })
+      });
+
+      setAppointments(prev => {
+        const updated = prev.map(a =>
+          a._id === completingAppointment._id ? { ...a, status: 'completed' as const } : a
+        );
+        return res?.followUpAppointment ? [res.followUpAppointment, ...updated] : updated;
+      });
+      setCompletingAppointment(null);
+
+      const toastText =
+        salonCompletionOption === 'review_and_thank_you'
+          ? `Visit completed & WhatsApp review request sent to ${completingAppointment.clientName}`
+          : salonCompletionOption === 'thank_you_only'
+          ? `Visit completed & WhatsApp thank you sent to ${completingAppointment.clientName}`
+          : salonCompletionOption === 'schedule_followup'
+          ? `Visit completed & follow-up scheduled for ${salonFollowUpDate}`
+          : `Visit marked completed for ${completingAppointment.clientName}`;
+      showToast(toastText);
+    } catch {
+      showToast('Could not complete visit. Please try again.');
+    } finally {
+      setIsSubmittingSalonCompletion(false);
+    }
+  };
+
   // Update Status
   const handleUpdateStatus = async (
     apptId: string,
-    newStatus: 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show'
+    newStatus: 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show'
   ) => {
     const targetAppt = appointments.find(a => a._id === apptId);
+    if (newStatus === 'completed' && targetAppt) {
+      openCompleteSalonPanel(targetAppt);
+      return;
+    }
+
     const effectiveStylist =
       selectedAppointment?._id === apptId
         ? assignStylistVal || selectedAppointment.stylistName || 'Rahul M.'
@@ -1648,11 +1756,29 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     <span>WhatsApp</span>
                   </button>
                 )}
+                {(a.status === 'pending' || a.status === 'booked') && (
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(a._id, 'confirmed')}
+                    className="px-2.5 py-1 rounded-lg bg-teal-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Confirm
+                  </button>
+                )}
                 {a.status === 'confirmed' && (
                   <button
                     type="button"
+                    onClick={() => handleUpdateStatus(a._id, 'checked_in')}
+                    className="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-xs font-bold cursor-pointer"
+                  >
+                    Check In
+                  </button>
+                )}
+                {a.status === 'checked_in' && (
+                  <button
+                    type="button"
                     onClick={() => handleUpdateStatus(a._id, 'in_chair')}
-                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold"
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold cursor-pointer"
                   >
                     In Chair
                   </button>
@@ -1660,8 +1786,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 {a.status === 'in_chair' && (
                   <button
                     type="button"
-                    onClick={() => handleUpdateStatus(a._id, 'completed')}
-                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold"
+                    onClick={() => openCompleteSalonPanel(a)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-white dark:bg-white dark:text-slate-900 text-xs font-bold cursor-pointer"
                   >
                     Complete
                   </button>
@@ -2332,12 +2458,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
+                    { key: 'booked', label: 'Booked' },
                     { key: 'confirmed', label: 'Confirmed' },
                     { key: 'checked_in', label: 'Checked In' },
                     { key: 'in_chair', label: 'In Chair' },
                     { key: 'completed', label: 'Completed' },
                     { key: 'cancelled', label: 'Cancelled' },
-                    { key: 'no_show', label: 'No Show' },
                   ] as const
                 ).map(item => (
                   <button
@@ -2346,7 +2472,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     onClick={() => handleUpdateStatus(selectedAppointment._id, item.key)}
                     className={`min-h-[38px] md:min-h-0 py-2 md:py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer ${
                       selectedAppointment.status === item.key
-                        ? item.key === 'cancelled' || item.key === 'no_show'
+                        ? item.key === 'cancelled'
                           ? 'bg-rose-600 text-white border-rose-600'
                           : 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
                         : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-teal-700'
@@ -2393,6 +2519,195 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </button>
           </div>
         </div>
+      );
+    }
+
+    if (activeSidePanel === 'complete' && completingAppointment) {
+      return (
+        <form onSubmit={handleCompleteSalonVisit} className="flex flex-col min-h-0 flex-1 overflow-hidden">
+          <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0">
+              <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
+                Complete Salon Visit
+              </h3>
+              <p className="text-xs md:text-[11px] text-slate-600 dark:text-slate-400 truncate">
+                {completingAppointment.clientName} · {completingAppointment.serviceName}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              aria-label="Close panel"
+              className={headerCloseBtnClass}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="p-3.5 md:p-4 space-y-3.5 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
+            <div className="space-y-1.5">
+              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
+                Completion Action
+              </label>
+              <div className="rounded-xl bg-slate-50/90 dark:bg-white/[0.04] overflow-hidden divide-y divide-slate-200/70 dark:divide-white/10">
+                {(
+                  [
+                    { id: 'review_and_thank_you', label: 'Thank You and Review Link', sub: 'Recommended' },
+                    { id: 'schedule_followup', label: 'Schedule Follow-Up Visit', sub: '2W / 1M / 3M' },
+                    { id: 'thank_you_only', label: 'Send Thank You Only', sub: '' },
+                    { id: 'complete_only', label: 'Complete Only (No Message)', sub: '' },
+                  ] as const
+                ).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setSalonCompletionOption(opt.id);
+                      setSalonCustomCompletionMessage(
+                        buildSalonCompletionCopy(
+                          completingAppointment,
+                          opt.id,
+                          salonFollowUpDate,
+                          salonFollowUpTime,
+                          salonFollowUpService
+                        )
+                      );
+                    }}
+                    className={`w-full p-2.5 flex items-center justify-between transition cursor-pointer text-left ${
+                      salonCompletionOption === opt.id
+                        ? 'bg-teal-500/12 text-teal-950 dark:text-teal-100 font-semibold'
+                        : 'hover:bg-slate-100/70 dark:hover:bg-white/[0.04] text-slate-700 dark:text-slate-300'
+                    }`}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {opt.sub && (
+                      <span className="text-[11px] text-teal-700 dark:text-teal-300 shrink-0 ml-2">
+                        {opt.sub}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {salonCompletionOption === 'schedule_followup' && (
+              <div className="p-3 rounded-xl bg-teal-500/8 dark:bg-teal-500/10 space-y-2.5">
+                <div className="grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] gap-1">
+                  {(
+                    [
+                      { id: '2w', label: '2 Weeks' },
+                      { id: '1m', label: '1 Month' },
+                      { id: '3m', label: '3 Months' }
+                    ] as const
+                  ).map(preset => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => {
+                        setSalonFollowUpPreset(preset.id);
+                        const d = getSalonPresetDate(preset.id);
+                        setSalonFollowUpDate(d);
+                        setSalonCustomCompletionMessage(
+                          buildSalonCompletionCopy(completingAppointment, 'schedule_followup', d, salonFollowUpTime, salonFollowUpService)
+                        );
+                      }}
+                      className={`py-1 px-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                        salonFollowUpPreset === preset.id
+                          ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white shadow-2xs'
+                          : 'text-slate-500 dark:text-slate-400'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                      Follow-up Date
+                    </label>
+                    <input
+                      type="date"
+                      value={salonFollowUpDate}
+                      onChange={e => {
+                        setSalonFollowUpPreset('custom');
+                        setSalonFollowUpDate(e.target.value);
+                        setSalonCustomCompletionMessage(
+                          buildSalonCompletionCopy(completingAppointment, 'schedule_followup', e.target.value, salonFollowUpTime, salonFollowUpService)
+                        );
+                      }}
+                      className={fieldClass}
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                      Time
+                    </label>
+                    <input
+                      type="time"
+                      value={salonFollowUpTime}
+                      onChange={e => {
+                        setSalonFollowUpTime(e.target.value);
+                        setSalonCustomCompletionMessage(
+                          buildSalonCompletionCopy(completingAppointment, 'schedule_followup', salonFollowUpDate, e.target.value, salonFollowUpService)
+                        );
+                      }}
+                      className={fieldClass}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Follow-up Service
+                  </label>
+                  <input
+                    type="text"
+                    value={salonFollowUpService}
+                    onChange={e => {
+                      setSalonFollowUpService(e.target.value);
+                      setSalonCustomCompletionMessage(
+                        buildSalonCompletionCopy(completingAppointment, 'schedule_followup', salonFollowUpDate, salonFollowUpTime, e.target.value)
+                      );
+                    }}
+                    className={fieldClass}
+                  />
+                </div>
+              </div>
+            )}
+
+            {salonCompletionOption !== 'complete_only' && (
+              <div>
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  WhatsApp Message
+                </label>
+                <textarea
+                  rows={4}
+                  value={salonCustomCompletionMessage}
+                  onChange={e => setSalonCustomCompletionMessage(e.target.value)}
+                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={closeAllPanels}
+              className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={isSubmittingSalonCompletion}
+              className="px-4 py-1.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>{isSubmittingSalonCompletion ? 'Processing...' : 'Confirm & Complete'}</span>
+            </button>
+          </div>
+        </form>
       );
     }
 

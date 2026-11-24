@@ -62,7 +62,7 @@ export interface SalonAppointment {
   scheduledTime: string | Date;
   durationMinutes: number;
   price: number;
-  status: 'pending' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
+  status: 'pending' | 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
   notes?: string;
 }
 

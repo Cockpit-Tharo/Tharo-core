@@ -882,7 +882,13 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   // Set presence status and persist (syncs matching signed-in doctor duty status)
   const setPresenceStatus = useCallback(
     async (newStatus: PresenceStatus) => {
-      setLocalPresenceStatus(newStatus);
+      const normalizedStatus: PresenceStatus =
+        activeVertical === 'dental' || activeVertical === 'salon'
+          ? newStatus === 'offline' || newStatus === 'away'
+            ? 'offline'
+            : 'online'
+          : newStatus;
+      setLocalPresenceStatus(normalizedStatus);
       const matchingDoctor = staff.find((s) => {
         const nameMatch =
           s.name?.trim().toLowerCase() === selectedPersona.name?.trim().toLowerCase();
@@ -891,20 +897,20 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
         return nameMatch || rootMatch;
       });
       if (matchingDoctor) {
-        void setDoctorDutyStatus(matchingDoctor.staffId || matchingDoctor.id, newStatus);
+        void setDoctorDutyStatus(matchingDoctor.staffId || matchingDoctor.id, normalizedStatus);
       }
       try {
-        localStorage.setItem('tharo_presence_status', newStatus);
-        window.dispatchEvent(new CustomEvent('tharo:presence_changed', { detail: { status: newStatus } }));
+        localStorage.setItem('tharo_presence_status', normalizedStatus);
+        window.dispatchEvent(new CustomEvent('tharo:presence_changed', { detail: { status: normalizedStatus } }));
         await apiClient('/api/agents/status', {
           method: 'PUT',
-          body: JSON.stringify({ presenceStatus: newStatus })
+          body: JSON.stringify({ presenceStatus: normalizedStatus })
         });
       } catch (err) {
         console.warn('[BranchContext] Could not sync presence to backend:', err);
       }
     },
-    [staff, selectedPersona, setDoctorDutyStatus]
+    [activeVertical, staff, selectedPersona, setDoctorDutyStatus]
   );
 
   // Create Branch

@@ -44,7 +44,7 @@ import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
 
 // Tenant, Adapters & Wallet
-import Tenant from './core/tenant/Tenant';
+import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
 import Snippet from './core/messaging/Snippet';
 import Customer from './core/messaging/Customer';
 import { adaptersRegistry, getAdapterForVertical } from './adapters';
@@ -761,6 +761,247 @@ app.put('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
   }
 });
 
+// ── 18b. UNIFIED TENANT OPERATIONAL, PAYMENTS & OPERATING HOURS SETTINGS ─────
+const maskSecret = (val?: string) => (val ? `••••••••${val.slice(-4)}` : '');
+
+app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
+  try {
+    const rawSlug = String(req.params.slug || '').toLowerCase();
+    const tenant =
+      (mongoose.Types.ObjectId.isValid(rawSlug) ? await Tenant.findById(rawSlug) : null) ||
+      (await Tenant.findOne({ slug: rawSlug }));
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    return res.status(200).json({
+      settings: {
+        slaThresholdMinutes: tenant.settings?.slaThresholdMinutes ?? 15,
+        autoAssignPolicy: tenant.settings?.autoAssignPolicy ?? 'round_robin',
+        humanTakeoverMuteMinutes: tenant.settings?.humanTakeoverMuteMinutes ?? 45,
+        afterHoursAutoReplyEnabled: Boolean(tenant.settings?.afterHoursAutoReplyEnabled),
+        afterHoursMessage: tenant.settings?.afterHoursMessage || '',
+        weeklyOffDays: tenant.settings?.weeklyOffDays || [],
+        holidays: tenant.settings?.holidays || [],
+        defaultSlotDurationMinutes: tenant.settings?.defaultSlotDurationMinutes ?? 30,
+        defaultCapacityCount: tenant.settings?.defaultCapacityCount ?? 3,
+        businessHours: tenant.settings?.businessHours || {
+          start: '09:00',
+          end: '20:00',
+          timezone: 'Asia/Kolkata'
+        }
+      },
+      aiConfig: {
+        enabled: tenant.aiConfig?.enabled ?? true,
+        provider: tenant.aiConfig?.provider ?? 'groq',
+        model: tenant.aiConfig?.model ?? 'llama-3.3-70b-versatile',
+        customEndpoint: tenant.aiConfig?.customEndpoint || '',
+        hasCustomApiKey: Boolean(tenant.aiConfig?.customApiKey),
+        systemPromptOverride: tenant.aiConfig?.systemPromptOverride || '',
+        knowledgeBaseText: tenant.aiConfig?.knowledgeBaseText || '',
+        temperature: tenant.aiConfig?.temperature ?? 0.6,
+        maxTokens: tenant.aiConfig?.maxTokens ?? 250
+      },
+      paymentGateways: {
+        upiDirect: {
+          enabled: tenant.paymentGateways?.upiDirect?.enabled ?? true,
+          vpa: tenant.paymentGateways?.upiDirect?.vpa || '',
+          payeeName: tenant.paymentGateways?.upiDirect?.payeeName || tenant.name
+        },
+        razorpay: {
+          enabled: Boolean(tenant.paymentGateways?.razorpay?.enabled),
+          keyId: tenant.paymentGateways?.razorpay?.keyId || '',
+          keySecretMasked: maskSecret(tenant.paymentGateways?.razorpay?.keySecret),
+          webhookSecretMasked: maskSecret(tenant.paymentGateways?.razorpay?.webhookSecret),
+          hasKeySecret: Boolean(tenant.paymentGateways?.razorpay?.keySecret),
+          hasWebhookSecret: Boolean(tenant.paymentGateways?.razorpay?.webhookSecret)
+        }
+      },
+      invoicing: {
+        gstin: tenant.invoicing?.gstin || '',
+        legalName: tenant.invoicing?.legalName || tenant.name,
+        invoicePrefix: tenant.invoicing?.invoicePrefix || 'TH-INV',
+        defaultTaxRate: tenant.invoicing?.defaultTaxRate ?? 18,
+        receiptFooterText: tenant.invoicing?.receiptFooterText || ''
+      }
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
+  try {
+    const rawSlug = String(req.params.slug || '').toLowerCase();
+    const tenant =
+      (mongoose.Types.ObjectId.isValid(rawSlug) ? await Tenant.findById(rawSlug) : null) ||
+      (await Tenant.findOne({ slug: rawSlug }));
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const { settings, aiConfig, paymentGateways, invoicing, branchId } = req.body || {};
+
+    if (settings && typeof settings === 'object') {
+      if (settings.slaThresholdMinutes !== undefined) tenant.settings.slaThresholdMinutes = Number(settings.slaThresholdMinutes);
+      if (settings.autoAssignPolicy !== undefined) tenant.settings.autoAssignPolicy = settings.autoAssignPolicy;
+      if (settings.humanTakeoverMuteMinutes !== undefined) {
+        tenant.settings.humanTakeoverMuteMinutes = Math.max(5, Math.min(480, Number(settings.humanTakeoverMuteMinutes) || 45));
+      }
+      if (settings.afterHoursAutoReplyEnabled !== undefined) {
+        tenant.settings.afterHoursAutoReplyEnabled = Boolean(settings.afterHoursAutoReplyEnabled);
+      }
+      if (settings.afterHoursMessage !== undefined) {
+        tenant.settings.afterHoursMessage = String(settings.afterHoursMessage).slice(0, 1000);
+      }
+      if (Array.isArray(settings.weeklyOffDays)) {
+        tenant.settings.weeklyOffDays = settings.weeklyOffDays
+          .map((d: any) => Number(d))
+          .filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6);
+      }
+      if (Array.isArray(settings.holidays)) {
+        tenant.settings.holidays = settings.holidays
+          .filter((h: any) => h && h.date && h.name)
+          .map((h: any) => ({ date: String(h.date).slice(0, 10), name: String(h.name).trim().slice(0, 80) }));
+      }
+      if (settings.defaultSlotDurationMinutes !== undefined) {
+        tenant.settings.defaultSlotDurationMinutes = Math.max(10, Math.min(240, Number(settings.defaultSlotDurationMinutes) || 30));
+      }
+      if (settings.defaultCapacityCount !== undefined) {
+        tenant.settings.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
+      }
+      if (settings.businessHours && typeof settings.businessHours === 'object') {
+        tenant.settings.businessHours = {
+          start: String(settings.businessHours.start || tenant.settings.businessHours?.start || '09:00'),
+          end: String(settings.businessHours.end || tenant.settings.businessHours?.end || '20:00'),
+          timezone: String(settings.businessHours.timezone || tenant.settings.businessHours?.timezone || 'Asia/Kolkata')
+        };
+      }
+    }
+
+    if (aiConfig && typeof aiConfig === 'object') {
+      if (!tenant.aiConfig) {
+        tenant.aiConfig = {
+          enabled: true,
+          provider: 'groq',
+          model: 'llama-3.3-70b-versatile',
+          temperature: 0.6,
+          maxTokens: 250
+        };
+      }
+      if (aiConfig.enabled !== undefined) tenant.aiConfig.enabled = Boolean(aiConfig.enabled);
+      if (aiConfig.provider !== undefined) tenant.aiConfig.provider = aiConfig.provider;
+      if (aiConfig.model !== undefined) tenant.aiConfig.model = String(aiConfig.model);
+      if (aiConfig.customEndpoint !== undefined) tenant.aiConfig.customEndpoint = String(aiConfig.customEndpoint);
+      if (aiConfig.customApiKey && !String(aiConfig.customApiKey).startsWith('••')) {
+        tenant.aiConfig.customApiKey = String(aiConfig.customApiKey);
+      }
+      if (aiConfig.systemPromptOverride !== undefined) {
+        tenant.aiConfig.systemPromptOverride = String(aiConfig.systemPromptOverride);
+      }
+      if (aiConfig.knowledgeBaseText !== undefined) {
+        tenant.aiConfig.knowledgeBaseText = String(aiConfig.knowledgeBaseText);
+      }
+      if (aiConfig.temperature !== undefined) tenant.aiConfig.temperature = Number(aiConfig.temperature);
+      if (aiConfig.maxTokens !== undefined) tenant.aiConfig.maxTokens = Number(aiConfig.maxTokens);
+    }
+
+    if (paymentGateways && typeof paymentGateways === 'object') {
+      if (!tenant.paymentGateways) tenant.paymentGateways = {};
+      if (paymentGateways.upiDirect) {
+        tenant.paymentGateways.upiDirect = {
+          enabled: paymentGateways.upiDirect.enabled ?? tenant.paymentGateways.upiDirect?.enabled ?? true,
+          vpa: paymentGateways.upiDirect.vpa !== undefined ? String(paymentGateways.upiDirect.vpa).trim() : tenant.paymentGateways.upiDirect?.vpa,
+          payeeName:
+            paymentGateways.upiDirect.payeeName !== undefined
+              ? String(paymentGateways.upiDirect.payeeName).trim()
+              : tenant.paymentGateways.upiDirect?.payeeName
+        };
+      }
+      if (paymentGateways.razorpay) {
+        const prevRzp = tenant.paymentGateways.razorpay || { enabled: false };
+        const nextKeySecret =
+          paymentGateways.razorpay.keySecret && !String(paymentGateways.razorpay.keySecret).startsWith('••')
+            ? String(paymentGateways.razorpay.keySecret).trim()
+            : prevRzp.keySecret;
+        const nextWebhookSecret =
+          paymentGateways.razorpay.webhookSecret && !String(paymentGateways.razorpay.webhookSecret).startsWith('••')
+            ? String(paymentGateways.razorpay.webhookSecret).trim()
+            : prevRzp.webhookSecret;
+        tenant.paymentGateways.razorpay = {
+          enabled: paymentGateways.razorpay.enabled ?? prevRzp.enabled,
+          keyId: paymentGateways.razorpay.keyId !== undefined ? String(paymentGateways.razorpay.keyId).trim() : prevRzp.keyId,
+          keySecret: nextKeySecret,
+          webhookSecret: nextWebhookSecret
+        };
+      }
+    }
+
+    if (invoicing && typeof invoicing === 'object') {
+      tenant.invoicing = {
+        gstin: invoicing.gstin !== undefined ? String(invoicing.gstin).trim().toUpperCase() : tenant.invoicing?.gstin,
+        legalName: invoicing.legalName !== undefined ? String(invoicing.legalName).trim() : tenant.invoicing?.legalName,
+        invoicePrefix: invoicing.invoicePrefix !== undefined ? String(invoicing.invoicePrefix).trim().toUpperCase() : tenant.invoicing?.invoicePrefix,
+        defaultTaxRate: invoicing.defaultTaxRate !== undefined ? Number(invoicing.defaultTaxRate) : tenant.invoicing?.defaultTaxRate,
+        receiptFooterText: invoicing.receiptFooterText !== undefined ? String(invoicing.receiptFooterText).trim() : tenant.invoicing?.receiptFooterText
+      };
+    }
+
+    await tenant.save();
+    await invalidateTenantCache(tenant);
+
+    // Optional branch/vertical settings sync so Salon & Dental schedules see changes immediately
+    const tenantIdStr = tenant._id.toString();
+    try {
+      const { default: DentalBranch } = await import('./models/dental/DentalBranch');
+      const { default: SalonSettings } = await import('./models/salon/SalonSettings');
+
+      if (branchId && (invoicing || paymentGateways?.upiDirect || settings)) {
+        const branchUpdate: Record<string, any> = {};
+        if (invoicing?.gstin !== undefined) branchUpdate.gstin = invoicing.gstin;
+        if (invoicing?.legalName !== undefined) branchUpdate.legalEntityName = invoicing.legalName;
+        if (paymentGateways?.upiDirect?.vpa !== undefined) branchUpdate.upiVpa = paymentGateways.upiDirect.vpa;
+        if (settings?.defaultCapacityCount !== undefined) branchUpdate.chairsCount = Number(settings.defaultCapacityCount);
+        if (settings?.businessHours) {
+          branchUpdate.workingHours = `${settings.businessHours.start} - ${settings.businessHours.end}`;
+        }
+        if (Object.keys(branchUpdate).length > 0) {
+          await DentalBranch.updateOne({ tenantId: tenantIdStr, branchId }, { $set: branchUpdate });
+        }
+      }
+
+      if (invoicing?.gstin !== undefined || settings?.weeklyOffDays || settings?.holidays) {
+        const salonUpdate: Record<string, any> = {};
+        if (invoicing?.gstin !== undefined) salonUpdate.gstin = invoicing.gstin;
+        if (Array.isArray(settings?.weeklyOffDays)) salonUpdate.weeklyOffDays = settings.weeklyOffDays;
+        if (Array.isArray(settings?.holidays)) salonUpdate.holidays = settings.holidays;
+        if (Object.keys(salonUpdate).length > 0) {
+          await SalonSettings.updateOne(
+            { tenantId: { $in: [tenantIdStr, 'tharo-demo'] }, branchId: branchId || 'main' },
+            { $set: salonUpdate }
+          );
+        }
+      }
+    } catch {
+      // Non-blocking vertical sync
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Workspace settings saved.',
+      settings: tenant.settings,
+      aiConfig: tenant.aiConfig,
+      invoicing: tenant.invoicing
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── 19. TENANT TAG AGGREGATIONS ───────────────────────────────────────────────
 app.get('/api/tenants/:slug/tags', requireAuth, async (req, res) => {
   try {
@@ -947,6 +1188,54 @@ async function bootstrap() {
 
     // Initialize distributed Redis cache and rate limiting engine
     initRedis();
+
+    // Auto-attach Meta Sandbox Test channel from .env in development for immediate live webhook & AI reply testing
+    const testWabaId = process.env.META_TEST_WABA_ID;
+    const testPhoneId = process.env.META_TEST_PHONE_NUMBER_ID;
+    const testToken = process.env.META_TEST_ACCESS_TOKEN;
+    const testDisplay = process.env.META_TEST_DISPLAY_NUMBER || '+15551691999';
+    if (testWabaId && testPhoneId && testToken) {
+      let targetTenant =
+        (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne({}));
+      if (!targetTenant) {
+        targetTenant = await Tenant.create({
+          name: 'Tharo Sandbox Workspace',
+          slug: 'tharo-demo',
+          vertical: 'real_estate',
+          planTier: 'enterprise',
+          billingStatus: 'active',
+          wallet: { balance: 1500, currency: 'INR' },
+          channels: []
+        });
+      }
+      targetTenant.channels.forEach((ch) => {
+        if (ch.phoneNumberId !== testPhoneId) ch.isDefault = false;
+      });
+      const existingCh = targetTenant.channels.find((ch) => ch.phoneNumberId === testPhoneId);
+      if (existingCh) {
+        existingCh.wabaId = testWabaId;
+        existingCh.displayPhoneNumber = testDisplay;
+        existingCh.accessToken = testToken;
+        existingCh.isDefault = true;
+      } else {
+        targetTenant.channels.push({
+          channelId: 'wa_meta_test',
+          label: 'Meta Sandbox Test Line',
+          wabaId: testWabaId,
+          phoneNumberId: testPhoneId,
+          displayPhoneNumber: testDisplay,
+          accessToken: testToken,
+          webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
+          qualityRating: 'GREEN',
+          messagingLimitTier: 'TIER_250',
+          isDefault: true,
+          assignedQueues: ['general']
+        });
+      }
+      await targetTenant.save();
+      await invalidateTenantCache(targetTenant);
+      console.log(` [Meta Sandbox] Attached ${testDisplay} (${testPhoneId}) to tenant "${targetTenant.slug}".`);
+    }
 
     // Daily template sync (runs 10s after startup, then every 24h)
     const runTemplateSyncDaily = () => {

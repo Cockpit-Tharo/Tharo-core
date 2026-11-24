@@ -34,7 +34,13 @@ import Message from '../messaging/Message';
 import Tenant, { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
 import { seedSalonDataset } from '../seed/salonSeed';
 import { broadcastRealtimeEvent } from '../events/pusherService';
-import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import {
+  sendWhatsAppSmartMessage,
+  resolveAppointmentConfirmationTemplate,
+  buildCompletionWhatsAppCopy,
+  BookingCompletionAction
+} from '../messaging/smartInterceptor';
+import ScheduledMessage from '../queue/ScheduledMessage';
 import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
 
 const router = Router();
@@ -3241,7 +3247,83 @@ router.post('/appointments', async (req: Request, res: Response) => {
       source: source || 'manual'
     });
 
-    return res.status(201).json({ success: true, appointment });
+    const apptDateFormatted = startDt.toLocaleDateString('en-IN', {
+      weekday: 'short',
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'Asia/Kolkata'
+    });
+    const apptTimeFormatted = startDt.toLocaleTimeString('en-IN', {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZone: 'Asia/Kolkata'
+    });
+
+    let whatsappConfirmation: any = { dispatched: false, mode: 'crm_queue' };
+    try {
+      const { mongoTenantId, tenantName } = await resolveMongoTenantId(tenantId);
+      const salonName = tenantName || 'Tharo Salon';
+      const confirmationText = `Hello ${String(clientName).trim()}, your ${String(serviceName).trim()} appointment with ${appointment.stylistName} (${appointment.chairNumber}) is confirmed for ${apptDateFormatted} at ${apptTimeFormatted} at ${salonName}. Please arrive 5 minutes early. Reply to this chat if you need to reschedule!`;
+      const templateOptions = mongoTenantId
+        ? await resolveAppointmentConfirmationTemplate({
+            tenantId: mongoTenantId,
+            customerName: String(clientName).trim(),
+            serviceName: String(serviceName).trim(),
+            providerName: appointment.stylistName,
+            dateTimeLabel: `${apptDateFormatted} at ${apptTimeFormatted}`,
+            businessName: salonName
+          })
+        : {};
+
+      whatsappConfirmation = await dispatchSalonWhatsApp({
+        tenantId,
+        clientName: String(clientName).trim(),
+        clientPhone: cleanPhone,
+        text: confirmationText,
+        ...templateOptions,
+        sourceTag: 'Appointment Confirmation'
+      });
+
+      if (
+        mongoTenantId &&
+        mongoose.Types.ObjectId.isValid(mongoTenantId) &&
+        whatsappConfirmation.customerId &&
+        mongoose.Types.ObjectId.isValid(whatsappConfirmation.customerId)
+      ) {
+        const twoHoursBefore = new Date(startDt.getTime() - 2 * 60 * 60 * 1000);
+        const reminderTargetTime =
+          twoHoursBefore.getTime() > Date.now()
+            ? twoHoursBefore
+            : new Date(Date.now() + 2 * 60 * 1000);
+
+        const reminderText = `Hello ${String(clientName).trim()}, this is a gentle reminder that your ${String(serviceName).trim()} appointment with ${appointment.stylistName} at ${salonName} is coming up at ${apptTimeFormatted} (${appointment.chairNumber}). See you soon!`;
+
+        await ScheduledMessage.create({
+          tenantId: new mongoose.Types.ObjectId(mongoTenantId),
+          customerId: new mongoose.Types.ObjectId(whatsappConfirmation.customerId),
+          recipientPhone: cleanPhone,
+          jobType: 'appointment_reminder',
+          priority: 1,
+          scheduledAt: reminderTargetTime,
+          status: 'pending',
+          payload: {
+            templateName: 'appointment_reminder',
+            templateLanguage: 'en',
+            customText: reminderText,
+            components: [
+              String(clientName).trim(),
+              appointment.stylistName,
+              apptDateFormatted,
+              apptTimeFormatted
+            ]
+          }
+        });
+      }
+    } catch (msgErr: any) {
+      console.warn('[SalonRouter] Warning auto-dispatching booking message/reminder:', msgErr.message);
+    }
+
+    return res.status(201).json({ success: true, appointment, whatsappConfirmation });
   } catch (err: any) {
     console.error('[SalonRouter] POST /appointments error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -3268,11 +3350,19 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       serviceName,
       price,
       notes,
-      allowHolidayOverride
+      allowHolidayOverride,
+      completionAction,
+      customMessage,
+      followUpBooking
     } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Appointment not found.' });
+    }
+
+    const allowedStatuses = ['pending', 'booked', 'confirmed', 'checked_in', 'in_chair', 'completed', 'cancelled', 'no_show'];
+    if (status && !allowedStatuses.includes(status)) {
+      return res.status(400).json({ success: false, error: 'Invalid appointment status.' });
     }
 
     const tenantScope = await getTenantQueryValue(tenantId);
@@ -3281,6 +3371,7 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       return res.status(404).json({ success: false, error: 'Appointment not found.' });
     }
 
+    const prevStatus = existingAppt.status;
     const updateFields: any = {};
     if (status) updateFields.status = status;
     if (stylistName) updateFields.stylistName = stylistName;
@@ -3369,6 +3460,19 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       updateFields.endTime = nextEnd;
     }
 
+    if (status === 'checked_in' && !existingAppt.checkedInAt) {
+      updateFields.checkedInAt = new Date();
+    } else if (status === 'in_chair' && !existingAppt.chairStartedAt) {
+      updateFields.chairStartedAt = new Date();
+    } else if (status === 'completed' && !existingAppt.completedAt) {
+      updateFields.completedAt = new Date();
+    }
+
+    const normalizedAction = (completionAction || 'complete_only') as BookingCompletionAction;
+    if (status === 'completed') {
+      updateFields.completionAction = normalizedAction;
+    }
+
     const shouldProcessCompletion = status === 'completed' && !existingAppt.completionProcessed;
     if (shouldProcessCompletion) {
       updateFields.completionProcessed = true;
@@ -3380,71 +3484,189 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       { new: true }
     );
 
-    if (shouldProcessCompletion && appointment) {
-      try {
-        const cleanPhone = normalizeIndianPhone(appointment.clientPhone) || appointment.clientPhone;
-        await SalonClient.findOneAndUpdate(
-          {
-            tenantId: tenantScope,
-            $or: [
-              ...(appointment.clientId ? [{ _id: appointment.clientId }] : []),
-              { phone: { $in: [cleanPhone, appointment.clientPhone] } }
-            ]
-          },
-          {
-            $push: {
-              treatmentHistory: {
-                $each: [
-                  {
-                    date: new Date(),
-                    serviceName: appointment.serviceName,
-                    stylistName: appointment.stylistName,
-                    price: appointment.price,
-                    notes: appointment.notes
-                  }
-                ],
-                $position: 0
-              }
-            },
-            $inc: {
-              totalVisits: 1,
-              totalSpent: appointment.price || 0,
-              loyaltyPoints: Math.floor((appointment.price || 0) / 100)
-            },
-            $set: { lastVisit: new Date() }
-          }
-        );
+    const { mongoTenantId, tenantName } = await resolveMongoTenantId(tenantId);
+    const salonName = tenantName || 'Tharo Salon';
+    let whatsappDispatch: any = { dispatched: false, mode: 'crm_queue' };
+    let followUpAppointment: any = null;
 
-        // Queue post-service WhatsApp feedback & 30-day rebook reminder cleanly
-        const { mongoTenantId } = await resolveMongoTenantId(tenantId);
-        if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
-          let customer = await Customer.findOne({ tenantId: mongoTenantId, phone: cleanPhone });
-          if (!customer && cleanPhone) {
-            customer = await Customer.create({
-              tenantId: mongoTenantId,
-              phone: cleanPhone,
-              name: appointment.clientName,
-              chatStatus: 'open',
-              leadStage: 'returning_client',
-              tags: ['Salon Client'],
-              lastInteraction: new Date(),
-              slaBreached: false,
-              optOut: false,
-              customFields: new Map([['vertical', 'salon']]),
+    if (appointment) {
+      const cleanPhone = normalizeIndianPhone(appointment.clientPhone) || appointment.clientPhone;
+
+      // Booking confirmation WhatsApp when moving from pending/booked -> confirmed
+      if (status === 'confirmed' && prevStatus !== 'confirmed') {
+        try {
+          const apptDate = new Date(appointment.scheduledTime).toLocaleDateString('en-IN', {
+            weekday: 'short',
+            month: 'short',
+            day: 'numeric',
+            timeZone: 'Asia/Kolkata'
+          });
+          const apptTime = new Date(appointment.scheduledTime).toLocaleTimeString('en-IN', {
+            hour: '2-digit',
+            minute: '2-digit',
+            timeZone: 'Asia/Kolkata'
+          });
+          const templateOptions = mongoTenantId
+            ? await resolveAppointmentConfirmationTemplate({
+                tenantId: mongoTenantId,
+                customerName: appointment.clientName,
+                serviceName: appointment.serviceName,
+                providerName: appointment.stylistName,
+                dateTimeLabel: `${apptDate} at ${apptTime}`,
+                businessName: salonName
+              })
+            : {};
+
+          whatsappDispatch = await dispatchSalonWhatsApp({
+            tenantId,
+            clientName: appointment.clientName,
+            clientPhone: cleanPhone,
+            text:
+              customMessage ||
+              `Hello ${appointment.clientName}, your ${appointment.serviceName} appointment with ${appointment.stylistName} (${appointment.chairNumber}) is confirmed for ${apptDate} at ${apptTime} at ${salonName}. Reply anytime if you need to reschedule.`,
+            ...templateOptions,
+            sourceTag: 'Appointment Confirmed'
+          });
+        } catch (err: any) {
+          console.warn('[SalonRouter] Confirmation WhatsApp notice:', err.message);
+        }
+      }
+
+      // Cancel scheduled reminders on cancelled/completed & notify client on cancellation
+      if (status === 'cancelled' || status === 'completed') {
+        try {
+          if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
+            const custDoc = await Customer.findOne({ tenantId: mongoTenantId, phone: cleanPhone }).select('_id');
+            if (custDoc) {
+              await ScheduledMessage.updateMany(
+                { customerId: custDoc._id, jobType: 'appointment_reminder', status: 'pending' },
+                { $set: { status: 'cancelled' } }
+              );
+            }
+          }
+          if (status === 'cancelled' && prevStatus !== 'cancelled') {
+            whatsappDispatch = await dispatchSalonWhatsApp({
+              tenantId,
+              clientName: appointment.clientName,
+              clientPhone: cleanPhone,
+              text: `Hello ${appointment.clientName}, your ${appointment.serviceName} appointment with ${appointment.stylistName} at ${salonName} has been cancelled. Reply here anytime when you'd like to rebook.`,
+              sourceTag: 'Appointment Cancelled'
             });
           }
-          if (customer) {
-            await new SalonAdapter().onServiceCompleted(mongoTenantId, customer._id.toString(), {
-              stylistName: appointment.stylistName,
+        } catch (err: any) {
+          console.warn('[SalonRouter] Cancellation cleanup notice:', err.message);
+        }
+      }
+
+      // Completion actions + client CRM sync
+      if (shouldProcessCompletion) {
+        try {
+          await SalonClient.findOneAndUpdate(
+            {
+              tenantId: tenantScope,
+              $or: [
+                ...(appointment.clientId ? [{ _id: appointment.clientId }] : []),
+                { phone: { $in: [cleanPhone, appointment.clientPhone] } }
+              ]
+            },
+            {
+              $push: {
+                treatmentHistory: {
+                  $each: [
+                    {
+                      date: new Date(),
+                      serviceName: appointment.serviceName,
+                      stylistName: appointment.stylistName,
+                      price: appointment.price,
+                      notes: appointment.notes
+                    }
+                  ],
+                  $position: 0
+                }
+              },
+              $inc: {
+                totalVisits: 1,
+                totalSpent: appointment.price || 0,
+                loyaltyPoints: Math.floor((appointment.price || 0) / 100)
+              },
+              $set: { lastVisit: new Date() }
+            }
+          );
+        } catch (logErr) {
+          console.warn('[SalonRouter] Client history sync warning:', logErr);
+        }
+
+        if (normalizedAction === 'schedule_followup' && followUpBooking?.date) {
+          try {
+            const followUpTimeStr = followUpBooking.time || '15:00';
+            const followUpStart = new Date(`${followUpBooking.date}T${followUpTimeStr}:00+05:30`);
+            const dur = Math.max(15, Number(appointment.durationMinutes || 45));
+            followUpAppointment = await SalonAppointment.create({
+              tenantId: appointment.tenantId,
+              branchId: appointment.branchId || 'main',
+              clientId: appointment.clientId,
+              clientName: appointment.clientName,
+              clientPhone: cleanPhone,
+              serviceId: appointment.serviceId,
+              serviceName: followUpBooking.serviceName || `Follow-up: ${appointment.serviceName}`,
+              stylistId: followUpBooking.stylistId || appointment.stylistId,
+              stylistName: followUpBooking.stylistName || appointment.stylistName,
+              chairNumber: followUpBooking.chairNumber || appointment.chairNumber || 'Station 1',
+              scheduledTime: followUpStart,
+              endTime: new Date(followUpStart.getTime() + dur * 60000),
+              durationMinutes: dur,
+              price: Number(appointment.price) || 0,
+              status: 'confirmed',
+              notes: followUpBooking.notes || `Follow-up from ${appointment.serviceName}`
             });
+            await SalonAppointment.findByIdAndUpdate(appointment._id, {
+              $set: { followUpAppointmentId: followUpAppointment._id.toString() }
+            });
+          } catch (fErr: any) {
+            console.warn('[SalonRouter] Follow-up booking warning:', fErr.message);
           }
         }
-      } catch (logErr) {
-        console.warn('[SalonRouter] Non-blocking post-completion sync warning:', logErr);
+
+        if (normalizedAction !== 'complete_only') {
+          try {
+            const settings = await getOrCreateSalonSettings(tenantId, appointment.branchId || 'main');
+            const followUpDateLabel = followUpBooking?.date
+              ? new Date(`${followUpBooking.date}T00:00:00`).toLocaleDateString('en-IN', {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric'
+                })
+              : undefined;
+            const autoCopy = buildCompletionWhatsAppCopy({
+              vertical: 'salon',
+              action: normalizedAction,
+              customerName: appointment.clientName,
+              businessName: salonName,
+              providerName: appointment.stylistName,
+              reviewUrl: settings?.googleProfile?.reviewUrl || undefined,
+              followUpDateLabel,
+              followUpTimeLabel: followUpBooking?.time,
+              followUpSubject: followUpBooking?.serviceName || appointment.serviceName
+            });
+            const textToSend = customMessage || autoCopy;
+            if (textToSend) {
+              whatsappDispatch = await dispatchSalonWhatsApp({
+                tenantId,
+                clientName: appointment.clientName,
+                clientPhone: cleanPhone,
+                text: textToSend,
+                sourceTag: 'Appointment Completed'
+              });
+            }
+          } catch (msgErr: any) {
+            console.warn('[SalonRouter] Completion WhatsApp notice:', msgErr.message);
+          }
+        }
       }
     }
 
-    return res.status(200).json({ success: true, appointment });
+    return res.status(200).json({ success: true, appointment, followUpAppointment, whatsappDispatch });
   } catch (err: any) {
     console.error('[SalonRouter] PATCH /appointments/:id/status error:', err);
     return res.status(500).json({ success: false, error: err.message });

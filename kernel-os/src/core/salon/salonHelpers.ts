@@ -159,8 +159,18 @@ export async function dispatchSalonWhatsApp(params: {
   clientName: string;
   clientPhone: string;
   text: string;
+  templateName?: string;
+  templateLanguage?: string;
+  templateParams?: string[];
   sourceTag?: string;
-}): Promise<{ dispatched: boolean; cleanPhone: string; messageId?: string; mode: 'whatsapp_api' | 'crm_queue' }> {
+}): Promise<{
+  dispatched: boolean;
+  cleanPhone: string;
+  customerId?: string;
+  messageId?: string;
+  wamid?: string;
+  mode: 'whatsapp_api' | 'crm_queue';
+}> {
   const cleanPhone = normalizeIndianPhone(params.clientPhone);
   const { mongoTenantId } = await resolveMongoTenantId(params.tenantId);
 
@@ -186,20 +196,29 @@ export async function dispatchSalonWhatsApp(params: {
 
   let sentViaApi = false;
   let messageId: string | undefined;
+  let wamid: string | undefined;
 
   try {
     const apiRes: any = await sendWhatsAppSmartMessage({
       tenantId: mongoTenantId,
       customerId: customer._id.toString(),
       customText: params.text,
+      ...(params.templateName
+        ? {
+            templateName: params.templateName,
+            templateLanguage: params.templateLanguage,
+            templateParams: params.templateParams
+          }
+        : {}),
       senderRole: 'agent',
     });
     if (apiRes && !apiRes.error) {
       sentViaApi = true;
       messageId = apiRes.messageId || apiRes._id?.toString();
+      wamid = apiRes.wamid;
     }
-  } catch {
-    // Expected in local environments without live Meta Cloud credentials
+  } catch (err: any) {
+    console.warn('[SalonHelpers] WhatsApp smart dispatch notice (falling back to CRM thread):', err.message);
   }
 
   if (!sentViaApi) {
@@ -231,7 +250,9 @@ export async function dispatchSalonWhatsApp(params: {
   return {
     dispatched: true,
     cleanPhone,
+    customerId: customer._id.toString(),
     messageId,
+    wamid,
     mode: sentViaApi ? 'whatsapp_api' : 'crm_queue',
   };
 }

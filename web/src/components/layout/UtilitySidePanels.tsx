@@ -19,7 +19,10 @@ import {
   Search,
   RotateCw,
   ArrowRight,
-  X
+  X,
+  Sparkles,
+  CreditCard,
+  Clock
 } from 'lucide-react';
 import {
   useBranch,
@@ -157,12 +160,24 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
         : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/8'
     }`;
 
-  const presenceOptions: { id: PresenceStatus; label: string }[] = [
-    { id: 'online', label: 'Online' },
-    { id: 'inclinic', label: terminology.presenceInOfficeLabel },
-    { id: 'away', label: 'Away' },
-    { id: 'offline', label: 'Offline' }
-  ];
+  const isTwoStateAvailability = activeVertical === 'dental' || activeVertical === 'salon';
+  const presenceOptions: { id: PresenceStatus; label: string }[] = isTwoStateAvailability
+    ? [
+        { id: 'online', label: 'Online' },
+        { id: 'offline', label: 'Offline' }
+      ]
+    : [
+        { id: 'online', label: 'Online' },
+        { id: 'inclinic', label: terminology.presenceInOfficeLabel },
+        { id: 'away', label: 'Away' },
+        { id: 'offline', label: 'Offline' }
+      ];
+
+  const effectivePresenceStatus: PresenceStatus = isTwoStateAvailability
+    ? presenceStatus === 'offline' || presenceStatus === 'away'
+      ? 'offline'
+      : 'online'
+    : presenceStatus;
 
   const settingsModules: { id: SettingsSectionId; title: string; subtitle: string; icon: React.ReactNode }[] = [
     {
@@ -194,6 +209,24 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
       title: 'Security & Privacy',
       subtitle: 'Sessions, 2FA & privacy audit',
       icon: <Lock className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+    },
+    {
+      id: 'ai_receptionist',
+      title: 'AI Receptionist & Auto-Reply',
+      subtitle: 'Tone, after-hours reply & mute window',
+      icon: <Sparkles className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+    },
+    {
+      id: 'payments_gst',
+      title: 'Payments, UPI & GST Invoicing',
+      subtitle: 'UPI VPA, Razorpay keys, GSTIN & tax',
+      icon: <CreditCard className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+    },
+    {
+      id: 'operating_hours',
+      title: 'Operating Hours & Capacity',
+      subtitle: 'Business hours, holidays & slots',
+      icon: <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />
     }
   ];
 
@@ -261,7 +294,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
               </div>
               <div className="space-y-0.5 mb-2">
                 {presenceOptions.map((opt) => {
-                  const isSelected = presenceStatus === opt.id;
+                  const isSelected = effectivePresenceStatus === opt.id;
                   return (
                     <button
                       key={opt.id}

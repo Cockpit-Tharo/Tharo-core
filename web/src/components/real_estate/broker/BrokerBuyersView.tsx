@@ -251,9 +251,24 @@ export const BrokerBuyersView: React.FC<BrokerBuyersViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
+                      onClick={async () => {
                         const msg = `Hello ${selectedLead.fullName}, based on your requirement for ${selectedLead.bedroomPreference || '3 BHK'} in ${selectedLead.preferredCommunity || 'Mumbai'} within ${formatINR(selectedLead.budgetMax || 45000000)}, I have 2 verified options ready for viewing this weekend.`;
-                        window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                        try {
+                          const res = await apiClient('/api/real-estate/whatsapp/send', {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              clientName: selectedLead.fullName,
+                              phone: selectedLead.phone,
+                              text: msg,
+                              sourceTag: 'Broker Buyer Outreach'
+                            })
+                          });
+                          if (!res?.dispatchedLive) {
+                            window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                          }
+                        } catch {
+                          window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                        }
                       }}
                       className={`px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-medium rounded-lg flex items-center gap-1.5 transition-colors ${styles.stationaryHover}`}
                     >
@@ -331,9 +346,24 @@ export const BrokerBuyersView: React.FC<BrokerBuyersViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
                           const msg = `*Property Match for ${selectedLead.fullName}*\n\n*Skyline Elysium 3BHK*\nLocation: Worli\nPrice: ₹4.85 Cr\nCarpet: 1,450 sqft\n\nWould you like to schedule a viewing this Saturday at 11:30 AM?`;
-                          window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                          try {
+                            const res = await apiClient('/api/real-estate/whatsapp/send', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                clientName: selectedLead.fullName,
+                                phone: selectedLead.phone,
+                                text: msg,
+                                sourceTag: 'Broker Property Match'
+                              })
+                            });
+                            if (!res?.dispatchedLive) {
+                              window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                            }
+                          } catch {
+                            window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                          }
                         }}
                         className={`px-3 py-1.5 bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-medium text-xs rounded-lg hover:opacity-90 flex items-center gap-1.5 transition-opacity ${styles.stationaryHover}`}
                       >
@@ -361,9 +391,24 @@ export const BrokerBuyersView: React.FC<BrokerBuyersViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => {
+                        onClick={async () => {
                           const msg = `*Co-Broking Match for ${selectedLead.fullName}*\n\n*Lodha Parkside 3BHK*\nLocation: Lower Parel\nPrice: ₹5.15 Cr Negotiable\nCarpet: 1,380 sqft\n\nCan arrange viewing with partner broker anytime.`;
-                          window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                          try {
+                            const res = await apiClient('/api/real-estate/whatsapp/send', {
+                              method: 'POST',
+                              body: JSON.stringify({
+                                clientName: selectedLead.fullName,
+                                phone: selectedLead.phone,
+                                text: msg,
+                                sourceTag: 'Broker Co-Broking Match'
+                              })
+                            });
+                            if (!res?.dispatchedLive) {
+                              window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                            }
+                          } catch {
+                            window.open(`https://wa.me/${selectedLead.phone?.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`, '_blank');
+                          }
                         }}
                         className={`px-3 py-1.5 bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 font-medium text-xs rounded-lg hover:opacity-90 flex items-center gap-1.5 transition-opacity ${styles.stationaryHover}`}
                       >

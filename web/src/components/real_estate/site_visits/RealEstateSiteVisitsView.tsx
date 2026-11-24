@@ -56,11 +56,18 @@ export const RealEstateSiteVisitsView: React.FC = () => {
   const [formAgent, setFormAgent] = useState('Aarav Mehta');
   const [formScheduledAt, setFormScheduledAt] = useState('');
 
-  // Check-in & Feedback Modal
+  // Check-in & Completion Modal
   const [feedbackVisit, setFeedbackVisit] = useState<RealEstateSiteVisit | null>(null);
   const [rating, setRating] = useState(5);
   const [feedbackNotes, setFeedbackNotes] = useState('');
   const [checkingIn, setCheckingIn] = useState(false);
+  const [completionAction, setCompletionAction] = useState<
+    'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only'
+  >('review_and_thank_you');
+  const [customCompletionMessage, setCustomCompletionMessage] = useState('');
+  const [followUpPreset, setFollowUpPreset] = useState<'1w' | '2w' | '1m' | 'custom'>('1w');
+  const [followUpDate, setFollowUpDate] = useState('');
+  const [followUpTime, setFollowUpTime] = useState('11:00');
 
   const [deleteTarget, setDeleteTarget] = useState<RealEstateSiteVisit | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -164,42 +171,102 @@ export const RealEstateSiteVisitsView: React.FC = () => {
     }
   };
 
+  const computeFollowUpDate = (preset: '1w' | '2w' | '1m') => {
+    const d = new Date();
+    if (preset === '1w') d.setDate(d.getDate() + 7);
+    else if (preset === '2w') d.setDate(d.getDate() + 14);
+    else d.setMonth(d.getMonth() + 1);
+    return d.toISOString().split('T')[0];
+  };
+
+  const buildSiteVisitCompletionPreview = (
+    v: RealEstateSiteVisit,
+    action: 'review_and_thank_you' | 'schedule_followup' | 'thank_you_only' | 'complete_only',
+    fDate: string,
+    fTime: string
+  ) => {
+    if (action === 'complete_only') return '';
+    if (action === 'review_and_thank_you') {
+      return `Hello ${v.clientName}, thank you for touring ${v.projectNameOrProperty} today! Hosted by ${v.agentName}. Share your experience with a quick review here: https://g.page/r/tharo-realty-review`;
+    }
+    if (action === 'thank_you_only') {
+      return `Hello ${v.clientName}, thank you for visiting ${v.projectNameOrProperty} today! Let us know if you would like the floor plan, cost sheet, or payment schedule sent over WhatsApp.`;
+    }
+    return `Hello ${v.clientName}, thank you for your site tour today! Your 2nd visit at ${v.projectNameOrProperty} with ${v.agentName} is confirmed for ${fDate} at ${fTime}. Reply anytime if you need chauffeur pickup.`;
+  };
+
+  const openCompleteModal = (v: RealEstateSiteVisit) => {
+    const defaultDate = computeFollowUpDate('1w');
+    setFeedbackVisit(v);
+    setRating(5);
+    setFeedbackNotes('');
+    setCompletionAction('review_and_thank_you');
+    setFollowUpPreset('1w');
+    setFollowUpDate(defaultDate);
+    setFollowUpTime('11:00');
+    setCustomCompletionMessage(buildSiteVisitCompletionPreview(v, 'review_and_thank_you', defaultDate, '11:00'));
+  };
+
+  const handleTransitionStatus = async (
+    v: RealEstateSiteVisit,
+    nextStatus: 'Booked' | 'Confirmed' | 'On Site' | 'Cancelled'
+  ) => {
+    try {
+      const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
+        `/api/real-estate/site-visits/${v._id}/status`,
+        { method: 'PATCH', body: JSON.stringify({ status: nextStatus }) }
+      );
+      if (res?.visit) setVisits((prev) => prev.map((item) => (item._id === v._id ? res.visit : item)));
+      showToast(`Updated ${v.clientName} site visit to ${nextStatus}.`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, `Failed to update status to ${nextStatus}.`), 'error');
+    }
+  };
+
   const handleCheckInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!feedbackVisit) return;
     try {
       setCheckingIn(true);
-      const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
-        `/api/real-estate/site-visits/${feedbackVisit._id}`,
-        {
-          method: 'PUT',
-          body: JSON.stringify({
-            status: 'Completed',
-            feedbackRating: rating,
-            feedbackNotes: feedbackNotes.trim() || 'Sample flat tour completed positively.'
-          })
-        }
-      );
+      const res = await apiClient<{
+        success: boolean;
+        visit: RealEstateSiteVisit;
+        followUpVisit?: RealEstateSiteVisit | null;
+      }>(`/api/real-estate/site-visits/${feedbackVisit._id}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          status: 'Completed',
+          feedbackRating: rating,
+          feedbackNotes: feedbackNotes.trim() || 'Sample flat tour completed positively.',
+          completionAction,
+          customMessage: completionAction !== 'complete_only' ? customCompletionMessage : undefined,
+          followUpBooking:
+            completionAction === 'schedule_followup' && followUpDate
+              ? {
+                  date: followUpDate,
+                  time: followUpTime,
+                  projectNameOrProperty: feedbackVisit.projectNameOrProperty,
+                  agentName: feedbackVisit.agentName
+                }
+              : undefined
+        })
+      });
       if (res?.visit) setVisits((prev) => prev.map((v) => (v._id === feedbackVisit._id ? res.visit : v)));
+      if (res?.followUpVisit) setVisits((prev) => [res.followUpVisit!, ...prev]);
+      const msg =
+        completionAction === 'review_and_thank_you'
+          ? `Site visit completed and thank-you + review link sent to ${feedbackVisit.clientName}.`
+          : completionAction === 'thank_you_only'
+          ? `Site visit completed and thank-you message sent to ${feedbackVisit.clientName}.`
+          : completionAction === 'schedule_followup'
+          ? `Site visit completed and 2nd visit scheduled for ${followUpDate}.`
+          : `Site visit marked completed for ${feedbackVisit.clientName}.`;
       setFeedbackVisit(null);
-      showToast(`Checked in ${feedbackVisit.clientName} with ${rating}/5 rating.`);
+      showToast(msg);
     } catch (err) {
-      showToast(extractErrorMessage(err, 'Failed to complete check-in.'), 'error');
+      showToast(extractErrorMessage(err, 'Failed to complete site visit.'), 'error');
     } finally {
       setCheckingIn(false);
-    }
-  };
-
-  const handleCancelVisit = async (v: RealEstateSiteVisit) => {
-    try {
-      const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
-        `/api/real-estate/site-visits/${v._id}`,
-        { method: 'PUT', body: JSON.stringify({ status: 'Cancelled' }) }
-      );
-      if (res?.visit) setVisits((prev) => prev.map((item) => (item._id === v._id ? res.visit : item)));
-      showToast(`Cancelled site tour for ${v.clientName}.`);
-    } catch (err) {
-      showToast(extractErrorMessage(err, 'Failed to cancel visit.'), 'error');
     }
   };
 
@@ -277,7 +344,7 @@ export const RealEstateSiteVisitsView: React.FC = () => {
           />
         </div>
         <div className={RE_PILL_BAR}>
-          {(['all', 'Scheduled', 'Completed', 'Cancelled'] as const).map((st) => (
+          {(['all', 'Booked', 'Confirmed', 'On Site', 'Completed', 'Cancelled'] as const).map((st) => (
             <button
               key={st}
               type="button"
@@ -365,28 +432,42 @@ export const RealEstateSiteVisitsView: React.FC = () => {
                   RM: <strong className="text-slate-700 dark:text-zinc-200">{v.agentName}</strong>
                 </span>
 
-                <div className="flex items-center gap-1.5">
-                  {v.status === 'Scheduled' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setFeedbackVisit(v);
-                          setRating(5);
-                          setFeedbackNotes('');
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold cursor-pointer"
-                      >
-                        <CheckCircle2 className="w-3 h-3" /> Check In
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleCancelVisit(v)}
-                        className={RE_BTN_SECONDARY}
-                      >
-                        Cancel
-                      </button>
-                    </>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(v.status === 'Scheduled' || v.status === 'Booked') && (
+                    <button
+                      type="button"
+                      onClick={() => handleTransitionStatus(v, 'Confirmed')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3 h-3" /> Confirm
+                    </button>
+                  )}
+                  {v.status === 'Confirmed' && (
+                    <button
+                      type="button"
+                      onClick={() => handleTransitionStatus(v, 'On Site')}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      <MapPin className="w-3 h-3" /> On Site
+                    </button>
+                  )}
+                  {(v.status === 'On Site' || v.status === 'In Chair' || v.status === 'Confirmed') && (
+                    <button
+                      type="button"
+                      onClick={() => openCompleteModal(v)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold cursor-pointer"
+                    >
+                      <CheckCircle2 className="w-3 h-3" /> Complete
+                    </button>
+                  )}
+                  {(v.status === 'Scheduled' || v.status === 'Booked' || v.status === 'Confirmed') && (
+                    <button
+                      type="button"
+                      onClick={() => handleTransitionStatus(v, 'Cancelled')}
+                      className={RE_BTN_SECONDARY}
+                    >
+                      Cancel
+                    </button>
                   )}
                   <button
                     type="button"
@@ -415,15 +496,15 @@ export const RealEstateSiteVisitsView: React.FC = () => {
       <ReModal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editing ? `Edit Tour · ${editing.clientName}` : 'Schedule Property Site Tour'}
-        subtitle="Experience Lounge calendar & chauffeur assignment"
+        title={editing ? `Edit Tour - ${editing.clientName}` : 'Schedule Property Site Tour'}
+        subtitle="Experience Lounge calendar and chauffeur assignment"
         footer={
           <>
             <button type="button" onClick={() => setModalOpen(false)} className={RE_BTN_SECONDARY}>
               Cancel
             </button>
             <button type="submit" form="visit-form" disabled={saving} className={RE_BTN_PRIMARY}>
-              {saving ? 'Saving...' : editing ? 'Save Itinerary' : 'Confirm Chauffeur Tour'}
+              {saving ? 'Saving...' : editing ? 'Save Itinerary' : 'Book Site Visit'}
             </button>
           </>
         }
@@ -515,25 +596,143 @@ export const RealEstateSiteVisitsView: React.FC = () => {
         </form>
       </ReModal>
 
-      {/* Check-In & Feedback Modal */}
+      {/* Complete Site Visit Modal */}
       <ReModal
         open={Boolean(feedbackVisit)}
         onClose={() => setFeedbackVisit(null)}
-        title={`Site Check-In · ${feedbackVisit?.clientName}`}
+        title={`Complete Site Visit - ${feedbackVisit?.clientName}`}
         subtitle={feedbackVisit?.projectNameOrProperty}
-        maxWidthClass="max-w-md"
+        maxWidthClass="max-w-lg"
         footer={
           <>
             <button type="button" onClick={() => setFeedbackVisit(null)} className={RE_BTN_SECONDARY}>
               Cancel
             </button>
             <button type="submit" form="visit-feedback-form" disabled={checkingIn} className={RE_BTN_PRIMARY}>
-              {checkingIn ? 'Checking In...' : 'Mark Completed'}
+              {checkingIn ? 'Processing...' : completionAction === 'schedule_followup' ? 'Complete and Schedule 2nd Visit' : 'Mark Completed'}
             </button>
           </>
         }
       >
-        <form id="visit-feedback-form" onSubmit={handleCheckInSubmit} className="space-y-3">
+        <form id="visit-feedback-form" onSubmit={handleCheckInSubmit} className="space-y-3.5">
+          <div>
+            <label className={RE_LABEL}>Completion Action</label>
+            <div className="rounded-xl bg-slate-50/90 dark:bg-white/[0.04] overflow-hidden mt-1">
+              {(
+                [
+                  { id: 'review_and_thank_you', label: 'Thank You and Review Link', sub: 'Recommended' },
+                  { id: 'schedule_followup', label: 'Schedule Follow-Up / 2nd Visit', sub: '1W / 2W / 1M' },
+                  { id: 'thank_you_only', label: 'Send Thank You Only', sub: '' },
+                  { id: 'complete_only', label: 'Complete Only (No Message)', sub: '' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setCompletionAction(opt.id);
+                    if (feedbackVisit) {
+                      setCustomCompletionMessage(
+                        buildSiteVisitCompletionPreview(feedbackVisit, opt.id, followUpDate, followUpTime)
+                      );
+                    }
+                  }}
+                  className={`w-full px-3 py-2 flex items-center justify-between text-xs text-left cursor-pointer ${
+                    completionAction === opt.id
+                      ? 'bg-emerald-500/12 text-emerald-950 dark:text-emerald-100 font-semibold'
+                      : 'text-slate-700 dark:text-zinc-300 hover:bg-slate-100/70 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {opt.sub && <span className="text-[11px] text-emerald-700 dark:text-emerald-300">{opt.sub}</span>}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {completionAction === 'schedule_followup' && (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] space-y-2.5">
+              <div className="grid grid-cols-3 gap-1.5">
+                {(
+                  [
+                    { id: '1w', label: '1 Week' },
+                    { id: '2w', label: '2 Weeks' },
+                    { id: '1m', label: '1 Month' }
+                  ] as const
+                ).map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setFollowUpPreset(preset.id);
+                      const d = computeFollowUpDate(preset.id);
+                      setFollowUpDate(d);
+                      if (feedbackVisit) {
+                        setCustomCompletionMessage(
+                          buildSiteVisitCompletionPreview(feedbackVisit, 'schedule_followup', d, followUpTime)
+                        );
+                      }
+                    }}
+                    className={`py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                      followUpPreset === preset.id
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
+                        : 'bg-white dark:bg-[#1C1C22] text-slate-600 dark:text-zinc-300'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={RE_LABEL}>2nd Visit Date</label>
+                  <input
+                    type="date"
+                    value={followUpDate}
+                    onChange={(e) => {
+                      setFollowUpPreset('custom');
+                      setFollowUpDate(e.target.value);
+                      if (feedbackVisit) {
+                        setCustomCompletionMessage(
+                          buildSiteVisitCompletionPreview(feedbackVisit, 'schedule_followup', e.target.value, followUpTime)
+                        );
+                      }
+                    }}
+                    className={RE_INPUT}
+                  />
+                </div>
+                <div>
+                  <label className={RE_LABEL}>Time</label>
+                  <input
+                    type="time"
+                    value={followUpTime}
+                    onChange={(e) => {
+                      setFollowUpTime(e.target.value);
+                      if (feedbackVisit) {
+                        setCustomCompletionMessage(
+                          buildSiteVisitCompletionPreview(feedbackVisit, 'schedule_followup', followUpDate, e.target.value)
+                        );
+                      }
+                    }}
+                    className={RE_INPUT}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
+          {completionAction !== 'complete_only' && (
+            <div>
+              <label className={RE_LABEL}>WhatsApp Message Preview</label>
+              <textarea
+                rows={3}
+                value={customCompletionMessage}
+                onChange={(e) => setCustomCompletionMessage(e.target.value)}
+                className={RE_INPUT}
+              />
+            </div>
+          )}
+
           <div>
             <label className={RE_LABEL}>Buyer Experience Rating (1–5)</label>
             <div className="flex items-center gap-2 pt-1">
@@ -557,10 +756,10 @@ export const RealEstateSiteVisitsView: React.FC = () => {
           <div>
             <label className={RE_LABEL}>Site Tour Feedback Notes</label>
             <textarea
-              rows={3}
+              rows={2}
               value={feedbackNotes}
               onChange={(e) => setFeedbackNotes(e.target.value)}
-              placeholder="e.g. Liked Tower-A Sea View 3BHK layout, requested formal Cost Sheet with 20:80 plan."
+              placeholder="e.g. Liked Tower-A Sea View 3BHK layout, requested formal Cost Sheet."
               className={RE_INPUT}
             />
           </div>

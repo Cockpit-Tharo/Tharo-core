@@ -71,11 +71,26 @@ export interface ITenant extends Document {
     slaThresholdMinutes: number;
     autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
     humanTakeoverMuteMinutes: number; // Default 45 mins on physical phone reply
+    afterHoursAutoReplyEnabled?: boolean;
+    afterHoursMessage?: string;
+    weeklyOffDays?: number[]; // 0=Sun..6=Sat
+    holidays?: Array<{ date: string; name: string }>;
+    defaultSlotDurationMinutes?: number;
+    defaultCapacityCount?: number;
     businessHours: {
       start: string; // "09:00"
       end: string;   // "20:00"
       timezone: string;
     };
+  };
+
+  // Tax & Invoicing Defaults
+  invoicing?: {
+    gstin?: string;
+    legalName?: string;
+    invoicePrefix?: string;
+    defaultTaxRate?: number;
+    receiptFooterText?: string;
   };
 
   // Custom AI / Training & Model Configuration
@@ -201,11 +216,30 @@ const TenantSchema = new Schema<ITenant>({
     slaThresholdMinutes: { type: Number, default: 15 },
     autoAssignPolicy: { type: String, enum: ['round_robin', 'manual', 'skill_based'], default: 'round_robin' },
     humanTakeoverMuteMinutes: { type: Number, default: 45 },
+    afterHoursAutoReplyEnabled: { type: Boolean, default: false },
+    afterHoursMessage: { type: String, trim: true, default: '' },
+    weeklyOffDays: { type: [Number], default: [0] },
+    holidays: [
+      {
+        date: { type: String, required: true },
+        name: { type: String, required: true, trim: true },
+        _id: false
+      }
+    ],
+    defaultSlotDurationMinutes: { type: Number, default: 30 },
+    defaultCapacityCount: { type: Number, default: 3 },
     businessHours: {
       start: { type: String, default: '09:00' },
       end: { type: String, default: '20:00' },
       timezone: { type: String, default: 'Asia/Kolkata' }
     }
+  },
+  invoicing: {
+    gstin: { type: String, trim: true, default: '' },
+    legalName: { type: String, trim: true, default: '' },
+    invoicePrefix: { type: String, trim: true, default: 'TH-INV' },
+    defaultTaxRate: { type: Number, default: 18 },
+    receiptFooterText: { type: String, trim: true, default: '' }
   },
   aiConfig: {
     enabled: { type: Boolean, default: true },
