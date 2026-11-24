@@ -131,6 +131,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   const todayParsed = useMemo(() => parseIsoDate(todayIso)!, [todayIso]);
 
   const [isOpen, setIsOpen] = useState(false);
+  const [isDark, setIsDark] = useState(false);
   const [viewMode, setViewMode] = useState<'days' | 'months'>('days');
   const [viewYear, setViewYear] = useState<number>(
     () => parsedValue?.year ?? todayParsed.year
@@ -151,8 +152,8 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     const trigger = triggerRef.current;
     if (!trigger) return;
     const rect = trigger.getBoundingClientRect();
-    const popWidth = Math.min(276, window.innerWidth - 24);
-    const estHeight = 296;
+    const popWidth = Math.min(282, window.innerWidth - 24);
+    const estHeight = 336;
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
 
@@ -184,6 +185,12 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   const openPopover = useCallback(() => {
     if (disabled) return;
     const target = parsedValue ?? todayParsed;
+    setIsDark(
+      Boolean(
+        triggerRef.current?.closest('.dark') ||
+          (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
+      )
+    );
     setViewYear(target.year);
     setViewMonth(target.month);
     setViewMode('days');
@@ -244,8 +251,10 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
 
   const selectDate = useCallback(
     (iso: string) => {
-      if (min && iso < min) return;
-      if (max && iso > max) return;
+      if (iso) {
+        if (min && iso < min) return;
+        if (max && iso > max) return;
+      }
       if (value === undefined) {
         setInternalValue(iso);
       }
@@ -321,139 +330,166 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
     popoverPosition &&
     typeof document !== 'undefined' &&
     createPortal(
-      <div
-        ref={popoverRef}
-        role="dialog"
-        aria-label={`Calendar, ${MONTH_NAMES[viewMonth]} ${viewYear}`}
-        style={{
-          position: 'fixed',
-          ...(popoverPosition.top !== undefined
-            ? { top: `${popoverPosition.top}px` }
-            : {}),
-          ...(popoverPosition.bottom !== undefined
-            ? { bottom: `${popoverPosition.bottom}px` }
-            : {}),
-          left: `${popoverPosition.left}px`,
-          width: 'min(276px, calc(100vw - 24px))',
-        }}
-        className={`z-[220] rounded-[18px] p-3.5 salon-liquid-glass text-slate-900 dark:text-white select-none ${popoverClassName}`}
-      >
-        {/* Popover Header: Month Year >  < > */}
-        <div className="flex items-center justify-between gap-2 pb-2.5">
-          <button
-            type="button"
-            onClick={() => setViewMode((m) => (m === 'days' ? 'months' : 'days'))}
-            className="inline-flex items-center gap-1 px-1.5 py-0.5 min-h-[28px] rounded-lg text-[14px] font-semibold tracking-tight text-slate-900 dark:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
-          >
-            <span>
-              {viewMode === 'days'
-                ? `${MONTH_NAMES[viewMonth]} ${viewYear}`
-                : `${viewYear}`}
-            </span>
-            {viewMode === 'days' ? (
-              <ChevronRight className="w-3.5 h-3.5 text-[#007aff] dark:text-[#3898ff] stroke-[2.4]" />
-            ) : (
-              <ChevronDown className="w-3.5 h-3.5 text-[#007aff] dark:text-[#3898ff] stroke-[2.4]" />
-            )}
-          </button>
-
-          <div className="flex items-center gap-0.5">
+      <div className={isDark ? 'dark' : ''}>
+        <div
+          ref={popoverRef}
+          role="dialog"
+          aria-label={`Calendar, ${MONTH_NAMES[viewMonth]} ${viewYear}`}
+          style={{
+            position: 'fixed',
+            ...(popoverPosition.top !== undefined
+              ? { top: `${popoverPosition.top}px` }
+              : {}),
+            ...(popoverPosition.bottom !== undefined
+              ? { bottom: `${popoverPosition.bottom}px` }
+              : {}),
+            left: `${popoverPosition.left}px`,
+            width: 'min(282px, calc(100vw - 24px))',
+          }}
+          className={`z-[260] rounded-[20px] p-3.5 salon-liquid-glass text-slate-900 dark:text-white select-none ${popoverClassName}`}
+        >
+          {/* Popover Header: Month Year >  < > */}
+          <div className="flex items-center justify-between gap-2 pb-2.5">
             <button
               type="button"
-              onClick={() => shiftMonth(-1)}
-              aria-label={viewMode === 'days' ? 'Previous month' : 'Previous year'}
-              className="w-8 h-8 flex items-center justify-center rounded-full text-[#007aff] dark:text-[#3898ff] hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
+              onClick={() => setViewMode((m) => (m === 'days' ? 'months' : 'days'))}
+              className="inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-xl text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
             >
-              <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
+              <span>
+                {viewMode === 'days'
+                  ? `${MONTH_NAMES[viewMonth]} ${viewYear}`
+                  : `${viewYear}`}
+              </span>
+              {viewMode === 'days' ? (
+                <ChevronRight className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 stroke-[2.2]" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 stroke-[2.2]" />
+              )}
             </button>
-            <button
-              type="button"
-              onClick={() => shiftMonth(1)}
-              aria-label={viewMode === 'days' ? 'Next month' : 'Next year'}
-              className="w-8 h-8 flex items-center justify-center rounded-full text-[#007aff] dark:text-[#3898ff] hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
-            >
-              <ChevronRight className="w-4 h-4 stroke-[2.2]" />
-            </button>
-          </div>
-        </div>
 
-        {viewMode === 'months' ? (
-          <div className="grid grid-cols-3 gap-1.5 py-1">
-            {SHORT_MONTHS.map((mLabel, mIdx) => {
-              const isCurrentMonth =
-                mIdx === viewMonth &&
-                (!parsedValue || parsedValue.year === viewYear);
-              return (
-                <button
-                  key={mLabel}
-                  type="button"
-                  onClick={() => {
-                    setViewMonth(mIdx);
-                    setViewMode('days');
-                  }}
-                  className={`h-9 rounded-xl text-[13px] font-medium transition cursor-pointer ${
-                    isCurrentMonth
-                      ? 'bg-[#007aff]/14 dark:bg-white/16 text-[#007aff] dark:text-[#3898ff] font-semibold shadow-[inset_0_0_0_1px_rgba(0,122,255,0.2)] dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)]'
-                      : 'text-slate-800 dark:text-white/90 hover:bg-slate-900/[0.06] dark:hover:bg-white/12'
-                  }`}
-                >
-                  {mLabel}
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <>
-            {/* Weekday Strip */}
-            <div className="grid grid-cols-7 pb-1.5">
-              {WEEKDAYS.map((dayName) => (
-                <div
-                  key={dayName}
-                  className="text-center text-[10.5px] font-semibold uppercase tracking-wide text-slate-500 dark:text-white/50"
-                >
-                  {dayName}
-                </div>
-              ))}
+            <div className="flex items-center gap-0.5">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                aria-label={viewMode === 'days' ? 'Previous month' : 'Previous year'}
+                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                aria-label={viewMode === 'days' ? 'Next month' : 'Next year'}
+                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4 stroke-[2.2]" />
+              </button>
             </div>
+          </div>
 
-            {/* Day Grid */}
-            <div className="grid grid-cols-7 gap-y-0.5">
-              {dayCells.map((cell, idx) => {
-                if (!cell.day || !cell.iso) {
-                  return <div key={`empty-${idx}`} className="h-8" />;
-                }
-
-                const isSelected = cell.iso === activeValue;
-                const isToday = cell.iso === todayIso;
-                const isDisabled =
-                  Boolean(min && cell.iso < min) ||
-                  Boolean(max && cell.iso > max);
-
+          {viewMode === 'months' ? (
+            <div className="grid grid-cols-3 gap-1.5 py-1">
+              {SHORT_MONTHS.map((mLabel, mIdx) => {
+                const isCurrentMonth =
+                  mIdx === viewMonth &&
+                  (!parsedValue || parsedValue.year === viewYear);
                 return (
                   <button
-                    key={cell.iso}
+                    key={mLabel}
                     type="button"
-                    disabled={isDisabled}
-                    onClick={() => selectDate(cell.iso!)}
-                    aria-label={formatDisplayDate(cell.iso)}
-                    aria-pressed={isSelected}
-                    className={`w-8 h-8 mx-auto rounded-full flex items-center justify-center text-[14px] tabular-nums transition-colors ${
-                      isDisabled
-                        ? 'text-slate-300 dark:text-white/25 cursor-not-allowed'
-                        : isSelected
-                        ? 'bg-[#007aff]/14 dark:bg-white/16 text-[#007aff] dark:text-[#3898ff] font-semibold shadow-[inset_0_0_0_1px_rgba(0,122,255,0.2)] dark:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.16)] cursor-pointer'
-                        : isToday
-                        ? 'text-[#007aff] dark:text-[#3898ff] font-semibold hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
-                        : 'text-slate-900 dark:text-white/95 font-normal hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
+                    onClick={() => {
+                      setViewMonth(mIdx);
+                      setViewMode('days');
+                    }}
+                    className={`h-9 rounded-xl text-[13px] font-medium transition cursor-pointer ${
+                      isCurrentMonth
+                        ? 'bg-[#0f766e] dark:bg-teal-500 text-white font-semibold shadow-2xs'
+                        : 'text-slate-800 dark:text-white/90 hover:bg-slate-900/[0.06] dark:hover:bg-white/12'
                     }`}
                   >
-                    {cell.day}
+                    {mLabel}
                   </button>
                 );
               })}
             </div>
-          </>
-        )}
+          ) : (
+            <>
+              {/* Weekday Strip */}
+              <div className="grid grid-cols-7 pb-1.5">
+                {WEEKDAYS.map((dayName) => (
+                  <div
+                    key={dayName}
+                    className="text-center text-[10px] font-semibold tracking-wider text-slate-500 dark:text-white/50"
+                  >
+                    {dayName}
+                  </div>
+                ))}
+              </div>
+
+              {/* Day Grid */}
+              <div className="grid grid-cols-7 gap-y-0.5">
+                {dayCells.map((cell, idx) => {
+                  if (!cell.day || !cell.iso) {
+                    return <div key={`empty-${idx}`} className="h-8" />;
+                  }
+
+                  const isSelected = cell.iso === activeValue;
+                  const isToday = cell.iso === todayIso;
+                  const isDisabled =
+                    Boolean(min && cell.iso < min) ||
+                    Boolean(max && cell.iso > max);
+
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => selectDate(cell.iso!)}
+                      aria-label={formatDisplayDate(cell.iso)}
+                      aria-pressed={isSelected}
+                      className={`w-8 h-8 mx-auto rounded-full flex items-center justify-center text-[13px] tabular-nums transition-colors ${
+                        isDisabled
+                          ? 'text-slate-300 dark:text-white/25 cursor-not-allowed'
+                          : isSelected
+                          ? 'bg-[#0f766e] dark:bg-teal-500 text-white font-semibold shadow-2xs cursor-pointer'
+                          : isToday
+                          ? 'text-[#0f766e] dark:text-teal-300 font-semibold ring-1 ring-[#0f766e]/35 dark:ring-teal-400/40 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
+                          : 'text-slate-900 dark:text-white/95 font-normal hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
+                      }`}
+                    >
+                      {cell.day}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {/* Tahoe Footer Action Row: Today & Optional Clear */}
+          <div className="mt-2.5 pt-2 border-t border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 text-[11.5px]">
+            <button
+              type="button"
+              disabled={Boolean((min && todayIso < min) || (max && todayIso > max))}
+              onClick={() => selectDate(todayIso)}
+              className="px-2 py-1 rounded-lg font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
+            >
+              Today
+            </button>
+            {!required && activeValue ? (
+              <button
+                type="button"
+                onClick={() => selectDate('')}
+                className="px-2 py-1 rounded-lg font-medium text-slate-500 dark:text-zinc-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/10 transition cursor-pointer"
+              >
+                Clear
+              </button>
+            ) : (
+              <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums pr-1">
+                {formatDisplayDate(todayIso)}
+              </span>
+            )}
+          </div>
+        </div>
       </div>,
       document.body
     );

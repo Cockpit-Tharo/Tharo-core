@@ -152,14 +152,42 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     ...(definition.supportedSizes.includes('xl') ? ['xl'] : [])
   ] as WidgetSize[];
   const isStackFull = stackCount >= maxStackSize;
+  const canNavigate = Boolean(definition.targetSubTab && onNavigateSubTab);
+
+  const handleWidgetSurfaceClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canNavigate) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target?.closest(
+        'button, a, input, select, textarea, [role="button"], [role="menu"], [role="menuitem"]'
+      )
+    ) {
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('tharo:widget-drilldown', {
+          detail: {
+            vertical: definition.vertical,
+            widgetId: definition.id,
+            targetSubTab: definition.targetSubTab,
+          },
+        })
+      );
+    }
+    onNavigateSubTab?.(definition.targetSubTab!);
+  };
 
   return (
     <div
       ref={hostRef}
+      onClick={handleWidgetSurfaceClick}
       onDoubleClick={() => openMenu()}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`${styles.widgetHost} relative w-full h-full rounded-[22px] p-3.5 sm:p-4 select-none flex flex-col justify-between ${cardSurfaceClass}`}
+      className={`${styles.widgetHost} relative w-full h-full rounded-[22px] p-3.5 sm:p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
+        canNavigate ? 'cursor-pointer hover:-translate-y-[1px]' : ''
+      } ${cardSurfaceClass}`}
     >
       {/* Stationary Top-Right Corner Options Trigger (Straddles Exact Top-Right Corner Vertex) */}
       <button

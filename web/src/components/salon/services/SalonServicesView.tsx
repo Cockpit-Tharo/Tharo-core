@@ -18,11 +18,10 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
-  SalonToolbarIconButton,
+  SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   SalonViewMode,
-  SalonViewModeToggle,
   paginateSalonItems,
   useSalonDynamicPageSize,
   useSalonFilterController,
@@ -58,7 +57,9 @@ import {
   User,
   Phone,
   FileText,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface SalonServicesViewProps {
@@ -760,24 +761,45 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           value={serviceKpiStats.count}
           subtext={`${allCategories.length} categories active`}
           icon={<Scissors className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          onClick={() => {
+            setSelectedCategory('All');
+            setDurationScope('all');
+            setSortBy('default');
+            setSearchQuery('');
+            setCurrentPage(1);
+          }}
         />
         <SalonKpiCard
           label="Avg Service Price"
           value={`₹${serviceKpiStats.avgPrice.toLocaleString('en-IN')}`}
-          subtext="Treatment menu average"
+          subtext={sortBy === 'price_desc' ? 'Sorted highest fee first' : 'Sort by highest price'}
           icon={<CreditCard className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+          onClick={() => {
+            setSortBy(prev => (prev === 'price_desc' ? 'default' : 'price_desc'));
+            setCurrentPage(1);
+          }}
+          isActive={sortBy === 'price_desc'}
         />
         <SalonKpiCard
           label="Avg Duration"
           value={`${serviceKpiStats.avgDuration}m`}
           subtext={`${serviceKpiStats.quickCount} quick (≤45m)`}
           icon={<Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+          onClick={() => {
+            setDurationScope(prev => (prev === 'quick' ? 'all' : 'quick'));
+            setCurrentPage(1);
+          }}
+          isActive={durationScope === 'quick'}
         />
         <SalonKpiCard
           label="Avg Commission"
           value={`${serviceKpiStats.avgCommission}%`}
-          subtext="Stylist service share"
+          subtext="Add treatment & set share"
           icon={<Percent className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          onClick={() => {
+            setEditingService(null);
+            setIsModalOpen(true);
+          }}
         />
       </SalonKpiStrip>
 
@@ -936,8 +958,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         {/* Column B: Main Catalog Column */}
         <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
           {/* Unified Responsive Top Bar */}
-          <SalonToolbarBar className="shrink-0">
-            <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+          <SalonToolbarBar compact={isAnyServicePanelOpen ? true : undefined} className="shrink-0">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <SalonFiltersToggleButton
                 isOpen={filterController.isFilterVisible}
                 compact={filterController.isToolbarCompact}
@@ -954,12 +976,6 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   enableSlashShortcut={false}
                   className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
                 />
-              )}
-
-              {!filterController.isToolbarCompact && (
-                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                  {filteredServices.length} {filteredServices.length === 1 ? 'service' : 'services'}
-                </span>
               )}
 
               {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
@@ -980,20 +996,31 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
               />
-              <SalonToolbarIconButton
-                icon={
-                  <RotateCw
-                    className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                  />
-                }
-                label="Refresh"
-                title="Refresh Service Catalog"
-                onClick={fetchServices}
-              />
-              <SalonViewModeToggle
-                layoutId="salon-services-view-mode"
-                value={viewMode}
-                onChange={setViewMode}
+              <SalonToolbarOverflowMenu
+                compact={filterController.isToolbarCompact || isAnyServicePanelOpen ? true : undefined}
+                items={[
+                  {
+                    id: 'refresh-services',
+                    label: 'Refresh Service Catalog',
+                    title: 'Refresh Service Catalog',
+                    icon: (
+                      <RotateCw
+                        className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                      />
+                    ),
+                    onClick: fetchServices,
+                  },
+                ]}
+                viewToggle={{
+                  layoutId: 'salon-services-view-mode',
+                  ariaLabel: 'Services view mode',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as SalonViewMode),
+                  options: [
+                    { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ],
+                }}
               />
               <SalonToolbarPrimaryButton
                 icon={<Plus className="w-3.5 h-3.5" />}
@@ -1031,13 +1058,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                      <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px] whitespace-nowrap">
-                        <th className="py-3 px-4">Treatment</th>
-                        <th className="py-3 px-4">Category</th>
-                        <th className="py-3 px-4">Duration</th>
-                        <th className="py-3 px-4">Stylist Share</th>
-                        <th className="py-3 px-4 text-right">Price</th>
-                        <th className="py-3 px-4 text-right">Actions</th>
+                      <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
+                        <th className="py-2.5 px-3 @[960px]:px-4">Treatment</th>
+                        <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Category</th>
+                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Duration</th>
+                        <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Stylist Share</th>
+                        <th className="py-2.5 px-2.5 @[960px]:px-4 text-right">Price</th>
+                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1049,36 +1076,39 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                             onClick={() => handleOpenDirectBook(srv)}
                             className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
                           >
-                            <td className="py-3 px-4 max-w-[280px]">
-                              <div className="font-semibold text-slate-900 dark:text-white truncate">
+                            <td className="py-2.5 px-3 @[960px]:px-4">
+                              <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                 {srv.name}
                               </div>
                               {srv.description && (
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
                                   {srv.description}
                                 </div>
                               )}
+                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[620px]:hidden">
+                                {srv.category} · {srv.durationMinutes} mins
+                              </div>
                             </td>
-                            <td className="py-3 px-4 text-teal-700 dark:text-teal-400 font-medium whitespace-nowrap">
+                            <td className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
                               {srv.category}
                             </td>
-                            <td className="py-3 px-4 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-600 dark:text-slate-300 tabular-nums">
                               {srv.durationMinutes} mins
                             </td>
-                            <td className="py-3 px-4 tabular-nums whitespace-nowrap">
+                            <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 tabular-nums">
                               <span className="font-semibold text-emerald-600 dark:text-emerald-400">
                                 ₹{stylistCommissionAmt}
                               </span>
-                              <span className="text-[11px] text-slate-400 ml-1">
+                              <span className="text-[11px] text-slate-400 ml-1 block">
                                 ({srv.commissionRate}%)
                               </span>
                             </td>
-                            <td className="py-3 px-4 text-right font-bold text-slate-950 dark:text-white tabular-nums whitespace-nowrap">
+                            <td className="py-2.5 px-2.5 @[960px]:px-4 text-right font-bold text-slate-950 dark:text-white tabular-nums">
                               ₹{srv.price.toLocaleString('en-IN')}
                             </td>
-                            <td className="py-3 px-4 text-right">
+                            <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
                               <div
-                                className="inline-flex items-center justify-end gap-1"
+                                className="inline-flex flex-wrap items-center justify-end gap-1"
                                 onClick={e => e.stopPropagation()}
                               >
                                 <button
@@ -1320,92 +1350,85 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             ),
           },
           {
-            id: 'book-service',
+            id: 'book-service-stylist',
             content: (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Services *
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-medium">
-                    Duration: {selectedServiceForBooking.durationMinutes} mins
-                  </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <div className="flex items-center justify-between mb-1 gap-1">
+                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                      Services *
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-medium shrink-0 tabular-nums">
+                      {selectedServiceForBooking.durationMinutes}m
+                    </span>
+                  </div>
+                  <SalonSelect
+                    value={selectedServiceForBooking._id}
+                    onChange={e => {
+                      const matchedLive = services.find(s => s._id === e.target.value);
+                      if (matchedLive) {
+                        setSelectedServiceForBooking(matchedLive);
+                        return;
+                      }
+                      const foundDemo = ALL_SALON_SERVICES.find(s => s.id === e.target.value);
+                      if (foundDemo) {
+                        const newSrv: SalonService = {
+                          _id: foundDemo.id,
+                          tenantId: tenant?.id || 'tharo-demo',
+                          name: foundDemo.name,
+                          category: foundDemo.category,
+                          description: '',
+                          durationMinutes: foundDemo.durationMinutes,
+                          price: foundDemo.price,
+                          costPrice: 50,
+                          commissionRate: 20,
+                          isActive: true
+                        };
+                        setSelectedServiceForBooking(newSrv);
+                        setDirectBookForm(prev => ({
+                          ...prev,
+                          stylistName: liveStylists[0]?.name || foundDemo.recommendedStylist,
+                          stylistId: liveStylists[0]?.id || foundDemo.recommendedStylist
+                        }));
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                  >
+                    {Array.from(new Set(services.map(s => s.category))).map(group => (
+                      <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
+                        {services.filter(s => s.category === group).map(s => (
+                          <option key={s._id} value={s._id} className="font-normal text-slate-800 dark:text-slate-200">
+                            {s.name} - ₹{s.price} ({s.durationMinutes}m)
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </SalonSelect>
                 </div>
-                <SalonSelect
-                  value={selectedServiceForBooking._id}
-                  onChange={e => {
-                    const matchedLive = services.find(s => s._id === e.target.value);
-                    if (matchedLive) {
-                      setSelectedServiceForBooking(matchedLive);
-                      return;
-                    }
-                    const foundDemo = ALL_SALON_SERVICES.find(s => s.id === e.target.value);
-                    if (foundDemo) {
-                      const newSrv: SalonService = {
-                        _id: foundDemo.id,
-                        tenantId: tenant?.id || 'tharo-demo',
-                        name: foundDemo.name,
-                        category: foundDemo.category,
-                        description: '',
-                        durationMinutes: foundDemo.durationMinutes,
-                        price: foundDemo.price,
-                        costPrice: 50,
-                        commissionRate: 20,
-                        isActive: true
-                      };
-                      setSelectedServiceForBooking(newSrv);
-                      setDirectBookForm(prev => ({
-                        ...prev,
-                        stylistName: liveStylists[0]?.name || foundDemo.recommendedStylist,
-                        stylistId: liveStylists[0]?.id || foundDemo.recommendedStylist
-                      }));
-                    }
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-                >
-                  {Array.from(new Set(services.map(s => s.category))).map(group => (
-                    <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
-                      {services.filter(s => s.category === group).map(s => (
-                        <option key={s._id} value={s._id} className="font-normal text-slate-800 dark:text-slate-200">
-                          {s.name} - ₹{s.price} ({s.durationMinutes} mins)
-                        </option>
-                      ))}
-                    </optgroup>
-                  ))}
-                </SalonSelect>
-              </div>
-            ),
-          },
-          {
-            id: 'book-stylist',
-            content: (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1 truncate">
                     Stylist *
                   </label>
-                  <span className="text-[10px] text-slate-400">
-                    Matches service specialty
-                  </span>
+                  <SalonSelect
+                    value={directBookForm.stylistName}
+                    onChange={e => {
+                      const matched = liveStylists.find(st => st.name === e.target.value);
+                      setDirectBookForm({
+                        ...directBookForm,
+                        stylistName: e.target.value,
+                        stylistId: matched?.id || e.target.value
+                      });
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                  >
+                    {liveStylists.map(s => (
+                      <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                        {s.name} ({s.specialty}){s.status === 'off_duty' ? ' - Absent' : ''}
+                      </option>
+                    ))}
+                  </SalonSelect>
                 </div>
-                <SalonSelect
-                  value={directBookForm.stylistName}
-                  onChange={e => {
-                    const matched = liveStylists.find(st => st.name === e.target.value);
-                    setDirectBookForm({
-                      ...directBookForm,
-                      stylistName: e.target.value,
-                      stylistId: matched?.id || e.target.value
-                    });
-                  }}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
-                >
-                  {liveStylists.map(s => (
-                    <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
-                      {s.name} ({s.specialty}){s.status === 'off_duty' ? ' - Absent' : ''}
-                    </option>
-                  ))}
-                </SalonSelect>
               </div>
             ),
           },
@@ -1451,7 +1474,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             ),
           },
           {
-            id: 'book-slots',
+            id: 'book-slot-grid',
             content: (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
@@ -1497,11 +1520,15 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     );
                   })}
                 </div>
-
-                <p className="text-[10px] text-slate-400 mt-1.5">
-                  Selected: <span className="tabular-nums font-semibold text-slate-700 dark:text-slate-300">{directBookForm.timeStr}</span> with {directBookForm.stylistName} on {directBookForm.date}
-                </p>
               </div>
+            ),
+          },
+          {
+            id: 'book-slot-summary',
+            content: (
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                Selected: <span className="tabular-nums font-semibold text-slate-700 dark:text-slate-300">{directBookForm.timeStr}</span> with {directBookForm.stylistName} on {directBookForm.date}
+              </p>
             ),
           },
           {
@@ -1524,7 +1551,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         ];
 
         return (
-          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -1579,23 +1606,38 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             ),
           },
           {
-            id: 'srv-category',
+            id: 'srv-category-commission',
             content: (
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Category *
-                </label>
-                <SalonSelect
-                  value={formData.category}
-                  onChange={e => setFormData({ ...formData, category: e.target.value })}
-                  className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
-                >
-                  {allCategories.map(cat => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </SalonSelect>
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                    Category *
+                  </label>
+                  <SalonSelect
+                    value={formData.category}
+                    onChange={e => setFormData({ ...formData, category: e.target.value })}
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
+                  >
+                    {allCategories.map(cat => (
+                      <option key={cat} value={cat}>
+                        {cat}
+                      </option>
+                    ))}
+                  </SalonSelect>
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                    Commission (%)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={formData.commissionRate}
+                    onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                  />
+                </div>
               </div>
             ),
           },
@@ -1635,24 +1677,6 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             ),
           },
           {
-            id: 'srv-commission',
-            content: (
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  Stylist Commission (%)
-                </label>
-                <input
-                  type="number"
-                  min={0}
-                  max={100}
-                  value={formData.commissionRate}
-                  onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
-                  className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
-                />
-              </div>
-            ),
-          },
-          {
             id: 'srv-notes',
             content: (
               <div>
@@ -1672,7 +1696,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         ];
 
         return (
-          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Pinned Header */}
             <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">

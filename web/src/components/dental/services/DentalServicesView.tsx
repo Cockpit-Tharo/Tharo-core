@@ -23,11 +23,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -46,7 +45,9 @@ import {
   Upload,
   Download,
   Power,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 export interface ServiceConsumableMapping {
@@ -992,7 +993,7 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
               setSelectedCategory('All');
               setCurrentPage(1);
             }}
-            isActive={statusFilter === 'all' && selectedCategory === 'All'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Active Menu"
@@ -1008,7 +1009,14 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
           <DentalKpiCard
             label="Specialties"
             value={kpiStats.categoryCount}
-            subtext="Clinical departments"
+            subtext="Browse departments"
+            onClick={() => {
+              setOpenSections(prev => ({ ...prev, category: true }));
+              if (!filterController.isFilterVisible) {
+                filterController.toggleFilters();
+              }
+            }}
+            isActive={selectedCategory !== 'All'}
           />
           <DentalKpiCard
             label="BOM Consumable Linked"
@@ -1203,8 +1211,8 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
 
           {/* Center Main Column */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-            <DentalToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            <DentalToolbarBar compact={isInspectorOpen ? true : undefined} className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   compact={filterController.isToolbarCompact}
@@ -1226,11 +1234,6 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                   />
                 )}
 
-                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                  {filteredServices.length}{' '}
-                  {filteredServices.length === 1 ? 'service' : 'services'}
-                </span>
-
                 {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
                   <button
                     type="button"
@@ -1250,40 +1253,46 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={
-                    <RefreshCw
-                      className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                    />
-                  }
-                  label="Refresh"
-                  title="Refresh dental services"
-                  onClick={() => void fetchServices()}
-                />
-
-                <DentalViewModeToggle
-                  layoutId="dental-services-view-mode"
-                  value={viewMode}
-                  onChange={setViewMode}
-                />
-
-                <DentalActionMenu
-                  ariaLabel="Services catalog tools"
+                <DentalToolbarOverflowMenu
+                  compact={filterController.isToolbarCompact || isInspectorOpen ? true : undefined}
                   items={[
                     {
-                      id: 'import-csv',
-                      label: 'Import CSV',
-                      icon: <Upload className="w-3.5 h-3.5" />,
-                      onClick: () => setIsImportModalOpen(true)
+                      id: 'refresh-dental-services',
+                      label: 'Refresh dental services',
+                      title: 'Refresh dental services',
+                      icon: (
+                        <RefreshCw
+                          className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                        />
+                      ),
+                      onClick: () => void fetchServices(),
                     },
                     {
-                      id: 'export-csv',
+                      id: 'import-services-csv',
+                      label: 'Import CSV',
+                      title: 'Import CSV',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onClick: () => setIsImportModalOpen(true),
+                    },
+                    {
+                      id: 'export-services-csv',
                       label: 'Export CSV',
+                      title: 'Export CSV',
                       icon: <Download className="w-3.5 h-3.5" />,
                       disabled: services.length === 0,
-                      onClick: handleExportCsv
-                    }
+                      onClick: handleExportCsv,
+                    },
                   ]}
+                  viewToggle={{
+                    layoutId: 'dental-services-view-mode',
+                    ariaLabel: 'Services view mode',
+                    value: viewMode,
+                    onChange: (next) => setViewMode(next as DentalViewMode),
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
+                  }}
                 />
 
                 <DentalToolbarPrimaryButton
@@ -1336,28 +1345,28 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                   <div className="@[560px]:hidden">{renderServiceCardsGrid()}</div>
 
                   <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-auto scrollbar-none">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                           <tr>
                             <th className="py-3 px-3 @[780px]:px-4 font-semibold">Procedure</th>
                             <th className="py-3 px-3 @[780px]:px-4 font-semibold">Category</th>
-                            <th className="py-3 px-3 @[780px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 @[780px]:px-4 font-semibold">
                               Fee &amp; Cost
                             </th>
-                            <th className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold">
                               Duration
                             </th>
-                            <th className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 font-semibold">
                               Commission
                             </th>
-                            <th className="hidden @[960px]:table-cell py-3 px-4 font-semibold whitespace-nowrap">
+                            <th className="hidden @[960px]:table-cell py-3 px-4 font-semibold">
                               Consumables
                             </th>
-                            <th className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4 font-semibold">
                               Status
                             </th>
-                            <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">
+                            <th className="py-3 pr-4 pl-2 text-right font-semibold">
                               Actions
                             </th>
                           </tr>
@@ -1379,19 +1388,19 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                                     : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                                 }`}
                               >
-                                <td className="py-3 px-3 @[780px]:px-4 min-w-0 max-w-[200px] @[880px]:max-w-none">
-                                  <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
-                                    <span className="truncate">{srv.name}</span>
+                                <td className="py-3 px-3 @[780px]:px-4 min-w-0">
+                                  <div className="flex items-start gap-1.5 font-semibold text-slate-900 dark:text-zinc-100">
+                                    <span className="break-words leading-snug">{srv.name}</span>
                                     {srv.isPopular && (
-                                      <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0" />
+                                      <Star className="w-3 h-3 fill-amber-500 text-amber-500 shrink-0 mt-0.5" />
                                     )}
                                   </div>
                                   {srv.code && (
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 break-words">
                                       {srv.code}
                                     </div>
                                   )}
-                                  <div className="@[960px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                  <div className="@[960px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums break-words leading-snug">
                                     <span className="@[680px]:hidden">
                                       {srv.isActive ? 'Active' : 'Disabled'}
                                       <span className="@[780px]:hidden"> · </span>
@@ -1412,10 +1421,10 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                                     )}
                                   </div>
                                 </td>
-                                <td className="py-3 px-3 @[780px]:px-4 text-slate-600 dark:text-zinc-300">
+                                <td className="py-3 px-3 @[780px]:px-4 text-slate-600 dark:text-zinc-300 break-words leading-snug">
                                   {srv.category}
                                 </td>
-                                <td className="py-3 px-3 @[780px]:px-4 tabular-nums whitespace-nowrap">
+                                <td className="py-3 px-3 @[780px]:px-4 tabular-nums">
                                   <div className="font-semibold text-slate-900 dark:text-zinc-100">
                                     ₹{srv.price.toLocaleString('en-IN')}
                                   </div>
@@ -1425,16 +1434,16 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                                     </div>
                                   )}
                                 </td>
-                                <td className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums whitespace-nowrap">
+                                <td className="hidden @[780px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums">
                                   {srv.durationMinutes} min
                                 </td>
-                                <td className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums font-semibold text-teal-700 dark:text-teal-300 whitespace-nowrap">
+                                <td className="hidden @[880px]:table-cell py-3 px-3 @[960px]:px-4 tabular-nums font-semibold text-teal-700 dark:text-teal-300">
                                   {srv.commissionRate ?? 15}%
                                 </td>
-                                <td className="hidden @[960px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                <td className="hidden @[960px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400">
                                   {consumablesCount > 0 ? `${consumablesCount} mapped` : 'None'}
                                 </td>
-                                <td className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4 whitespace-nowrap">
+                                <td className="hidden @[680px]:table-cell py-3 px-3 @[880px]:px-4">
                                   <span
                                     className={`inline-flex items-center gap-1 font-semibold text-[11px] ${
                                       srv.isActive
@@ -1447,10 +1456,10 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                                   </span>
                                 </td>
                                 <td
-                                  className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                                  className="py-3 pr-4 pl-2 text-right"
                                   onClick={e => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex justify-end">
+                                  <div className="inline-flex flex-wrap justify-end">
                                     <DentalActionMenu
                                       ariaLabel={`Actions for ${srv.name}`}
                                       items={[
@@ -1498,7 +1507,7 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
             isOpen={isInspectorOpen}
             onClose={() => setIsInspectorOpen(false)}
             flushBody
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             title={editingService ? 'Edit Dental Service' : 'Add New Dental Service'}
             subtitle={
               editingService

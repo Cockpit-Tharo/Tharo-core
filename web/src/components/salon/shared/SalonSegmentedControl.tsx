@@ -2,6 +2,10 @@
 
 import React from 'react';
 import { LayoutGroup, MotionConfig, motion } from 'framer-motion';
+import {
+  CompactSegmentedLayersButton,
+  useToolbarCompact,
+} from '@/components/shared/ToolbarCompactContext';
 
 const TAB_SPRING = {
   type: 'spring',
@@ -23,6 +27,7 @@ export interface SalonSegmentedControlProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   ariaLabel: string;
+  compact?: boolean;
   className?: string;
   buttonClassName?: string;
   equalWidth?: boolean;
@@ -35,11 +40,26 @@ export function SalonSegmentedControl<T extends string>({
   value,
   onChange,
   ariaLabel,
+  compact,
   className = '',
   buttonClassName = '',
   equalWidth = true,
   prefixNode,
 }: SalonSegmentedControlProps<T>) {
+  const isToolbarCompact = useToolbarCompact();
+  const useCompactLayers = compact ?? isToolbarCompact;
+
+  if (useCompactLayers) {
+    return (
+      <CompactSegmentedLayersButton<T>
+        options={options}
+        value={value}
+        onChange={onChange}
+        ariaLabel={ariaLabel}
+      />
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup id={layoutId}>
@@ -82,6 +102,7 @@ export function SalonSegmentedControl<T extends string>({
                 {isSelected && (
                   <motion.span
                     layoutId={layoutId}
+                    initial={false}
                     transition={TAB_SPRING}
                     className="absolute inset-0 rounded-full salon-tahoe-thumb"
                   />

@@ -20,7 +20,9 @@ import {
   MessageCircle,
   Sparkles,
   Receipt,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import {
@@ -41,6 +43,7 @@ import {
   printDentalDocument
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalDatePicker } from '@/components/dental/shared/DentalDatePicker';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 import { DentalKpiCard, DentalKpiStrip } from '@/components/dental/shared/DentalKpiStrip';
@@ -53,11 +56,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -1415,8 +1417,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                     }
                     className="col-span-5 sm:col-span-3 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums"
                   />
-                  <input
-                    type="date"
+                  <DentalDatePicker
                     required
                     value={formatIsoDate(inst.dueDate)}
                     onChange={e =>
@@ -1426,7 +1427,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                         )
                       )
                     }
-                    className="col-span-6 sm:col-span-3 px-1.5 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
+                    className="col-span-6 sm:col-span-3 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
                   />
                   <div className="col-span-1 flex justify-end">
                     {installmentDrafts.length > 1 && inst.status !== 'paid' && (
@@ -1521,7 +1522,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
               setStatusFilter('all');
               setCurrentPage(1);
             }}
-            isActive={activeSection === 'invoices' && statusFilter === 'all'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Collected Revenue"
@@ -1834,7 +1835,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
           {/* Center Content Area */}
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -1883,60 +1884,105 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-                  label="Refresh"
-                  onClick={onRefresh}
-                />
-
-                <DentalToolbarIconButton
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label="Export CSV"
-                  onClick={handleExportCsv}
-                />
-
-                <DentalActionMenu
-                  ariaLabel="GST and Tally Accounting Export"
-                  triggerLabel={isExportingTally ? 'Exporting...' : 'GST / Tally'}
-                  triggerIcon={<FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />}
-                  disabled={isExportingTally}
-                  menuWidth={264}
+                <DentalToolbarOverflowMenu
                   items={[
                     {
-                      id: 'tally-xml',
+                      id: 'refresh-billing',
+                      label: 'Refresh Billing',
+                      title: 'Refresh Billing',
+                      icon: <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />,
+                      onClick: onRefresh,
+                    },
+                    {
+                      id: 'export-billing-csv',
+                      label: 'Export CSV',
+                      title: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onClick: handleExportCsv,
+                    },
+                    {
+                      id: 'tally-xml-compact',
                       label: 'Tally Prime XML (SAC 999312)',
-                      sublabel: 'XML',
-                      onClick: () => void handleTallyAccountingExport('tally', 'exempt', 'xml')
+                      title: 'Tally Prime XML (SAC 999312)',
+                      icon: <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+                      hidden: !filterController.isToolbarCompact,
+                      onClick: () => void handleTallyAccountingExport('tally', 'exempt', 'xml'),
                     },
                     {
-                      id: 'tally-exempt-csv',
+                      id: 'tally-exempt-compact',
                       label: 'Tally CSV (Healthcare Exempt)',
-                      sublabel: '0% GST',
-                      onClick: () => void handleTallyAccountingExport('tally', 'exempt', 'csv')
+                      title: 'Tally CSV (0% GST)',
+                      icon: <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+                      hidden: !filterController.isToolbarCompact,
+                      onClick: () => void handleTallyAccountingExport('tally', 'exempt', 'csv'),
                     },
                     {
-                      id: 'tally-cosmetic-csv',
+                      id: 'tally-cosmetic-compact',
                       label: 'Cosmetic / Aligner GST CSV',
-                      sublabel: '18% GST',
-                      onClick: () => void handleTallyAccountingExport('tally', 'taxable_18', 'csv')
+                      title: 'Cosmetic / Aligner GST CSV',
+                      icon: <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+                      hidden: !filterController.isToolbarCompact,
+                      onClick: () => void handleTallyAccountingExport('tally', 'taxable_18', 'csv'),
                     },
                     {
-                      id: 'zoho-csv',
+                      id: 'zoho-csv-compact',
                       label: 'Zoho Books Accounting CSV',
-                      sublabel: 'ZOHO',
-                      onClick: () => void handleTallyAccountingExport('zoho', 'exempt', 'csv')
-                    }
+                      title: 'Zoho Books Accounting CSV',
+                      icon: <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+                      hidden: !filterController.isToolbarCompact,
+                      onClick: () => void handleTallyAccountingExport('zoho', 'exempt', 'csv'),
+                    },
                   ]}
+                  viewToggle={{
+                    layoutId: 'dental-billing-view-mode',
+                    ariaLabel: 'Billing view mode',
+                    value: viewMode,
+                    onChange: (next) => {
+                      setViewMode(next as DentalViewMode);
+                      setCurrentPage(1);
+                    },
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
+                  }}
                 />
 
-                <DentalViewModeToggle
-                  value={viewMode}
-                  onChange={next => {
-                    setViewMode(next);
-                    setCurrentPage(1);
-                  }}
-                  layoutId="dental-billing-view-mode"
-                />
+                {!filterController.isToolbarCompact && (
+                  <DentalActionMenu
+                    ariaLabel="GST and Tally Accounting Export"
+                    triggerLabel={isExportingTally ? 'Exporting...' : 'GST / Tally'}
+                    triggerIcon={<FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />}
+                    disabled={isExportingTally}
+                    menuWidth={264}
+                    items={[
+                      {
+                        id: 'tally-xml',
+                        label: 'Tally Prime XML (SAC 999312)',
+                        sublabel: 'XML',
+                        onClick: () => void handleTallyAccountingExport('tally', 'exempt', 'xml')
+                      },
+                      {
+                        id: 'tally-exempt-csv',
+                        label: 'Tally CSV (Healthcare Exempt)',
+                        sublabel: '0% GST',
+                        onClick: () => void handleTallyAccountingExport('tally', 'exempt', 'csv')
+                      },
+                      {
+                        id: 'tally-cosmetic-csv',
+                        label: 'Cosmetic / Aligner GST CSV',
+                        sublabel: '18% GST',
+                        onClick: () => void handleTallyAccountingExport('tally', 'taxable_18', 'csv')
+                      },
+                      {
+                        id: 'zoho-csv',
+                        label: 'Zoho Books Accounting CSV',
+                        sublabel: 'ZOHO',
+                        onClick: () => void handleTallyAccountingExport('zoho', 'exempt', 'csv')
+                      }
+                    ]}
+                  />
+                )}
 
                 <DentalToolbarPrimaryButton
                   icon={<CreditCard className="w-3.5 h-3.5" />}
@@ -2100,7 +2146,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                   <>
                     {/* Desktop Invoices Table */}
                     <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                      <div className="overflow-x-hidden">
+                      <div className="overflow-x-auto scrollbar-none">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead>
                             <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
@@ -2116,25 +2162,25 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                   title={isAllSelected ? 'Deselect all' : 'Select all'}
                                 />
                               </th>
-                              <th className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">Invoice #</th>
+                              <th className="py-3 px-3 @[840px]:px-4">Invoice #</th>
                               <th className="py-3 px-3 @[840px]:px-4">Patient</th>
-                              <th className="hidden @[840px]:table-cell py-3 px-3 @[840px]:px-4 whitespace-nowrap">
+                              <th className="hidden @[840px]:table-cell py-3 px-3 @[840px]:px-4">
                                 Doctor
                               </th>
                               <th className="hidden @[920px]:table-cell py-3 px-3 @[840px]:px-4">
                                 Procedure Details
                               </th>
-                              <th className="py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">
+                              <th className="py-3 px-3 @[840px]:px-4 text-right">
                                 Fee (₹)
                               </th>
-                              <th className="hidden @[960px]:table-cell py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">
+                              <th className="hidden @[960px]:table-cell py-3 px-3 @[840px]:px-4 text-right">
                                 Paid (₹)
                               </th>
-                              <th className="hidden @[760px]:table-cell py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">
+                              <th className="hidden @[760px]:table-cell py-3 px-3 @[840px]:px-4 text-right">
                                 Due (₹)
                               </th>
-                              <th className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">Status</th>
-                              <th className="py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap">
+                              <th className="py-3 px-3 @[840px]:px-4">Status</th>
+                              <th className="py-3 px-3 @[840px]:px-4 text-right">
                                 Actions
                               </th>
                             </tr>
@@ -2179,28 +2225,28 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                         className={DENTAL_CHECKBOX_CLASS}
                                       />
                                     </td>
-                                    <td className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">
-                                      <div className="tabular-nums font-bold text-slate-900 dark:text-white">
+                                    <td className="py-3 px-3 @[840px]:px-4">
+                                      <div className="tabular-nums font-bold text-slate-900 dark:text-white break-words">
                                         {inv.invoiceNumber}
                                       </div>
                                       <div className="text-[11px] text-slate-400 tabular-nums">
                                         {formatDisplayDate(inv.date)}
                                       </div>
                                     </td>
-                                    <td className="py-3 px-3 @[840px]:px-4 max-w-[180px]">
-                                      <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                    <td className="py-3 px-3 @[840px]:px-4">
+                                      <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                         {inv.patientName}
                                       </div>
-                                      <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                                      <div className="text-[11px] text-slate-400 tabular-nums break-words leading-snug mt-0.5">
                                         <span>{inv.patientPhone}</span>
                                         <span className="@[840px]:hidden"> · {inv.doctorName}</span>
                                       </div>
                                     </td>
-                                    <td className="hidden @[840px]:table-cell py-3 px-3 @[840px]:px-4 text-slate-600 dark:text-slate-400 whitespace-nowrap">
+                                    <td className="hidden @[840px]:table-cell py-3 px-3 @[840px]:px-4 text-slate-600 dark:text-slate-400 break-words leading-snug">
                                       {inv.doctorName}
                                     </td>
-                                    <td className="hidden @[920px]:table-cell py-3 px-3 @[840px]:px-4 max-w-[200px]">
-                                      <div className="font-medium text-slate-800 dark:text-slate-200 truncate">
+                                    <td className="hidden @[920px]:table-cell py-3 px-3 @[840px]:px-4">
+                                      <div className="font-medium text-slate-800 dark:text-slate-200 break-words leading-snug">
                                         {inv.lineItems?.[0]?.description || 'Consultation'}
                                       </div>
                                       {(inv.lineItems?.length || 0) > 1 && (
@@ -2209,7 +2255,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                         </div>
                                       )}
                                     </td>
-                                    <td className="py-3 px-3 @[840px]:px-4 text-right tabular-nums whitespace-nowrap">
+                                    <td className="py-3 px-3 @[840px]:px-4 text-right tabular-nums">
                                       <div className="font-bold text-slate-900 dark:text-white">
                                         ₹{inv.grandTotal.toLocaleString('en-IN')}
                                       </div>
@@ -2219,13 +2265,13 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                         </div>
                                       )}
                                     </td>
-                                    <td className="hidden @[960px]:table-cell py-3 px-3 @[840px]:px-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
+                                    <td className="hidden @[960px]:table-cell py-3 px-3 @[840px]:px-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
                                       ₹{inv.paidAmount.toLocaleString('en-IN')}
                                     </td>
-                                    <td className="hidden @[760px]:table-cell py-3 px-3 @[840px]:px-4 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                                    <td className="hidden @[760px]:table-cell py-3 px-3 @[840px]:px-4 text-right tabular-nums font-bold text-rose-600 dark:text-rose-400">
                                       ₹{inv.pendingDue.toLocaleString('en-IN')}
                                     </td>
-                                    <td className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">
+                                    <td className="py-3 px-3 @[840px]:px-4">
                                       <div className="space-y-0.5">
                                         {renderStatusText(inv.status)}
                                         {instCount > 0 && (
@@ -2236,10 +2282,10 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                       </div>
                                     </td>
                                     <td
-                                      className="py-3 px-3 @[840px]:px-4 text-right whitespace-nowrap"
+                                      className="py-3 px-3 @[840px]:px-4 text-right"
                                       onClick={e => e.stopPropagation()}
                                     >
-                                      <div className="inline-flex items-center justify-end gap-1.5">
+                                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                         {inv.pendingDue > 0 ? (
                                           <button
                                             type="button"
@@ -2466,7 +2512,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                 </div>
               ) : (
                 <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                  <div className="overflow-x-hidden">
+                  <div className="overflow-x-auto scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
@@ -2486,22 +2532,22 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                               key={plan._id}
                               className="hover:bg-slate-50/60 dark:hover:bg-[#24242B]/50 transition"
                             >
-                              <td className="py-3 px-4 max-w-[180px]">
-                                <div className="font-semibold text-slate-900 dark:text-white truncate">
+                              <td className="py-3 px-4">
+                                <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                   {plan.patientName}
                                 </div>
-                                <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                                <div className="text-[11px] text-slate-400 tabular-nums break-words mt-0.5">
                                   {plan.patientPhone}
                                 </div>
                               </td>
-                              <td className="hidden @[760px]:table-cell py-3 px-3 text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                              <td className="hidden @[760px]:table-cell py-3 px-3 text-slate-600 dark:text-zinc-300 break-words leading-snug">
                                 {plan.doctorName}
                               </td>
-                              <td className="py-3 px-3 max-w-[220px] truncate text-slate-700 dark:text-zinc-200">
+                              <td className="py-3 px-3 text-slate-700 dark:text-zinc-200 break-words leading-snug">
                                 {(plan.items || []).map(i => i.description).join(', ') ||
                                   `${(plan.items || []).length} items`}
                               </td>
-                              <td className="py-3 px-3 whitespace-nowrap">
+                              <td className="py-3 px-3">
                                 <span
                                   className={`font-semibold text-xs ${
                                     plan.status === 'completed'
@@ -2516,11 +2562,11 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                                   {getPhaseLabel(plan.status)}
                                 </span>
                               </td>
-                              <td className="py-3 px-3 text-right font-bold tabular-nums text-teal-600 dark:text-teal-400 whitespace-nowrap">
+                              <td className="py-3 px-3 text-right font-bold tabular-nums text-teal-600 dark:text-teal-400">
                                 ₹{Number(plan.totalEstimate || 0).toLocaleString('en-IN')}
                               </td>
-                              <td className="py-3 px-4 text-right whitespace-nowrap">
-                                <div className="inline-flex items-center justify-end gap-1.5">
+                              <td className="py-3 px-4 text-right">
+                                <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                   <button
                                     type="button"
                                     disabled={isBusy}
@@ -2551,7 +2597,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
             isOpen={Boolean(inspectorInvoice)}
             onClose={closeInspector}
             flushBody
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             title={
               inspectorInvoice
                 ? inspectorMode === 'collect'

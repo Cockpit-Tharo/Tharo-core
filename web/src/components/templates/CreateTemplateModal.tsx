@@ -5,17 +5,13 @@ import { apiClient } from '@/lib/api';
 import {
   X,
   Plus,
-  Check,
   AlertTriangle,
-  ImageIcon,
-  FileDown,
-  Play,
-  ExternalLink,
-  Phone,
-  Copy,
   Sparkles
 } from 'lucide-react';
 import { MetaTemplate } from '@/types';
+import { useBranch } from '@/context/BranchContext';
+import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
+import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
 
 interface CreateTemplateModalProps {
   tenantSlug: string;
@@ -30,6 +26,8 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   onClose,
   onSuccess
 }) => {
+  const { activeVertical } = useBranch();
+  const verticalProfile = getVerticalWhatsAppProfile(activeVertical);
   const [name, setName] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [category, setCategory] = useState<'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('UTILITY');
@@ -221,8 +219,8 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="flex flex-col justify-end">
                 <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                   Identifier (snake_case)
                 </label>
@@ -232,10 +230,10 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                   value={name}
                   onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
                   placeholder="e.g. appointment_followup_v2"
-                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:border-[#008069] outline-none font-mono text-xs transition"
+                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:border-[#008069] outline-none text-xs transition"
                 />
               </div>
-              <div>
+              <div className="flex flex-col justify-end">
                 <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                   Display Title
                 </label>
@@ -249,8 +247,8 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="flex flex-col justify-end">
                 <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                   Category
                 </label>
@@ -264,7 +262,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                   <option value="AUTHENTICATION">Authentication (OTP codes)</option>
                 </select>
               </div>
-              <div>
+              <div className="flex flex-col justify-end">
                 <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                   Language
                 </label>
@@ -282,8 +280,8 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="flex flex-col justify-end">
                 <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                   Header Media Type
                 </label>
@@ -300,7 +298,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                 </select>
               </div>
               {headerType === 'TEXT' && (
-                <div>
+                <div className="flex flex-col justify-end">
                   <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                     Header Text ({headerText.length}/60)
                   </label>
@@ -403,79 +401,37 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
             </div>
           </form>
 
-          {/* Right: Live Side-by-Side WhatsApp Mockup */}
-          <div className="bg-[#efeae2] dark:bg-[#0b141a] rounded-2xl border border-slate-200/90 dark:border-white/10 p-4 flex flex-col justify-start overflow-hidden">
-            <div className="text-xs font-semibold text-[#008069] dark:text-emerald-400 mb-3 text-center">
-              Live Phone Preview
-            </div>
-
-            <div className="bg-[#d9fdd3] dark:bg-[#005c4b] rounded-2xl rounded-tr-none p-3.5 shadow-sm border border-emerald-600/10 text-xs text-[#111b21] dark:text-[#e9edef] space-y-2">
-              {/* Header preview */}
-              {headerType === 'TEXT' && headerText && (
-                <div className="font-semibold text-xs text-[#008069] dark:text-emerald-300 pb-1 border-b border-black/5 dark:border-white/10">
-                  {headerText}
-                </div>
-              )}
-              {headerType === 'IMAGE' && (
-                <div className="bg-emerald-800/20 dark:bg-black/20 rounded-xl p-3 text-center flex flex-col items-center justify-center gap-1">
-                  <ImageIcon className="w-6 h-6 text-[#008069] dark:text-emerald-300" />
-                  <span className="text-[11px] font-medium text-[#008069] dark:text-emerald-200">
-                    Image Header
-                  </span>
-                </div>
-              )}
-              {headerType === 'DOCUMENT' && (
-                <div className="bg-white/70 dark:bg-black/20 rounded-xl p-2.5 flex items-center gap-2">
-                  <FileDown className="w-5 h-5 text-[#008069] dark:text-emerald-300 shrink-0" />
-                  <span className="text-xs font-medium truncate">PDF Document Attachment</span>
-                </div>
-              )}
-              {headerType === 'VIDEO' && (
-                <div className="bg-emerald-800/20 dark:bg-black/20 rounded-xl p-3 text-center flex flex-col items-center justify-center gap-1">
-                  <Play className="w-6 h-6 text-[#008069] dark:text-emerald-300" />
-                  <span className="text-[11px] font-medium text-[#008069] dark:text-emerald-200">
-                    Video Header
-                  </span>
-                </div>
-              )}
-
-              {/* Body */}
-              <div className="leading-relaxed whitespace-pre-wrap">{bodyText}</div>
-
-              {/* Footer */}
-              {footerText && (
-                <div className="text-[10px] text-[#667781] dark:text-[#8696a0] pt-0.5">
-                  {footerText}
-                </div>
-              )}
-
-              {/* Timestamp */}
-              <div className="flex items-center justify-end gap-1 text-[10px] text-[#667781] dark:text-[#8696a0] font-mono">
-                <span>10:45 AM</span>
-              </div>
-            </div>
-
-            {/* Buttons preview */}
-            {(btn1Text || btn2Text) && (
-              <div className="mt-2 space-y-1.5">
-                {btn1Text && (
-                  <div className="bg-white dark:bg-[#202c33] border border-slate-200/90 dark:border-white/10 text-[#008069] dark:text-emerald-400 text-xs font-semibold py-1.5 px-3 rounded-xl text-center flex items-center justify-center gap-1.5 shadow-sm">
-                    {btn1Type === 'URL' && <ExternalLink className="w-3 h-3" />}
-                    {btn1Type === 'PHONE_NUMBER' && <Phone className="w-3 h-3" />}
-                    {btn1Type === 'COPY_CODE' && <Copy className="w-3 h-3" />}
-                    <span>{btn1Text}</span>
-                  </div>
-                )}
-                {btn2Text && (
-                  <div className="bg-white dark:bg-[#202c33] border border-slate-200/90 dark:border-white/10 text-[#008069] dark:text-emerald-400 text-xs font-semibold py-1.5 px-3 rounded-xl text-center flex items-center justify-center gap-1.5 shadow-sm">
-                    {btn2Type === 'URL' && <ExternalLink className="w-3 h-3" />}
-                    {btn2Type === 'PHONE_NUMBER' && <Phone className="w-3 h-3" />}
-                    {btn2Type === 'COPY_CODE' && <Copy className="w-3 h-3" />}
-                    <span>{btn2Text}</span>
-                  </div>
-                )}
-              </div>
-            )}
+          {/* Right: Live Side-by-Side Unified Tahoe WhatsApp Preview */}
+          <div className="flex flex-col min-h-[380px] overflow-hidden">
+            <WhatsAppThreadPreview
+              businessName={verticalProfile.defaultOrgFallback}
+              subtitle="Live Template Preview"
+              headerFormat={headerType}
+              headerText={headerText}
+              bodyContent={
+                !bodyText
+                  ? 'Enter template message text to preview...'
+                  : bodyText.split(/(\{\{\d+\}\})/g).map((part, idx) =>
+                      /^\{\{\d+\}\}$/.test(part) ? (
+                        <span
+                          key={idx}
+                          className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/20 text-[#008069] dark:text-emerald-300 font-semibold tabular-nums text-[11px]"
+                        >
+                          {part}
+                        </span>
+                      ) : (
+                        part
+                      )
+                    )
+              }
+              footerText={footerText || undefined}
+              buttons={[
+                ...(btn1Text.trim() ? [{ type: btn1Type, text: btn1Text.trim() }] : []),
+                ...(btn2Text.trim() ? [{ type: btn2Type, text: btn2Text.trim() }] : [])
+              ]}
+              showComposerPreview={true}
+              className="flex-1 h-full min-h-[380px]"
+            />
           </div>
         </div>
 

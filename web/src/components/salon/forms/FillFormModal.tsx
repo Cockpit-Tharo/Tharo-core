@@ -207,7 +207,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-900/40">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -259,8 +259,8 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   <span>Client &amp; Stylist Details</span>
                 </h4>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                  <div className="space-y-1 flex flex-col justify-end">
                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       Client Full Name *
                     </label>
@@ -274,9 +274,9 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                     />
                   </div>
 
-                  <div className="space-y-1">
+                  <div className="space-y-1 flex flex-col justify-end">
                     <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                      WhatsApp Phone Number *
+                      WhatsApp Phone *
                     </label>
                     <input
                       type="tel"
@@ -285,7 +285,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       placeholder="e.g. +91 98201 11223"
                       required
                       data-salon-phone="true"
-                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-mono"
+                      className="w-full px-3 py-1.5 text-xs rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
                     />
                   </div>
 
@@ -337,7 +337,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       value={patchTestDate}
                       onChange={(e) => setPatchTestDate(e.target.value)}
                       align="right"
-                      className="px-2 py-1 text-xs rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 font-mono text-slate-900 dark:text-white cursor-pointer"
+                      className="px-2 py-1 text-xs rounded-lg border border-amber-300 dark:border-amber-800 bg-white dark:bg-slate-900 tabular-nums text-slate-900 dark:text-white cursor-pointer"
                     />
                   </div>
                 )}

@@ -1,28 +1,21 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
 import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
+import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
+import styles from './ChatsView.module.css';
 import {
   X,
-  User,
   Phone,
-  Tag,
-  Plus,
-  ShieldAlert,
-  Clock,
-  CheckCircle,
-  FileText,
   AlertTriangle,
   RotateCcw,
   CreditCard,
   PhoneCall,
   Target,
-  Sparkles,
-  CheckCircle2,
-  DollarSign,
   Activity,
-  Building,
   FileSpreadsheet,
   Play,
   Megaphone
@@ -42,8 +35,20 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   onClose,
   onCustomerUpdated,
 }) => {
+  const { activeVertical } = useBranch();
+  const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
+  );
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const sync = () => setIsDark(document.documentElement.classList.contains('dark'));
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, []);
+
   const [newTag, setNewTag] = useState('');
-  const [isUpdating, setIsUpdating] = useState(false);
   const [currentStatus, setCurrentStatus] = useState(customer.chatStatus || 'open');
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [quickPaymentNotice, setQuickPaymentNotice] = useState<string | null>(null);
@@ -264,84 +269,100 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
     <>
       {/* Mobile/Tablet Backdrop */}
       <div
-        className="fixed inset-0 bg-black/40 z-40 xl:hidden backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-black/25 z-40 xl:hidden backdrop-blur-xs transition-opacity"
         onClick={onClose}
       />
 
-      <aside className="fixed xl:static inset-y-0 right-0 z-50 w-full sm:w-85 xl:w-80 bg-white dark:bg-[#111b21] border-l border-[#e9edef] dark:border-[#202c33] flex flex-col h-full shrink-0 select-none shadow-2xl xl:shadow-none transition-colors">
+      <motion.aside
+        initial={{ opacity: 0, x: 24 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ type: 'spring', stiffness: 440, damping: 38, mass: 0.85 }}
+        className={`fixed xl:static inset-y-0 right-0 z-50 w-full sm:w-85 xl:w-80 flex flex-col h-full shrink-0 select-none ${
+          isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
+        }`}
+      >
         {/* Drawer Header */}
-        <div className="h-[54px] px-4 border-b border-[#e9edef] dark:border-[#202c33] flex items-center justify-between bg-[#f0f2f5] dark:bg-[#202c33] transition-colors">
-          <span className="text-[14px] font-semibold text-[#111b21] dark:text-[#e9edef]">Contact Details</span>
+        <div
+          className={`h-[56px] px-4 flex items-center justify-between shrink-0 ${
+            isDark ? styles.floatingHeaderDark : styles.floatingHeaderLight
+          }`}
+        >
+          <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white">
+            {verticalProfile.contactNoun} Details
+          </span>
           <button
+            type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942] transition"
+            className={`w-7 h-7 rounded-full flex items-center justify-center text-slate-600 dark:text-slate-300 cursor-pointer ${
+              isDark ? styles.specularPillDark : styles.specularPillLight
+            }`}
+            title="Close details"
+            aria-label="Close details"
           >
-            <X className="w-4 h-4" />
+            <X className="w-3.5 h-3.5" />
           </button>
         </div>
 
         {/* Inline Error Notice */}
         {errorNotice && (
-          <div className="px-4 py-2 bg-red-50 dark:bg-red-950/40 border-b border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center justify-between">
+          <div className="px-4 py-2 bg-rose-50 dark:bg-rose-950/40 border-b border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
             <span>{errorNotice}</span>
-            <button onClick={() => setErrorNotice(null)} className="text-red-400 hover:text-red-600 font-bold text-xs">Dismiss</button>
+            <button type="button" onClick={() => setErrorNotice(null)} className="text-rose-500 hover:text-rose-700 font-semibold text-xs cursor-pointer">Dismiss</button>
           </div>
         )}
 
         {/* Drawer Body */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-5">
-        {/* Profile Card */}
-        <div className="flex flex-col items-center text-center p-4 bg-[#f0f2f5]/50 dark:bg-[#202c33]/40 rounded-2xl border border-[#e9edef] dark:border-[#2a3942] relative">
-          <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#008069] to-[#005c4b] text-white flex items-center justify-center text-xl font-bold mb-2 shadow-sm ring-4 ring-[#008069]/10">
+        <div className={`flex-1 p-4 space-y-4 ${styles.scrollViewport}`}>
+        {/* Profile Summary */}
+        <div className="flex flex-col items-center text-center p-4 bg-black/[0.03] dark:bg-white/[0.05] rounded-2xl border border-slate-200/60 dark:border-white/10 relative">
+          <div className="w-14 h-14 rounded-2xl bg-[#008069] text-white flex items-center justify-center text-lg font-semibold mb-2.5 shadow-sm">
             {(customer.name || customer.phone || 'C').charAt(0).toUpperCase()}
           </div>
-          <h3 className="text-sm font-extrabold text-[#111b21] dark:text-[#e9edef]">{customer.name}</h3>
-          <div className="flex items-center gap-1.5 text-xs text-[#54656f] dark:text-[#8696a0] mt-0.5">
+          <h3 className="text-sm font-semibold text-slate-950 dark:text-white">{customer.name || customer.phone}</h3>
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             <Phone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-            <span className="font-mono font-semibold">{customer.phone}</span>
+            <span className="tabular-nums font-medium">{customer.phone}</span>
           </div>
           {customer.whatsappName && (
-            <div className="text-[11px] text-[#8696a0] mt-0.5 font-medium">
+            <div className="text-[11px] text-slate-400 mt-0.5">
               WhatsApp Verified: {customer.whatsappName}
             </div>
           )}
-          <span className="mt-2 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300/60">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            Verified Customer
+          <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400">
+            Verified WhatsApp Contact
           </span>
         </div>
 
-        {/* CRM Intelligence & Patient Metadata (Valid & Filled) */}
-        <div className="p-3.5 rounded-2xl bg-white dark:bg-[#202c33]/60 border border-[#e9edef] dark:border-[#2a3942] space-y-2.5 shadow-2xs text-xs">
-          <div className="flex items-center justify-between border-b border-[#e9edef] dark:border-[#2a3942] pb-1.5">
-            <span className="text-[10.5px] font-bold uppercase tracking-wider text-[#008069] dark:text-emerald-400 flex items-center gap-1">
+        {/* CRM Intelligence & History */}
+        <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-white/10 pb-2">
+            <span className="text-xs font-semibold text-[#008069] dark:text-emerald-400 flex items-center gap-1.5">
               <Activity className="w-3.5 h-3.5" />
-              <span>CRM Insights & History</span>
+              <span>CRM Insights &amp; History</span>
             </span>
-            <span className="text-[10px] font-bold text-slate-400 font-mono">ID: {customer._id.slice(-6)}</span>
+            <span className="text-[10.5px] font-medium text-slate-400 tabular-nums">ID {customer._id.slice(-6)}</span>
           </div>
 
-          <div className="space-y-1.5 text-[11px]">
-            <div className="flex justify-between py-1 border-b border-[#f0f2f5] dark:border-[#202c33]">
-              <span className="text-[#54656f] dark:text-[#8696a0]">Patient Lifetime Value (LTV):</span>
-              <span className="font-bold text-[#111b21] dark:text-[#e9edef]">₹14,500.00</span>
+          <div className="space-y-1.5 text-[11.5px]">
+            <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+              <span className="text-slate-500 dark:text-slate-400">{verticalProfile.ltvLabel}:</span>
+              <span className="font-semibold text-slate-900 dark:text-white tabular-nums">{verticalProfile.sampleLtv}</span>
             </div>
 
-            <div className="flex justify-between py-1 border-b border-[#f0f2f5] dark:border-[#202c33]">
-              <span className="text-[#54656f] dark:text-[#8696a0]">Assigned Specialist:</span>
-              <span className="font-semibold text-emerald-700 dark:text-emerald-400">Dr. Aryan Mehta</span>
+            <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+              <span className="text-slate-500 dark:text-slate-400">{verticalProfile.staffRoleLabel}:</span>
+              <span className="font-semibold text-[#008069] dark:text-emerald-400">{verticalProfile.sampleStaffName}</span>
             </div>
 
-            <div className="flex justify-between py-1 border-b border-[#f0f2f5] dark:border-[#202c33]">
-              <span className="text-[#54656f] dark:text-[#8696a0]">Acquisition Channel:</span>
-              <span className="font-medium text-[#111b21] dark:text-[#e9edef]">Click-to-WhatsApp Ads</span>
+            <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+              <span className="text-slate-500 dark:text-slate-400">Acquisition Channel:</span>
+              <span className="font-medium text-slate-900 dark:text-white">Click-to-WhatsApp Ads</span>
             </div>
 
             <div className="flex justify-between py-1">
-              <span className="text-[#54656f] dark:text-[#8696a0]">24h Customer Window:</span>
-              <span className="font-bold text-emerald-600 flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Active (Free Text Allowed)
+              <span className="text-slate-500 dark:text-slate-400">24h Care Window:</span>
+              <span className="font-semibold text-[#008069] dark:text-emerald-400">
+                Active (Free Text)
               </span>
             </div>
           </div>
@@ -349,8 +370,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
         {/* SLA & Status Notice */}
         {customer.slaBreached && (
-          <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg flex items-start gap-2 text-xs text-red-800 dark:text-red-300">
-            <AlertTriangle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+          <div className="p-3 bg-rose-50/90 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl flex items-start gap-2 text-xs text-rose-800 dark:text-rose-200">
+            <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <div>
               <div className="font-semibold">SLA Target Breached</div>
               <div>Customer has been waiting without an agent reply.</div>
@@ -360,13 +381,13 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
         {/* Conversation Status */}
         <div>
-          <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1.5">
+          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
             Conversation Status
           </label>
           <select
             value={currentStatus}
             onChange={(e) => handleStatusChange(e.target.value)}
-            className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] rounded-lg bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] focus:outline-none focus:border-[#008069]"
+            className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white/80 dark:bg-white/5 text-slate-900 dark:text-white focus:outline-none focus:border-[#008069]"
           >
             <option value="open">Open (In Progress)</option>
             <option value="awaiting_reply">Awaiting Customer Reply</option>
@@ -376,12 +397,12 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         </div>
 
         {/* Connected Quick Actions (Payments, Calling, CAPI) */}
-        <div className="p-2.5 bg-[#008069]/5 dark:bg-[#008069]/10 rounded-xl border border-[#008069]/20 dark:border-[#008069]/30 space-y-1.5">
+        <div className="p-3 bg-[#008069]/[0.06] dark:bg-[#008069]/15 rounded-2xl border border-[#008069]/20 dark:border-emerald-500/25 space-y-2">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold text-[#008069] dark:text-[#00a884] uppercase tracking-wider">
+            <span className="text-xs font-semibold text-[#008069] dark:text-emerald-400">
               Connected Fast Actions
             </span>
-            {isQuickActionLoading && <RotateCcw className="w-3 h-3 text-[#008069] dark:text-[#00a884] animate-spin" />}
+            {isQuickActionLoading && <RotateCcw className="w-3 h-3 text-[#008069] dark:text-emerald-400 animate-spin" />}
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
@@ -389,33 +410,39 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               type="button"
               onClick={handleSendPaymentLink}
               disabled={isQuickActionLoading}
-              className="p-1.5 rounded-lg bg-white dark:bg-[#202c33] border border-[#d1d7db] dark:border-[#374248] hover:border-[#008069] text-center transition flex flex-col items-center gap-0.5 hover:bg-gray-50 dark:hover:bg-[#2a3942] disabled:opacity-50"
+              className={`p-2 rounded-xl text-center transition flex flex-col items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                isDark ? styles.specularPillDark : styles.specularPillLight
+              }`}
               title="Generate & send Razorpay link on WhatsApp"
             >
               <CreditCard className="w-3.5 h-3.5 text-indigo-500" />
-              <span className="text-[10px] font-semibold text-[#111b21] dark:text-[#e9edef]">Pay Link</span>
+              <span className="text-[10px] font-semibold text-slate-900 dark:text-white">Pay Link</span>
             </button>
 
             <button
               type="button"
               onClick={handleWhatsAppCallInvite}
               disabled={isQuickActionLoading}
-              className="p-1.5 rounded-lg bg-white dark:bg-[#202c33] border border-[#d1d7db] dark:border-[#374248] hover:border-[#008069] text-center transition flex flex-col items-center gap-0.5 hover:bg-gray-50 dark:hover:bg-[#2a3942] disabled:opacity-50"
+              className={`p-2 rounded-xl text-center transition flex flex-col items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                isDark ? styles.specularPillDark : styles.specularPillLight
+              }`}
               title="Send WhatsApp Call Us Button"
             >
               <PhoneCall className="w-3.5 h-3.5 text-teal-500" />
-              <span className="text-[10px] font-semibold text-[#111b21] dark:text-[#e9edef]">Call Us</span>
+              <span className="text-[10px] font-semibold text-slate-900 dark:text-white">Call Us</span>
             </button>
 
             <button
               type="button"
               onClick={handleSyncMetaCAPI}
               disabled={isQuickActionLoading}
-              className="p-1.5 rounded-lg bg-white dark:bg-[#202c33] border border-[#d1d7db] dark:border-[#374248] hover:border-[#008069] text-center transition flex flex-col items-center gap-0.5 hover:bg-gray-50 dark:hover:bg-[#2a3942] disabled:opacity-50"
+              className={`p-2 rounded-xl text-center transition flex flex-col items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                isDark ? styles.specularPillDark : styles.specularPillLight
+              }`}
               title="Send Qualified Lead milestone to Meta CAPI"
             >
-              <Target className="w-3.5 h-3.5 text-blue-500" />
-              <span className="text-[10px] font-semibold text-[#111b21] dark:text-[#e9edef]">Meta CAPI</span>
+              <Target className="w-3.5 h-3.5 text-sky-500" />
+              <span className="text-[10px] font-semibold text-slate-900 dark:text-white">Meta CAPI</span>
             </button>
 
             <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
@@ -423,17 +450,19 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                 type="button"
                 onClick={handleExportCsv}
                 disabled={isQuickActionLoading}
-                className="p-1.5 rounded-lg bg-white dark:bg-[#202c33] border border-[#d1d7db] dark:border-[#374248] hover:border-[#008069] text-center transition flex flex-col items-center gap-0.5 hover:bg-gray-50 dark:hover:bg-[#2a3942] disabled:opacity-50"
+                className={`p-2 rounded-xl text-center transition flex flex-col items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                  isDark ? styles.specularPillDark : styles.specularPillLight
+                }`}
                 title="Export Customer Database CSV"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span className="text-[10px] font-semibold text-[#111b21] dark:text-[#e9edef]">Export CSV</span>
+                <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                <span className="text-[10px] font-semibold text-slate-900 dark:text-white">Export</span>
               </button>
             </RoleGuard>
           </div>
 
           {quickPaymentNotice && (
-            <div className="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold text-center bg-white dark:bg-[#111b21] p-1 rounded border border-emerald-200 dark:border-emerald-800">
+            <div className="text-[11px] text-[#008069] dark:text-emerald-300 font-semibold text-center bg-white/90 dark:bg-black/40 p-1.5 rounded-xl border border-emerald-200 dark:border-emerald-800">
               {quickPaymentNotice}
             </div>
           )}
@@ -441,25 +470,25 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
         {/* Contact Labels */}
         <div>
-          <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0] mb-1.5">
+          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
             Contact Labels
           </label>
           <div className="flex flex-wrap gap-1.5 mb-2">
             {(!customer.tags || customer.tags.length === 0) ? (
-              <span className="text-xs text-[#8696a0]">No labels assigned</span>
+              <span className="text-xs text-slate-400">No labels assigned</span>
             ) : (
               customer.tags.map((rawTag, idx) => {
                 const tag = typeof rawTag === 'string' ? rawTag : (rawTag as any)?.name || String(rawTag);
                 return (
                   <span
                     key={`${tag}-${idx}`}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-medium bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] border border-[#d1d7db] dark:border-[#374248]"
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] font-medium bg-black/[0.04] dark:bg-white/[0.08] text-slate-800 dark:text-slate-200 border border-slate-200/70 dark:border-white/10"
                   >
                     <span>{tag}</span>
                     <button
                       type="button"
                       onClick={() => handleRemoveTag(tag)}
-                      className="hover:text-red-500 transition cursor-pointer"
+                      className="hover:text-rose-500 transition cursor-pointer"
                     >
                       <X className="w-3 h-3" />
                     </button>
@@ -474,11 +503,11 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               placeholder="Add label (e.g. vip, follow-up)"
               value={newTag}
               onChange={(e) => setNewTag(e.target.value)}
-              className="flex-1 px-2.5 py-1 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
+              className="flex-1 px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
             />
             <button
               type="submit"
-              className="px-2.5 py-1 bg-[#008069] text-white text-xs rounded-lg hover:bg-[#00725c] transition font-medium"
+              className="px-3 py-1.5 bg-[#008069] text-white text-xs rounded-xl hover:bg-[#00725c] transition font-medium cursor-pointer"
             >
               Add
             </button>
@@ -486,8 +515,8 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         </div>
 
         {/* Automations & Workflow Launcher */}
-        <div className="pt-2 border-t border-[#e9edef] dark:border-[#202c33] space-y-2">
-          <label className="block text-xs font-medium text-[#54656f] dark:text-[#8696a0]">
+        <div className="pt-3 border-t border-slate-200/60 dark:border-white/10 space-y-2">
+          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
             Automations
           </label>
           {availableWorkflows.length > 0 ? (
@@ -495,7 +524,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               <select
                 value={selectedWorkflowId}
                 onChange={(e) => setSelectedWorkflowId(e.target.value)}
-                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg outline-none"
+                className="flex-1 min-w-0 px-2.5 py-1.5 text-xs border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl outline-none"
                 aria-label="Choose workflow to run"
               >
                 {availableWorkflows.map((wf) => (
@@ -508,14 +537,14 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                 type="button"
                 disabled={isEnrollingWorkflow || !selectedWorkflowId}
                 onClick={handleRunWorkflowForCustomer}
-                className="px-2.5 py-1.5 bg-[#008069] text-white text-xs rounded-lg hover:bg-[#00725c] transition font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="px-2.5 py-1.5 bg-[#008069] text-white text-xs rounded-xl hover:bg-[#00725c] transition font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
               >
                 <Play className="w-3 h-3" />
                 <span>{isEnrollingWorkflow ? 'Running' : 'Run'}</span>
               </button>
             </div>
           ) : (
-            <p className="text-xs text-[#8696a0]">No saved workflows found</p>
+            <p className="text-xs text-slate-400">No saved workflows found</p>
           )}
 
           {customerRuns.length > 0 && (
@@ -523,12 +552,12 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               {customerRuns.slice(0, 4).map((run) => (
                 <div
                   key={run._id}
-                  className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-[#f0f2f5] dark:border-[#202c33]"
+                  className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-slate-100 dark:border-white/5"
                 >
-                  <span className="font-medium text-[#111b21] dark:text-[#e9edef] truncate">
+                  <span className="font-medium text-slate-800 dark:text-slate-200 truncate">
                     {run.workflowName}
                   </span>
-                  <span className="text-[#54656f] dark:text-[#8696a0] shrink-0 capitalize">
+                  <span className="text-slate-500 dark:text-slate-400 shrink-0 capitalize">
                     {run.status.replace('_', ' ')}
                   </span>
                 </div>
@@ -538,14 +567,14 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         </div>
 
         {/* Recent Broadcast Campaigns History */}
-        <div className="bg-white dark:bg-[#111b21] p-3.5 rounded-xl border border-[#e9edef] dark:border-[#222d34] shadow-2xs space-y-2">
-          <div className="flex items-center gap-2 text-xs font-semibold text-[#111b21] dark:text-[#e9edef]">
+        <div className="bg-white/70 dark:bg-white/[0.04] p-3.5 rounded-2xl border border-slate-200/60 dark:border-white/10 space-y-2">
+          <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-white">
             <Megaphone className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
             <span>Recent Broadcast Campaigns</span>
           </div>
 
           {campaignHistory.length === 0 ? (
-            <p className="text-[11px] text-[#54656f] dark:text-[#8696a0]">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
               No broadcast campaigns dispatched to this contact yet.
             </p>
           ) : (
@@ -553,13 +582,13 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               {campaignHistory.slice(0, 4).map((camp) => (
                 <div
                   key={camp.id}
-                  className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-[#f0f2f5] dark:border-[#202c33]"
+                  className="flex items-center justify-between gap-2 text-[11px] py-1 border-b border-slate-100 dark:border-white/5"
                 >
                   <div className="truncate">
-                    <div className="font-medium text-[#111b21] dark:text-[#e9edef] truncate">
+                    <div className="font-medium text-slate-900 dark:text-white truncate">
                       {camp.campaignName}
                     </div>
-                    <div className="text-[10px] text-[#54656f] dark:text-[#8696a0] truncate">
+                    <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
                       Template: {camp.templateName}
                     </div>
                   </div>
@@ -567,7 +596,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
                     <span className="capitalize px-1.5 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300">
                       {camp.status}
                     </span>
-                    <div className="text-[9px] text-[#54656f] dark:text-[#8696a0] mt-0.5">
+                    <div className="text-[9.5px] text-slate-400 mt-0.5 tabular-nums">
                       {camp.executedAt ? new Date(camp.executedAt).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' }) : ''}
                     </div>
                   </div>
@@ -578,20 +607,21 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         </div>
 
         {/* Opt-out Compliance */}
-        <div className="pt-2 border-t border-[#e9edef] dark:border-[#202c33]">
+        <div className="pt-3 border-t border-slate-200/60 dark:border-white/10">
           <div className="flex items-center justify-between">
             <div>
-              <div className="text-xs font-semibold text-[#111b21] dark:text-[#e9edef]">WhatsApp Consent</div>
-              <div className="text-[11px] text-[#54656f] dark:text-[#8696a0]">
+              <div className="text-xs font-semibold text-slate-900 dark:text-white">WhatsApp Consent</div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400">
                 {customer.optOut ? 'Customer Opted Out (Do Not Disturb)' : 'Active Opt-in'}
               </div>
             </div>
             <button
+              type="button"
               onClick={handleToggleOptOut}
-              className={`px-3 py-1 rounded text-xs font-medium border transition ${
+              className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition cursor-pointer ${
                 customer.optOut
                   ? 'border-emerald-500 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                  : 'border-red-400 text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/30'
+                  : 'border-rose-400 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30'
               }`}
             >
               {customer.optOut ? 'Enable Messages' : 'Opt Out'}
@@ -601,22 +631,22 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
         {/* Custom Fields */}
         {customer.customFields && Object.keys(customer.customFields).length > 0 && (
-          <div className="pt-2 border-t border-[#e9edef] dark:border-[#202c33]">
-            <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1.5">
+          <div className="pt-3 border-t border-slate-200/60 dark:border-white/10">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
               Custom Attributes
             </label>
             <div className="space-y-1.5 text-xs">
               {Object.entries(customer.customFields).map(([key, val]) => (
-                <div key={key} className="flex justify-between py-1 border-b border-[#f0f2f5] dark:border-[#202c33]">
-                  <span className="text-[#54656f] dark:text-[#8696a0]">{key}:</span>
-                  <span className="font-medium text-[#111b21] dark:text-[#e9edef]">{val}</span>
+                <div key={key} className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+                  <span className="text-slate-500 dark:text-slate-400">{key}:</span>
+                  <span className="font-medium text-slate-900 dark:text-white">{val}</span>
                 </div>
               ))}
             </div>
           </div>
         )}
       </div>
-    </aside>
+    </motion.aside>
   </>
 );
 };

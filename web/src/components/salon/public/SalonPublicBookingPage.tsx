@@ -282,8 +282,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               <div className="flex justify-between"><span className="text-slate-500">Client</span><span className="font-bold">{confirmedAppt.clientName}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Service</span><span className="font-bold">{confirmedAppt.serviceName}</span></div>
               <div className="flex justify-between"><span className="text-slate-500">Stylist</span><span className="font-bold">{confirmedAppt.stylistName}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Date & Time</span><span className="font-mono font-bold">{confirmedAppt.date} · {confirmedAppt.timeStr}</span></div>
-              <div className="flex justify-between"><span className="text-slate-500">Total</span><span className="font-mono font-bold">₹{confirmedAppt.price}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Date & Time</span><span className="tabular-nums font-bold">{confirmedAppt.date} · {confirmedAppt.timeStr}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Total</span><span className="tabular-nums font-bold">₹{confirmedAppt.price}</span></div>
             </div>
             <button
               type="button"
@@ -315,8 +315,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="flex flex-col justify-end">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   <User className="w-3 h-3 inline mr-1" />Your Name *
                 </label>
@@ -329,7 +329,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
-              <div>
+              <div className="flex flex-col justify-end">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   <Phone className="w-3 h-3 inline mr-1" />WhatsApp Phone *
                 </label>
@@ -340,7 +340,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   placeholder="+91 98765 43210"
                   value={clientPhone}
                   onChange={e => setClientPhone(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
                 />
               </div>
             </div>
@@ -366,8 +366,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               </SalonSelect>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+              <div className="flex flex-col justify-end">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   Select Stylist *
                 </label>
@@ -384,7 +384,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   ))}
                 </SalonSelect>
               </div>
-              <div>
+              <div className="flex flex-col justify-end">
                 <label className="text-[11px] font-semibold text-slate-700 block mb-1">
                   <Calendar className="w-3 h-3 inline mr-1" />Preferred Date *
                 </label>
@@ -392,7 +392,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   value={selectedDate}
                   onChange={e => setSelectedDate(e.target.value)}
                   align="right"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-mono focus:outline-none cursor-pointer"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs tabular-nums focus:outline-none cursor-pointer"
                 />
               </div>
             </div>
@@ -422,7 +422,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                       return (
                         <div
                           key={hour}
-                          className="py-1.5 px-2 rounded-lg text-center text-[10.5px] font-mono bg-slate-100 text-slate-400 line-through select-none cursor-not-allowed border border-slate-200/60"
+                          className="py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums bg-slate-100 text-slate-400 line-through select-none cursor-not-allowed border border-slate-200/60"
                         >
                           {timeStr}
                         </div>
@@ -433,7 +433,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                         key={hour}
                         type="button"
                         onClick={() => setSelectedTimeStr(timeStr)}
-                        className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] font-mono font-semibold border cursor-pointer transition ${
+                        className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums font-semibold border cursor-pointer transition ${
                           isSelected
                             ? 'bg-slate-900 text-white border-slate-900'
                             : 'bg-white text-slate-800 border-slate-200 hover:border-slate-400'
@@ -461,7 +461,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             <div className="pt-3 border-t border-slate-200 flex items-center justify-between">
               <div>
                 <span className="text-slate-500">Total: </span>
-                <span className="font-mono font-bold text-slate-900">
+                <span className="tabular-nums font-bold text-slate-900">
                   {activeService ? `₹${activeService.price}` : '—'}
                 </span>
               </div>

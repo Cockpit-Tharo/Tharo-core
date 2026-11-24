@@ -20,6 +20,7 @@ import {
   useEscapeKey
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalDatePicker } from '@/components/dental/shared/DentalDatePicker';
 import {
   DentalChair,
   DentalChairStatus,
@@ -702,8 +703,7 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                         : 'Mark Clinic Holiday or Doctor Leave'}
                     </div>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <input
-                        type="date"
+                      <DentalDatePicker
                         value={holidayForm.date}
                         onChange={e => setHolidayForm({ ...holidayForm, date: e.target.value })}
                         className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#1C1C22] tabular-nums`}

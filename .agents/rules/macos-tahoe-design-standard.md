@@ -133,3 +133,23 @@ Before marking any future Apple/Tahoe-inspired UI component complete:
    - Hovering from a card onto any floating corner control produces `0px` transform shift and zero hover loss.
    - Expanding and collapsing sections causes `0px` height/scale stretch on persistent cards across mid-transition frames (`50ms`, `130ms`, settled).
    - Zero console errors, zero uncaught exceptions, and zero HTTP 5xx errors; visually inspect screenshots of every mode before finishing.
+
+---
+
+## 7. Workspace Toolbars, Tables, Tooltips & Form Grid Invariants
+
+1. **Clip-Free KPI Strips:** Any collapsible `overflow-hidden` wrapper around KPI widget grids MUST include top and horizontal breathing room (`pt-1 px-0.5`) so `1px` top borders, corner radii, and `hover:-translate-y-[1px]` lifts are never clipped.
+2. **Synchronized Multi-Drawer & Compact Toolbar Contract:**
+   - On full-screen desktop (`>= 1220px`) with Pipo AI closed, Left Filter and Right Add/Edit drawers may dock simultaneously side-by-side; when Pipo AI opens or workspace width drops below `1220px`, active drawers switch to floating Layer-0 Tahoe glass overlays.
+   - Whenever both drawers are open simultaneously, Pipo AI is open, or center content width is constrained (`isToolbarCompact`):
+     - **Sub-Page Segmented Controls** collapse into a compact **`Layers` icon button** (`w-8 h-8 rounded-xl`): single-click opens a Tahoe dropdown menu of sub-pages with an active checkmark; double-click cycles directly to the next sub-page in order.
+     - **Secondary Action Icons** (`Table/Grid` view switcher, `Refresh`, `Export`, `Import`, `Print`, `Tools`) collapse into a **`...` (3-dots) overflow dropdown menu**.
+     - **Primary Add/Create Button** collapses into a **`+` icon-only button** (`w-8 h-8 rounded-xl`).
+     - **Filters, Search, and Pagination (`1–N of M < >`)** remain inline and never overlap.
+3. **Multi-Line Table Cell Wrapping (Zero Edge Clipping):**
+   - Never combine `whitespace-nowrap` or rigid `min-w-[...]` cells across multi-column tables inside `overflow-x-hidden` containers.
+   - Stack compound cell data onto 2nd and 3rd lines (`whitespace-normal`, stacked primary/secondary/tertiary lines, `flex-wrap` on steppers and action button groups) with `vertical-align: middle` so 100% of every table column remains visible when drawers narrow the center column.
+4. **Instant Tahoe Hover Pill on All Icon-Only Controls:**
+   - Never rely on slow native browser `title="..."` tooltips for icon-only buttons. Every icon-only button across navigation rails, headers, toolbars, pagination arrows, and tables must display an instant (`80–120ms`) viewport-clamped Tahoe capsule pill (`rounded-full px-3 py-1 text-[12px] font-medium`).
+5. **2-Column Form Input Baseline Alignment:**
+   - Every field cell inside a `grid-cols-2` / `sm:grid-cols-2` form row must use `flex flex-col justify-end` (pushing the input/select/date-picker to `mt-auto`) with concise labels so sibling inputs always sit on the exact same horizontal line even when one label wraps.

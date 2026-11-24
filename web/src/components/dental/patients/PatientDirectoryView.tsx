@@ -32,11 +32,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -66,7 +65,9 @@ import {
   ExternalLink,
   AlertCircle,
   CreditCard,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface PatientDirectoryViewProps {
@@ -1615,7 +1616,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
               setSelectedFilter('all');
               setCurrentPage(1);
             }}
-            isActive={selectedFilter === 'all'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Medical Alerts"
@@ -1802,7 +1803,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
           {/* Center Directory Content */}
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -1821,10 +1822,6 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                     className="w-40 @[640px]:w-52"
                   />
                 )}
-                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                  {filteredPatients.length}{' '}
-                  {filteredPatients.length === 1 ? 'patient' : 'patients'}
-                </span>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1834,30 +1831,44 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                   pageSize={dynamicPageSize}
                   onPageChange={setCurrentPage}
                 />
-                {onRefresh && (
-                  <DentalToolbarIconButton
-                    icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-                    label="Refresh"
-                    onClick={onRefresh}
-                  />
-                )}
-                <DentalToolbarIconButton
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label="Export CSV"
-                  onClick={handleExportPatientsCsv}
-                />
-                <DentalToolbarIconButton
-                  icon={<Upload className="w-3.5 h-3.5" />}
-                  label="Import CSV"
-                  onClick={() => setIsImportModalOpen(true)}
-                />
-                <DentalViewModeToggle
-                  value={viewMode}
-                  onChange={next => {
-                    setViewMode(next);
-                    setCurrentPage(1);
+                <DentalToolbarOverflowMenu
+                  items={[
+                    {
+                      id: 'refresh-patients',
+                      label: 'Refresh Patients',
+                      title: 'Refresh Patients',
+                      icon: <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />,
+                      onClick: () => onRefresh?.(),
+                      hidden: !onRefresh,
+                    },
+                    {
+                      id: 'export-patients-csv',
+                      label: 'Export CSV',
+                      title: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onClick: handleExportPatientsCsv,
+                    },
+                    {
+                      id: 'import-patients-csv',
+                      label: 'Import CSV',
+                      title: 'Import CSV',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onClick: () => setIsImportModalOpen(true),
+                    },
+                  ]}
+                  viewToggle={{
+                    layoutId: 'dental-patients-view-mode',
+                    ariaLabel: 'Patients view mode',
+                    value: viewMode,
+                    onChange: (next) => {
+                      setViewMode(next as DentalViewMode);
+                      setCurrentPage(1);
+                    },
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
                   }}
-                  layoutId="dental-patients-view-mode"
                 />
                 <DentalToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
@@ -2051,7 +2062,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                 )
               ) : (
                 <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                  <div className="hidden @[560px]:block w-full overflow-x-hidden">
+                  <div className="hidden @[560px]:block w-full overflow-x-auto scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead>
                         <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
@@ -2067,14 +2078,14 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                               title={isAllPatientsSelected ? 'Deselect all' : 'Select all'}
                             />
                           </th>
-                          <th className="py-2.5 px-3">Patient</th>
-                          <th className="hidden @[720px]:table-cell py-2.5 px-3 whitespace-nowrap">
+                          <th className="py-2.5 px-2.5 @[960px]:px-3">Patient</th>
+                          <th className="hidden @[780px]:table-cell py-2.5 px-2.5 @[960px]:px-3">
                             Phone
                           </th>
-                          <th className="py-2.5 px-3">Alerts</th>
-                          <th className="hidden @[880px]:table-cell py-2.5 px-3">Summary</th>
-                          <th className="py-2.5 px-3 text-right whitespace-nowrap">Due</th>
-                          <th className="py-2.5 px-3 text-right pr-3 whitespace-nowrap">Actions</th>
+                          <th className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-3">Alerts</th>
+                          <th className="hidden @[960px]:table-cell py-2.5 px-3">Summary</th>
+                          <th className="py-2.5 px-2.5 text-right">Due</th>
+                          <th className="py-2.5 pl-2 pr-3 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -2122,11 +2133,11 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                   />
                                 </td>
 
-                                <td className="py-2.5 px-3 min-w-0 max-w-[240px]">
-                                  <span className="font-semibold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 transition truncate max-w-full block">
+                                <td className="py-2.5 px-2.5 @[960px]:px-3 min-w-0">
+                                  <span className="font-semibold text-slate-900 dark:text-white hover:text-teal-600 dark:hover:text-teal-400 transition break-words leading-snug block">
                                     {patient.name}
                                   </span>
-                                  <div className="text-[11px] text-slate-400 truncate mt-0.5 tabular-nums">
+                                  <div className="text-[11px] text-slate-400 break-words leading-snug mt-0.5 tabular-nums">
                                     {patient.gender && (
                                       <span>
                                         {patient.gender.toLowerCase() === 'female' ? 'F' : 'M'}
@@ -2147,21 +2158,26 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                       </span>
                                     )}
                                   </div>
-                                  <div className="@[720px]:hidden text-[11px] text-slate-400 truncate tabular-nums mt-0.5">
+                                  <div className="@[780px]:hidden text-[11px] text-slate-400 break-words tabular-nums mt-0.5">
                                     {maskedPhone}
                                   </div>
+                                  {patient.medicalAlerts && patient.medicalAlerts.length > 0 && (
+                                    <div className="@[660px]:hidden text-[11px] text-rose-600 dark:text-rose-400 font-medium break-words leading-snug mt-0.5">
+                                      {patient.medicalAlerts.map(cleanAlertLabel).join(', ')}
+                                    </div>
+                                  )}
                                   {formattedSummary && (
-                                    <div className="@[880px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                    <div className="@[960px]:hidden text-[11px] text-slate-400 break-words leading-snug mt-0.5">
                                       {formattedSummary}
                                     </div>
                                   )}
                                 </td>
 
-                                <td className="hidden @[720px]:table-cell py-2.5 px-3 text-slate-600 dark:text-slate-300 text-xs whitespace-nowrap tabular-nums">
+                                <td className="hidden @[780px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-slate-600 dark:text-slate-300 text-xs tabular-nums">
                                   {maskedPhone}
                                 </td>
 
-                                <td className="py-2.5 px-3">
+                                <td className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-3">
                                   {patient.medicalAlerts && patient.medicalAlerts.length > 0 ? (
                                     <div className="flex flex-wrap items-center gap-1.5">
                                       {patient.medicalAlerts.map(alert => {
@@ -2199,9 +2215,9 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                   )}
                                 </td>
 
-                                <td className="hidden @[880px]:table-cell py-2.5 px-3 max-w-[200px] text-[11px] text-slate-600 dark:text-slate-300">
+                                <td className="hidden @[960px]:table-cell py-2.5 px-3 text-[11px] text-slate-600 dark:text-slate-300">
                                   {formattedSummary ? (
-                                    <span className="truncate block" title={patient.teethSummary}>
+                                    <span className="break-words leading-snug block" title={patient.teethSummary}>
                                       {formattedSummary}
                                     </span>
                                   ) : (
@@ -2211,7 +2227,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                   )}
                                 </td>
 
-                                <td className="py-2.5 px-3 text-right text-xs whitespace-nowrap tabular-nums">
+                                <td className="py-2.5 px-2.5 text-right text-xs tabular-nums">
                                   {patient.pendingDue > 0 ? (
                                     <span className="font-semibold text-amber-600 dark:text-amber-400">
                                       ₹{patient.pendingDue.toLocaleString('en-IN')}
@@ -2224,10 +2240,10 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                 </td>
 
                                 <td
-                                  className="py-2.5 px-3 text-right whitespace-nowrap"
+                                  className="py-2.5 pl-2 pr-3 text-right"
                                   onClick={e => e.stopPropagation()}
                                 >
-                                  <div className="flex items-center justify-end gap-1.5">
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() =>
@@ -2237,7 +2253,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
                                           patientPhone: patient.phone
                                         })
                                       }
-                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer whitespace-nowrap shrink-0"
+                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer"
                                       title="Open Chart"
                                     >
                                       Open Chart
@@ -2385,7 +2401,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
             headerActions={inspectorConfig?.headerActions}
             footer={inspectorConfig?.footer}
             flushBody={inspectorMode !== 'view'}
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             panelKey={inspectorConfig?.panelKey}
           >
             {inspectorConfig?.content}

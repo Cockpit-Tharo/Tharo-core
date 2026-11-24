@@ -772,3 +772,37 @@ select:focus-visible,
     grid-template-columns: repeat(1, minmax(0, 1fr));
   }
 }
+
+/* ── MACOS TAHOE 1PX TABLE ROW & COLUMN HAIRLINES (DENTAL OS + SALON OS) ── */
+:is(#dental-os-workspace, .dental-os-root, #salon-os-workspace) table:not(.no-grid-lines):not(.dental-print-table) {
+  border-collapse: collapse;
+}
+
+:is(#dental-os-workspace, .dental-os-root, #salon-os-workspace) table:not(.no-grid-lines):not(.dental-print-table) :is(th, td) {
+  border-bottom: 1px solid rgba(226, 232, 240, 0.84);
+  vertical-align: middle;
+  overflow-wrap: break-word;
+}
+
+:is(#dental-os-workspace, .dental-os-root, #salon-os-workspace) table:not(.no-grid-lines):not(.dental-print-table) :is(th:not(:last-child), td:not(:last-child)) {
+  border-right: 1px solid rgba(226, 232, 240, 0.78);
+}
+
+.dark :is(#dental-os-workspace, .dental-os-root, #salon-os-workspace) table:not(.no-grid-lines):not(.dental-print-table) :is(th, td) {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.085);
+}
+
+.dark :is(#dental-os-workspace, .dental-os-root, #salon-os-workspace) table:not(.no-grid-lines):not(.dental-print-table) :is(th:not(:last-child), td:not(:last-child)) {
+  border-right: 1px solid rgba(255, 255, 255, 0.075);
+}
+
+/* ── 2-COLUMN FORM INPUT BASELINE ALIGNMENT (CLINIC OS + SALON OS) ── */
+:is(#dental-os-workspace, .dental-os-root, #salon-os-workspace, [data-paged-form-root="true"], [role="dialog"]) :is(.grid-cols-2, .sm\:grid-cols-2, .md\:grid-cols-2) > div:has(> label):has(:is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, [data-salon-select], [data-dental-select], [data-date-picker-trigger])):not(.flex-row):not(.items-center) {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+:is(#dental-os-workspace, .dental-os-root, #salon-os-workspace, [data-paged-form-root="true"], [role="dialog"]) :is(.grid-cols-2, .sm\:grid-cols-2, .md\:grid-cols-2) > div:has(> label):not(.flex-row):not(.items-center) > label + :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, div, button) {
+  margin-top: auto;
+}

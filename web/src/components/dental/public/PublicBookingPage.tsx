@@ -23,6 +23,7 @@ import {
   RefreshCw
 } from 'lucide-react';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalDatePicker } from '@/components/dental/shared/DentalDatePicker';
 import { DENTAL_INPUT_CLASS } from '@/components/dental/shared/DentalMotionAndUI';
 
 interface ClinicDoctor {
@@ -720,7 +721,7 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                 )}
 
                 {/* Branch & Doctor Selectors */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1 items-end">
                   {clinic.branches && clinic.branches.length > 0 && (
                     <div>
                       <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-200 mb-1">
@@ -776,8 +777,8 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                     Patient Details
                   </h3>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
-                    <div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 items-end">
+                    <div className="flex flex-col justify-end">
                       <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
                         Full Name *
                       </label>
@@ -794,9 +795,9 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                       </div>
                     </div>
 
-                    <div>
+                    <div className="flex flex-col justify-end">
                       <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
-                        WhatsApp Phone Number *
+                        WhatsApp Phone *
                       </label>
                       <div className="relative">
                         <span className="absolute left-3 top-2.5 text-xs font-bold text-slate-400">+91</span>
@@ -956,16 +957,16 @@ export default function PublicBookingPage({ clinicSlug = 'dental-clinic' }: Publ
                     })}
                   </div>
 
-                  <div className="relative">
-                    <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                    <input
-                      type="date"
-                      min={todayStr}
-                      value={preferredDate}
-                      onChange={e => setPreferredDate(e.target.value)}
-                      className={`${DENTAL_INPUT_CLASS} pl-9 bg-slate-50/50 dark:bg-[#121216] tabular-nums`}
-                    />
-                  </div>
+                  <DentalDatePicker
+                    min={todayStr}
+                    value={preferredDate}
+                    onChange={e => setPreferredDate(e.target.value)}
+                    showIcon={false}
+                    leadingIcon={
+                      <Calendar className="w-4 h-4 text-slate-400 shrink-0 pointer-events-none" />
+                    }
+                    className={`${DENTAL_INPUT_CLASS} bg-slate-50/50 dark:bg-[#121216] tabular-nums`}
+                  />
 
                   {/* Period Selector */}
                   <div className="grid grid-cols-3 gap-1.5 sm:gap-3">

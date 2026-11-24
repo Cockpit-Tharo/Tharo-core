@@ -5,6 +5,10 @@ import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useDragControls } from 'framer-motion';
 import { X } from 'lucide-react';
 import { INSPECTOR_SPRING, useEscapeKey } from './DentalMotionAndUI';
+import {
+  notifyFloatingInspectorOpened,
+  useAdaptiveWorkspaceLayout
+} from '@/hooks/useAdaptiveWorkspaceLayout';
 
 interface DentalInspectorShellProps {
   title: string;
@@ -30,7 +34,7 @@ export const DentalInspectorShell: React.FC<DentalInspectorShellProps> = ({
   children
 }) => {
   return (
-    <div className="flex flex-col h-full overflow-hidden">
+    <div className="flex flex-col flex-initial w-full min-w-0 min-h-0 max-h-full overflow-hidden">
       <div className="flex items-start justify-between gap-3 px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 shrink-0">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold text-slate-900 dark:text-zinc-100 truncate">
@@ -56,9 +60,11 @@ export const DentalInspectorShell: React.FC<DentalInspectorShellProps> = ({
       </div>
 
       {flushBody ? (
-        <div className="flex-1 min-h-0 flex flex-col overflow-hidden">{children}</div>
+        <div className="flex-initial w-full min-w-0 min-h-0 max-h-full flex flex-col overflow-hidden">
+          {children}
+        </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 pt-4 pb-5 space-y-4">
+        <div className="flex-initial w-full min-w-0 min-h-0 max-h-full overflow-y-auto overflow-x-hidden px-5 pt-4 pb-5 space-y-4">
           {children}
         </div>
       )}
@@ -86,14 +92,12 @@ interface DentalSplitInspectorProps {
   children: React.ReactNode;
 }
 
-const FLOATING_THRESHOLD_PX = 860;
-
 /**
  * Adaptive macOS 26 Tahoe Inspector:
- * - Wide desktop workspace (>= 860px): Non-blocking side-by-side push split.
- * - Squeezed desktop workspace (< 860px, e.g. Pipo AI Drawer open on laptops):
+ * - Spacious desktop workspace (>= 860px, Pipo AI closed): Non-blocking inline split.
+ * - Constrained desktop workspace (Pipo AI open at any width or < 860px workspace):
  *   Layer-0 non-dimming floating right overlay anchored to `#dental-os-workspace`
- *   so lists stay legible and buttons never crush.
+ *   so toolbars stay aligned and tables never squeeze or clip.
  * - Mobile / < lg viewports: Swipe-to-dismiss Apple HIG bottom sheet.
  */
 export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
@@ -104,81 +108,52 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
   headerActions,
   footer,
   flushBody = false,
-  widthClassName = 'w-[348px] xl:w-[392px] max-w-[44vw]',
+  widthClassName = 'w-[332px] xl:w-[364px] max-w-[35vw]',
   heightClassName = 'max-h-[calc(100dvh-9.5rem)]',
   panelKey = 'inspector',
   children
 }) => {
   const dragControls = useDragControls();
   const anchorRef = useRef<HTMLSpanElement>(null);
-  const [isMounted, setIsMounted] = useState(false);
-  const [isDesktopLg, setIsDesktopLg] = useState(true);
-  const [canvasWidth, setCanvasWidth] = useState<number>(1200);
-  const [workspaceEl, setWorkspaceEl] = useState<HTMLElement | null>(null);
   const [isDark, setIsDark] = useState(false);
+
+  const {
+    workspaceEl,
+    isMounted,
+    rightInspectorMode
+  } = useAdaptiveWorkspaceLayout('dental-os-workspace', {
+    isRightInspectorOpen: isOpen
+  });
 
   useEscapeKey(onClose, isOpen);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const mq = window.matchMedia('(min-width: 1024px)');
-    const syncBreakpoint = () => setIsDesktopLg(mq.matches);
-    const id = window.requestAnimationFrame(() => {
-      setIsMounted(true);
-      syncBreakpoint();
-
-      const el =
-        (anchorRef.current?.closest('#dental-os-workspace') as HTMLElement | null) ||
-        (anchorRef.current?.closest('.dental-os-root') as HTMLElement | null) ||
-        document.getElementById('dental-os-workspace') ||
-        document.getElementById('tharo-bento-viewport');
-      setWorkspaceEl(el);
-      if (el) {
-        setCanvasWidth(el.clientWidth || window.innerWidth);
-      }
+    if (typeof document === 'undefined') return;
+    const syncDark = () => {
       setIsDark(
         Boolean(
           anchorRef.current?.closest('.dark') ||
             document.documentElement.classList.contains('dark')
         )
       );
-    });
-
-    mq.addEventListener('change', syncBreakpoint);
-    return () => {
-      window.cancelAnimationFrame(id);
-      mq.removeEventListener('change', syncBreakpoint);
     };
-  }, []);
+    const rafId = window.requestAnimationFrame(syncDark);
+    const obs = new MutationObserver(syncDark);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      obs.disconnect();
+    };
+  }, [isOpen]);
 
   useEffect(() => {
-    if (!workspaceEl || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const nextWidth = Math.round(entry.contentRect.width);
-        if (nextWidth > 0) setCanvasWidth(nextWidth);
-      }
-    });
-    observer.observe(workspaceEl);
-    return () => observer.disconnect();
-  }, [workspaceEl]);
-
-  useEffect(() => {
-    if (!isOpen || !anchorRef.current) return;
-    const darkDetected = Boolean(
-      anchorRef.current.closest('.dark') ||
-        (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
-    );
-    setIsDark(darkDetected);
-    if (workspaceEl) {
-      setCanvasWidth(workspaceEl.clientWidth || window.innerWidth);
+    if (isOpen && rightInspectorMode === 'floating') {
+      notifyFloatingInspectorOpened('dental-os-workspace');
     }
-  }, [isOpen, workspaceEl]);
+  }, [isOpen, rightInspectorMode]);
 
-  const useFloatingOverlay = isDesktopLg && canvasWidth < FLOATING_THRESHOLD_PX;
-
-  // MODE 1: Wide desktop (>= 860px workspace) non-blocking push split
-  if (isDesktopLg && !useFloatingOverlay) {
+  // MODE 1: Spacious desktop docked split
+  if (rightInspectorMode === 'docked') {
     return (
       <>
         <span ref={anchorRef} className="hidden" aria-hidden="true" />
@@ -186,28 +161,25 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
           {isOpen && (
             <motion.aside
               key="dental-right-inspector"
+              data-paged-form-root="true"
               aria-label={title}
-              initial={{ width: 0, opacity: 0, marginLeft: 0 }}
-              animate={{ width: 'auto', opacity: 1, marginLeft: 12 }}
-              exit={{ width: 0, opacity: 0, marginLeft: 0 }}
-              transition={INSPECTOR_SPRING}
-              className={`hidden lg:flex lg:flex-col shrink-0 overflow-hidden sticky top-0 z-30 ${heightClassName}`}
+              initial={{ opacity: 0, x: 16 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 12 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className={`hidden lg:flex lg:flex-col self-start h-fit ml-3 shrink-0 overflow-hidden sticky top-0 z-30 ${widthClassName} ${heightClassName}`}
             >
-              <motion.div
-                initial={{ x: 24, opacity: 0 }}
-                animate={{ x: 0, opacity: 1 }}
-                exit={{ x: 24, opacity: 0 }}
-                transition={INSPECTOR_SPRING}
-                className={`${widthClassName} ${heightClassName} flex flex-col flex-1 min-h-0 rounded-2xl bg-white/95 dark:bg-[#16161B]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_16px_42px_rgba(0,0,0,0.45)] overflow-hidden`}
+              <div
+                className={`w-full min-w-0 h-fit ${heightClassName} flex flex-col flex-initial rounded-2xl bg-white/95 dark:bg-[#16161B]/95 backdrop-blur-2xl border border-slate-200/90 dark:border-white/12 shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_16px_42px_rgba(0,0,0,0.45)] overflow-hidden`}
               >
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={panelKey}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.14 }}
-                    className={`flex flex-col flex-1 min-h-0 ${heightClassName} overflow-hidden`}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.12 }}
+                    className={`flex flex-col flex-initial w-full min-w-0 ${heightClassName} overflow-hidden`}
                   >
                     <DentalInspectorShell
                       title={title}
@@ -221,7 +193,7 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
                     </DentalInspectorShell>
                   </motion.div>
                 </AnimatePresence>
-              </motion.div>
+              </div>
             </motion.aside>
           )}
         </AnimatePresence>
@@ -229,12 +201,16 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
     );
   }
 
-  // MODE 2: Narrow desktop (< 860px workspace, e.g. Pipo AI open) Tahoe Layer-0 Floating Overlay
-  if (isDesktopLg && useFloatingOverlay) {
+  // MODE 2: Adaptive Tahoe Layer-0 Floating Overlay (Pipo AI open or < 1220px workspace)
+  if (rightInspectorMode === 'floating') {
     if (!isMounted || typeof document === 'undefined') {
       return <span ref={anchorRef} className="hidden" aria-hidden="true" />;
     }
-    const overlayTarget = workspaceEl || document.getElementById('tharo-bento-viewport') || document.body;
+    const overlayTarget =
+      workspaceEl ||
+      document.getElementById('dental-os-workspace') ||
+      document.getElementById('tharo-bento-viewport') ||
+      document.body;
     return (
       <>
         <span ref={anchorRef} className="hidden" aria-hidden="true" />
@@ -243,23 +219,25 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
             {isOpen && (
               <motion.aside
                 key="dental-floating-inspector"
+                data-adaptive-right-inspector="true"
+                data-paged-form-root="true"
                 aria-label={title}
-                initial={{ opacity: 0, x: 28, scale: 0.99 }}
+                initial={{ opacity: 0, x: 20, scale: 0.99 }}
                 animate={{ opacity: 1, x: 0, scale: 1 }}
-                exit={{ opacity: 0, x: 28, scale: 0.99 }}
-                transition={INSPECTOR_SPRING}
+                exit={{ opacity: 0, x: 16, scale: 0.99 }}
+                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                 className={`${
                   isDark ? 'dark' : ''
-                } dental-os-root hidden lg:flex flex-col absolute top-3 right-3 bottom-3 z-40 w-[364px] max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/96 dark:bg-[#16161B]/96 backdrop-blur-2xl border border-slate-200/95 dark:border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),-12px_16px_42px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),-16px_20px_48px_rgba(0,0,0,0.62)] overflow-hidden`}
+                } dental-os-root hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] z-[45] w-[364px] max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/96 dark:bg-[#16161B]/96 backdrop-blur-2xl border border-slate-200/95 dark:border-white/14 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),-12px_16px_42px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),-16px_20px_48px_rgba(0,0,0,0.62)] overflow-hidden`}
               >
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={panelKey}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -4 }}
-                    transition={{ duration: 0.14 }}
-                    className="flex flex-col flex-1 min-h-0 h-full overflow-hidden"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.12 }}
+                    className="flex flex-col flex-initial w-full min-w-0 max-h-full overflow-hidden"
                   >
                     <DentalInspectorShell
                       title={title}
@@ -304,6 +282,7 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
               className={`${isDark ? 'dark' : ''} dental-os-root fixed inset-0 z-[100] lg:hidden bg-black/25 backdrop-blur-[2px] flex items-end justify-center p-0`}
             >
               <motion.div
+                data-paged-form-root="true"
                 initial={{ y: '100%' }}
                 animate={{ y: 0 }}
                 exit={{ y: '100%' }}
@@ -319,7 +298,7 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
                   }
                 }}
                 onClick={(e) => e.stopPropagation()}
-                className="w-full max-h-[88dvh] flex flex-col rounded-t-[24px] bg-white/98 dark:bg-[#16161B]/98 backdrop-blur-2xl border-t border-x border-slate-200/90 dark:border-white/12 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+                className="w-full h-fit max-h-[88dvh] flex flex-col rounded-t-[24px] bg-white/98 dark:bg-[#16161B]/98 backdrop-blur-2xl border-t border-x border-slate-200/90 dark:border-white/12 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
               >
                 <div
                   onPointerDown={(e) => dragControls.start(e)}
@@ -328,7 +307,7 @@ export const DentalSplitInspector: React.FC<DentalSplitInspectorProps> = ({
                 >
                   <div className="w-9 h-1 rounded-full bg-slate-300 dark:bg-white/25" />
                 </div>
-                <div className="flex flex-col flex-1 min-h-0 max-h-[calc(88dvh-1.75rem)] overflow-hidden">
+                <div className="flex flex-col flex-initial min-h-0 max-h-[calc(88dvh-1.75rem)] overflow-hidden">
                   <DentalInspectorShell
                     title={title}
                     subtitle={subtitle}

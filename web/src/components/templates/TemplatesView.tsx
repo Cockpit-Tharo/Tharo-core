@@ -11,28 +11,25 @@ import {
   CheckCircle2,
   Clock,
   AlertTriangle,
-  ExternalLink,
-  Phone,
   Copy,
   Check,
   Send,
   Trash2,
   ArrowLeft,
-  Smartphone,
   Sparkles,
   ShieldCheck,
-  CheckCheck,
   SlidersHorizontal,
   KeyRound,
-  FileDown,
-  Play,
-  Image as ImageIcon,
   ChevronDown,
   ChevronUp,
   X
 } from 'lucide-react';
 import { MetaTemplate, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
+import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
 import { CreateTemplateModal } from './CreateTemplateModal';
 import { DispatchTemplateModal } from './DispatchTemplateModal';
 import { RoleGuard } from '../auth/RoleGuard';
@@ -65,25 +62,6 @@ const DRAWER_SPRING = {
   stiffness: 420,
   damping: 34
 } as const;
-
-const TEST_PRESETS: Record<string, { label: string; values: string[] }> = {
-  dental_recall: {
-    label: 'Dental Recall',
-    values: ['Amit Patel', 'Tomorrow at 11:30 AM', 'Dr. Saachi Sharma', 'Dental Care Desk']
-  },
-  billing_invoice: {
-    label: 'Billing & Invoice',
-    values: ['Priya Shah', '₹2,450', 'INV-2026-881', 'Accounts Desk']
-  },
-  post_treatment: {
-    label: 'Care Follow-up',
-    values: ['Rajesh Kumar', 'Root Canal Therapy', '20% Privilege Offer', 'Clinic Helpline']
-  },
-  auth_otp: {
-    label: 'Auth OTP',
-    values: ['849201', '10 minutes']
-  }
-};
 
 const DEFAULT_FALLBACK_TEMPLATES: MetaTemplate[] = [
   {
@@ -215,6 +193,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   onRefreshWallet,
   onSelectForBroadcast
 }) => {
+  const { activeVertical } = useBranch();
+  const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
+  const testPresets = verticalProfile.templateTestPresets;
+
   const [templates, setTemplates] = useState<MetaTemplate[]>([]);
   const [activeTemplate, setActiveTemplate] = useState<MetaTemplate | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<CategoryTab>('ALL');
@@ -359,9 +341,9 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     const initialVars: Record<string, string> = {};
     unique.forEach((v: string, idx: number) => {
       if (idx === 0) initialVars[v] = activeCustomer?.name || 'Amit Patel';
-      else if (idx === 1) initialVars[v] = 'Tomorrow at 11:30 AM';
-      else if (idx === 2) initialVars[v] = 'Dr. Saachi Sharma';
-      else initialVars[v] = 'Care Desk';
+      else if (idx === 1) initialVars[v] = Object.values(testPresets)[0]?.values?.[1] || 'Tomorrow at 11:30 AM';
+      else if (idx === 2) initialVars[v] = verticalProfile.sampleStaffName;
+      else initialVars[v] = verticalProfile.defaultOrgFallback;
     });
     setVariableValues(initialVars);
     setPendingDeleteId(null);
@@ -371,7 +353,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   };
 
   const applyTestPreset = (presetKey: string) => {
-    const preset = TEST_PRESETS[presetKey];
+    const preset = testPresets[presetKey];
     if (!preset || !activeTemplate) return;
     const bodyComp = (activeTemplate.components || []).find((c) => c.type === 'BODY');
     const rawBody = bodyComp?.text || '';
@@ -444,7 +426,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
         return (
           <span
             key={idx}
-            className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-mono text-[11px] font-semibold"
+            className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 tabular-nums text-[11px] font-semibold"
           >
             {part}
           </span>
@@ -480,7 +462,11 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const buttonsComp = (activeTemplate?.components || []).find((c) => c.type === 'BUTTONS');
 
   return (
-    <div className="relative flex-1 flex flex-col h-full bg-[#f8fafc] dark:bg-[#121216] overflow-hidden select-none font-sans transition-colors duration-200">
+    <div
+      data-tahoe-tooltip-scope="true"
+      className="relative flex-1 flex flex-col h-full bg-[#f8fafc] dark:bg-[#121216] overflow-hidden select-none font-sans transition-colors duration-200"
+    >
+      <TahoeDelegatedTooltips />
       {/* Template error / info banner */}
       <AnimatePresence>
         {templateNotice && (
@@ -723,7 +709,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                           <h4 className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                             {tpl.name}
                           </h4>
-                          <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                          <span className="text-[11px] text-slate-400 shrink-0">
                             ({tpl.language})
                           </span>
                         </div>
@@ -843,201 +829,211 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
           )}
         </div>
 
-        {/* RIGHT COLUMN: Authentic WhatsApp Phone Simulator & Test Bench */}
+        {/* RIGHT COLUMN: Unified macOS Tahoe WhatsApp Thread Simulator & Test Bench */}
         <div
           className={`${
             mobileView === 'preview' ? 'flex' : 'hidden'
-          } lg:flex flex-col relative z-10 bg-white dark:bg-[#18181c] rounded-3xl border border-slate-200/90 dark:border-white/10 shadow-lg overflow-hidden h-full min-h-0`}
+          } lg:flex flex-col relative z-10 bg-white/80 dark:bg-[#18181c]/80 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-lg overflow-hidden h-full min-h-0`}
         >
-          {/* Simulated WhatsApp Phone Top Bar with View Mode Switcher */}
-          <div className="bg-[#008069] text-white px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between shrink-0 shadow-sm">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <button
-                onClick={() => setMobileView('list')}
-                className="lg:hidden p-1 -ml-1 rounded-lg hover:bg-white/20 text-white transition mr-0.5 cursor-pointer"
-                title="Back to list"
-              >
-                <ArrowLeft className="w-5 h-5" />
-              </button>
-
-              <div className="w-8 h-8 rounded-full bg-white/20 text-white flex items-center justify-center font-bold text-xs shrink-0 ring-2 ring-white/30">
-                {tenant?.name?.charAt(0) || 'T'}
-              </div>
-
-              <div className="min-w-0">
-                <div className="font-semibold text-xs leading-tight truncate flex items-center gap-1.5">
-                  <span>{tenant?.name || 'Tharo Healthcare'}</span>
-                  {/* Verified WhatsApp Enterprise SVG Checkmark */}
-                  <svg className="w-3.5 h-3.5 text-emerald-300 shrink-0 fill-current" viewBox="0 0 24 24">
-                    <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z" />
-                  </svg>
-                </div>
-                <div className="text-[11px] text-emerald-100 flex items-center gap-1 mt-0.5">
-                  <span>Official Business Account</span>
-                </div>
-              </div>
-            </div>
-
-            {/* View Mode Switcher: Preview vs Parameters */}
-            <div className="flex items-center p-0.5 rounded-lg bg-black/20 text-[11px] font-medium">
-              <button
-                onClick={() => setSimulatorTab('preview')}
-                className={`px-2.5 py-0.5 rounded-md transition-colors cursor-pointer ${
-                  simulatorTab === 'preview' ? 'bg-white text-[#008069] font-semibold shadow-xs' : 'text-emerald-100 hover:text-white'
-                }`}
-              >
-                Preview
-              </button>
-              <button
-                onClick={() => setSimulatorTab('parameters')}
-                className={`px-2.5 py-0.5 rounded-md transition-colors cursor-pointer ${
-                  simulatorTab === 'parameters' ? 'bg-white text-[#008069] font-semibold shadow-xs' : 'text-emerald-100 hover:text-white'
-                }`}
-              >
-                Parameters ({Object.keys(variableValues).length})
-              </button>
-            </div>
-          </div>
-
-          {/* MAIN SIMULATOR AREA: TAB 1 (Preview Focus) OR TAB 2 (Parameters Focus) */}
+          {/* MAIN SIMULATOR AREA: TAB 1 (Shared Tahoe WhatsApp Frame) OR TAB 2 (Parameters Focus) */}
           {simulatorTab === 'preview' ? (
-            /* ── TAB 1: WhatsApp Chat Bubble Focus with Collapsible Bottom Drawer ── */
-            <div className="relative flex-1 flex flex-col min-h-0 overflow-hidden">
-              {/* WhatsApp Chat Canvas */}
-              <div
-                className={`flex-1 bg-[#efeae2] dark:bg-[#0b141a] p-3.5 sm:p-4 overflow-y-auto flex flex-col justify-start min-h-0 relative ${styles.chatCanvas}`}
-              >
-                {!activeTemplate ? (
+            <WhatsAppThreadPreview
+              isDarkMode={isDarkMode}
+              businessName={tenant?.name || verticalProfile.defaultOrgFallback}
+              subtitle="Official Business Account"
+              onMobileBack={() => setMobileView('list')}
+              headerRightSlot={
+                <div className={`flex items-center p-0.5 rounded-full text-[11px] font-medium ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}>
+                  <button
+                    type="button"
+                    onClick={() => setSimulatorTab('preview')}
+                    className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
+                      simulatorTab === 'preview'
+                        ? 'bg-white dark:bg-white/15 text-[#008069] dark:text-white font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSimulatorTab('parameters')}
+                    className="px-2.5 py-0.5 rounded-full transition-colors cursor-pointer text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white tabular-nums"
+                  >
+                    Parameters ({Object.keys(variableValues).length})
+                  </button>
+                </div>
+              }
+              headerFormat={headerComp?.format}
+              headerText={headerComp?.text}
+              bodyContent={renderBubbleBody()}
+              footerText={footerComp?.text}
+              buttons={buttonsComp?.buttons}
+              onButtonClick={(btn) => {
+                if (btn.type === 'COPY_CODE') {
+                  handleCopyCodeAction(variableValues['{{1}}'] || '849201');
+                }
+              }}
+              showComposerPreview={true}
+              className="flex-1 min-h-0 rounded-none border-0 shadow-none"
+              emptyState={
+                !activeTemplate ? (
                   <div className="flex-1 flex flex-col items-center justify-center p-6 text-center text-slate-400 my-auto">
-                    <Smartphone className="w-10 h-10 opacity-30 text-[#008069] mb-2" />
-                    <div className="font-semibold text-sm text-slate-700 dark:text-slate-300">Select a template</div>
-                    <p className="text-xs text-slate-500 mt-1">Pick any Meta-approved template to preview its bubble and test parameters</p>
+                    <Sparkles className="w-9 h-9 opacity-35 text-[#008069] mb-2" />
+                    <div className="font-semibold text-sm text-slate-700 dark:text-slate-200">Select a template</div>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Pick any Meta-approved template to preview its WhatsApp bubble and test parameters
+                    </p>
                   </div>
-                ) : (
-                  <div className="w-full max-w-[340px] mx-auto my-auto sm:my-2 space-y-2">
-                    {/* Outbound WhatsApp Message Bubble */}
-                    <div className="bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-2xl rounded-tr-none p-3.5 shadow-sm space-y-2 border border-emerald-600/10">
-                      {/* Header Component Rendering */}
-                      {headerComp && (
-                        <div className="pb-1 border-b border-black/5 dark:border-white/10">
-                          {headerComp.format === 'IMAGE' ? (
-                            <div className="rounded-xl overflow-hidden bg-emerald-800/20 dark:bg-black/25 p-3.5 text-center mb-1.5 flex flex-col items-center justify-center gap-1.5 border border-emerald-600/15">
-                              <ImageIcon className="w-7 h-7 text-[#008069] dark:text-emerald-300 opacity-80" />
-                              <span className="text-[11px] font-medium text-[#008069] dark:text-emerald-200">
-                                {headerComp.text || 'High-Resolution Clinical Media'}
-                              </span>
-                            </div>
-                          ) : headerComp.format === 'DOCUMENT' ? (
-                            <div className="rounded-xl bg-white/70 dark:bg-black/25 p-2.5 flex items-center gap-2.5 mb-1.5 border border-black/5 dark:border-white/10">
-                              <FileDown className="w-6 h-6 text-[#008069] dark:text-emerald-300 shrink-0" />
-                              <div className="min-w-0 text-left">
-                                <span className="text-xs font-semibold text-slate-900 dark:text-white truncate block">
-                                  {headerComp.text || 'Treatment_Plan_Summary.pdf'}
-                                </span>
-                                <span className="text-[10px] text-slate-500 dark:text-slate-400">PDF Document • 240 KB</span>
-                              </div>
-                            </div>
-                          ) : headerComp.format === 'VIDEO' ? (
-                            <div className="rounded-xl bg-emerald-800/20 dark:bg-black/25 p-3.5 text-center mb-1.5 flex flex-col items-center justify-center gap-1 border border-emerald-600/15">
-                              <Play className="w-6 h-6 text-[#008069] dark:text-emerald-300 opacity-80" />
-                              <span className="text-[11px] font-medium text-[#008069] dark:text-emerald-200">
-                                {headerComp.text || 'Video Presentation'}
-                              </span>
-                            </div>
-                          ) : (
-                            headerComp.text && (
-                              <div className="font-semibold text-xs text-[#008069] dark:text-emerald-300">
-                                {headerComp.text}
-                              </div>
-                            )
-                          )}
-                        </div>
-                      )}
+                ) : undefined
+              }
+              noticeBanner={
+                copiedCodeNotice ? (
+                  <div className="p-2 rounded-xl bg-slate-900 text-white text-[11px] text-center font-medium shadow-md flex items-center justify-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>{copiedCodeNotice}</span>
+                  </div>
+                ) : undefined
+              }
+              bottomOverlaySlot={
+                activeTemplate && Object.keys(variableValues).length > 0 ? (
+                  <div
+                    className={`shrink-0 transition-colors ${
+                      isDarkMode ? styles.parameterDrawerGlassDark : styles.parameterDrawerGlassLight
+                    }`}
+                  >
+                    {/* Slim Toggle Bar with 4-OS Domain Presets */}
+                    <div className="px-3.5 py-2 flex items-center justify-between gap-2 border-b border-black/5 dark:border-white/5">
+                      <button
+                        type="button"
+                        onClick={() => setIsDrawerOpen(!isDrawerOpen)}
+                        className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:text-[#008069] transition cursor-pointer shrink-0"
+                      >
+                        <SlidersHorizontal className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                        <span className="tabular-nums">Test Parameters ({Object.keys(variableValues).length})</span>
+                        {isDrawerOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+                      </button>
 
-                      {/* Body Text with Live Dynamic Substitution */}
-                      <div className="text-xs leading-relaxed whitespace-pre-wrap font-sans">
-                        {renderBubbleBody()}
-                      </div>
-
-                      {/* Footer Text */}
-                      {footerComp?.text && (
-                        <div className="text-[10.5px] text-[#667781] dark:text-[#8696a0] pt-0.5">
-                          {footerComp.text}
-                        </div>
-                      )}
-
-                      {/* Timestamp & Double Blue Ticks */}
-                      <div className="flex items-center justify-end gap-1 text-[10px] text-[#667781] dark:text-[#8696a0] pt-0.5 font-mono">
-                        <span>10:45 AM</span>
-                        <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
-                      </div>
-                    </div>
-
-                    {/* Interactive WhatsApp Action Buttons */}
-                    {buttonsComp?.buttons && buttonsComp.buttons.length > 0 && (
-                      <div className="space-y-1.5">
-                        {buttonsComp.buttons.map((btn, idx) => (
+                      {/* 1-Click 4-OS Domain Presets */}
+                      <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
+                        {Object.entries(testPresets).map(([k, p]) => (
                           <button
-                            key={idx}
-                            onClick={() => {
-                              if (btn.type === 'COPY_CODE') {
-                                handleCopyCodeAction(variableValues['{{1}}'] || '849201');
-                              }
-                            }}
-                            className="w-full bg-white dark:bg-[#202c33] border border-slate-200/90 dark:border-white/10 text-[#008069] dark:text-emerald-400 text-xs font-semibold py-2 px-3 rounded-xl text-center flex items-center justify-center gap-1.5 shadow-sm hover:bg-slate-50 dark:hover:bg-[#2a3942] transition cursor-pointer"
+                            key={k}
+                            type="button"
+                            onClick={() => applyTestPreset(k)}
+                            className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-300 hover:bg-[#008069]/15 hover:text-[#008069] transition cursor-pointer whitespace-nowrap"
                           >
-                            {btn.type === 'URL' && <ExternalLink className="w-3 h-3" />}
-                            {btn.type === 'PHONE_NUMBER' && <Phone className="w-3 h-3" />}
-                            {btn.type === 'COPY_CODE' && <Copy className="w-3 h-3" />}
-                            <span>{btn.text}</span>
+                            {p.label}
                           </button>
                         ))}
                       </div>
-                    )}
+                    </div>
 
-                    {/* Copied Code Notification */}
+                    {/* Expandable Inputs Drawer */}
                     <AnimatePresence>
-                      {copiedCodeNotice && (
+                      {isDrawerOpen && (
                         <motion.div
-                          initial={{ opacity: 0, y: 5 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          exit={{ opacity: 0, y: 5 }}
-                          className="p-2 rounded-xl bg-slate-900 text-white text-[11px] text-center font-medium shadow-md flex items-center justify-center gap-1.5"
+                          initial={{ height: 0, opacity: 0 }}
+                          animate={{ height: 'auto', opacity: 1 }}
+                          exit={{ height: 0, opacity: 0 }}
+                          transition={DRAWER_SPRING}
+                          className="overflow-hidden"
                         >
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          <span>{copiedCodeNotice}</span>
+                          <div className="p-3 max-h-[140px] overflow-y-auto space-y-1.5">
+                            {Object.keys(variableValues).map((varKey) => (
+                              <div key={varKey} className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => copyMergeToken(varKey)}
+                                  className="tabular-nums text-[11px] font-semibold bg-emerald-500/10 text-[#008069] dark:text-emerald-300 px-2 py-1 rounded-md min-w-[36px] text-center border border-emerald-500/20 hover:bg-emerald-500/20 transition cursor-pointer shrink-0"
+                                  title="Click to copy token"
+                                >
+                                  {copiedToken === varKey ? <Check className="w-3 h-3 mx-auto" /> : varKey}
+                                </button>
+                                <input
+                                  type="text"
+                                  value={variableValues[varKey]}
+                                  onChange={(e) =>
+                                    setVariableValues({ ...variableValues, [varKey]: e.target.value })
+                                  }
+                                  className="flex-1 px-2.5 py-1 text-xs bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white focus:border-[#008069] outline-none transition font-medium"
+                                />
+                              </div>
+                            ))}
+                          </div>
                         </motion.div>
                       )}
                     </AnimatePresence>
                   </div>
-                )}
+                ) : undefined
+              }
+            />
+          ) : (
+            /* ── TAB 2: Dedicated Variable Parameters Test Bench ── */
+            <div className="flex-1 flex flex-col min-h-0 overflow-hidden">
+              <div className="px-3.5 py-2.5 border-b border-slate-200/70 dark:border-white/10 bg-white/70 dark:bg-white/[0.04] backdrop-blur-xl flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setMobileView('list')}
+                    className="lg:hidden p-1.5 -ml-1 rounded-full hover:bg-black/5 dark:hover:bg-white/10 text-slate-700 dark:text-slate-200 transition cursor-pointer"
+                    title="Back to list"
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                  <div className="w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0">
+                    {(tenant?.name || verticalProfile.defaultOrgFallback).charAt(0)}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                      {tenant?.name || verticalProfile.defaultOrgFallback}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Parameters Test Bench
+                    </div>
+                  </div>
+                </div>
+                <div className={`flex items-center p-0.5 rounded-full text-[11px] font-medium ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}>
+                  <button
+                    type="button"
+                    onClick={() => setSimulatorTab('preview')}
+                    className="px-2.5 py-0.5 rounded-full transition-colors cursor-pointer text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white"
+                  >
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSimulatorTab('parameters')}
+                    className="px-2.5 py-0.5 rounded-full transition-colors cursor-pointer bg-white dark:bg-white/15 text-[#008069] dark:text-white font-semibold shadow-xs tabular-nums"
+                  >
+                    Parameters ({Object.keys(variableValues).length})
+                  </button>
+                </div>
               </div>
 
-              {/* Collapsible Parameter Bottom Drawer (Preserves 100% Bubble Visibility by Default) */}
-              {activeTemplate && Object.keys(variableValues).length > 0 && (
-                <div
-                  className={`shrink-0 transition-colors ${
-                    isDarkMode ? styles.parameterDrawerGlassDark : styles.parameterDrawerGlassLight
-                  }`}
-                >
-                  {/* Slim Toggle Bar with Presets */}
-                  <div className="px-3.5 py-2 flex items-center justify-between gap-2 border-b border-black/5 dark:border-white/5">
-                    <button
-                      onClick={() => setIsDrawerOpen(!isDrawerOpen)}
-                      className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200 hover:text-[#008069] transition cursor-pointer"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                      <span>Test Parameters ({Object.keys(variableValues).length})</span>
-                      {isDrawerOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
-                    </button>
+              <div className="flex-1 p-4 overflow-y-auto flex flex-col justify-between min-h-0 space-y-4">
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+                      Dynamic Parameters Test Bench
+                    </h4>
+                    <span className="text-xs text-slate-400 tabular-nums">
+                      {Object.keys(variableValues).length} placeholder{Object.keys(variableValues).length !== 1 ? 's' : ''}
+                    </span>
+                  </div>
 
-                    {/* 1-Click Domain Presets (Always accessible in bar) */}
-                    <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
-                      {Object.entries(TEST_PRESETS).map(([k, p]) => (
+                  {/* 1-Click Presets */}
+                  <div>
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1.5">
+                      Apply One-Click Domain Presets
+                    </span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {Object.entries(testPresets).map(([k, p]) => (
                         <button
                           key={k}
+                          type="button"
                           onClick={() => applyTestPreset(k)}
-                          className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-slate-200/70 dark:bg-white/10 text-slate-700 dark:text-slate-300 hover:bg-[#008069]/15 hover:text-[#008069] transition cursor-pointer whitespace-nowrap"
+                          className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-[#008069]/10 hover:text-[#008069] hover:border-[#008069]/30 transition text-left cursor-pointer"
                         >
                           {p.label}
                         </button>
@@ -1045,114 +1041,48 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Expandable Inputs Drawer */}
-                  <AnimatePresence>
-                    {isDrawerOpen && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={DRAWER_SPRING}
-                        className="overflow-hidden"
-                      >
-                        <div className="p-3 max-h-[140px] overflow-y-auto space-y-1.5">
-                          {Object.keys(variableValues).map((varKey) => (
-                            <div key={varKey} className="flex items-center gap-2">
-                              <button
-                                onClick={() => copyMergeToken(varKey)}
-                                className="font-mono text-[11px] font-semibold bg-emerald-500/10 text-[#008069] dark:text-emerald-300 px-2 py-1 rounded-md min-w-[36px] text-center border border-emerald-500/20 hover:bg-emerald-500/20 transition cursor-pointer shrink-0"
-                                title="Click to copy token"
-                              >
-                                {copiedToken === varKey ? <Check className="w-3 h-3 mx-auto" /> : varKey}
-                              </button>
-                              <input
-                                type="text"
-                                value={variableValues[varKey]}
-                                onChange={(e) =>
-                                  setVariableValues({ ...variableValues, [varKey]: e.target.value })
-                                }
-                                className="flex-1 px-2.5 py-1 text-xs bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-lg text-slate-900 dark:text-white focus:border-[#008069] outline-none transition font-medium"
-                              />
-                            </div>
-                          ))}
+                  {/* Parameter inputs list */}
+                  <div className="space-y-2 pt-1">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
+                      Parameter Values
+                    </span>
+                    {Object.keys(variableValues).map((varKey) => (
+                      <div key={varKey} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-medium text-slate-700 dark:text-slate-300 tabular-nums">
+                            Placeholder {varKey}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => copyMergeToken(varKey)}
+                            className="text-[10.5px] text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer flex items-center gap-1 tabular-nums"
+                          >
+                            {copiedToken === varKey ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                            <span>Copy Token</span>
+                          </button>
                         </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              )}
-            </div>
-          ) : (
-            /* ── TAB 2: Dedicated Variable Parameters Test Bench ── */
-            <div className="flex-1 p-4 overflow-y-auto flex flex-col justify-between min-h-0 space-y-4">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-                    Dynamic Parameters Test Bench
-                  </h4>
-                  <span className="text-xs text-slate-400">
-                    {Object.keys(variableValues).length} placeholder{Object.keys(variableValues).length !== 1 ? 's' : ''}
-                  </span>
-                </div>
-
-                {/* 1-Click Presets */}
-                <div>
-                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1.5">
-                    Apply One-Click Domain Presets
-                  </span>
-                  <div className="grid grid-cols-2 gap-2">
-                    {Object.entries(TEST_PRESETS).map(([k, p]) => (
-                      <button
-                        key={k}
-                        onClick={() => applyTestPreset(k)}
-                        className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-300 hover:bg-[#008069]/10 hover:text-[#008069] hover:border-[#008069]/30 transition text-left cursor-pointer"
-                      >
-                        {p.label}
-                      </button>
+                        <input
+                          type="text"
+                          value={variableValues[varKey]}
+                          onChange={(e) =>
+                            setVariableValues({ ...variableValues, [varKey]: e.target.value })
+                          }
+                          className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:border-[#008069] outline-none transition font-medium"
+                        />
+                      </div>
                     ))}
                   </div>
                 </div>
 
-                {/* Parameter inputs list */}
-                <div className="space-y-2 pt-1">
-                  <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 block">
-                    Parameter Values
+                {/* Live body preview snippet */}
+                <div className="p-3 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs">
+                  <span className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Resolved Output Preview
                   </span>
-                  {Object.keys(variableValues).map((varKey, idx) => (
-                    <div key={varKey} className="space-y-1">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-slate-700 dark:text-slate-300">
-                          Placeholder {varKey}
-                        </span>
-                        <button
-                          onClick={() => copyMergeToken(varKey)}
-                          className="text-[10.5px] text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer flex items-center gap-1 font-mono"
-                        >
-                          {copiedToken === varKey ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
-                          <span>Copy Token</span>
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        value={variableValues[varKey]}
-                        onChange={(e) =>
-                          setVariableValues({ ...variableValues, [varKey]: e.target.value })
-                        }
-                        className="w-full px-3 py-1.5 text-xs bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded-xl text-slate-900 dark:text-white focus:border-[#008069] outline-none transition font-medium"
-                      />
-                    </div>
-                  ))}
+                  <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed line-clamp-3">
+                    {renderBubbleBody()}
+                  </p>
                 </div>
-              </div>
-
-              {/* Live body preview snippet */}
-              <div className="p-3 rounded-xl bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-xs">
-                <span className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Resolved Output Preview
-                </span>
-                <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed line-clamp-3">
-                  {renderBubbleBody()}
-                </p>
               </div>
             </div>
           )}

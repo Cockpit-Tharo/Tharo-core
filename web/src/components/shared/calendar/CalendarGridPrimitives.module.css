@@ -1,0 +1,61 @@
+/* Scoped macOS 26 (Tahoe / Golden Gate) Popover Surface for Month Day Overflow */
+
+.popoverSurfaceLight {
+  background-color: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 0 rgba(15, 23, 42, 0.06),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.48),
+    0 18px 42px rgba(15, 23, 42, 0.14);
+}
+
+.popoverSurfaceDark {
+  background-color: rgba(34, 34, 40, 0.82);
+  -webkit-backdrop-filter: blur(36px) saturate(180%);
+  backdrop-filter: blur(36px) saturate(180%);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.12),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.05),
+    inset -1px 0 0 0 rgba(255, 255, 255, 0.06),
+    0 20px 48px rgba(0, 0, 0, 0.42);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .popoverSurfaceLight {
+    background-color: rgba(255, 255, 255, 0.97);
+  }
+  .popoverSurfaceDark {
+    background-color: rgba(30, 30, 36, 0.97);
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .popoverSurfaceLight,
+  .popoverSurfaceDark {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .popoverSurfaceLight {
+    background-color: rgba(255, 255, 255, 0.99);
+    box-shadow:
+      inset 0 0 0 1px rgba(15, 23, 42, 0.16),
+      0 14px 36px rgba(15, 23, 42, 0.16);
+  }
+  .popoverSurfaceDark {
+    background-color: rgba(24, 24, 28, 0.99);
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.22),
+      0 16px 40px rgba(0, 0, 0, 0.5);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .popoverSurfaceLight,
+  .popoverSurfaceDark {
+    transition-duration: 0.01ms !important;
+  }
+}

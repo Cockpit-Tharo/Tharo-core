@@ -3158,7 +3158,7 @@ router.post('/appointments', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Invalid appointment date/time.' });
     }
 
-    const dur = Math.max(15, Number(durationMinutes) || 45);
+    const dur = Math.min(240, Math.max(10, Number(durationMinutes) || 45));
     const endDt = new Date(startDt.getTime() + dur * 60000);
     const dateStr = `${startDt.getFullYear()}-${String(startDt.getMonth() + 1).padStart(2, '0')}-${String(startDt.getDate()).padStart(2, '0')}`;
 
@@ -3249,13 +3249,27 @@ router.post('/appointments', async (req: Request, res: Response) => {
 });
 
 /**
- * PATCH /api/salon/appointments/:id/status
- * Update appointment status with idempotent client CRM completion + post-visit WhatsApp sequence.
+ * Shared handler for PATCH /api/salon/appointments/:id/status and PUT /api/salon/appointments/:id
+ * Supports status updates (with idempotent client CRM completion + WhatsApp flow) as well as
+ * sub-hour rescheduling, duration changes (10-240m), and stylist reassignment with conflict checks.
  */
-router.patch('/appointments/:id/status', async (req: Request, res: Response) => {
+async function handleUpdateSalonAppointment(req: Request, res: Response) {
   try {
     const tenantId = getTenantId(req);
-    const { status, stylistName, stylistId, chairNumber, scheduledTime, notes } = req.body;
+    const branchId = extractBranchId(req);
+    const {
+      status,
+      stylistName,
+      stylistId,
+      chairNumber,
+      scheduledTime,
+      durationMinutes,
+      serviceId,
+      serviceName,
+      price,
+      notes,
+      allowHolidayOverride
+    } = req.body;
 
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Appointment not found.' });
@@ -3272,13 +3286,87 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     if (stylistName) updateFields.stylistName = stylistName;
     if (stylistId) updateFields.stylistId = stylistId;
     if (chairNumber) updateFields.chairNumber = chairNumber;
+    if (serviceId !== undefined) updateFields.serviceId = serviceId;
+    if (serviceName !== undefined && String(serviceName).trim()) {
+      updateFields.serviceName = String(serviceName).trim();
+    }
+    if (price !== undefined && !Number.isNaN(Number(price))) {
+      updateFields.price = Number(price);
+    }
     if (notes !== undefined) updateFields.notes = notes;
-    if (scheduledTime) {
-      const nextStart = new Date(scheduledTime);
-      if (!Number.isNaN(nextStart.getTime())) {
-        updateFields.scheduledTime = nextStart;
-        updateFields.endTime = new Date(nextStart.getTime() + Number(existingAppt.durationMinutes || 45) * 60000);
+
+    const hasTimeChange = scheduledTime !== undefined;
+    const hasDurationChange = durationMinutes !== undefined;
+    const nextDuration = hasDurationChange
+      ? Math.min(240, Math.max(10, Number(durationMinutes) || Number(existingAppt.durationMinutes || 45)))
+      : Number(existingAppt.durationMinutes || 45);
+    const nextStart = hasTimeChange ? new Date(scheduledTime) : new Date(existingAppt.scheduledTime);
+    if (Number.isNaN(nextStart.getTime())) {
+      return res.status(400).json({ success: false, error: 'Invalid appointment date/time.' });
+    }
+
+    const nextStylist = stylistName || existingAppt.stylistName;
+    const nextStylistId = stylistId || existingAppt.stylistId;
+    const nextStatus = status || existingAppt.status;
+    const isCancellingOrInactive = nextStatus === 'cancelled' || nextStatus === 'no_show';
+    const scheduleTouched =
+      hasTimeChange ||
+      hasDurationChange ||
+      (stylistName && stylistName !== existingAppt.stylistName) ||
+      (stylistId && stylistId !== existingAppt.stylistId);
+
+    if (scheduleTouched) {
+      const nextEnd = new Date(nextStart.getTime() + nextDuration * 60000);
+      if (!isCancellingOrInactive) {
+        const dateStr = `${nextStart.getFullYear()}-${String(nextStart.getMonth() + 1).padStart(2, '0')}-${String(nextStart.getDate()).padStart(2, '0')}`;
+        if (hasTimeChange && !allowHolidayOverride) {
+          const settings = await getOrCreateSalonSettings(tenantId, existingAppt.branchId || branchId);
+          const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
+          const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
+          const isWeeklyOff = (settings.weeklyOffDays || []).includes(nextStart.getDay());
+          if (!isOverrideOpen && (holidayMatch || isWeeklyOff)) {
+            return res.status(409).json({
+              success: false,
+              error: holidayMatch
+                ? `${dateStr} is marked closed (${holidayMatch.name}). Enable holiday work override to book.`
+                : `${dateStr} falls on a configured weekly off day.`
+            });
+          }
+        }
+
+        const staffDoc: any =
+          nextStylistId && mongoose.Types.ObjectId.isValid(String(nextStylistId))
+            ? await SalonStaff.findOne({ _id: nextStylistId, tenantId: tenantScope }).lean()
+            : await SalonStaff.findOne({ tenantId: tenantScope, name: nextStylist }).lean();
+
+        const overlapQuery: any = {
+          _id: { $ne: existingAppt._id },
+          tenantId: tenantScope,
+          status: { $nin: ['cancelled', 'no_show', 'completed'] },
+          scheduledTime: { $lt: nextEnd },
+          $or: [
+            ...(staffDoc ? [{ stylistId: String(staffDoc._id) }, { stylistName: staffDoc.name }] : [{ stylistName: nextStylist }])
+          ]
+        };
+        const potentialConflicts = await SalonAppointment.find(overlapQuery).lean();
+        const hasConflict = potentialConflicts.some((a: any) => {
+          const existingEnd = a.endTime
+            ? new Date(a.endTime)
+            : new Date(new Date(a.scheduledTime).getTime() + Number(a.durationMinutes || 45) * 60000);
+          return new Date(a.scheduledTime) < nextEnd && existingEnd > nextStart;
+        });
+        if (hasConflict) {
+          return res.status(409).json({
+            success: false,
+            code: 'SLOT_CONFLICT',
+            error: `${nextStylist} already has a booking during this time slot.`
+          });
+        }
       }
+
+      updateFields.scheduledTime = nextStart;
+      updateFields.durationMinutes = nextDuration;
+      updateFields.endTime = nextEnd;
     }
 
     const shouldProcessCompletion = status === 'completed' && !existingAppt.completionProcessed;
@@ -3361,7 +3449,10 @@ router.patch('/appointments/:id/status', async (req: Request, res: Response) => 
     console.error('[SalonRouter] PATCH /appointments/:id/status error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
-});
+}
+
+router.patch('/appointments/:id/status', handleUpdateSalonAppointment);
+router.put('/appointments/:id', handleUpdateSalonAppointment);
 
 /**
  * DELETE /api/salon/appointments/:id

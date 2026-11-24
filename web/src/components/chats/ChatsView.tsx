@@ -1,9 +1,14 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Message, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
+import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
+import styles from './ChatsView.module.css';
 import {
   Search,
   Check,
@@ -21,8 +26,6 @@ import {
   Info,
   CheckCircle2,
   ChevronDown,
-  Layers,
-  Filter,
   ArrowLeft,
   Plus,
   X,
@@ -89,6 +92,25 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   onOpenCalendar,
   isDarkMode,
 }) => {
+  const { activeVertical } = useBranch();
+  const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
+  const [observedDark, setObservedDark] = useState<boolean>(() =>
+    typeof document !== 'undefined' ? document.documentElement.classList.contains('dark') : false
+  );
+  useEffect(() => {
+    if (isDarkMode !== undefined || typeof document === 'undefined') return;
+    const syncDark = () => setObservedDark(document.documentElement.classList.contains('dark'));
+    const observer = new MutationObserver(syncDark);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+    return () => observer.disconnect();
+  }, [isDarkMode]);
+  const isDark = isDarkMode !== undefined ? isDarkMode : observedDark;
+
+  const [listScrollTop, setListScrollTop] = useState(false);
+  const [listScrollBottom, setListScrollBottom] = useState(false);
+  const [msgScrollTop, setMsgScrollTop] = useState(false);
+  const [msgScrollBottom, setMsgScrollBottom] = useState(false);
+
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [selectedQueue, setSelectedQueue] = useState<string>('all');
@@ -851,73 +873,104 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const windowStatus = get24HourStatus();
 
   return (
-    <div className="flex-1 flex overflow-hidden bg-white dark:bg-[#0b141a] select-none relative">
-      {/* ── COLUMN 1 & 2: QUEUES & CONVERSATION LIST ── */}
+    <div
+      data-tahoe-tooltip-scope="true"
+      className="flex-1 flex overflow-hidden bg-transparent select-none relative font-sans"
+    >
+      <TahoeDelegatedTooltips />
+
+      {/* LAYER 1: Feathered Sibling Outer Tray Backdrop */}
       <div
-        className={`w-full md:w-80 lg:w-96 border-r border-[#e9edef] dark:border-[#202c33] flex flex-col h-full bg-[#f0f2f5]/40 dark:bg-[#111b21] shrink-0 ${activeCustomer ? 'hidden md:flex' : 'flex'
-          }`}
+        aria-hidden="true"
+        className={`pointer-events-none absolute -top-2.5 -right-2.5 -bottom-3 -left-3.5 rounded-[34px] z-0 ${
+          isDark ? styles.trayGlassDark : styles.trayGlassLight
+        }`}
+      />
+
+      {/* ── COLUMN 1: LIQUID GLASS QUEUES & CONVERSATION SIDEBAR ── */}
+      <div
+        className={`relative z-10 w-full md:w-[320px] lg:w-[364px] flex flex-col h-full shrink-0 ${
+          isDark ? styles.sidebarGlassDark : styles.sidebarGlassLight
+        } ${activeCustomer ? 'hidden md:flex' : 'flex'}`}
       >
-        {/* Streamlined Search & Queue Control (Reclaimed vertical space) */}
-        <div className="p-2.5 bg-white dark:bg-[#111b21] border-b border-[#e9edef] dark:border-[#202c33] space-y-2">
+        {/* Streamlined Search & Gliding Segmented Queue Control */}
+        <div className="p-3 border-b border-slate-200/60 dark:border-white/10 space-y-2.5 shrink-0">
           {/* Search Box & Export Trigger */}
           <div className="flex items-center gap-1.5">
             <div className="relative flex-1">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8696a0]">
+              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                 <Search className="w-3.5 h-3.5" />
               </span>
               <input
                 type="text"
-                placeholder="Search..."
+                placeholder={`Search ${verticalProfile.contactNoun.toLowerCase()}s...`}
                 value={searchQuery}
                 onChange={(e) => handleSearchChange(e.target.value)}
-                className="w-full pl-9 pr-3 py-1.5 text-base md:text-xs bg-[#f0f2f5] dark:bg-[#202c33] border border-[#e9edef] dark:border-[#222d34] rounded-lg focus:outline-none focus:bg-white dark:focus:bg-[#202c33] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0] transition"
+                className="w-full pl-9 pr-3 py-1.5 text-base md:text-xs bg-slate-900/[0.045] dark:bg-white/[0.07] border border-slate-200/70 dark:border-white/10 rounded-xl focus:outline-none focus:bg-white dark:focus:bg-white/10 focus:border-[#008069] dark:focus:border-emerald-500 text-slate-900 dark:text-white placeholder:text-slate-400 transition"
               />
             </div>
             <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="p-1.5 text-slate-500 hover:text-[#008069] dark:text-slate-400 dark:hover:text-emerald-400 hover:bg-[#f0f2f5] dark:hover:bg-[#202c33] rounded-lg transition cursor-pointer"
+                className={`w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400 cursor-pointer shrink-0 ${
+                  isDark ? styles.specularPillDark : styles.specularPillLight
+                }`}
                 title="Export CSV"
+                aria-label="Export CSV"
               >
                 <FileSpreadsheet className="w-4 h-4" />
               </button>
             </RoleGuard>
           </div>
 
-          {/* Apple Segmented Queue Pills */}
+          {/* Tahoe Gliding Segmented Queue Track */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-none">
-            {[
-              { id: 'all', label: 'All', count: customers.length },
-              { id: 'urgent', label: 'Urgent' },
-              { id: 'sla', label: 'SLA' },
-              { id: 'resolved', label: 'Resolved' },
-            ].map((q) => (
-              <button
-                key={q.id}
-                onClick={() => setSelectedQueue(q.id)}
-                className={`px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap transition flex items-center gap-1.5 cursor-pointer ${selectedQueue === q.id
-                  ? 'bg-[#008069] text-white shadow-xs'
-                  : 'bg-[#f0f2f5] dark:bg-[#202c33] text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942]'
-                  }`}
-              >
-                <span>{q.label}</span>
-                {q.id === 'all' && (
-                  <span
-                    className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${selectedQueue === q.id ? 'bg-white/25 text-white' : 'bg-[#e2e8f0] dark:bg-[#2a3942] text-[#54656f] dark:text-[#8696a0]'
-                      }`}
+            <div
+              className={`flex items-center p-0.5 rounded-xl shrink-0 ${
+                isDark ? styles.segmentedTrackDark : styles.segmentedTrackLight
+              }`}
+            >
+              {[
+                { id: 'all', label: `All (${customers.length})` },
+                { id: 'urgent', label: 'Urgent' },
+                { id: 'sla', label: 'SLA' },
+                { id: 'resolved', label: 'Resolved' },
+              ].map((q) => {
+                const isQueueActive = selectedQueue === q.id;
+                return (
+                  <button
+                    key={q.id}
+                    type="button"
+                    onClick={() => setSelectedQueue(q.id)}
+                    className={`relative px-2.5 py-1 rounded-lg text-[11.5px] font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      isQueueActive
+                        ? 'text-slate-950 dark:text-white font-semibold'
+                        : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                    }`}
                   >
-                    {customers.length}
-                  </span>
-                )}
-              </button>
-            ))}
+                    {isQueueActive && (
+                      <motion.div
+                        layoutId="chats-queue-segment"
+                        transition={{ type: 'spring', stiffness: 500, damping: 36 }}
+                        className={`absolute inset-0 rounded-lg ${
+                          isDark ? styles.activeSegmentDark : styles.activeSegmentLight
+                        }`}
+                      />
+                    )}
+                    <span className="relative z-10 tabular-nums">{q.label}</span>
+                  </button>
+                );
+              })}
+            </div>
             {availableLabels.length > 0 && (
               <select
                 value={selectedLabel}
                 onChange={(e) => setSelectedLabel(e.target.value)}
                 aria-label="Filter chats by label"
-                className="px-2.5 py-1 rounded-lg bg-[#f0f2f5] dark:bg-[#202c33] text-[#54656f] dark:text-[#e9edef] text-xs font-medium outline-none cursor-pointer shrink-0"
+                className={`px-2.5 py-1.5 rounded-xl text-[11.5px] font-medium outline-none cursor-pointer shrink-0 text-slate-700 dark:text-slate-200 ${
+                  isDark ? styles.specularPillDark : styles.specularPillLight
+                }`}
               >
                 <option value="all">All Labels</option>
                 {availableLabels.map((lbl) => (
@@ -930,12 +983,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           </div>
         </div>
 
-        {/* Customer Feed */}
-        <div className="flex-1 overflow-y-auto divide-y divide-[#e9edef]/60 dark:divide-[#202c33]">
+        {/* Customer Feed with Dynamic Scroll Edge Fade */}
+        <div
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            setListScrollTop(el.scrollTop > 8);
+            setListScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+          }}
+          data-scroll-top={listScrollTop}
+          data-scroll-bottom={listScrollBottom}
+          className={`flex-1 px-2 py-2 space-y-1 ${styles.scrollViewport}`}
+        >
           {isLoadingCustomers ? (
-            <div className="p-8 text-center text-xs text-[#8696a0]">Loading contacts...</div>
+            <div className="p-8 text-center text-xs text-slate-400">Loading contacts...</div>
           ) : customers.length === 0 ? (
-            <div className="p-8 text-center text-xs text-[#8696a0]">
+            <div className="p-8 text-center text-xs text-slate-400">
               No conversations in this queue.
             </div>
           ) : (
@@ -951,24 +1013,48 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 <div
                   key={c._id}
                   onClick={() => onSelectCustomer(c)}
-                  className={`p-3.5 flex items-start gap-3 cursor-pointer transition ${isSelected ? 'bg-[#ebebeb] dark:bg-[#2a3942]' : 'hover:bg-[#f5f6f6] dark:hover:bg-[#202c33]/70 bg-white dark:bg-[#111b21]'
-                    }`}
+                  className={`rounded-[14px] p-2.5 sm:px-3 flex items-start gap-3 cursor-pointer ${
+                    isDark
+                      ? isSelected
+                        ? styles.rowCardSelectedDark
+                        : styles.rowCardDark
+                      : isSelected
+                      ? styles.rowCardSelectedLight
+                      : styles.rowCardLight
+                  }`}
                 >
                   <div className="relative shrink-0">
-                    <div className="w-10 h-10 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center font-semibold text-sm">
+                    <div
+                      className={`w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm transition-colors ${
+                        isSelected
+                          ? 'bg-[#008069] text-white shadow-xs'
+                          : hasUnread
+                          ? 'bg-[#008069]/15 dark:bg-emerald-500/20 text-[#008069] dark:text-emerald-300'
+                          : 'bg-slate-200/75 dark:bg-white/10 text-slate-700 dark:text-slate-200'
+                      }`}
+                    >
                       {initial}
                     </div>
-                    {hasUnread && !isSelected && (
-                      <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-[#008069] border-2 border-white dark:border-[#111b21]" />
-                    )}
                   </div>
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between mb-0.5">
-                      <span className={`text-sm md:text-xs truncate ${hasUnread && !isSelected ? 'font-bold text-[#111b21] dark:text-[#e9edef]' : 'font-semibold text-[#111b21] dark:text-[#e9edef]'}`}>
+                    <div className="flex items-center justify-between gap-2 mb-0.5">
+                      <span
+                        className={`text-sm md:text-[13px] truncate ${
+                          hasUnread && !isSelected
+                            ? 'font-semibold text-slate-950 dark:text-white'
+                            : 'font-medium text-slate-900 dark:text-slate-100'
+                        }`}
+                      >
                         {c.name || c.phone}
                       </span>
                       {c.lastInteraction && (
-                        <span className="text-[10px] text-[#8696a0] shrink-0">
+                        <span
+                          className={`text-[10.5px] shrink-0 tabular-nums ${
+                            hasUnread && !isSelected
+                              ? 'font-semibold text-[#008069] dark:text-emerald-400'
+                              : 'text-slate-400 dark:text-slate-500'
+                          }`}
+                        >
                           {new Date(c.lastInteraction).toLocaleTimeString([], {
                             hour: '2-digit',
                             minute: '2-digit',
@@ -976,18 +1062,24 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         </span>
                       )}
                     </div>
-                    <div className="flex items-center justify-between gap-1">
-                      <span className={`text-[11px] truncate flex-1 ${hasUnread && !isSelected ? 'text-[#111b21] dark:text-[#e9edef] font-medium' : 'text-[#8696a0]'}`}>
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span
+                        className={`text-[11.5px] truncate flex-1 tabular-nums ${
+                          hasUnread && !isSelected
+                            ? 'text-slate-800 dark:text-slate-200 font-medium'
+                            : 'text-slate-500 dark:text-slate-400'
+                        }`}
+                      >
                         {preview ?? c.phone}
                       </span>
-                      <div className="flex items-center gap-1 shrink-0">
+                      <div className="flex items-center gap-1.5 shrink-0">
                         {c.slaBreached && (
-                          <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300">
+                          <span className="text-[10px] font-semibold text-rose-600 dark:text-rose-400">
                             SLA
                           </span>
                         )}
                         {c.tags && c.tags.length > 0 && (
-                          <span className="hidden sm:inline-block px-1.5 py-0.2 rounded text-[9px] bg-[#008069]/10 dark:bg-[#008069]/20 text-[#008069] dark:text-emerald-400 font-medium truncate max-w-[60px]">
+                          <span className="hidden sm:inline-block text-[10px] text-[#008069] dark:text-emerald-400 font-medium truncate max-w-[76px]">
                             {typeof c.tags[0] === 'string' ? c.tags[0] : (c.tags[0] as any)?.name || String(c.tags[0])}
                           </span>
                         )}
@@ -999,7 +1091,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             })
           )}
           {hasMoreCustomers && (
-            <div className="p-3 text-center border-t border-[#e9edef]/60 dark:border-[#202c33]">
+            <div className="p-3 text-center">
               <button
                 type="button"
                 onClick={() => fetchCustomers(currentPage + 1)}
@@ -1013,45 +1105,53 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         </div>
       </div>
 
-      {/* ── COLUMN 3: ACTIVE CONVERSATION THREAD ── */}
+      {/* ── COLUMN 2: ACTIVE CONVERSATION THREAD ── */}
       {activeCustomer ? (
         <div
-          className={`flex-1 flex flex-col h-full bg-[#efeae2] dark:bg-[#0b141a] relative min-w-0 ${activeCustomer ? 'flex w-full' : 'hidden md:flex'
-            }`}
+          className={`flex-1 flex flex-col h-full relative min-w-0 z-10 ${
+            isDark ? styles.chatCanvasDark : styles.chatCanvasLight
+          } ${activeCustomer ? 'flex w-full' : 'hidden md:flex'}`}
         >
-          {/* Thread Header */}
-          <div className="h-[54px] px-3 md:px-4 border-b border-[#d1d7db] dark:border-[#202c33] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-between shrink-0 select-none shadow-xs">
+          {/* Floating Specular Liquid Glass Thread Header */}
+          <div
+            className={`relative z-20 h-[56px] px-3 md:px-4 flex items-center justify-between shrink-0 select-none ${
+              isDark ? styles.floatingHeaderDark : styles.floatingHeaderLight
+            }`}
+          >
             {/* Customer Info & Mobile Back Button */}
-            <div className="flex items-center gap-2 min-w-0">
-              {/* Back to chat list on mobile */}
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
+                type="button"
                 onClick={() => onSelectCustomer(null)}
-                className="md:hidden p-1.5 -ml-1 rounded-full hover:bg-black/5 dark:hover:bg-white/5 text-[#54656f] dark:text-[#aebac1] transition shrink-0"
+                className={`md:hidden p-1.5 -ml-1 rounded-full transition shrink-0 cursor-pointer ${
+                  isDark ? styles.specularPillDark : styles.specularPillLight
+                } text-slate-600 dark:text-slate-300`}
                 aria-label="Back to contacts"
+                title="Back to contacts"
               >
-                <ArrowLeft className="w-5 h-5" />
+                <ArrowLeft className="w-4 h-4" />
               </button>
 
               <div
                 onClick={() => setIsDrawerOpen(true)}
                 className="flex items-center gap-2.5 min-w-0 cursor-pointer hover:opacity-90 transition"
-                title="View customer profile"
+                title={`View ${verticalProfile.contactNoun.toLowerCase()} details`}
               >
-                <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-bold text-xs shrink-0">
+                <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center font-semibold text-xs shrink-0 shadow-xs">
                   {(activeCustomer.name || activeCustomer.phone || 'C').charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs md:text-sm font-bold text-[#111b21] dark:text-[#e9edef] flex items-center gap-2 truncate">
-                    <span className="truncate">{activeCustomer.name}</span>
-                    <span className="text-[11px] font-normal text-[#54656f] dark:text-[#8696a0] font-mono hidden sm:inline">
+                  <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white flex items-center gap-2 truncate">
+                    <span className="truncate">{activeCustomer.name || activeCustomer.phone}</span>
+                    <span className="text-[11px] font-normal text-slate-500 dark:text-slate-400 tabular-nums hidden sm:inline">
                       {activeCustomer.phone}
                     </span>
                   </div>
-                  <div className="text-[11px] text-[#54656f] dark:text-[#8696a0] font-medium truncate flex items-center gap-1.5">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate flex items-center gap-2">
                     <span>{windowStatus.text}</span>
                     {activeCustomer.optOut && (
-                      <span className="inline-flex items-center gap-1 text-[9.5px] font-bold px-1.5 py-0.2 rounded-full bg-rose-100 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800">
-                        <Ban className="w-2.5 h-2.5" />
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                        <Ban className="w-3 h-3" />
                         <span>Blocked</span>
                       </span>
                     )}
@@ -1060,125 +1160,156 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             </div>
 
-            {/* Action Bar (Clean Desktop & Mobile) */}
+            {/* Action Bar (Specular Glass Pills & Lenses) */}
             <div className="flex items-center gap-1.5 shrink-0">
-              {/* Direct Call Button (Twilio PSTN or WhatsApp Calling) */}
               <button
+                type="button"
                 onClick={() => setSelectedCallCustomer(activeCustomer)}
-                className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 hover:bg-emerald-100 dark:hover:bg-emerald-900/40 rounded-lg border border-emerald-200 dark:border-emerald-800 transition cursor-pointer shadow-2xs"
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer ${
+                  isDark ? styles.specularPillDark : styles.specularPillLight
+                }`}
                 title="Call Customer (Twilio Voice or WhatsApp)"
               >
-                <Phone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <Phone className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Call</span>
               </button>
 
-              {/* 3-Dot Options Dropdown (WhatsApp-Inspired Clean Geometry) */}
+              <button
+                type="button"
+                onClick={() => setIsDrawerOpen((prev) => !prev)}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  isDrawerOpen
+                    ? 'bg-[#008069] text-white shadow-xs'
+                    : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
+                }`}
+                title={`${verticalProfile.contactNoun} Details`}
+                aria-label={`${verticalProfile.contactNoun} Details`}
+              >
+                <Info className="w-4 h-4" />
+              </button>
+
+              {/* 3-Dot Options Dropdown */}
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => setIsActionMenuOpen(!isActionMenuOpen)}
-                  className={`p-1.5 rounded-lg border transition cursor-pointer shadow-2xs ${isActionMenuOpen
-                    ? 'bg-slate-100 dark:bg-[#2a3942] text-[#111b21] dark:text-white border-[#d1d7db] dark:border-[#374248]'
-                    : 'text-[#54656f] dark:text-[#aebac1] hover:bg-white dark:hover:bg-[#2a3942] border-[#d1d7db] dark:border-[#374248]'
-                    }`}
+                  className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                    isDark ? styles.specularPillDark : styles.specularPillLight
+                  } text-slate-600 dark:text-slate-300`}
                   title="More options"
+                  aria-label="More options"
                 >
                   <MoreVertical className="w-4 h-4" />
                 </button>
 
-                {isActionMenuOpen && (
-                  <>
-                    <div
-                      className="fixed inset-0 z-40"
-                      onClick={() => setIsActionMenuOpen(false)}
-                    />
-                    <div className="absolute right-0 top-full mt-2 w-52 bg-white dark:bg-[#202c33] border border-slate-200/80 dark:border-[#374248] rounded-2xl shadow-2xl py-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 overflow-hidden">
-                      {/* 1. Contact info (Toggle Profile Drawer) */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsActionMenuOpen(false);
-                          setIsDrawerOpen(prev => !prev);
-                        }}
-                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
+                <AnimatePresence>
+                  {isActionMenuOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-40"
+                        onClick={() => setIsActionMenuOpen(false)}
+                      />
+                      <motion.div
+                        initial={{ opacity: 0, scale: 0.96, y: -4 }}
+                        animate={{ opacity: 1, scale: 1, y: 0 }}
+                        exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                        transition={{ duration: 0.14 }}
+                        className={`absolute right-0 top-full mt-2 w-52 rounded-2xl py-1.5 z-50 overflow-hidden ${
+                          isDark ? styles.modalGlassDark : styles.modalGlassLight
+                        }`}
                       >
-                        <Info className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
-                        <span>Contact info</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsActionMenuOpen(false);
+                            setIsDrawerOpen((prev) => !prev);
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                        >
+                          <Info className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                          <span>Contact info</span>
+                        </button>
 
-                      {/* 2. Edit profile */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsActionMenuOpen(false);
-                          setIsEditProfileOpen(true);
-                        }}
-                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
-                      >
-                        <Pencil className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
-                        <span>Edit profile</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsActionMenuOpen(false);
+                            setIsEditProfileOpen(true);
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                        >
+                          <Pencil className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                          <span>Edit profile</span>
+                        </button>
 
-                      {/* 3. Delete chat */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsActionMenuOpen(false);
-                          setIsDeleteChatOpen(true);
-                        }}
-                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
-                      >
-                        <Trash2 className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
-                        <span>Delete chat</span>
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsActionMenuOpen(false);
+                            setIsDeleteChatOpen(true);
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                        >
+                          <Trash2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                          <span>Delete chat</span>
+                        </button>
 
-                      {/* 4. Block / Unblock Contact */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsActionMenuOpen(false);
-                          setIsBlockModalOpen(true);
-                        }}
-                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
-                      >
-                        {activeCustomer.optOut ? (
-                          <>
-                            <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
-                            <span>Unblock</span>
-                          </>
-                        ) : (
-                          <>
-                            <Ban className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
-                            <span>Block</span>
-                          </>
-                        )}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsActionMenuOpen(false);
+                            setIsBlockModalOpen(true);
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                        >
+                          {activeCustomer.optOut ? (
+                            <>
+                              <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                              <span>Unblock</span>
+                            </>
+                          ) : (
+                            <>
+                              <Ban className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                              <span>Block</span>
+                            </>
+                          )}
+                        </button>
 
-                      {/* 5. Delete Contact */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsActionMenuOpen(false);
-                          setIsDeleteContactOpen(true);
-                        }}
-                        className="w-full flex items-center gap-3.5 px-4 py-2.5 text-[13px] text-slate-800 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition-colors text-left cursor-pointer select-none"
-                      >
-                        <UserX className="w-4 h-4 text-slate-500 dark:text-[#8696a0] shrink-0" />
-                        <span>Delete contact</span>
-                      </button>
-                    </div>
-                  </>
-                )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsActionMenuOpen(false);
+                            setIsDeleteContactOpen(true);
+                          }}
+                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors text-left cursor-pointer border-t border-slate-200/60 dark:border-white/10 mt-1 pt-2"
+                        >
+                          <UserX className="w-4 h-4 shrink-0" />
+                          <span>Delete contact</span>
+                        </button>
+                      </motion.div>
+                    </>
+                  )}
+                </AnimatePresence>
               </div>
             </div>
           </div>
 
-          {/* Message Stream */}
-          <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 pt-14 space-y-3">
+          {/* Message Stream with Dynamic Scroll Edge Fade */}
+          <div
+            ref={messagesContainerRef}
+            onScroll={(e) => {
+              const el = e.currentTarget;
+              setMsgScrollTop(el.scrollTop > 8);
+              setMsgScrollBottom(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+            }}
+            data-scroll-top={msgScrollTop}
+            data-scroll-bottom={msgScrollBottom}
+            className={`flex-1 px-4 sm:px-6 pt-5 pb-3 space-y-2.5 ${styles.scrollViewport}`}
+          >
             {isLoadingMessages ? (
-              <div className="text-center text-xs text-[#54656f] dark:text-[#8696a0] py-8">Loading messages...</div>
+              <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-8">Loading messages...</div>
             ) : messages.length === 0 ? (
-              <div className="text-center text-xs text-[#54656f] dark:text-[#8696a0] py-12">
+              <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-14 max-w-xs mx-auto">
                 No messages yet. Send a message or dispatch an approved template below.
               </div>
             ) : (
@@ -1189,28 +1320,30 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
                 return (
                   <React.Fragment key={m._id}>
-                    {/* Date Separator */}
+                    {/* Floating Specular Glass Date Capsule */}
                     {showSep && (
-                      <div className="flex items-center gap-2 my-2">
-                        <div className="flex-1 h-px bg-[#d1d7db]/60 dark:bg-[#202c33]" />
-                        <span className="text-[10px] font-semibold text-[#8696a0] bg-[#efeae2] dark:bg-[#182229] border border-transparent dark:border-[#222d34] px-2.5 py-0.5 rounded-full select-none shadow-2xs">
+                      <div className="flex justify-center my-2.5">
+                        <span
+                          className={`inline-flex items-center px-3 py-0.5 rounded-full text-[10.5px] font-medium text-slate-600 dark:text-slate-300 select-none ${
+                            isDark ? styles.specularPillDark : styles.specularPillLight
+                          }`}
+                        >
                           {getDateLabel(m.createdAt)}
                         </span>
-                        <div className="flex-1 h-px bg-[#d1d7db]/60 dark:bg-[#202c33]" />
                       </div>
                     )}
 
                     {isInternal ? (
-                      <div className="max-w-md mx-auto p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-700/60 rounded-xl shadow-xs text-xs">
+                      <div className="max-w-md mx-auto p-3.5 bg-amber-50/95 dark:bg-amber-950/45 border border-amber-200/80 dark:border-amber-700/50 rounded-2xl shadow-xs text-xs">
                         {m.replyTo && (
                           <div
                             onClick={(e) => {
                               e.stopPropagation();
                               scrollToQuotedMessage(m.replyTo!.messageId);
                             }}
-                            className="mb-1.5 p-1.5 rounded-lg border-l-4 border-amber-600 bg-amber-100/70 dark:bg-amber-900/40 text-[11px] leading-tight cursor-pointer"
+                            className="mb-1.5 p-2 rounded-xl border-l-4 border-amber-600 bg-amber-100/70 dark:bg-amber-900/40 text-[11px] leading-tight cursor-pointer"
                           >
-                            <div className="font-bold text-amber-800 dark:text-amber-200">
+                            <div className="font-semibold text-amber-800 dark:text-amber-200">
                               {m.replyTo.senderName || 'Staff Agent'}
                             </div>
                             <div className="truncate text-amber-900/80 dark:text-amber-300">
@@ -1220,8 +1353,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         )}
                         <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200 mb-1">
                           <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
-                          <span>Internal Note (Team only)</span>
-                          <span className="text-[10px] text-amber-700 dark:text-amber-400 font-mono ml-auto">
+                          <span>Internal Note (Team Only)</span>
+                          <span className="text-[10px] text-amber-700 dark:text-amber-400 tabular-nums ml-auto">
                             {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
@@ -1230,11 +1363,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     ) : (
                       <div
                         id={`msg-${m._id}`}
-                        className={`flex items-center gap-1.5 group relative transition-all duration-150 ${isOutbound ? 'justify-end' : 'justify-start'
-                          } ${selectedMessageIds.includes(m._id)
+                        className={`flex items-center gap-1.5 group relative transition-colors duration-150 ${
+                          isOutbound ? 'justify-end' : 'justify-start'
+                        } ${
+                          selectedMessageIds.includes(m._id)
                             ? 'bg-[#008069]/10 dark:bg-emerald-500/15 -mx-4 px-4 py-1.5 rounded-xl'
                             : ''
-                          }`}
+                        }`}
                         onClick={() => {
                           if (isSelectionMode) {
                             toggleSelectMessage(m._id);
@@ -1251,10 +1386,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             }}
                           >
                             <div
-                              className={`w-5 h-5 rounded-lg border flex items-center justify-center transition-all ${selectedMessageIds.includes(m._id)
-                                ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
-                                : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#202c33]'
-                                }`}
+                              className={`w-5 h-5 rounded-lg border flex items-center justify-center transition-colors ${
+                                selectedMessageIds.includes(m._id)
+                                  ? 'bg-[#008069] border-[#008069] text-white shadow-2xs'
+                                  : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-[#202c33]'
+                              }`}
                             >
                               {selectedMessageIds.includes(m._id) && (
                                 <Check className="w-3.5 h-3.5 stroke-[3]" />
@@ -1263,7 +1399,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           </div>
                         )}
 
-                        {/* Reaction Picker Button (Smile Icon on Hover, WhatsApp Web Style) */}
+                        {/* Stationary Reaction Picker Trigger */}
                         {!isSelectionMode && (
                           <div className={`relative flex items-center shrink-0 ${isOutbound ? 'order-first' : 'order-last'}`}>
                             <button
@@ -1273,32 +1409,37 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 setBubbleMenuMessageId(null);
                                 setReactionPickerMessageId(reactionPickerMessageId === m._id ? null : m._id);
                               }}
-                              className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:text-[#111b21] dark:hover:text-[#e9edef] bg-white/95 dark:bg-[#202c33]/95 hover:bg-white dark:hover:bg-[#202c33] border border-slate-200/70 dark:border-[#374248]/70 shadow-2xs transition-all cursor-pointer ${reactionPickerMessageId === m._id
-                                ? 'opacity-100 ring-2 ring-[#008069]'
-                                : 'opacity-55 md:opacity-0 md:group-hover:opacity-100'
-                                }`}
+                              className={`message-reaction-trigger w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer ${
+                                styles.stationaryAction
+                              } ${isDark ? styles.specularPillDark : styles.specularPillLight} ${
+                                reactionPickerMessageId === m._id
+                                  ? 'opacity-100 ring-2 ring-[#008069]'
+                                  : 'opacity-55 md:opacity-0 md:group-hover:opacity-100'
+                              }`}
                               title="React to message"
+                              aria-label="React to message"
                             >
-                              <Smile className="w-4 h-4" />
+                              <Smile className="w-3.5 h-3.5" />
                             </button>
                           </div>
                         )}
 
-                        {/* Swipe Reply Gesture Visual Curve Icon (Mobile touch) */}
+                        {/* Swipe Reply Gesture Visual Indicator */}
                         {swipingMessageId === m._id && swipeDistance > 0 && (
                           <div
-                            className={`absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-30 ${isOutbound ? 'right-1' : 'left-1'
-                              }`}
+                            className={`absolute top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-[#008069] text-white flex items-center justify-center shadow-lg transition-transform pointer-events-none z-30 ${
+                              isOutbound ? 'right-1' : 'left-1'
+                            }`}
                             style={{
                               opacity: Math.min(swipeDistance / 30, 1),
-                              transform: `translateY(-50%) scale(${Math.min(0.6 + (swipeDistance / 60), 1)})`
+                              transform: `translateY(-50%) scale(${Math.min(0.6 + swipeDistance / 60, 1)})`,
                             }}
                           >
                             <CornerUpLeft className="w-4 h-4" />
                           </div>
                         )}
 
-                        {/* Message Bubble */}
+                        {/* Authentic WhatsApp for Mac Bubble */}
                         <div
                           onTouchStart={(e) => handleTouchStart(e, m._id)}
                           onTouchMove={(e) => handleTouchMove(e, m._id, isOutbound)}
@@ -1309,56 +1450,66 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               ? { transform: `translateX(${isOutbound ? -swipeDistance : swipeDistance}px)` }
                               : undefined
                           }
-                          className={`touch-pan-y max-w-[82%] sm:max-w-[70%] p-2.5 rounded-xl shadow-xs text-xs leading-relaxed relative group/bubble transition-all duration-75 select-text ${isOutbound
-                            ? 'bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] rounded-tr-none'
-                            : 'bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-tl-none border border-[#e9edef] dark:border-transparent'
-                            } ${highlightedMessageId === m._id
-                              ? 'ring-2 ring-[#008069] ring-offset-2 animate-pulse'
-                              : ''
-                            }`}
+                          className={`touch-pan-y max-w-[82%] sm:max-w-[70%] px-3 py-2.5 rounded-[18px] text-[12.5px] leading-relaxed relative group/bubble select-text ${
+                            isOutbound
+                              ? `rounded-tr-[4px] ${isDark ? styles.bubbleOutboundDark : styles.bubbleOutboundLight}`
+                              : `rounded-tl-[4px] ${isDark ? styles.bubbleInboundDark : styles.bubbleInboundLight}`
+                          } ${highlightedMessageId === m._id ? 'ring-2 ring-[#008069] ring-offset-2' : ''}`}
                         >
-                          {/* Floating Reaction Bar (Quick 6 WhatsApp Reactions) */}
-                          {reactionPickerMessageId === m._id && (
-                            <div
-                              className={`message-reaction-picker absolute z-50 bg-white dark:bg-[#202c33] rounded-full px-2 py-1 shadow-2xl border border-slate-200/90 dark:border-[#374248] flex items-center gap-1 -top-11 animate-in fade-in zoom-in-95 select-none ${isOutbound ? 'right-0' : 'left-0'
-                                }`}
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
-                                <button
-                                  key={id}
-                                  type="button"
-                                  onClick={() => handleSendReaction(m._id, id)}
-                                  className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-slate-100 dark:hover:bg-[#182229] active:scale-95 transition-all cursor-pointer ${m.agentReaction === id ? 'bg-slate-100 dark:bg-[#182229] ring-2 ring-[#008069]' : ''
-                                    }`}
-                                  title={label}
-                                >
-                                  <Icon className={`w-4 h-4 sm:w-4.5 sm:h-4.5 ${color}`} />
-                                </button>
-                              ))}
-                              <button
-                                type="button"
-                                onClick={() => setReactionPickerMessageId(null)}
-                                className="w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 ml-0.5 cursor-pointer"
-                                title="Close"
+                          {/* Floating Specular Reaction Picker */}
+                          <AnimatePresence>
+                            {reactionPickerMessageId === m._id && (
+                              <motion.div
+                                initial={{ opacity: 0, scale: 0.94, y: 4 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.94, y: 4 }}
+                                transition={{ duration: 0.14 }}
+                                className={`message-reaction-picker absolute z-50 rounded-full px-2 py-1 flex items-center gap-1 -top-11 select-none ${
+                                  isDark ? styles.modalGlassDark : styles.modalGlassLight
+                                } ${isOutbound ? 'right-0' : 'left-0'}`}
+                                onClick={(e) => e.stopPropagation()}
                               >
-                                <X className="w-3 h-3" />
-                              </button>
-                            </div>
-                          )}
-                          {/* Quoted Message (if this message is a reply) */}
+                                {REACTION_OPTIONS.map(({ id, label, Icon, color }) => (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    onClick={() => handleSendReaction(m._id, id)}
+                                    className={`w-7 h-7 sm:w-8 sm:h-8 rounded-full flex items-center justify-center hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer ${
+                                      m.agentReaction === id ? 'bg-black/5 dark:bg-white/10 ring-2 ring-[#008069]' : ''
+                                    }`}
+                                    title={label}
+                                    aria-label={label}
+                                  >
+                                    <Icon className={`w-4 h-4 ${color}`} />
+                                  </button>
+                                ))}
+                                <button
+                                  type="button"
+                                  onClick={() => setReactionPickerMessageId(null)}
+                                  className="w-5 h-5 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 ml-0.5 cursor-pointer"
+                                  title="Close"
+                                  aria-label="Close"
+                                >
+                                  <X className="w-3 h-3" />
+                                </button>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
+
+                          {/* Quoted Message Block */}
                           {m.replyTo && (
                             <div
                               onClick={(e) => {
                                 e.stopPropagation();
                                 scrollToQuotedMessage(m.replyTo!.messageId);
                               }}
-                              className={`mb-2 p-1.5 rounded-lg border-l-4 text-[11px] leading-snug cursor-pointer select-none transition ${isOutbound
-                                ? 'bg-black/5 dark:bg-black/25 border-[#008069] dark:border-emerald-400 text-slate-800 dark:text-slate-200 hover:bg-black/10'
-                                : 'bg-slate-100 dark:bg-[#182229] border-teal-600 dark:border-teal-400 text-slate-800 dark:text-slate-200 hover:bg-slate-200/70'
-                                }`}
+                              className={`mb-2 p-2 rounded-xl border-l-4 text-[11px] leading-snug cursor-pointer select-none transition ${
+                                isOutbound
+                                  ? 'bg-black/5 dark:bg-black/25 border-[#008069] dark:border-emerald-400 text-slate-800 dark:text-slate-200 hover:bg-black/10'
+                                  : 'bg-slate-100/90 dark:bg-white/5 border-[#008069] dark:border-emerald-400 text-slate-800 dark:text-slate-200 hover:bg-slate-200/70'
+                              }`}
                             >
-                              <div className="font-bold text-[10.5px] text-[#008069] dark:text-emerald-400 truncate mb-0.5">
+                              <div className="font-semibold text-[10.5px] text-[#008069] dark:text-emerald-400 truncate mb-0.5">
                                 {m.replyTo.senderName || (m.replyTo.direction === 'outbound' ? 'You' : activeCustomer.name || activeCustomer.phone)}
                               </div>
                               <div className="truncate text-slate-600 dark:text-slate-300 text-[10.5px]">
@@ -1367,7 +1518,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             </div>
                           )}
 
-                          {/* Top-Right Dropdown Arrow Button (WhatsApp Web Style) */}
+                          {/* Stationary Top-Right Context Menu Trigger */}
                           {!isSelectionMode && (
                             <button
                               type="button"
@@ -1376,112 +1527,124 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 setReactionPickerMessageId(null);
                                 setBubbleMenuMessageId(bubbleMenuMessageId === m._id ? null : m._id);
                               }}
-                              className={`message-menu-trigger absolute top-1 right-1 w-5 h-5 rounded-full flex items-center justify-center transition-all cursor-pointer z-20 ${bubbleMenuMessageId === m._id
-                                ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
-                                : 'opacity-70 md:opacity-0 md:group-hover/bubble:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
-                                }`}
+                              className={`message-menu-trigger absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer z-20 ${
+                                styles.stationaryAction
+                              } ${
+                                bubbleMenuMessageId === m._id
+                                  ? 'opacity-100 bg-black/15 dark:bg-white/20 text-slate-900 dark:text-white'
+                                  : 'opacity-70 md:opacity-0 md:group-hover/bubble:opacity-100 hover:opacity-100 bg-black/5 dark:bg-white/10 hover:bg-black/15 text-slate-600 dark:text-slate-300'
+                              }`}
                               title="Message options"
+                              aria-label="Message options"
                             >
                               <ChevronDown className="w-3.5 h-3.5" />
                             </button>
                           )}
 
-                          {/* Top-Right Dropdown Menu */}
-                          {bubbleMenuMessageId === m._id && (
-                            <div
-                              className="message-bubble-menu absolute right-1 top-6 w-44 bg-white dark:bg-[#202c33] border border-slate-200 dark:border-[#374248] rounded-xl shadow-2xl py-1 z-40 text-xs animate-in fade-in zoom-in-95 overflow-hidden"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBubbleMenuMessageId(null);
-                                  handleSetReply(m);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
+                          {/* Tahoe Glass Message Dropdown Menu */}
+                          <AnimatePresence>
+                            {bubbleMenuMessageId === m._id && (
+                              <motion.div
+                                initial={{ opacity: 0, scale: 0.96, y: -4 }}
+                                animate={{ opacity: 1, scale: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.96, y: -4 }}
+                                transition={{ duration: 0.12 }}
+                                className={`message-bubble-menu absolute right-1 top-7 w-44 rounded-2xl py-1 z-40 text-xs overflow-hidden ${
+                                  isDark ? styles.modalGlassDark : styles.modalGlassLight
+                                }`}
+                                onClick={(e) => e.stopPropagation()}
                               >
-                                <CornerUpLeft className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
-                                <span>Reply</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBubbleMenuMessageId(null);
+                                    handleSetReply(m);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                                >
+                                  <CornerUpLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                                  <span>Reply</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBubbleMenuMessageId(null);
-                                  setReactionPickerMessageId(m._id);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
-                              >
-                                <Smile className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
-                                <span>React to message</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBubbleMenuMessageId(null);
+                                    setReactionPickerMessageId(m._id);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                                >
+                                  <Smile className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                                  <span>React to message</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBubbleMenuMessageId(null);
-                                  setForwardingMessages([m]);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
-                              >
-                                <Forward className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
-                                <span>Forward</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBubbleMenuMessageId(null);
+                                    setForwardingMessages([m]);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                                >
+                                  <Forward className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                                  <span>Forward</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBubbleMenuMessageId(null);
-                                  handleCopyMessage(m.content);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
-                              >
-                                <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
-                                <span>Copy</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBubbleMenuMessageId(null);
+                                    handleCopyMessage(m.content);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                                >
+                                  <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                                  <span>Copy</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBubbleMenuMessageId(null);
-                                  setIsSelectionMode(true);
-                                  setSelectedMessageIds([m._id]);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-[#e9edef] hover:bg-slate-100 dark:hover:bg-[#182229] transition cursor-pointer text-left"
-                              >
-                                <CheckSquare className="w-3.5 h-3.5 text-slate-500 dark:text-[#8696a0]" />
-                                <span>Select message</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBubbleMenuMessageId(null);
+                                    setIsSelectionMode(true);
+                                    setSelectedMessageIds([m._id]);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                                >
+                                  <CheckSquare className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                                  <span>Select message</span>
+                                </button>
 
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBubbleMenuMessageId(null);
-                                  handleDeleteSingleMessage(m._id);
-                                }}
-                                className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer text-left border-t border-slate-100 dark:border-[#374248]"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                                <span>Delete</span>
-                              </button>
-                            </div>
-                          )}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBubbleMenuMessageId(null);
+                                    handleDeleteSingleMessage(m._id);
+                                  }}
+                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer text-left border-t border-slate-200/60 dark:border-white/10"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
+                                </button>
+                              </motion.div>
+                            )}
+                          </AnimatePresence>
 
                           {!isOutbound && m.senderType && m.senderType !== 'customer' && (
-                            <div className="text-[10px] font-semibold text-[#008069] dark:text-emerald-400 mb-1">
-                              {m.senderType.toUpperCase()}
+                            <div className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 mb-1">
+                              {m.senderType.charAt(0).toUpperCase() + m.senderType.slice(1)}
                             </div>
                           )}
 
                           {m.messageType === 'template' && (
-                            <div className="flex items-center gap-1.5 text-[10px] font-medium text-[#008069] dark:text-emerald-400 mb-1 pb-1 border-b border-black/5 dark:border-white/10">
+                            <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-[#008069] dark:text-emerald-400 mb-1 pb-1 border-b border-black/5 dark:border-white/10">
                               <Sparkles className="w-3 h-3 shrink-0" />
                               <span>Meta Template Message</span>
                             </div>
                           )}
                           <p className="whitespace-pre-wrap break-words pr-4">{m.content}</p>
 
-                          <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#667781] dark:text-[#8696a0] font-mono select-none">
+                          <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#54656f] dark:text-slate-300/75 tabular-nums select-none">
                             <span>
                               {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </span>
@@ -1490,22 +1653,24 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                 {m.status === 'read' ? (
                                   <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
                                 ) : m.status === 'delivered' ? (
-                                  <CheckCheck className="w-3.5 h-3.5 text-[#667781] dark:text-[#8696a0]" />
+                                  <CheckCheck className="w-3.5 h-3.5 text-[#54656f] dark:text-slate-300/75" />
                                 ) : (
-                                  <Check className="w-3.5 h-3.5 text-[#667781] dark:text-[#8696a0]" />
+                                  <Check className="w-3.5 h-3.5 text-[#54656f] dark:text-slate-300/75" />
                                 )}
                               </span>
                             )}
                           </div>
 
-                          {/* Reaction Badge on Bottom Corner (WhatsApp Style) */}
+                          {/* Reaction Badge on Bottom Corner */}
                           {(m.agentReaction || m.customerReaction) && (
                             <div
                               onClick={(e) => {
                                 e.stopPropagation();
                                 if (m.agentReaction) handleSendReaction(m._id, m.agentReaction);
                               }}
-                              className="absolute -bottom-2.5 right-2 bg-white dark:bg-[#202c33] border border-slate-200 dark:border-[#374248] rounded-full px-1.5 py-0.5 shadow-2xs flex items-center gap-1 cursor-pointer select-none hover:scale-105 transition"
+                              className={`absolute -bottom-2.5 right-2 rounded-full px-1.5 py-0.5 flex items-center gap-1 cursor-pointer select-none ${
+                                isDark ? styles.specularPillDark : styles.specularPillLight
+                              }`}
                               title={m.agentReaction ? 'Click to remove reaction' : 'Reaction'}
                             >
                               {m.customerReaction && renderReactionIcon(m.customerReaction, 'w-3 h-3')}
@@ -1519,126 +1684,155 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 );
               })
             )}
-            <div ref={messagesEndRef} className="h-6 md:h-3 shrink-0" />
+            <div ref={messagesEndRef} className="h-4 shrink-0" />
           </div>
 
-          {/* Composer Footer */}
-          <div className="px-3 pt-2.5 pb-2 md:p-3 bg-[#f0f2f5] dark:bg-[#202c33] border-t border-[#d1d7db] dark:border-[#202c33] shrink-0">
-            {/* Inline send error */}
+          {/* Floating Tahoe Liquid Glass Composer Area */}
+          <div className="px-3 sm:px-4 pt-1 pb-3 shrink-0 relative z-20">
             {sendError && (
-              <div className="mb-2 px-3 py-1.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/60 rounded-lg text-[11px] text-red-700 dark:text-red-300 flex items-center justify-between gap-2">
+              <div className="mb-2 px-3 py-1.5 bg-rose-50/95 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800/60 rounded-xl text-[11px] text-rose-700 dark:text-rose-200 flex items-center justify-between gap-2">
                 <span>{sendError}</span>
-                <button onClick={() => setSendError(null)} className="shrink-0 text-red-400 hover:text-red-600 transition"><X className="w-3 h-3" /></button>
+                <button type="button" onClick={() => setSendError(null)} className="shrink-0 text-rose-500 hover:text-rose-700 transition cursor-pointer">
+                  <X className="w-3.5 h-3.5" />
+                </button>
               </div>
             )}
-            {/* Expandable Quick Actions Bar (Desktops & Phones via + Button) */}
-            <div className={`overflow-hidden transition-all duration-200 ease-in-out ${showQuickActions ? 'max-h-20 opacity-100 pb-2.5' : 'max-h-0 opacity-0 pb-0 pointer-events-none'
-              }`}>
-              <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsSnippetsOpen(true);
-                    setShowQuickActions(false);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
-                  title="Canned Quick Responses"
+
+            {/* Expandable Quick Actions Tray */}
+            <AnimatePresence>
+              {showQuickActions && (
+                <motion.div
+                  initial={{ opacity: 0, height: 0, y: 6 }}
+                  animate={{ opacity: 1, height: 'auto', y: 0 }}
+                  exit={{ opacity: 0, height: 0, y: 6 }}
+                  transition={{ duration: 0.16 }}
+                  className="overflow-hidden pb-2"
                 >
-                  <FileText className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                  <span>Snippets</span>
-                </button>
+                  <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none py-0.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsSnippetsOpen(true);
+                        setShowQuickActions(false);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 rounded-xl shrink-0 cursor-pointer ${
+                        isDark ? styles.specularPillDark : styles.specularPillLight
+                      }`}
+                      title="Canned Quick Responses"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                      <span>Snippets</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsButtonsOpen(true);
-                    setShowQuickActions(false);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
-                  title="Interactive Quick Reply CTA Buttons"
-                >
-                  <MousePointerClick className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                  <span>Buttons</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsButtonsOpen(true);
+                        setShowQuickActions(false);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 rounded-xl shrink-0 cursor-pointer ${
+                        isDark ? styles.specularPillDark : styles.specularPillLight
+                      }`}
+                      title="Interactive Quick Reply CTA Buttons"
+                    >
+                      <MousePointerClick className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                      <span>Buttons</span>
+                    </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsPdfOpen(true);
-                    setShowQuickActions(false);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
-                  title="Generate & Send PDF Receipt / Bill"
-                >
-                  <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                  <span>PDF Receipt</span>
-                </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPdfOpen(true);
+                        setShowQuickActions(false);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 rounded-xl shrink-0 cursor-pointer ${
+                        isDark ? styles.specularPillDark : styles.specularPillLight
+                      }`}
+                      title="Generate & Send PDF Receipt / Bill"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                      <span>PDF Receipt</span>
+                    </button>
 
-                {onOpenCalendar && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onOpenCalendar();
-                      setShowQuickActions(false);
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-[#111b21] dark:text-[#e9edef] bg-white dark:bg-[#2a3942] hover:bg-slate-50 dark:hover:bg-[#32424b] rounded-lg border border-[#d1d7db] dark:border-[#374248] shrink-0 shadow-2xs transition-all cursor-pointer hover:scale-[1.02]"
-                    title="Book Calendar Appointment Slot"
-                  >
-                    <Calendar className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                    <span>Book Slot</span>
-                  </button>
-                )}
+                    {onOpenCalendar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onOpenCalendar();
+                          setShowQuickActions(false);
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 rounded-xl shrink-0 cursor-pointer ${
+                          isDark ? styles.specularPillDark : styles.specularPillLight
+                        }`}
+                        title="Book Calendar Appointment Slot"
+                      >
+                        <Calendar className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                        <span>Book Slot</span>
+                      </button>
+                    )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsTemplateModalOpen(true);
-                    setShowQuickActions(false);
-                  }}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shrink-0 shadow-xs transition-all cursor-pointer hover:scale-[1.02]"
-                  title="Dispatch Meta-Approved Template"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Template</span>
-                </button>
-              </div>
-            </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsTemplateModalOpen(true);
+                        setShowQuickActions(false);
+                      }}
+                      className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-xl shrink-0 shadow-xs transition cursor-pointer"
+                      title="Dispatch Meta-Approved Template"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      <span>Template</span>
+                    </button>
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
 
-            {/* ── Case 0: Contact is Blocked / Opted Out ── */}
+            {/* Case 0: Contact is Blocked / Opted Out */}
             {activeCustomer.optOut ? (
-              <div className="bg-rose-50/90 dark:bg-rose-950/60 backdrop-blur-xs p-3.5 sm:p-4 rounded-2xl border border-rose-200 dark:border-rose-800 text-center space-y-2 shadow-2xs animate-in fade-in duration-200">
-                <div className="flex items-center justify-center gap-1.5 text-xs font-bold text-rose-700 dark:text-rose-300">
-                  <Ban className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
+              <div
+                className={`p-3.5 sm:p-4 rounded-[20px] text-center space-y-2 ${
+                  isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+                }`}
+              >
+                <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                  <Ban className="w-4 h-4 shrink-0" />
                   <span>Contact is Blocked / Opted Out</span>
                 </div>
-                <p className="text-[11px] text-rose-600 dark:text-rose-400 max-w-sm mx-auto leading-relaxed">
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
                   WhatsApp messaging and notifications are suspended for this contact.
                 </p>
                 <div className="pt-0.5">
                   <button
                     type="button"
                     onClick={() => setIsBlockModalOpen(true)}
-                    className="px-3.5 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-rose-300 dark:border-rose-700 text-rose-700 dark:text-rose-300 text-xs font-bold hover:bg-rose-100 dark:hover:bg-rose-900/40 transition cursor-pointer shadow-2xs"
+                    className={`px-3.5 py-1.5 rounded-xl text-rose-600 dark:text-rose-300 text-xs font-semibold cursor-pointer ${
+                      isDark ? styles.specularPillDark : styles.specularPillLight
+                    }`}
                   >
                     Unblock Contact
                   </button>
                 </div>
               </div>
             ) : !windowStatus.isOpen && !isInternalNote ? (
-              /* ── Case 1: 24h Customer Window Closed (Native WhatsApp Business Re-engagement UX) ── */
-              <div className="bg-white/90 dark:bg-[#111b21]/90 backdrop-blur-xs p-3.5 sm:p-4 rounded-2xl border border-slate-200/80 dark:border-slate-800 text-center space-y-2.5 shadow-2xs animate-in fade-in duration-200">
-                <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+              /* Case 1: 24h Customer Care Window Closed */
+              <div
+                className={`p-3.5 sm:p-4 rounded-[20px] text-center space-y-2.5 ${
+                  isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+                }`}
+              >
+                <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-900 dark:text-white">
                   <Clock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
                   <span>24-Hour Customer Care Window is Closed</span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
-                  Meta WhatsApp policy requires an approved template message to resume messaging this customer.
+                  Meta WhatsApp policy requires an approved template message to resume messaging this contact.
                 </p>
                 <div className="flex items-center justify-center gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => setIsTemplateModalOpen(true)}
-                    className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#00725c] active:scale-95 text-white text-xs font-bold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                    className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold transition shadow-xs flex items-center gap-1.5 cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5" />
                     <span>Dispatch Template</span>
@@ -1646,7 +1840,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setIsInternalNote(true)}
-                    className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-[#2a3942] dark:hover:bg-[#32424b] text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5"
+                    className={`px-3.5 py-2 rounded-xl text-slate-700 dark:text-slate-200 text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
+                      isDark ? styles.specularPillDark : styles.specularPillLight
+                    }`}
                   >
                     <Lock className="w-3 h-3 text-amber-600 dark:text-amber-400" />
                     <span>Private Note</span>
@@ -1655,22 +1851,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               </div>
             ) : (
               <>
-                {/* ── Docked WhatsApp Reply Preview Banner ── */}
+                {/* Docked WhatsApp Reply Preview Banner */}
                 {replyingToMessage && (
-                  <div className="flex items-center justify-between p-2.5 bg-white dark:bg-[#1f2c34] border-l-4 border-[#008069] rounded-t-xl border-t border-r border-[#d1d7db] dark:border-[#2a3942] shadow-xs mb-1 animate-in slide-in-from-bottom-2">
+                  <div
+                    className={`flex items-center justify-between p-2.5 border-l-4 border-[#008069] rounded-2xl mb-1.5 ${
+                      isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+                    }`}
+                  >
                     <div className="min-w-0 flex-1 pr-2">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-[#008069] dark:text-emerald-400">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[#008069] dark:text-emerald-400">
                         <CornerUpLeft className="w-3.5 h-3.5" />
                         <span>{replyingToMessage.direction === 'outbound' ? 'You' : (activeCustomer.name || activeCustomer.phone)}</span>
                       </div>
-                      <p className="text-xs text-[#54656f] dark:text-[#aebac1] truncate mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-300 truncate mt-0.5">
                         {replyingToMessage.content}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => setReplyingToMessage(null)}
-                      className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-[#2a3942] transition cursor-pointer"
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
                       title="Cancel reply"
                     >
                       <X className="w-4 h-4" />
@@ -1679,12 +1879,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 )}
 
                 {isInternalNote ? (
-                  /* ── Case 2: Private Internal Team Note Composer ── */
-                  <div className="space-y-2 animate-in fade-in duration-200">
+                  /* Case 2: Private Internal Team Note Composer */
+                  <div
+                    className={`p-3 rounded-[22px] space-y-2 ${
+                      isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+                    }`}
+                  >
                     <div className="flex items-center justify-between px-1 text-xs">
-                      <div className="flex items-center gap-1.5 text-amber-800 dark:text-amber-300 font-semibold">
+                      <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-300 font-semibold">
                         <Lock className="w-3.5 h-3.5" />
-                        <span>Private Staff Note (Visible to clinic staff only)</span>
+                        <span>{verticalProfile.noteVisibilityHint}</span>
                       </div>
                       <button
                         type="button"
@@ -1709,100 +1913,120 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           }}
                           placeholder="Write a private note for team members..."
                           maxLength={1024}
-                          className="w-full px-3.5 py-2.5 text-sm rounded-2xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
+                          className="w-full px-3.5 py-2 text-sm rounded-2xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-300/80 dark:border-amber-700/60 focus:border-amber-500 text-amber-950 dark:text-amber-100 placeholder-amber-700/60 focus:outline-none resize-none leading-snug transition"
                         />
                       </div>
                       <button
                         type="submit"
                         disabled={!inputText.trim() || isSending}
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-amber-600 hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-amber-600 hover:bg-amber-700 disabled:opacity-50 cursor-pointer"
                         title="Save internal note"
+                        aria-label="Save internal note"
                       >
                         <Lock className="w-4 h-4" />
                       </button>
                     </form>
                   </div>
                 ) : (
-                  /* ── Case 3: Active WhatsApp Customer Conversation (Authentic WhatsApp Input Bar) ── */
-                  <div className="space-y-2">
-                    <form onSubmit={handleSendMessage} className="flex items-end gap-2">
-                      {/* Expandable Quick Action Toggle (+) */}
-                      <button
-                        type="button"
-                        onClick={() => setShowQuickActions(!showQuickActions)}
-                        className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 border transition-all cursor-pointer ${showQuickActions
-                          ? 'bg-emerald-500/15 text-[#008069] dark:text-emerald-400 border-emerald-500/40 rotate-45 shadow-xs'
-                          : 'bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-[#008069] dark:hover:text-emerald-400 border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95'
+                  /* Case 3: Active WhatsApp Floating Specular Glass Composer Pill */
+                  <form
+                    onSubmit={handleSendMessage}
+                    className={`px-2.5 py-2 rounded-[22px] flex items-end gap-2 ${
+                      isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setShowQuickActions(!showQuickActions)}
+                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 transition cursor-pointer ${
+                        showQuickActions
+                          ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400 rotate-45'
+                          : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300 hover:text-[#008069] dark:hover:text-emerald-400`
+                      }`}
+                      aria-label="Toggle Quick Actions"
+                      title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions'}
+                    >
+                      <Plus className="w-4 h-4 transition-transform duration-200" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsInternalNote(true)}
+                      className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 text-slate-600 dark:text-slate-300 hover:text-amber-600 dark:hover:text-amber-400 transition cursor-pointer ${
+                        isDark ? styles.specularPillDark : styles.specularPillLight
+                      }`}
+                      title="Add private internal team note"
+                      aria-label="Add private internal team note"
+                    >
+                      <Lock className="w-4 h-4" />
+                    </button>
+
+                    <div className="relative flex-1">
+                      <textarea
+                        rows={1}
+                        value={inputText}
+                        onChange={(e) => handleInputChange(e.target.value)}
+                        onKeyDown={handleKeyDown}
+                        onFocus={() => {
+                          scrollToBottom('auto');
+                          setTimeout(() => scrollToBottom('smooth'), 120);
+                          setTimeout(() => scrollToBottom('smooth'), 300);
+                          setTimeout(() => scrollToBottom('smooth'), 500);
+                        }}
+                        placeholder="Type a message..."
+                        maxLength={1024}
+                        className="w-full px-3 py-1.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug"
+                      />
+                      {inputText.length > 800 && (
+                        <span
+                          className={`absolute bottom-1 right-2 text-[10px] tabular-nums select-none pointer-events-none ${
+                            inputText.length > 950 ? 'text-rose-500' : 'text-amber-600'
                           }`}
-                        aria-label="Toggle Quick Actions"
-                        title={showQuickActions ? 'Close Quick Actions' : 'Expand Quick Actions'}
-                      >
-                        <Plus className="w-4.5 h-4.5 transition-transform duration-200" />
-                      </button>
+                        >
+                          {inputText.length}/1024
+                        </span>
+                      )}
+                    </div>
 
-                      {/* Internal Note Trigger Icon */}
-                      <button
-                        type="button"
-                        onClick={() => setIsInternalNote(true)}
-                        className="w-10 h-10 rounded-full flex items-center justify-center shrink-0 bg-white dark:bg-[#2a3942] text-[#54656f] dark:text-[#aebac1] hover:text-amber-600 dark:hover:text-amber-400 border border-[#d1d7db] dark:border-[#374248] shadow-2xs hover:scale-105 active:scale-95 transition cursor-pointer"
-                        title="Add private internal team note"
-                      >
-                        <Lock className="w-4 h-4" />
-                      </button>
-
-                      {/* WhatsApp Pill Input */}
-                      <div className="relative flex-1">
-                        <textarea
-                          rows={1}
-                          value={inputText}
-                          onChange={(e) => handleInputChange(e.target.value)}
-                          onKeyDown={handleKeyDown}
-                          onFocus={() => {
-                            scrollToBottom('auto');
-                            setTimeout(() => scrollToBottom('smooth'), 120);
-                            setTimeout(() => scrollToBottom('smooth'), 300);
-                            setTimeout(() => scrollToBottom('smooth'), 500);
-                          }}
-                          placeholder="Type a message..."
-                          maxLength={1024}
-                          className="w-full px-4 py-2.5 text-sm rounded-2xl border border-transparent bg-white dark:bg-[#2a3942] focus:border-[#008069] text-[#111b21] dark:text-[#e9edef] placeholder:text-[#8696a0] focus:outline-none resize-none leading-snug shadow-2xs transition"
-                        />
-                        {inputText.length > 800 && (
-                          <span className={`absolute bottom-1.5 right-2 text-[10px] font-mono select-none pointer-events-none ${inputText.length > 950 ? 'text-red-500' : 'text-amber-600'
-                            }`}>
-                            {inputText.length}/1024
-                          </span>
-                        )}
-                      </div>
-
-                      {/* WhatsApp Primary Send Button */}
-                      <button
-                        type="submit"
-                        disabled={!inputText.trim() || isSending}
-                        className="w-10 h-10 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                        title="Send WhatsApp message"
-                      >
-                        <Send className="w-4 h-4" />
-                      </button>
-                    </form>
-                  </div>
+                    <button
+                      type="submit"
+                      disabled={!inputText.trim() || isSending}
+                      className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                      title="Send WhatsApp message"
+                      aria-label="Send WhatsApp message"
+                    >
+                      <Send className="w-4 h-4" />
+                    </button>
+                  </form>
                 )}
               </>
             )}
 
-            {/* Native WhatsApp Mobile Bottom Bezel Chin */}
-            <div className="h-5 sm:h-6 md:hidden w-full shrink-0 select-none pointer-events-none pb-[env(safe-area-inset-bottom,0px)]" />
+            {/* Native Mobile Bottom Safe Area */}
+            <div className="h-4 md:hidden w-full shrink-0 select-none pointer-events-none pb-[env(safe-area-inset-bottom,0px)]" />
           </div>
         </div>
       ) : (
-        <div className="hidden md:flex flex-1 flex-col items-center justify-center bg-[#f0f2f5] dark:bg-[#111b21] text-[#54656f] dark:text-[#8696a0] p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-white dark:bg-[#202c33] flex items-center justify-center shadow-xs border border-[#e9edef] dark:border-[#2a3942] mb-3">
-            <User className="w-8 h-8 text-[#008069] dark:text-emerald-400" />
+        <div
+          className={`hidden md:flex flex-1 flex-col items-center justify-center p-8 text-center relative z-10 ${
+            isDark ? styles.chatCanvasDark : styles.chatCanvasLight
+          }`}
+        >
+          <div
+            className={`max-w-sm p-6 rounded-[24px] flex flex-col items-center ${
+              isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+            }`}
+          >
+            <div className="w-12 h-12 rounded-2xl bg-[#008069] text-white flex items-center justify-center shadow-sm mb-3">
+              <User className="w-6 h-6" />
+            </div>
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-white mb-1">
+              {verticalProfile.emptyChatHeading}
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              {verticalProfile.emptyChatDescription}
+            </p>
           </div>
-          <h3 className="text-base font-semibold text-[#111b21] dark:text-[#e9edef] mb-1">Pick a Patient Conversation</h3>
-          <p className="text-xs text-[#54656f] dark:text-[#8696a0] max-w-sm">
-            Select a conversation from the left queue to view chat history, add private team notes, or schedule an appointment.
-          </p>
         </div>
       )}
 
@@ -1979,9 +2203,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         />
       )}
 
-      {/* ── Selection Mode Action Bar (WhatsApp Web Style) ── */}
+      {/* ── Selection Mode Action Bar (Tahoe Glass Floating Bar) ── */}
       {isSelectionMode && (
-        <div className="fixed sm:absolute inset-x-0 bottom-0 bg-white/95 dark:bg-[#202c33]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#374248] p-3 flex items-center justify-between z-40 shadow-2xl animate-in slide-in-from-bottom duration-150">
+        <div
+          className={`fixed sm:absolute inset-x-3 bottom-3 rounded-2xl p-3 flex items-center justify-between z-40 ${
+            isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+          }`}
+        >
           <div className="flex items-center gap-3">
             <button
               type="button"
@@ -1989,12 +2217,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 setIsSelectionMode(false);
                 setSelectedMessageIds([]);
               }}
-              className="p-1.5 rounded-full hover:bg-slate-100 dark:hover:bg-[#2a3942] text-slate-500 dark:text-slate-400 transition cursor-pointer"
+              className={`p-1.5 rounded-full text-slate-600 dark:text-slate-300 cursor-pointer ${
+                isDark ? styles.specularPillDark : styles.specularPillLight
+              }`}
               title="Cancel selection"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
-            <span className="text-xs sm:text-sm font-semibold text-slate-800 dark:text-[#e9edef]">
+            <span className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
               {selectedMessageIds.length} selected
             </span>
           </div>
@@ -2004,7 +2234,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               type="button"
               disabled={selectedMessageIds.length === 0}
               onClick={handleCopySelectedMessages}
-              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#374248] hover:bg-slate-100 dark:hover:bg-[#2a3942] text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+              className={`px-3 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
+                isDark ? styles.specularPillDark : styles.specularPillLight
+              }`}
               title="Copy selected"
             >
               <Copy className="w-3.5 h-3.5" />
@@ -2018,7 +2250,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 const selectedMsgs = messages.filter(item => selectedMessageIds.includes(item._id));
                 setForwardingMessages(selectedMsgs);
               }}
-              className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-[#374248] hover:bg-slate-100 dark:hover:bg-[#2a3942] text-slate-700 dark:text-slate-300 disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+              className={`px-3 py-1.5 rounded-xl text-slate-700 dark:text-slate-200 disabled:opacity-40 cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
+                isDark ? styles.specularPillDark : styles.specularPillLight
+              }`}
               title="Forward selected"
             >
               <Forward className="w-3.5 h-3.5" />
@@ -2029,7 +2263,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               type="button"
               disabled={selectedMessageIds.length === 0}
               onClick={handleDeleteSelectedMessages}
-              className="px-2.5 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60 disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
+              className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
               title="Delete selected"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -2051,11 +2285,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
       {/* ── Toast Floating Notice ── */}
       {toastNotice && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 shadow-xl text-xs font-semibold animate-in fade-in slide-in-from-bottom-3 duration-200">
+        <div
+          className={`fixed bottom-6 right-6 z-50 flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-semibold text-slate-900 dark:text-white ${
+            isDark ? styles.modalGlassDark : styles.modalGlassLight
+          }`}
+        >
           {toastNotice.type === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+            <CheckCircle2 className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0" />
           ) : (
-            <AlertTriangle className="w-4 h-4 text-rose-400 dark:text-rose-600 shrink-0" />
+            <AlertTriangle className="w-4 h-4 text-rose-500 shrink-0" />
           )}
           <span>{toastNotice.message}</span>
         </div>

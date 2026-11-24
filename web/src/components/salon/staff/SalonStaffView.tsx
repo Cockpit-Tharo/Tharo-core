@@ -11,11 +11,10 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
-  SalonToolbarIconButton,
+  SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   SalonViewMode,
-  SalonViewModeToggle,
   paginateSalonItems,
   useSalonDynamicPageSize,
   useSalonFilterController,
@@ -43,7 +42,9 @@ import {
   RefreshCw,
   Download,
   Award,
-  PanelLeftClose
+  Table as TableIcon,
+  LayoutGrid,
+  PanelLeftClose,
 } from 'lucide-react';
 import { Trash2 as TrashIcon } from 'lucide-react';
 import { apiClient } from '@/lib/api';
@@ -556,8 +557,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         <SalonKpiCard
           label="Total Team"
           value={totalStaffCount}
-          subtext="Active salon staff members"
+          subtext="View full staff roster"
           icon={<Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          onClick={() => {
+            setActiveTab('roster');
+            setSelectedRole('All');
+            setCurrentPage(1);
+          }}
         />
         <SalonKpiCard
           label="On Duty Today"
@@ -567,21 +573,35 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               <span className="text-xs font-normal text-slate-500">/ {totalStaffCount}</span>
             </span>
           }
-          subtext="Chairs manned & active"
+          subtext="Open daily attendance log"
           subtextClassName="text-emerald-600 dark:text-emerald-400"
           icon={<UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          onClick={() => {
+            setActiveTab('attendance');
+            setAttendancePage(1);
+          }}
+          isActive={activeTab === 'attendance'}
         />
         <SalonKpiCard
           label="Commission Pool"
           value={`₹${estCommissionPool.toLocaleString('en-IN')}`}
           subtext={`Payable for ${selectedMonth}`}
           icon={<DollarSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+          onClick={() => {
+            setActiveTab('commissions');
+            setCommissionPage(1);
+          }}
+          isActive={activeTab === 'commissions'}
         />
         <SalonKpiCard
           label="Team Utilization"
           value={`${avgUtilization}%`}
-          subtext="Active station attendance rate"
+          subtext="Inspect attendance breakdown"
           icon={<TrendingUp className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+          onClick={() => {
+            setActiveTab('attendance');
+            setAttendancePage(1);
+          }}
         />
       </SalonKpiStrip>
 
@@ -729,8 +749,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
           <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
             {/* Unified Responsive Staff Toolbar */}
-            <SalonToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 flex-1">
+            <SalonToolbarBar className="shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                 <SalonFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -770,12 +790,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   />
                 )}
 
-                {activeTab === 'roster' && (
-                  <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                    {filteredStaff.length} staff
-                  </span>
-                )}
-
                 {!filterController.isInlineDocked && activeTab === 'attendance' && (
                   <div className="flex items-center gap-2 shrink-0">
                     <SalonDatePicker
@@ -806,14 +820,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                {activeTab === 'commissions' && (
-                  <SalonToolbarIconButton
-                    icon={<Download className="w-4 h-4 shrink-0" />}
-                    label="Export Monthly Payroll"
-                    title="Export Monthly Payroll CSV"
-                    onClick={handleExportPayrollCsv}
-                  />
-                )}
                 <SalonListPagination
                   totalItems={
                     activeTab === 'roster'
@@ -836,23 +842,43 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     else setCommissionPage(next);
                   }}
                 />
-                <SalonToolbarIconButton
-                  icon={
-                    <RefreshCw
-                      className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                    />
+                <SalonToolbarOverflowMenu
+                  items={[
+                    {
+                      id: 'export-monthly-payroll',
+                      label: 'Export Monthly Payroll CSV',
+                      title: 'Export Monthly Payroll CSV',
+                      icon: <Download className="w-4 h-4 shrink-0" />,
+                      onClick: handleExportPayrollCsv,
+                      hidden: activeTab !== 'commissions',
+                    },
+                    {
+                      id: 'refresh-staff',
+                      label: 'Refresh Staff Data',
+                      title: 'Refresh Staff Data',
+                      icon: (
+                        <RefreshCw
+                          className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                        />
+                      ),
+                      onClick: loadAllData,
+                    },
+                  ]}
+                  viewToggle={
+                    activeTab === 'roster'
+                      ? {
+                          layoutId: 'salon-staff-roster-view-mode',
+                          ariaLabel: 'Staff roster view mode',
+                          value: rosterViewMode,
+                          onChange: (next) => setRosterViewMode(next as SalonViewMode),
+                          options: [
+                            { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                            { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                          ],
+                        }
+                      : undefined
                   }
-                  label="Refresh"
-                  title="Refresh Staff Data"
-                  onClick={loadAllData}
                 />
-                {activeTab === 'roster' && (
-                  <SalonViewModeToggle
-                    layoutId="salon-staff-roster-view-mode"
-                    value={rosterViewMode}
-                    onChange={setRosterViewMode}
-                  />
-                )}
                 <SalonToolbarPrimaryButton
                   icon={<Plus className="w-3.5 h-3.5" />}
                   label="Add Stylist"
@@ -886,14 +912,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                    <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 font-semibold text-[11px] whitespace-nowrap">
-                      <th className="px-4 py-3">Stylist</th>
-                      <th className="px-4 py-3">Role &amp; Specialties</th>
-                      <th className="px-4 py-3">Assigned Chair</th>
-                      <th className="px-4 py-3">Shift Timing</th>
-                      <th className="px-4 py-3">Commission</th>
-                      <th className="px-4 py-3">Status</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
+                    <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
+                      <th className="px-3 @[960px]:px-4 py-2.5">Stylist</th>
+                      <th className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Role &amp; Specialties</th>
+                      <th className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Assigned Chair</th>
+                      <th className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Shift Timing</th>
+                      <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Commission</th>
+                      <th className="px-2.5 @[960px]:px-4 py-2.5">Status</th>
+                      <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -914,8 +940,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
                       return (
                         <tr key={`tbl_${st._id}`} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
-                          <td className="px-4 py-3 whitespace-nowrap">
-                            <div className="flex items-center gap-2.5">
+                          <td className="px-3 @[960px]:px-4 py-2.5">
+                            <div className="flex items-start gap-2.5 min-w-0">
                               <div
                                 className={`w-8 h-8 rounded-lg ${avatarBg} text-white font-bold text-[11px] flex items-center justify-center shrink-0`}
                               >
@@ -926,29 +952,29 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   .slice(0, 2)}
                               </div>
                               <div className="min-w-0">
-                                <div className="font-bold text-slate-900 dark:text-white">{st.name}</div>
-                                <div className="text-[11px] text-slate-400 tabular-nums">{st.phone}</div>
+                                <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{st.name}</div>
+                                <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 break-words">{st.phone}</div>
                               </div>
                             </div>
                           </td>
-                          <td className="px-4 py-3">
-                            <div className="font-medium text-teal-700 dark:text-teal-400">{st.role}</div>
+                          <td className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5">
+                            <div className="font-medium text-teal-700 dark:text-teal-400 break-words leading-snug">{st.role}</div>
                             {st.specialties && st.specialties.length > 0 && (
-                              <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-[220px]">
+                              <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
                                 {st.specialties.slice(0, 3).join(', ')}
                               </div>
                             )}
                           </td>
-                          <td className="px-4 py-3 font-medium text-slate-800 dark:text-slate-200 whitespace-nowrap">
+                          <td className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 font-medium text-slate-800 dark:text-slate-200 break-words">
                             {st.chairNumber}
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-[11px] text-slate-600 dark:text-slate-300 whitespace-nowrap">
+                          <td className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-[11px] text-slate-600 dark:text-slate-300">
                             {st.shiftHours?.start || '09:30'} - {st.shiftHours?.end || '19:30'}
                           </td>
-                          <td className="px-4 py-3 font-semibold text-teal-700 dark:text-teal-300 tabular-nums whitespace-nowrap">
+                          <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
                             {st.commissionRate}%
                           </td>
-                          <td className="px-4 py-3 whitespace-nowrap">
+                          <td className="px-2.5 @[960px]:px-4 py-2.5">
                             <span
                               className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-lg border ${
                                 st.status === 'in_chair'
@@ -969,8 +995,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               )}
                             </span>
                           </td>
-                          <td className="px-4 py-3 text-right whitespace-nowrap">
-                            <div className="inline-flex items-center justify-end gap-1.5">
+                          <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">
+                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                               {isPresent ? (
                                 <button
                                   type="button"
@@ -1215,14 +1241,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold whitespace-nowrap">
-                    <th className="px-4 py-3">Stylist / Staff</th>
-                    <th className="px-4 py-3">Role</th>
-                    <th className="px-4 py-3">Check-In</th>
-                    <th className="px-4 py-3">Check-Out</th>
-                    <th className="px-4 py-3">Logged Hours</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3 text-right">Quick Action</th>
+                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
+                    <th className="px-3 @[960px]:px-4 py-2.5">Stylist / Staff</th>
+                    <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Role</th>
+                    <th className="hidden @[580px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Check-In</th>
+                    <th className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Check-Out</th>
+                    <th className="hidden @[940px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Logged Hours</th>
+                    <th className="px-2.5 @[960px]:px-4 py-2.5">Status</th>
+                    <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">Quick Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
@@ -1244,22 +1270,22 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
                       return (
                         <tr key={rec._id} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition">
-                          <td className="px-4 py-3 font-bold text-slate-900 dark:text-white">
+                          <td className="px-3 @[960px]:px-4 py-2.5 font-bold text-slate-900 dark:text-white break-words leading-snug">
                             {rec.staffName}
                           </td>
-                          <td className="px-4 py-3 text-slate-500 dark:text-slate-400">
+                          <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-slate-500 dark:text-slate-400 break-words leading-snug">
                             {rec.staffRole || 'Stylist'}
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
+                          <td className="hidden @[580px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
                             {checkInFormatted}
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
+                          <td className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
                             {checkOutFormatted}
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-slate-600 dark:text-slate-300 font-semibold">
+                          <td className="hidden @[940px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-slate-600 dark:text-slate-300 font-semibold">
                             {rec.workingHours ? `${rec.workingHours} hrs` : '8.0 hrs'}
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-2.5 @[960px]:px-4 py-2.5">
                             <SalonSelect
                               value={rec.status}
                               onChange={e => handleUpdateAttendanceStatus(rec._id, e.target.value)}
@@ -1280,7 +1306,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               <option value="On_Leave">On Leave</option>
                             </SalonSelect>
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">
                             {rec.checkOutTime ? (
                               <span className="text-[10px] text-slate-400 font-medium">Shift Finished</span>
                             ) : (
@@ -1361,46 +1387,46 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold whitespace-nowrap">
-                    <th className="px-4 py-3">Stylist</th>
-                    <th className="px-4 py-3">Station</th>
-                    <th className="px-4 py-3 text-center">Commission</th>
-                    <th className="px-4 py-3 text-center">Services</th>
-                    <th className="px-4 py-3 text-right">Service Sales</th>
-                    <th className="px-4 py-3 text-right">Commission Earned</th>
-                    <th className="px-4 py-3 text-right">Base Salary</th>
-                    <th className="px-4 py-3 text-right">Net Payout</th>
+                  <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
+                    <th className="px-3 @[960px]:px-4 py-2.5">Stylist</th>
+                    <th className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Station</th>
+                    <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center">Commission</th>
+                    <th className="hidden @[820px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center">Services</th>
+                    <th className="px-2.5 @[960px]:px-4 py-2.5 text-right">Service Sales</th>
+                    <th className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right">Commission Earned</th>
+                    <th className="hidden @[980px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right">Base Salary</th>
+                    <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">Net Payout</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
                   {commissionItems.length > 0 ? (
                     paginatedCommissions.map(item => (
                       <tr key={item.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition">
-                        <td className="px-4 py-3">
-                          <div className="font-bold text-slate-900 dark:text-white">{item.staffName}</div>
-                          <div className="text-[10px] text-slate-400">{item.role}</div>
+                        <td className="px-3 @[960px]:px-4 py-2.5">
+                          <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{item.staffName}</div>
+                          <div className="text-[10px] text-slate-400 break-words leading-snug mt-0.5">{item.role}</div>
                         </td>
-                        <td className="px-4 py-3 text-slate-500 tabular-nums text-[11px]">
+                        <td className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-slate-500 tabular-nums text-[11px]">
                           {item.chairNumber}
                         </td>
-                        <td className="px-4 py-3 text-center">
+                        <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center">
                           <span className="font-bold text-teal-700 dark:text-teal-300 tabular-nums">
                             {item.commissionRate}%
                           </span>
                         </td>
-                        <td className="px-4 py-3 text-center tabular-nums font-semibold">
+                        <td className="hidden @[820px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center tabular-nums font-semibold">
                           {item.totalServices}
                         </td>
-                        <td className="px-4 py-3 text-right tabular-nums font-medium text-slate-900 dark:text-white">
+                        <td className="px-2.5 @[960px]:px-4 py-2.5 text-right tabular-nums font-medium text-slate-900 dark:text-white">
                           ₹{item.totalRevenue.toLocaleString('en-IN')}
                         </td>
-                        <td className="px-4 py-3 text-right tabular-nums font-bold text-teal-600 dark:text-teal-400">
+                        <td className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right tabular-nums font-bold text-teal-600 dark:text-teal-400">
                           ₹{item.commissionEarned.toLocaleString('en-IN')}
                         </td>
-                        <td className="px-4 py-3 text-right tabular-nums text-slate-500">
+                        <td className="hidden @[980px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right tabular-nums text-slate-500">
                           ₹{item.salaryBase.toLocaleString('en-IN')}
                         </td>
-                        <td className="px-4 py-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">
+                        <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right tabular-nums font-bold text-slate-900 dark:text-white">
                           ₹{item.totalPayout.toLocaleString('en-IN')}
                         </td>
                       </tr>
@@ -1430,7 +1456,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         size="standard"
         ariaLabel="Stylist Profile Form"
       >
-          <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Modal Header */}
             <div className="p-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
@@ -1465,77 +1491,71 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               isSubmitting={isSubmitting}
               blocks={[
                 {
-                  id: 'staff-name',
+                  id: 'staff-identity',
                   content: (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Full Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        placeholder="e.g. Rahul Mehta"
-                        value={formData.name}
-                        onChange={e => setFormData({ ...formData, name: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                      />
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          placeholder="e.g. Rahul Mehta"
+                          value={formData.name}
+                          onChange={e => setFormData({ ...formData, name: e.target.value })}
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Phone Number *
+                        </label>
+                        <input
+                          type="tel"
+                          required
+                          data-salon-phone="true"
+                          placeholder="+91 98111 22334"
+                          value={formData.phone}
+                          onChange={e => setFormData({ ...formData, phone: e.target.value })}
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                        />
+                      </div>
                     </div>
                   ),
                 },
                 {
-                  id: 'staff-phone',
+                  id: 'staff-email-role',
                   content: (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Phone Number *
-                      </label>
-                      <input
-                        type="tel"
-                        required
-                        data-salon-phone="true"
-                        placeholder="+91 98111 22334"
-                        value={formData.phone}
-                        onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                      />
-                    </div>
-                  ),
-                },
-                {
-                  id: 'staff-email',
-                  content: (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Email Address
-                      </label>
-                      <input
-                        type="email"
-                        placeholder="rahul@salon.com"
-                        value={formData.email}
-                        onChange={e => setFormData({ ...formData, email: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
-                      />
-                    </div>
-                  ),
-                },
-                {
-                  id: 'staff-role',
-                  content: (
-                    <div>
-                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                        Role / Specialization *
-                      </label>
-                      <SalonSelect
-                        value={formData.role}
-                        onChange={e => setFormData({ ...formData, role: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white cursor-pointer"
-                      >
-                        {ROLE_OPTIONS.filter(r => r !== 'All').map(r => (
-                          <option key={r} value={r}>
-                            {r}
-                          </option>
-                        ))}
-                      </SalonSelect>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+                      <div className="flex flex-col justify-end">
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Email Address
+                        </label>
+                        <input
+                          type="email"
+                          placeholder="rahul@salon.com"
+                          value={formData.email}
+                          onChange={e => setFormData({ ...formData, email: e.target.value })}
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                        />
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                          Role / Specialty *
+                        </label>
+                        <SalonSelect
+                          value={formData.role}
+                          onChange={e => setFormData({ ...formData, role: e.target.value })}
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white cursor-pointer"
+                        >
+                          {ROLE_OPTIONS.filter(r => r !== 'All').map(r => (
+                            <option key={r} value={r}>
+                              {r}
+                            </option>
+                          ))}
+                        </SalonSelect>
+                      </div>
                     </div>
                   ),
                 },

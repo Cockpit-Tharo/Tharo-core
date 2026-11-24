@@ -49,6 +49,8 @@ import { DentalLabTrackerView, DentalLabOrderPrefill } from './lab/DentalLabTrac
 import { SHEET_SPRING } from './shared/DentalMotionAndUI';
 import { DentalSelect } from './shared/DentalSelect';
 import { DentalSegmentedControl } from './shared/DentalSegmentedControl';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import {
   Building,
   CalendarDays,
@@ -147,18 +149,21 @@ interface SegmentedSubNavProps<T extends string> {
   value: T;
   options: Array<{ id: T; label: string }>;
   onChange: (next: T) => void;
+  compact?: boolean;
 }
 
 function SegmentedSubNav<T extends string>({
   layoutId,
   value,
   options,
-  onChange
+  onChange,
+  compact = false
 }: SegmentedSubNavProps<T>) {
   return (
     <DentalSegmentedControl<T>
       layoutId={layoutId}
       ariaLabel="Section navigation"
+      compact={compact}
       equalWidth={false}
       className="w-fit max-w-full overflow-x-auto scrollbar-none shrink-0 self-start"
       value={value}
@@ -468,6 +473,40 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     setActiveSubTab(tab);
     onSubTabChange?.(tab);
   };
+
+  useEffect(() => {
+    const handleWidgetDrilldown = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          vertical?: string;
+          widgetId?: string;
+          targetSubTab?: string;
+        }>
+      ).detail;
+      if (!detail || (detail.vertical && detail.vertical !== 'dental')) return;
+
+      if (detail.widgetId === 'clinic_hygiene_recalls') {
+        try {
+          window.sessionStorage.setItem('tharo_dental_appts_target_tab', 'recalls');
+          window.dispatchEvent(
+            new CustomEvent('tharo:dental-appts-mode', { detail: { mode: 'recalls' } })
+          );
+        } catch {}
+        setActiveSubTab('appointments');
+        onSubTabChange?.('appointments');
+        return;
+      }
+
+      if (detail.targetSubTab) {
+        const normalized = resolveSubTab(detail.targetSubTab);
+        setActiveSubTab(normalized);
+        onSubTabChange?.(normalized);
+      }
+    };
+
+    window.addEventListener('tharo:widget-drilldown', handleWidgetDrilldown);
+    return () => window.removeEventListener('tharo:widget-drilldown', handleWidgetDrilldown);
+  }, [onSubTabChange]);
 
   // Core Data States (strictly live, zero mock defaults)
   const [loading, setLoading] = useState(true);
@@ -1114,10 +1153,17 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
     activeBranchObj?.name || (activeBranchSelection === 'all' ? 'All Branches' : 'Active Branch');
   const headerMeta = getHeaderMeta(activeSubTab);
   const contextualShortcuts = SHORTCUTS_BY_TAB[activeSubTab] || [];
+  const { isToolbarCompact: isDentalToolbarCompact } = useAdaptiveWorkspaceLayout(
+    'dental-os-workspace'
+  );
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="dental-os-root relative flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
+      <div
+        data-tahoe-tooltip-scope="true"
+        className="dental-os-root relative flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans"
+      >
+        <TahoeDelegatedTooltips />
         {/* Fixed Non-Scrolling Upper Section (Header + Collapsible Curved Clinical Context Box) */}
         <div className="shrink-0 bg-white/85 dark:bg-[#121216]/90 backdrop-blur-xl border-b border-slate-200/75 dark:border-white/10">
           <header className="px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
@@ -1176,29 +1222,59 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
                 </div>
               )}
 
-              {activeSubTab !== 'dashboard' && (
-                <button
-                  type="button"
-                  onClick={toggleKpiWidgets}
-                  aria-pressed={showKpiWidgets}
-                  title={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
-                  aria-label={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
-                  className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 whitespace-nowrap ${
-                    showKpiWidgets
-                      ? 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200'
-                      : 'border-teal-600/35 dark:border-teal-500/40 bg-teal-50/70 dark:bg-teal-950/35 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-teal-700 dark:text-teal-300'
-                  }`}
-                >
-                  {showKpiWidgets ? (
-                    <PanelTopClose className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
-                  ) : (
-                    <PanelTopOpen className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                  )}
-                  <span className="hidden md:inline">
-                    {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
-                  </span>
-                </button>
-              )}
+              {activeSubTab !== 'dashboard' && (() => {
+                const tabHasKpiWidgets =
+                  activeSubTab !== 'appointments' &&
+                  activeSubTab !== 'odontogram' &&
+                  activeSubTab !== 'pos';
+                return (
+                  <button
+                    type="button"
+                    disabled={!tabHasKpiWidgets}
+                    aria-disabled={!tabHasKpiWidgets || undefined}
+                    onClick={() => {
+                      if (tabHasKpiWidgets) toggleKpiWidgets();
+                    }}
+                    aria-pressed={tabHasKpiWidgets ? showKpiWidgets : undefined}
+                    title={
+                      !tabHasKpiWidgets
+                        ? 'No summary widgets on this view'
+                        : showKpiWidgets
+                        ? 'Hide Summary Widgets'
+                        : 'Show Summary Widgets'
+                    }
+                    aria-label={
+                      !tabHasKpiWidgets
+                        ? 'No summary widgets on this view'
+                        : showKpiWidgets
+                        ? 'Hide Summary Widgets'
+                        : 'Show Summary Widgets'
+                    }
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition shrink-0 whitespace-nowrap ${
+                      !tabHasKpiWidgets
+                        ? 'border-slate-200/75 dark:border-white/[0.07] bg-slate-100/75 dark:bg-white/[0.04] text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
+                        : showKpiWidgets
+                        ? 'border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] hover:bg-slate-50 dark:hover:bg-[#24242B] text-slate-700 dark:text-zinc-200 cursor-pointer'
+                        : 'border-slate-300 dark:border-white/20 bg-slate-100/90 dark:bg-white/[0.08] hover:bg-slate-200/70 dark:hover:bg-white/[0.12] text-slate-800 dark:text-zinc-100 cursor-pointer'
+                    }`}
+                  >
+                    {tabHasKpiWidgets && showKpiWidgets ? (
+                      <PanelTopClose className="w-3.5 h-3.5 text-slate-600 dark:text-zinc-300" />
+                    ) : (
+                      <PanelTopOpen
+                        className={`w-3.5 h-3.5 ${
+                          tabHasKpiWidgets
+                            ? 'text-teal-600 dark:text-teal-400'
+                            : 'text-slate-400 dark:text-zinc-500'
+                        }`}
+                      />
+                    )}
+                    <span className="hidden md:inline">
+                      {!tabHasKpiWidgets || showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                    </span>
+                  </button>
+                );
+              })()}
 
               <button
                 type="button"
@@ -1349,6 +1425,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               <div className="mb-3 shrink-0">
                 <SegmentedSubNav
                   layoutId="dental-subtab-clinical"
+                  compact={isDentalToolbarCompact}
                   value={activeSubTab}
                   options={[
                     { id: 'prescriptions', label: 'Prescriptions (Rx)' },
@@ -1365,6 +1442,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               <div className="mb-3 shrink-0">
                 <SegmentedSubNav
                   layoutId="dental-subtab-billing"
+                  compact={isDentalToolbarCompact}
                   value={activeSubTab}
                   options={[
                     { id: 'invoices', label: 'Invoices & Treatment Plans' },
@@ -1380,6 +1458,7 @@ export const DentalHubView: React.FC<DentalHubViewProps> = ({
               <div className="mb-3 shrink-0">
                 <SegmentedSubNav
                   layoutId="dental-subtab-staff"
+                  compact={isDentalToolbarCompact}
                   value={activeSubTab}
                   options={[
                     { id: 'staff', label: 'Staff & Attendance' },

@@ -89,7 +89,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-900/40">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -166,7 +166,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
             <div>
               <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Client Name</div>
               <div className="font-bold text-slate-900 dark:text-white mt-0.5">{submission.clientName}</div>
-              <div className="text-[11px] text-slate-500 font-mono mt-0.5">{submission.clientPhone}</div>
+              <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">{submission.clientPhone}</div>
             </div>
 
             <div>
@@ -180,7 +180,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               <div className="font-bold text-slate-900 dark:text-white mt-0.5">
                 {submission.submittedAt ? new Date(submission.submittedAt).toLocaleDateString() : 'Today'}
               </div>
-              <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+              <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
                 {submission.submittedAt ? new Date(submission.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '10:00 AM'}
               </div>
             </div>
@@ -202,7 +202,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                 <span className="font-bold text-slate-800 dark:text-slate-200">
                   48-Hour Skin Patch Test Record:
                 </span>
-                <span className="font-mono text-slate-600 dark:text-slate-400">
+                <span className="tabular-nums text-slate-600 dark:text-slate-400">
                   Administered on {submission.patchTestDate} • Clean Reaction
                 </span>
               </div>
@@ -223,7 +223,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                 Object.entries(submission.answers).map(([key, val], idx) => (
                   <div key={key} className="p-3.5 flex items-start justify-between gap-3 text-xs">
                     <div className="text-slate-700 dark:text-slate-300 font-medium">
-                      <span className="text-slate-400 mr-2 font-mono">{idx + 1}.</span>
+                      <span className="text-slate-400 mr-2 tabular-nums">{idx + 1}.</span>
                       <span>{fieldLabelMap.get(key) || humanizeFieldKey(key)}</span>
                     </div>
                     <div className="font-bold shrink-0">
@@ -238,7 +238,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                           </span>
                         )
                       ) : (
-                        <span className="font-mono text-slate-900 dark:text-white">{String(val)}</span>
+                        <span className="font-medium text-slate-900 dark:text-white">{String(val)}</span>
                       )}
                     </div>
                   </div>
@@ -258,7 +258,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                 <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                 <span>Stylist Technical Formula & Floor Notes</span>
               </div>
-              <p className="text-slate-600 dark:text-slate-400 font-mono text-[11.5px] leading-relaxed">
+              <p className="text-slate-600 dark:text-slate-400 text-[11.5px] leading-relaxed">
                 {submission.notes}
               </p>
             </div>
@@ -290,7 +290,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               )}
             </div>
 
-            <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400 font-mono">
+            <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400 tabular-nums">
               <div>Device: iPad Terminal / Touch Screen</div>
               <div className="text-right">Audit ID: #{submission._id.slice(-8).toUpperCase()}</div>
             </div>

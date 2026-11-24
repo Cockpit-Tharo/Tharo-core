@@ -15,7 +15,9 @@ import {
   AlertCircle,
   Edit2,
   Download,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
@@ -37,11 +39,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -1160,7 +1161,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
               setStatusFilter('all');
               setCurrentPage(1);
             }}
-            isActive={statusFilter === 'all'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Settled and Reconciled"
@@ -1419,8 +1420,8 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
 
           {/* Center Main List Column */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-            <DentalToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            <DentalToolbarBar compact={isNewClaimOpen || Boolean(selectedClaim) ? true : undefined} className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   compact={filterController.isToolbarCompact}
@@ -1442,11 +1443,6 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                   />
                 )}
 
-                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                  {filteredClaims.length}{' '}
-                  {filteredClaims.length === 1 ? 'claim' : 'claims'}
-                </span>
-
                 {(activeFilterCount > 0 || searchTerm.trim() !== '') && (
                   <button
                     type="button"
@@ -1466,31 +1462,41 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                {onRefresh && (
-                  <DentalToolbarIconButton
-                    icon={<RefreshCw className="w-4 h-4 shrink-0" />}
-                    label="Refresh"
-                    title="Refresh Claims"
-                    onClick={onRefresh}
-                  />
-                )}
-
-                <DentalViewModeToggle
-                  layoutId="dental-insurance-view-mode"
-                  value={viewMode}
-                  onChange={setViewMode}
-                />
-
-                <DentalActionMenu
-                  ariaLabel="Claim tools"
+                <DentalToolbarOverflowMenu
+                  compact={
+                    filterController.isToolbarCompact ||
+                    isNewClaimOpen ||
+                    Boolean(selectedClaim)
+                      ? true
+                      : undefined
+                  }
                   items={[
+                    {
+                      id: 'refresh-claims',
+                      label: 'Refresh Claims',
+                      title: 'Refresh Claims',
+                      icon: <RefreshCw className="w-4 h-4 shrink-0" />,
+                      onClick: () => onRefresh?.(),
+                      hidden: !onRefresh,
+                    },
                     {
                       id: 'export-claims-csv',
                       label: 'Export Claims CSV',
+                      title: 'Export Claims CSV',
                       icon: <Download className="w-3.5 h-3.5" />,
-                      onClick: handleExportCsv
-                    }
+                      onClick: handleExportCsv,
+                    },
                   ]}
+                  viewToggle={{
+                    layoutId: 'dental-insurance-view-mode',
+                    ariaLabel: 'Claims view mode',
+                    value: viewMode,
+                    onChange: (next) => setViewMode(next as DentalViewMode),
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
+                  }}
                 />
 
                 <DentalToolbarPrimaryButton
@@ -1649,7 +1655,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                 <>
                   {/* Desktop Claims Table */}
                   <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-auto scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="bg-slate-50 dark:bg-[#24242B] text-[11px] font-semibold text-slate-500 dark:text-zinc-400 border-b border-slate-200/80 dark:border-white/[0.06]">
@@ -1665,26 +1671,26 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                                 title={isAllClaimsSelected ? 'Deselect all' : 'Select all'}
                               />
                             </th>
-                            <th className="hidden @[720px]:table-cell py-3 px-3 font-semibold whitespace-nowrap">
+                            <th className="hidden @[720px]:table-cell py-3 px-3 font-semibold">
                               Invoice Number
                             </th>
                             <th className="py-3 px-3 font-semibold">Patient Details</th>
                             <th className="hidden @[780px]:table-cell py-3 px-3 font-semibold">
                               Insurer / TPA
                             </th>
-                            <th className="hidden @[960px]:table-cell py-3 px-3 text-right font-semibold whitespace-nowrap">
+                            <th className="hidden @[960px]:table-cell py-3 px-3 text-right font-semibold">
                               Procedure Total
                             </th>
-                            <th className="hidden @[880px]:table-cell py-3 px-3 text-right font-semibold whitespace-nowrap">
+                            <th className="hidden @[880px]:table-cell py-3 px-3 text-right font-semibold">
                               Patient Copay
                             </th>
-                            <th className="py-3 px-3 text-right font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 text-right font-semibold">
                               Claim Amount
                             </th>
-                            <th className="py-3 px-3 font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 font-semibold">
                               Status and Aging
                             </th>
-                            <th className="py-3 px-3 text-right font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 text-right font-semibold">
                               Actions
                             </th>
                           </tr>
@@ -1719,17 +1725,17 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                                     className={DENTAL_CHECKBOX_CLASS}
                                   />
                                 </td>
-                                <td className="hidden @[720px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-800 dark:text-zinc-200 whitespace-nowrap">
+                                <td className="hidden @[720px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-800 dark:text-zinc-200">
                                   <div>{claim.invoiceNumber || 'Standalone'}</div>
                                   <div className="text-[11px] font-normal text-slate-400 tabular-nums">
                                     {formatIsoDate(claim.date)}
                                   </div>
                                 </td>
-                                <td className="py-3 px-3 max-w-[220px]">
-                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                                <td className="py-3 px-3">
+                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 break-words leading-snug">
                                     {claim.patientName}
                                   </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words leading-snug mt-0.5">
                                     <span>{claim.patientPhone}</span>
                                     <span className="@[720px]:hidden">
                                       {' '}
@@ -1738,23 +1744,23 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                                     <span className="@[780px]:hidden"> · {claim.tpaName}</span>
                                   </div>
                                 </td>
-                                <td className="hidden @[780px]:table-cell py-3 px-3 max-w-[210px]">
-                                  <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-center gap-1.5 min-w-0">
-                                    <Building2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                    <span className="truncate">{claim.tpaName}</span>
+                                <td className="hidden @[780px]:table-cell py-3 px-3">
+                                  <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-start gap-1.5 min-w-0">
+                                    <Building2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                                    <span className="break-words leading-snug min-w-0">{claim.tpaName}</span>
                                   </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words leading-snug mt-0.5">
                                     Policy {claim.policyNumber}
                                     {claim.preAuthCode ? ` · Code ${claim.preAuthCode}` : ''}
                                   </div>
                                 </td>
-                                <td className="hidden @[960px]:table-cell py-3 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-300 whitespace-nowrap">
+                                <td className="hidden @[960px]:table-cell py-3 px-3 text-right tabular-nums text-slate-700 dark:text-zinc-300">
                                   ₹{claim.grandTotal.toLocaleString('en-IN')}
                                 </td>
-                                <td className="hidden @[880px]:table-cell py-3 px-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold whitespace-nowrap">
+                                <td className="hidden @[880px]:table-cell py-3 px-3 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-semibold">
                                   ₹{claim.patientCoPay.toLocaleString('en-IN')}
                                 </td>
-                                <td className="py-3 px-3 text-right tabular-nums text-amber-600 dark:text-amber-400 font-semibold whitespace-nowrap">
+                                <td className="py-3 px-3 text-right tabular-nums text-amber-600 dark:text-amber-400 font-semibold">
                                   <div>₹{claim.claimAmount.toLocaleString('en-IN')}</div>
                                   {claim.approvedAmount !== undefined && (
                                     <div className="text-[11px] text-sky-600 dark:text-sky-400 font-normal">
@@ -1765,10 +1771,10 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                                     Copay ₹{claim.patientCoPay.toLocaleString('en-IN')}
                                   </div>
                                 </td>
-                                <td className="py-3 px-3 whitespace-nowrap">
+                                <td className="py-3 px-3">
                                   <div className="space-y-0.5">
                                     {renderStatusText(claim.status, claim.isOverdue)}
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words">
                                       {claim.daysAging}d aging
                                       {claim.claimReferenceNumber
                                         ? ` · ${claim.claimReferenceNumber}`
@@ -1777,10 +1783,10 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
                                   </div>
                                 </td>
                                 <td
-                                  className="py-3 px-3 text-right whitespace-nowrap"
+                                  className="py-3 px-3 text-right"
                                   onClick={e => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                     <button
                                       type="button"
                                       onClick={() => handleOpenUpdateClaim(claim)}
@@ -1884,7 +1890,7 @@ export const InsuranceClaimTracker: React.FC<InsuranceClaimTrackerProps> = ({
               setSelectedClaim(null);
             }}
             flushBody
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             title={
               isNewClaimOpen
                 ? 'File New TPA Claim'

@@ -16,6 +16,7 @@ import {
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
 import { DentalSelect } from '../shared/DentalSelect';
+import { DentalDatePicker } from '../shared/DentalDatePicker';
 import { DentalKpiCard, DentalKpiStrip } from '../shared/DentalKpiStrip';
 import { DentalSegmentedControl } from '../shared/DentalSegmentedControl';
 import { DentalPagedForm, DentalPagedFormBlock } from '../shared/DentalPagedForm';
@@ -25,11 +26,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -54,7 +54,9 @@ import {
   Upload,
   Download,
   SlidersHorizontal,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 export interface InventoryBranchOption {
@@ -966,8 +968,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
               Expiry Date
             </label>
-            <input
-              type="date"
+            <DentalDatePicker
               value={formData.expiryDate}
               onChange={e => setFormData({ ...formData, expiryDate: e.target.value })}
               className={`${inputClass} tabular-nums`}
@@ -1180,8 +1181,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                 <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
                   Expiry Date
                 </label>
-                <input
-                  type="date"
+                <DentalDatePicker
                   value={adjustExpiryDate}
                   onChange={e => setAdjustExpiryDate(e.target.value)}
                   className={`${inputClass} tabular-nums`}
@@ -1197,8 +1197,8 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
     {
       id: 'inv-tr-branches',
       content: (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+          <div className="flex flex-col justify-end">
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
               Source Branch *
             </label>
@@ -1226,7 +1226,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
             />
           </div>
 
-          <div>
+          <div className="flex flex-col justify-end">
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
               Destination Branch *
             </label>
@@ -1248,7 +1248,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
       )
     },
     {
-      id: 'inv-tr-picker',
+      id: 'inv-tr-picker-controls',
       content: (
         <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] space-y-2.5">
           <div className="flex items-center justify-between">
@@ -1318,37 +1318,43 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
               </div>
             )}
           </div>
-
-          {transferForm.items.length > 0 && (
-            <div className="space-y-1.5 pt-1">
-              {transferForm.items.map(line => (
-                <div
-                  key={line.inventoryItemId}
-                  className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white dark:bg-[#1C1C22] border border-slate-200/70 dark:border-white/[0.08]"
-                >
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-slate-800 dark:text-zinc-100 truncate">
-                      {line.itemName}
-                    </div>
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
-                      {line.sku ? `${line.sku} · ` : ''}
-                      {line.quantity} {line.unit}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveTransferItem(line.inventoryItemId)}
-                    className="p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
         </div>
       )
     },
+    ...(transferForm.items.length > 0
+      ? [
+          {
+            id: 'inv-tr-selected-items',
+            content: (
+              <div className="space-y-1.5">
+                {transferForm.items.map(line => (
+                  <div
+                    key={line.inventoryItemId}
+                    className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-[#1C1C22] border border-slate-200/70 dark:border-white/[0.08]"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-slate-800 dark:text-zinc-100 truncate">
+                        {line.itemName}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                        {line.sku ? `${line.sku} · ` : ''}
+                        {line.quantity} {line.unit}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTransferItem(line.inventoryItemId)}
+                      className="p-1 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )
+          }
+        ]
+      : []),
     {
       id: 'inv-tr-notes',
       content: (
@@ -1415,7 +1421,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
               setStockAlertFilter('all');
               setCurrentPage(1);
             }}
-            isActive={activeView === 'stock' && stockAlertFilter === 'all'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Low Stock Alerts"
@@ -1727,7 +1733,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
           {/* Center Main Content */}
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -1775,49 +1781,62 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={
-                    <RefreshCw
-                      className={`w-3.5 h-3.5 ${loading || loadingTransfers ? 'animate-spin' : ''}`}
-                    />
-                  }
-                  label="Refresh"
-                  onClick={() => {
-                    if (activeView === 'stock') fetchInventory();
-                    else fetchTransfers();
+                <DentalToolbarOverflowMenu
+                  items={[
+                    {
+                      id: 'refresh-dental-inventory',
+                      label: activeView === 'stock' ? 'Refresh Stock' : 'Refresh Transfers',
+                      title: 'Refresh',
+                      icon: (
+                        <RefreshCw
+                          className={`w-3.5 h-3.5 ${loading || loadingTransfers ? 'animate-spin' : ''}`}
+                        />
+                      ),
+                      onClick: () => {
+                        if (activeView === 'stock') fetchInventory();
+                        else fetchTransfers();
+                      },
+                    },
+                    {
+                      id: 'export-stock-csv',
+                      label: 'Export CSV',
+                      title: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: items.length === 0,
+                      hidden: activeView !== 'stock',
+                      onClick: handleExportStockCsv,
+                    },
+                    {
+                      id: 'import-stock-csv',
+                      label: 'Import CSV',
+                      title: 'Import CSV',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      hidden: activeView !== 'stock',
+                      onClick: () => setIsImportModalOpen(true),
+                    },
+                    {
+                      id: 'export-transfers-csv',
+                      label: 'Export Transfers CSV',
+                      title: 'Export Transfers CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: transfers.length === 0,
+                      hidden: activeView === 'stock',
+                      onClick: handleExportTransfersCsv,
+                    },
+                  ]}
+                  viewToggle={{
+                    layoutId: 'dental-inventory-view-mode',
+                    ariaLabel: 'Inventory view mode',
+                    value: viewMode,
+                    onChange: (next) => {
+                      setViewMode(next as DentalViewMode);
+                      setCurrentPage(1);
+                    },
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
                   }}
-                />
-
-                {activeView === 'stock' ? (
-                  <>
-                    <DentalToolbarIconButton
-                      icon={<Download className="w-3.5 h-3.5" />}
-                      label="Export CSV"
-                      disabled={items.length === 0}
-                      onClick={handleExportStockCsv}
-                    />
-                    <DentalToolbarIconButton
-                      icon={<Upload className="w-3.5 h-3.5" />}
-                      label="Import CSV"
-                      onClick={() => setIsImportModalOpen(true)}
-                    />
-                  </>
-                ) : (
-                  <DentalToolbarIconButton
-                    icon={<Download className="w-3.5 h-3.5" />}
-                    label="Export Transfers CSV"
-                    disabled={transfers.length === 0}
-                    onClick={handleExportTransfersCsv}
-                  />
-                )}
-
-                <DentalViewModeToggle
-                  value={viewMode}
-                  onChange={next => {
-                    setViewMode(next);
-                    setCurrentPage(1);
-                  }}
-                  layoutId="dental-inventory-view-mode"
                 />
 
                 {activeView === 'stock' ? (
@@ -2014,7 +2033,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                 ) : (
                   <>
                     <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                      <div className="overflow-x-hidden">
+                      <div className="overflow-x-auto scrollbar-none">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                             <tr>
@@ -2022,10 +2041,10 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                               <th className="hidden @[840px]:table-cell py-3 px-3 @[1020px]:px-4 font-semibold">
                                 Category
                               </th>
-                              <th className="py-3 px-3 @[840px]:px-4 font-semibold whitespace-nowrap">
+                              <th className="py-3 px-3 @[840px]:px-4 font-semibold">
                                 Current Stock
                               </th>
-                              <th className="py-3 px-3 @[840px]:px-4 font-semibold whitespace-nowrap">
+                              <th className="py-3 px-3 @[840px]:px-4 font-semibold">
                                 Unit Cost &amp; POS
                               </th>
                               <th className="hidden @[920px]:table-cell py-3 px-3 @[1020px]:px-4 font-semibold">
@@ -2034,7 +2053,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                               <th className="hidden @[1020px]:table-cell py-3 px-4 font-semibold">
                                 Storage Location
                               </th>
-                              <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">
+                              <th className="py-3 pr-4 pl-2 text-right font-semibold">
                                 Actions
                               </th>
                             </tr>
@@ -2103,9 +2122,9 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                         : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                                     }`}
                                   >
-                                    <td className="py-3 px-3 @[840px]:px-4 min-w-0 max-w-[200px] @[920px]:max-w-none">
+                                    <td className="py-3 px-3 @[840px]:px-4 min-w-0">
                                       <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2 flex-wrap">
-                                        <span className="truncate">{item.name}</span>
+                                        <span className="break-words leading-snug">{item.name}</span>
                                         {isLow && (
                                           <span className="inline-flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-400 shrink-0">
                                             <AlertTriangle className="w-3 h-3" />
@@ -2114,11 +2133,11 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                         )}
                                       </div>
                                       {(item.sku || item.supplierName) && (
-                                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums truncate">
+                                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums break-words leading-snug">
                                           {[item.sku, item.supplierName].filter(Boolean).join(' · ')}
                                         </div>
                                       )}
-                                      <div className="@[840px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                      <div className="@[840px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums break-words leading-snug">
                                         {[
                                           formatCategoryLabel(item.category),
                                           item.batchNumber ? `Batch ${item.batchNumber}` : '',
@@ -2128,7 +2147,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                           .filter(Boolean)
                                           .join(' · ')}
                                       </div>
-                                      <div className="hidden @[840px]:block @[920px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                      <div className="hidden @[840px]:block @[920px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums break-words leading-snug">
                                         {[
                                           item.batchNumber ? `Batch ${item.batchNumber}` : '',
                                           expiryLabel ? `Exp ${expiryLabel}` : 'No expiry',
@@ -2139,18 +2158,18 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                           .join(' · ')}
                                       </div>
                                       {item.location && (
-                                        <div className="hidden @[920px]:block @[1020px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
+                                        <div className="hidden @[920px]:block @[1020px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 break-words leading-snug">
                                           {item.location}
                                         </div>
                                       )}
                                     </td>
 
-                                    <td className="hidden @[840px]:table-cell py-3 px-3 @[1020px]:px-4 text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                                    <td className="hidden @[840px]:table-cell py-3 px-3 @[1020px]:px-4 text-slate-600 dark:text-zinc-300 break-words leading-snug">
                                       {formatCategoryLabel(item.category)}
                                     </td>
 
-                                    <td className="py-3 px-3 @[840px]:px-4 whitespace-nowrap">
-                                      <div className="flex items-center gap-2">
+                                    <td className="py-3 px-3 @[840px]:px-4">
+                                      <div className="inline-flex flex-wrap items-center gap-1.5">
                                         <button
                                           type="button"
                                           onClick={() => handleQuickStockAdjust(item, -1)}
@@ -2183,7 +2202,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                       </div>
                                     </td>
 
-                                    <td className="py-3 px-3 @[840px]:px-4 tabular-nums whitespace-nowrap">
+                                    <td className="py-3 px-3 @[840px]:px-4 tabular-nums">
                                       <div className="font-semibold text-slate-900 dark:text-zinc-100">
                                         ₹{item.costPerUnit.toLocaleString('en-IN')}
                                       </div>
@@ -2212,16 +2231,16 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                     </td>
 
                                     <td className="hidden @[1020px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400">
-                                      <div className="flex items-center gap-1">
-                                        <MapPin className="w-3 h-3 text-slate-400 shrink-0" />
-                                        <span className="truncate">
+                                      <div className="flex items-start gap-1 min-w-0">
+                                        <MapPin className="w-3 h-3 text-slate-400 shrink-0 mt-0.5" />
+                                        <span className="break-words leading-snug min-w-0">
                                           {item.location || 'Not assigned'}
                                         </span>
                                       </div>
                                     </td>
 
-                                    <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
-                                      <div className="inline-flex justify-end">
+                                    <td className="py-3 pr-4 pl-2 text-right">
+                                      <div className="inline-flex flex-wrap justify-end">
                                         <DentalActionMenu
                                           ariaLabel={`Actions for ${item.name}`}
                                           items={[
@@ -2560,7 +2579,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                 ) : (
                   <>
                     <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                      <div className="overflow-x-hidden">
+                      <div className="overflow-x-auto scrollbar-none">
                         <table className="w-full text-left text-xs">
                           <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                             <tr>
@@ -2576,7 +2595,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                               <th className="hidden @[720px]:table-cell py-3 px-3 @[860px]:px-4 font-semibold">
                                 Status
                               </th>
-                              <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">
+                              <th className="py-3 pr-4 pl-2 text-right font-semibold">
                                 Actions
                               </th>
                             </tr>
@@ -2629,17 +2648,17 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                     key={tr._id}
                                     className="hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60 transition"
                                   >
-                                    <td className="py-3 px-3 @[860px]:px-4 min-w-0 max-w-[200px] @[860px]:max-w-none">
+                                    <td className="py-3 px-3 @[860px]:px-4 min-w-0">
                                       <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5 flex-wrap">
-                                        <span className="truncate">
+                                        <span className="break-words leading-snug">
                                           {getBranchName(tr.fromBranchId)}
                                         </span>
                                         <ArrowRight className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                        <span className="truncate">
+                                        <span className="break-words leading-snug">
                                           {getBranchName(tr.toBranchId)}
                                         </span>
                                       </div>
-                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums truncate">
+                                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums break-words leading-snug">
                                         {tr.transferNumber || tr._id.slice(-8)}
                                         {createdLabel ? ` · ${createdLabel}` : ''}
                                         <span className="@[720px]:hidden">
@@ -2648,7 +2667,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                         </span>
                                       </div>
                                       {tr.notes && (
-                                        <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
+                                        <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 break-words leading-snug">
                                           {tr.notes}
                                         </div>
                                       )}
@@ -2669,11 +2688,11 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                       </div>
                                     </td>
 
-                                    <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 max-w-xs truncate">
+                                    <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 break-words leading-snug">
                                       {tr.notes || 'No notes'}
                                     </td>
 
-                                    <td className="hidden @[720px]:table-cell py-3 px-3 @[860px]:px-4 whitespace-nowrap">
+                                    <td className="hidden @[720px]:table-cell py-3 px-3 @[860px]:px-4">
                                       <span
                                         className={`text-xs font-semibold ${
                                           tr.status === 'received'
@@ -2689,8 +2708,8 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                                       </span>
                                     </td>
 
-                                    <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
-                                      <div className="inline-flex items-center justify-end gap-1.5">
+                                    <td className="py-3 pr-4 pl-2 text-right">
+                                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                         {(tr.status === 'requested' || tr.status === 'pending') && (
                                           <button
                                             type="button"
@@ -2896,7 +2915,7 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
             title={inspectorTitle}
             subtitle={inspectorSubtitle}
             flushBody
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             panelKey={
               inspectorMode === 'transfer'
                 ? 'inventory-transfer'

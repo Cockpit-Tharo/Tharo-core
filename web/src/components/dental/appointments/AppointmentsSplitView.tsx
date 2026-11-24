@@ -15,6 +15,22 @@ import {
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
 import { formatPatientPhone } from '@/lib/dentalMasking';
+import {
+  HOUR_ROW_HEIGHT_PX,
+  computeSmartSlotDuration,
+  formatMinutesToHHMM,
+  formatTimeRangeFromIso,
+  parseLocalTimeMinutes,
+  toLocalIsoDate
+} from '@/lib/scheduleGrid';
+import {
+  CalendarMonthGrid,
+  CalendarProportionalColumn,
+  CalendarTimeAxis,
+  DurationPresetPicker,
+  QuarterHourIntervalPicker,
+  SubHourScheduleControls
+} from '@/components/shared/calendar/CalendarGridPrimitives';
 import { ChairsHolidaysModal } from './ChairsHolidaysModal';
 import {
   SHEET_SPRING,
@@ -26,6 +42,7 @@ import {
   useEscapeKey
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalDatePicker } from '@/components/dental/shared/DentalDatePicker';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import {
   DentalActionMenu,
@@ -40,10 +57,9 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -79,6 +95,7 @@ import {
   CreditCard,
   Pill,
   Download,
+  LayoutGrid,
   PanelLeftClose
 } from 'lucide-react';
 
@@ -436,9 +453,15 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       try {
-        const savedMode = localStorage.getItem('tharo_appointments_view_mode');
-        if (savedMode === 'calendar' || savedMode === 'table' || savedMode === 'recalls') {
-          setViewMode(savedMode);
+        const overrideMode = window.sessionStorage.getItem('tharo_dental_appts_target_tab');
+        if (overrideMode === 'recalls' || overrideMode === 'calendar' || overrideMode === 'table') {
+          window.sessionStorage.removeItem('tharo_dental_appts_target_tab');
+          setViewMode(overrideMode);
+        } else {
+          const savedMode = localStorage.getItem('tharo_appointments_view_mode');
+          if (savedMode === 'calendar' || savedMode === 'table' || savedMode === 'recalls') {
+            setViewMode(savedMode);
+          }
         }
         const savedScale = localStorage.getItem('tharo_appointments_calendar_scale');
         if (savedScale === 'day' || savedScale === 'week' || savedScale === 'month') {
@@ -539,10 +562,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const [mobileCardDensity, setMobileCardDensity] = useState<'detailed' | 'compact'>('detailed');
   const [mobileDayChairFilter, setMobileDayChairFilter] = useState<string>('all');
   const [mobileWeekSelectedDate, setMobileWeekSelectedDate] = useState<string>(
-    () => new Date().toISOString().split('T')[0]
+    () => toLocalIsoDate(new Date())
   );
   const [mobileMonthSelectedDate, setMobileMonthSelectedDate] = useState<string>(
-    () => new Date().toISOString().split('T')[0]
+    () => toLocalIsoDate(new Date())
   );
 
   // Calendar Base Date
@@ -604,7 +627,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   // Assign Slot State
   const [isSubmittingAssignSlot, setIsSubmittingAssignSlot] = useState(false);
   const [assignSlotForm, setAssignSlotForm] = useState({
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalIsoDate(new Date()),
     time: '10:00',
     durationMinutes: 30,
     doctorId: 'attending_doc',
@@ -623,7 +646,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const handleOpenAssignSlot = (appt: DentalAppointment) => {
     try {
       const d = appt.scheduledTime ? new Date(appt.scheduledTime) : new Date();
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = toLocalIsoDate(d);
       const slot =
         appt.preferredSlot ||
         (d.getHours() < 12 ? 'morning' : d.getHours() < 17 ? 'afternoon' : 'evening');
@@ -693,7 +716,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     if (preset === '1m') d.setMonth(d.getMonth() + 1);
     else if (preset === '3m') d.setMonth(d.getMonth() + 3);
     else if (preset === '6m') d.setMonth(d.getMonth() + 6);
-    return d.toISOString().split('T')[0];
+    return toLocalIsoDate(d);
   };
 
   const updateFollowUpMessage = (
@@ -1021,7 +1044,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     doctorName: 'Attending Dentist',
     doctorId: 'attending_doc',
     chairId: 'chair_1',
-    date: new Date().toISOString().split('T')[0],
+    date: toLocalIsoDate(new Date()),
     time: '11:00',
     durationMinutes: 30,
     notes: ''
@@ -1048,7 +1071,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const handleOpenEdit = (appt: DentalAppointment) => {
     try {
       const d = new Date(appt.scheduledTime);
-      const dateStr = d.toISOString().split('T')[0];
+      const dateStr = toLocalIsoDate(d);
       const hours = String(d.getHours()).padStart(2, '0');
       const minutes = String(d.getMinutes()).padStart(2, '0');
       const timeStr = `${hours}:${minutes}`;
@@ -1151,7 +1174,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   };
 
   const selectedDayIso = useMemo(() => {
-    return currentCalendarDate.toISOString().split('T')[0];
+    return toLocalIsoDate(currentCalendarDate);
   }, [currentCalendarDate]);
 
   const activeDayHoliday = useMemo(() => {
@@ -1198,7 +1221,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   useEffect(() => {
     if (!bookingPrefill) return;
     const rafId = window.requestAnimationFrame(() => {
-      const defaultDate = selectedDayIso || new Date().toISOString().split('T')[0];
+      const defaultDate = selectedDayIso || toLocalIsoDate(new Date());
       const matchedDoc = liveDoctors.find(d => d.name === bookingPrefill.doctorName) || defaultDoctor;
       const activeChair =
         dayGridChairs.find(c => c.status !== 'maintenance') || dayGridChairs[0];
@@ -1408,7 +1431,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       }
 
       if (selectedDateFilter && viewMode === 'table') {
-        const apptDateIso = new Date(appt.scheduledTime).toISOString().split('T')[0];
+        const apptDateIso = toLocalIsoDate(appt.scheduledTime);
         if (apptDateIso !== selectedDateFilter) return false;
       }
 
@@ -1478,7 +1501,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
   // Calendar Helpers (Day View)
   const dayHeadingLabel = useMemo(() => {
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = toLocalIsoDate(new Date());
     const isToday = selectedDayIso === todayIso;
     const formatted = currentCalendarDate.toLocaleDateString('en-US', {
       weekday: 'short',
@@ -1540,12 +1563,12 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       dateObj: Date;
     }> = [];
 
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = toLocalIsoDate(new Date());
 
     for (let i = adjustedFirstDay - 1; i >= 0; i--) {
       const dNum = daysInPrevMonth - i;
       const prevDate = new Date(calendarYear, calendarMonth - 1, dNum);
-      const iso = prevDate.toISOString().split('T')[0];
+      const iso = toLocalIsoDate(prevDate);
       days.push({
         dateNumber: dNum,
         fullIso: iso,
@@ -1557,7 +1580,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
     for (let i = 1; i <= daysInCurrentMonth; i++) {
       const currDate = new Date(calendarYear, calendarMonth, i);
-      const iso = currDate.toISOString().split('T')[0];
+      const iso = toLocalIsoDate(currDate);
       days.push({
         dateNumber: i,
         fullIso: iso,
@@ -1570,7 +1593,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     const remaining = 35 - days.length >= 0 ? 35 - days.length : 42 - days.length;
     for (let i = 1; i <= remaining; i++) {
       const nextDate = new Date(calendarYear, calendarMonth + 1, i);
-      const iso = nextDate.toISOString().split('T')[0];
+      const iso = toLocalIsoDate(nextDate);
       days.push({
         dateNumber: i,
         fullIso: iso,
@@ -1650,7 +1673,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       showToast('No appointments match the current filter to export');
       return;
     }
-    const dateStamp = selectedDateFilter || selectedDayIso || new Date().toISOString().split('T')[0];
+    const dateStamp = selectedDateFilter || selectedDayIso || toLocalIsoDate(new Date());
     downloadCsvFile(
       `dental_appointments_${dateStamp}.csv`,
       [
@@ -1966,9 +1989,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   };
 
   const openNewBookingInspector = (prefill?: Partial<typeof bookingForm>) => {
-    const defaultDate = prefill?.date || selectedDayIso || new Date().toISOString().split('T')[0];
+    const defaultDate = prefill?.date || selectedDayIso || toLocalIsoDate(new Date());
     const defaultTime = prefill?.time || '11:00';
-    const available = getAvailableRoomsForSlot(defaultDate, defaultTime, 30);
+    const defaultDuration = prefill?.durationMinutes ?? 30;
+    const available = getAvailableRoomsForSlot(defaultDate, defaultTime, defaultDuration);
     const initialRoom = available.length > 0 ? available[0] : dayGridChairs[0];
 
     closeAllInspectors();
@@ -1983,7 +2007,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       chairId: prefill?.chairId || initialRoom?.id || 'chair_1',
       date: defaultDate,
       time: defaultTime,
-      durationMinutes: prefill?.durationMinutes ?? 30,
+      durationMinutes: defaultDuration,
       notes: prefill?.notes || ''
     });
     setIsNewBookingOpen(true);
@@ -2031,7 +2055,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         doctorName: defaultDoctor.name,
         doctorId: defaultDoctor.id,
         chairId: dayGridChairs[0]?.id || 'chair_1',
-        date: new Date().toISOString().split('T')[0],
+        date: toLocalIsoDate(new Date()),
         time: '11:00',
         durationMinutes: 30,
         notes: ''
@@ -2088,7 +2112,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const renderMobileDayAgenda = (targetDate: string) => {
     const dayAppts = filteredAppointments
       .filter(a => {
-        const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+        const aIso = toLocalIsoDate(a.scheduledTime);
         return aIso === targetDate;
       })
       .sort(
@@ -2235,15 +2259,14 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         )
       },
       {
-        id: 'appt-datetime',
+        id: 'appt-date-time',
         content: (
-          <div className="grid grid-cols-3 gap-2 text-xs">
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                 Date
               </label>
-              <input
-                type="date"
+              <DentalDatePicker
                 required
                 value={formState.date}
                 onChange={e => updateFields({ date: e.target.value })}
@@ -2253,37 +2276,49 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
             <div className="space-y-1">
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Time
+                Start Time
               </label>
               <input
                 type="time"
+                step={300}
                 required
                 value={formState.time}
                 onChange={e => updateFields({ time: e.target.value })}
                 className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
               />
             </div>
-
-            <div className="space-y-1">
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Duration
-              </label>
-              <DentalSelect
-                value={String(formState.durationMinutes)}
-                onChange={val => updateFields({ durationMinutes: Number(val) })}
-                searchable={false}
-                ariaLabel="Appointment duration"
-                triggerClassName="w-full"
-                options={[
-                  { value: '15', label: '15 mins' },
-                  { value: '30', label: '30 mins' },
-                  { value: '45', label: '45 mins' },
-                  { value: '60', label: '60 mins' },
-                  { value: '90', label: '90 mins' }
-                ]}
-              />
-            </div>
           </div>
+        )
+      },
+      {
+        id: 'appt-quarter-interval',
+        content: (
+          <QuarterHourIntervalPicker
+            timeStr={formState.time}
+            durationMinutes={Number(formState.durationMinutes) || 30}
+            onChangeTime={nextTime => updateFields({ time: nextTime })}
+            isQuarterBusy={(startMin, dur) => {
+              const avail = getAvailableRoomsForSlot(
+                formState.date,
+                formatMinutesToHHMM(startMin),
+                dur,
+                isEdit ? editingAppointment?._id : undefined
+              );
+              return formState.chairId
+                ? !avail.some(r => r.id === formState.chairId)
+                : avail.length === 0;
+            }}
+          />
+        )
+      },
+      {
+        id: 'appt-duration',
+        content: (
+          <DurationPresetPicker
+            durationMinutes={Number(formState.durationMinutes) || 30}
+            onChangeDuration={nextDuration => updateFields({ durationMinutes: nextDuration })}
+            inputClassName={`${DENTAL_INPUT_CLASS} px-2.5`}
+          />
         )
       },
       {
@@ -2638,8 +2673,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                       Follow-up Date
                     </label>
-                    <input
-                      type="date"
+                    <DentalDatePicker
                       value={followUpDate}
                       onChange={e => handleCustomFollowUpDateChange(e.target.value)}
                       className={`${DENTAL_INPUT_CLASS} px-2.5 py-1.5 rounded-lg bg-white dark:bg-[#1C1C22] tabular-nums`}
@@ -2815,13 +2849,12 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             </div>
 
             <form id="assign-slot-form" onSubmit={handleAssignSlotSubmit} className="space-y-3.5">
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                     Date
                   </label>
-                  <input
-                    type="date"
+                  <DentalDatePicker
                     required
                     value={assignSlotForm.date}
                     onChange={e => setAssignSlotForm({ ...assignSlotForm, date: e.target.value })}
@@ -2831,41 +2864,39 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
                 <div className="space-y-1">
                   <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Time
+                    Start Time
                   </label>
                   <input
                     type="time"
+                    step={300}
                     required
                     value={assignSlotForm.time}
                     onChange={e => setAssignSlotForm({ ...assignSlotForm, time: e.target.value })}
                     className={`${DENTAL_INPUT_CLASS} px-2.5 tabular-nums`}
                   />
                 </div>
-
-                <div className="space-y-1">
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Duration
-                  </label>
-                  <DentalSelect
-                    value={String(assignSlotForm.durationMinutes)}
-                    onChange={val =>
-                      setAssignSlotForm({
-                        ...assignSlotForm,
-                        durationMinutes: Number(val)
-                      })
-                    }
-                    searchable={false}
-                    ariaLabel="Slot duration"
-                    triggerClassName="w-full"
-                    options={[
-                      { value: '15', label: '15 mins' },
-                      { value: '30', label: '30 mins' },
-                      { value: '45', label: '45 mins' },
-                      { value: '60', label: '60 mins' }
-                    ]}
-                  />
-                </div>
               </div>
+
+              <SubHourScheduleControls
+                timeStr={assignSlotForm.time}
+                durationMinutes={Number(assignSlotForm.durationMinutes) || 30}
+                onChangeTime={nextTime => setAssignSlotForm({ ...assignSlotForm, time: nextTime })}
+                onChangeDuration={nextDuration =>
+                  setAssignSlotForm({ ...assignSlotForm, durationMinutes: nextDuration })
+                }
+                isQuarterBusy={(startMin, dur) => {
+                  const avail = getAvailableRoomsForSlot(
+                    assignSlotForm.date,
+                    formatMinutesToHHMM(startMin),
+                    dur,
+                    assigningSlotAppointment._id
+                  );
+                  return assignSlotForm.chairId
+                    ? !avail.some(r => r.id === assignSlotForm.chairId)
+                    : avail.length === 0;
+                }}
+                inputClassName={`${DENTAL_INPUT_CLASS} px-2.5`}
+              />
 
               <div className="space-y-1">
                 <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -3245,6 +3276,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             <DentalSegmentedControl
               layoutId="dental-appointments-view-mode"
               ariaLabel="Appointments workspace view"
+              compact={filterController.isToolbarCompact}
               value={viewMode}
               onChange={handleViewModeChange}
               options={[
@@ -3507,6 +3539,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     <DentalSegmentedControl
                       layoutId="dental-calendar-scale-desktop"
                       ariaLabel="Calendar scale"
+                      compact={filterController.isToolbarCompact}
                       value={calendarScale}
                       onChange={handleCalendarScaleChange}
                       options={[
@@ -3687,8 +3720,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         }
                       >
                         <div className="px-1 py-1 space-y-1.5">
-                          <input
-                            type="date"
+                          <DentalDatePicker
                             value={selectedDateFilter}
                             onChange={e => {
                               setSelectedDateFilter(e.target.value);
@@ -3810,8 +3842,8 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 </DentalAdaptiveFilterDrawer>
 
                 <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3">
-                  <DentalToolbarBar className="shrink-0 flex-wrap">
-                    <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+                  <DentalToolbarBar compact={activeInspectorMode !== null ? true : undefined} className="shrink-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       <DentalFiltersToggleButton
                         isOpen={filterController.isFilterVisible}
                         compact={filterController.isToolbarCompact}
@@ -3833,11 +3865,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         />
                       )}
 
-                      <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                        {filteredAppointments.length}{' '}
-                        {filteredAppointments.length === 1 ? 'appointment' : 'appointments'}
-                      </span>
-
                       {(activeTableFilterCount > 0 || searchTerm.trim() !== '') && (
                         <button
                           type="button"
@@ -3857,23 +3884,37 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         onPageChange={setTablePage}
                       />
 
-                      <DentalToolbarIconButton
-                        icon={
-                          <RefreshCw
-                            className={`w-4 h-4 shrink-0 ${
-                              loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''
-                            }`}
-                          />
+                      <DentalToolbarOverflowMenu
+                        compact={
+                          filterController.isToolbarCompact || activeInspectorMode !== null
+                            ? true
+                            : undefined
                         }
-                        label="Refresh"
-                        title="Refresh Appointments"
-                        onClick={onRefresh}
-                      />
-
-                      <DentalViewModeToggle
-                        layoutId="dental-appointments-list-mode"
-                        value={tableViewMode}
-                        onChange={setTableViewMode}
+                        items={[
+                          {
+                            id: 'refresh-appointments',
+                            label: 'Refresh Appointments',
+                            title: 'Refresh Appointments',
+                            icon: (
+                              <RefreshCw
+                                className={`w-4 h-4 shrink-0 ${
+                                  loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''
+                                }`}
+                              />
+                            ),
+                            onClick: onRefresh,
+                          },
+                        ]}
+                        viewToggle={{
+                          layoutId: 'dental-appointments-list-mode',
+                          ariaLabel: 'Appointments table view mode',
+                          value: tableViewMode,
+                          onChange: (next) => setTableViewMode(next as DentalViewMode),
+                          options: [
+                            { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                            { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                          ],
+                        }}
                       />
                     </div>
                   </DentalToolbarBar>
@@ -3944,7 +3985,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       <>
                         {/* Desktop Table View */}
                         <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                          <div className="overflow-x-hidden">
+                          <div className="overflow-x-auto scrollbar-none">
                             <table className="w-full text-left text-xs border-collapse">
                               <thead>
                                 <tr className="border-b border-slate-100 dark:border-white/10 text-[11px] text-slate-500 dark:text-slate-400 font-semibold bg-slate-50/70 dark:bg-[#121216]">
@@ -3975,7 +4016,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                   <th className="py-3 px-2.5 @[780px]:px-4 font-semibold">
                                     Status
                                   </th>
-                                  <th className="py-3 px-3 @[780px]:px-5 text-right font-semibold whitespace-nowrap">
+                                  <th className="py-3 px-3 @[780px]:px-5 text-right font-semibold">
                                     Actions
                                   </th>
                                 </tr>
@@ -4018,23 +4059,23 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                         />
                                       </td>
 
-                                      <td className="py-3 px-2.5 @[780px]:px-4 min-w-0 max-w-[165px]">
-                                        <div className="font-semibold text-slate-900 dark:text-white text-xs truncate">
+                                      <td className="py-3 px-2.5 @[780px]:px-4 min-w-0">
+                                        <div className="font-semibold text-slate-900 dark:text-white text-xs break-words leading-snug">
                                           {appt.patientName}
                                         </div>
-                                        <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 truncate">
+                                        <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 break-words">
                                           {formatPatientPhone(appt.patientPhone, maskPatientPii)}
                                         </div>
                                       </td>
 
-                                      <td className="py-3 px-2.5 @[780px]:px-4 whitespace-nowrap">
+                                      <td className="py-3 px-2.5 @[780px]:px-4">
                                         <div className="flex items-center gap-1.5 text-slate-700 dark:text-slate-300 font-medium tabular-nums">
                                           <CalendarIcon className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                           <span>{formatDateDisplay(appt.scheduledTime)}</span>
                                         </div>
                                         <div className="flex items-center gap-1.5 text-slate-400 tabular-nums text-[11px] mt-0.5">
                                           <Clock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                                          <span>
+                                          <span className="break-words">
                                             {isSlotRequest
                                               ? appt.preferredSlot
                                                 ? `${appt.preferredSlot} Slot`
@@ -4045,15 +4086,15 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                         </div>
                                       </td>
 
-                                      <td className="hidden @[780px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-400 font-medium whitespace-nowrap">
+                                      <td className="hidden @[780px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-400 font-medium break-words">
                                         {slotLabel}
                                       </td>
 
-                                      <td className="py-3 px-2.5 @[780px]:px-4 text-slate-700 dark:text-slate-200 font-medium min-w-0 max-w-[190px]">
-                                        <div className="truncate">
+                                      <td className="py-3 px-2.5 @[780px]:px-4 text-slate-700 dark:text-slate-200 font-medium min-w-0">
+                                        <div className="break-words leading-snug">
                                           {appt.reasonForVisit || 'Consultation'}
                                         </div>
-                                        <div className="text-[11px] text-slate-400 truncate">
+                                        <div className="text-[11px] text-slate-400 break-words leading-snug mt-0.5">
                                           {getChairDisplayName(appt.chairId)} ·{' '}
                                           {appt.doctorName || defaultDoctor.name}
                                         </div>
@@ -4066,10 +4107,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                       </td>
 
                                       <td
-                                        className="py-3 px-3 @[780px]:px-5 text-right whitespace-nowrap"
+                                        className="py-3 px-3 @[780px]:px-5 text-right"
                                         onClick={e => e.stopPropagation()}
                                       >
-                                        <div className="flex items-center justify-end gap-1.5">
+                                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                           {renderPrimaryAppointmentCta(appt)}
                                           <DentalActionMenu
                                             ariaLabel={`Actions for ${appt.patientName}`}
@@ -4256,7 +4297,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                       })}
                     </div>
 
-                    <div className="hidden @[560px]:block overflow-x-hidden">
+                    <div className="hidden @[560px]:block overflow-x-auto scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
@@ -4266,7 +4307,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             <th className="hidden @[880px]:table-cell py-3 px-4">Doctor</th>
                             <th className="hidden @[680px]:table-cell py-3 px-4">Days Elapsed</th>
                             <th className="py-3 px-3 @[760px]:px-4">Recall Status</th>
-                            <th className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap">Actions</th>
+                            <th className="py-3 px-3 @[760px]:px-4 text-right">Actions</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -4277,15 +4318,15 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                 key={rec.customerId}
                                 className="hover:bg-slate-50/70 dark:hover:bg-[#24242B]/40"
                               >
-                                <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[180px]">
-                                  <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                <td className="py-3 px-3 @[760px]:px-4 min-w-0">
+                                  <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                     {rec.patientName}
                                   </div>
-                                  <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                                  <div className="text-[11px] text-slate-400 tabular-nums break-words mt-0.5">
                                     {formatPatientPhone(rec.patientPhone, maskPatientPii)}
                                   </div>
                                 </td>
-                                <td className="hidden @[760px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-300 tabular-nums whitespace-nowrap">
+                                <td className="hidden @[760px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-300 tabular-nums">
                                   {rec.lastVisitDate
                                     ? new Date(rec.lastVisitDate).toLocaleDateString('en-IN', {
                                         day: '2-digit',
@@ -4294,11 +4335,11 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                       })
                                     : '-'}
                                 </td>
-                                <td className="py-3 px-3 @[760px]:px-4 text-slate-700 dark:text-slate-300 min-w-0 max-w-[200px]">
-                                  <div className="truncate">
+                                <td className="py-3 px-3 @[760px]:px-4 text-slate-700 dark:text-slate-300 min-w-0">
+                                  <div className="break-words leading-snug">
                                     {rec.lastProcedure || 'Routine Dental Care'}
                                   </div>
-                                  <div className="@[880px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                  <div className="@[880px]:hidden text-[11px] text-slate-400 break-words leading-snug mt-0.5">
                                     {rec.doctorName || 'Clinic Doctor'}
                                     <span className="@[680px]:hidden"> · {rec.daysSinceLastVisit}d</span>
                                   </div>
@@ -4306,10 +4347,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                 <td className="hidden @[880px]:table-cell py-3 px-4 text-slate-600 dark:text-slate-300">
                                   {rec.doctorName || 'Clinic Doctor'}
                                 </td>
-                                <td className="hidden @[680px]:table-cell py-3 px-4 font-semibold text-amber-600 dark:text-amber-400 tabular-nums whitespace-nowrap">
+                                <td className="hidden @[680px]:table-cell py-3 px-4 font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
                                   {rec.daysSinceLastVisit} days
                                 </td>
-                                <td className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">
+                                <td className="py-3 px-3 @[760px]:px-4 font-semibold">
                                   {rec.recallStatus === 'messaged' ? (
                                     <span className="text-emerald-600 dark:text-emerald-400">
                                       Reminder Sent
@@ -4320,13 +4361,13 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                                     </span>
                                   )}
                                 </td>
-                                <td className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap">
-                                  <div className="inline-flex items-center gap-1.5">
+                                <td className="py-3 px-3 @[760px]:px-4 text-right">
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                     <button
                                       type="button"
                                       disabled={isSending}
                                       onClick={() => handleSendRecallMessage([rec.customerId])}
-                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold text-[11px] flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0"
+                                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 disabled:opacity-50 text-white font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer"
                                     >
                                       <Send className="w-3 h-3" />
                                       <span>{isSending ? 'Sending...' : 'Send Reminder'}</span>
@@ -4362,35 +4403,35 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
             {/* WORKSPACE VIEW 3: SCHEDULE MATRIX CALENDAR */}
             {viewMode === 'calendar' && (
               <div className="flex-1 flex flex-col overflow-hidden bg-white dark:bg-[#1C1C22]">
-                {/* SCALE 1: DAY VIEW (Dynamic Multi-Chair Operatory Matrix) */}
+                {/* SCALE 1: DAY VIEW (Google Calendar Proportional Multi-Chair Operatory Matrix) */}
                 {calendarScale === 'day' && (
                   <>
                     <div className="hidden @[760px]:flex flex-1 flex-col overflow-hidden">
-                      <div className="flex-1 overflow-auto">
+                      <div className="flex-1 overflow-auto overscroll-contain scrollbar-none">
                         <div
                           className="w-full"
                           style={{
-                            minWidth: `${72 + Math.max(dayGridChairs.length, 1) * 185}px`
+                            minWidth: `${68 + Math.max(dayGridChairs.length, 1) * 190}px`
                           }}
                         >
                           {/* Sticky Operatory Headers Row */}
                           <div
-                            className="grid sticky top-0 z-10 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/95 dark:bg-[#121216]/95 backdrop-blur-xs select-none"
+                            className="grid sticky top-0 z-30 border-b border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#121216] select-none"
                             style={{
-                              gridTemplateColumns: `72px repeat(${Math.max(
+                              gridTemplateColumns: `68px repeat(${Math.max(
                                 dayGridChairs.length,
                                 1
-                              )}, minmax(185px, 1fr))`
+                              )}, minmax(190px, 1fr))`
                             }}
                           >
-                            <div className="p-3 text-[11px] tabular-nums font-bold text-slate-400 border-r border-slate-200/80 dark:border-white/10 flex items-center justify-center">
+                            <div className="sticky left-0 top-0 z-40 bg-slate-50 dark:bg-[#121216] p-3 text-[11px] tabular-nums font-bold text-slate-400 border-r border-slate-200/80 dark:border-white/10 flex items-center justify-center">
                               IST
                             </div>
 
                             {dayGridChairs.map(chair => {
                               const fallbackChairId = dayGridChairs[0]?.id || 'chair_1';
                               const chairApptsCount = filteredAppointments.filter(a => {
-                                const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                                const aIso = toLocalIsoDate(a.scheduledTime);
                                 const chairMatch =
                                   a.chairId === chair.id ||
                                   (!isKnownChair(a.chairId) && chair.id === fallbackChairId);
@@ -4400,13 +4441,13 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                               return (
                                 <div
                                   key={chair.id}
-                                  className="p-3 text-center border-r border-slate-200/80 dark:border-white/10 last:border-r-0 flex flex-col items-center justify-center"
+                                  className="p-3 text-center border-r border-slate-200/80 dark:border-white/10 last:border-r-0 flex flex-col items-center justify-center min-w-0"
                                 >
-                                  <div className="flex items-center gap-2">
-                                    <span className="text-xs font-bold text-slate-900 dark:text-white">
+                                  <div className="flex items-center gap-2 max-w-full">
+                                    <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                                       {chair.name}
                                     </span>
-                                    <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 tabular-nums">
+                                    <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400 tabular-nums shrink-0">
                                       {chairApptsCount} Booked
                                     </span>
                                   </div>
@@ -4418,109 +4459,176 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             })}
                           </div>
 
-                          {/* Hourly Operatory Grid Rows */}
-                          <div className="divide-y divide-slate-100 dark:divide-white/10">
-                            {OPERATING_HOURS.map(hour => (
-                              <div
-                                key={hour}
-                                className="grid min-h-[105px] items-stretch group hover:bg-slate-50/30 dark:hover:bg-white/[0.02] transition"
-                                style={{
-                                  gridTemplateColumns: `72px repeat(${Math.max(
-                                    dayGridChairs.length,
-                                    1
-                                  )}, minmax(185px, 1fr))`
-                                }}
-                              >
-                                <div className="p-3 border-r border-slate-200/80 dark:border-white/10 bg-slate-50/40 dark:bg-[#24242B]/40 text-right select-none flex items-start justify-end">
-                                  <span className="text-[11px] tabular-nums font-bold text-slate-400">
-                                    {String(hour).padStart(2, '0')}:00
-                                  </span>
-                                </div>
+                          {/* Proportional 15-Min Operatory Grid Body */}
+                          <div
+                            className="grid items-stretch"
+                            style={{
+                              gridTemplateColumns: `68px repeat(${Math.max(
+                                dayGridChairs.length,
+                                1
+                              )}, minmax(190px, 1fr))`
+                            }}
+                          >
+                            <CalendarTimeAxis hours={OPERATING_HOURS} hourHeightPx={HOUR_ROW_HEIGHT_PX} />
 
-                                {dayGridChairs.map(chair => {
-                                  const fallbackChairId = dayGridChairs[0]?.id || 'chair_1';
-                                  const cellAppts = filteredAppointments.filter(appt => {
-                                    try {
-                                      const apptDate = new Date(appt.scheduledTime);
-                                      const apptIso = apptDate.toISOString().split('T')[0];
-                                      return (
-                                        apptIso === selectedDayIso &&
-                                        apptDate.getHours() === hour &&
-                                        (appt.chairId === chair.id ||
-                                          (!isKnownChair(appt.chairId) &&
-                                            chair.id === fallbackChairId))
-                                      );
-                                    } catch {
-                                      return false;
-                                    }
-                                  });
+                            {dayGridChairs.map(chair => {
+                              const fallbackChairId = dayGridChairs[0]?.id || 'chair_1';
+                              const chairDayAppts = filteredAppointments
+                                .filter(appt => {
+                                  const apptIso = toLocalIsoDate(appt.scheduledTime);
+                                  const chairMatch =
+                                    appt.chairId === chair.id ||
+                                    (!isKnownChair(appt.chairId) && chair.id === fallbackChairId);
+                                  return apptIso === selectedDayIso && chairMatch;
+                                })
+                                .sort(
+                                  (a, b) =>
+                                    new Date(a.scheduledTime).getTime() -
+                                    new Date(b.scheduledTime).getTime()
+                                );
 
-                                  return (
-                                    <div
-                                      key={chair.id}
-                                      className="p-2 border-r border-slate-200/80 dark:border-white/10 last:border-r-0 flex flex-col justify-center gap-2"
-                                    >
-                                      {cellAppts.length === 0 ? (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            openNewBookingInspector({
-                                              doctorName: chair.doctor,
-                                              doctorId: chair.doctorId,
-                                              chairId: chair.id,
-                                              date: selectedDayIso,
-                                              time: `${String(hour).padStart(2, '0')}:00`
-                                            })
-                                          }
-                                          className="w-full h-full min-h-[70px] rounded-xl border border-dashed border-slate-200 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/25 bg-slate-50/40 dark:bg-[#24242B]/40 hover:bg-slate-100/60 dark:hover:bg-white/[0.06] text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                                          title={`Book ${chair.name} at ${hour}:00`}
-                                        >
-                                          <Plus className="w-3.5 h-3.5" />
-                                          <span>Book ({String(hour).padStart(2, '0')}:00)</span>
-                                        </button>
-                                      ) : (
-                                        cellAppts.map(appt => (
-                                          <div
-                                            key={appt._id}
-                                            onClick={() => openDetailsInspector(appt)}
-                                            className={`p-3 rounded-xl border text-left cursor-pointer transition ${getEventCardStyles(
-                                              appt.status
-                                            )}`}
-                                          >
-                                            <div className="flex items-center justify-between gap-2">
-                                              <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                              const occupiedIntervals = chairDayAppts
+                                .filter(a => a.status !== 'cancelled' && a.status !== 'no_show')
+                                .map(a => {
+                                  const startMin = parseLocalTimeMinutes(a.scheduledTime);
+                                  return {
+                                    startMin,
+                                    endMin: startMin + (Number(a.durationMinutes) || 30)
+                                  };
+                                });
+
+                              return (
+                                <CalendarProportionalColumn<DentalAppointment>
+                                  key={chair.id}
+                                  hours={OPERATING_HOURS}
+                                  hourHeightPx={HOUR_ROW_HEIGHT_PX}
+                                  events={chairDayAppts}
+                                  getId={appt => appt._id}
+                                  getStartMin={appt => parseLocalTimeMinutes(appt.scheduledTime)}
+                                  getDurationMin={appt => Number(appt.durationMinutes) || 30}
+                                  isToday={selectedDayIso === toLocalIsoDate(new Date())}
+                                  className="border-r border-slate-200/80 dark:border-white/10 last:border-r-0"
+                                  getQuarterSlotState={(hour, minuteOffset) => {
+                                    const slotMin = hour * 60 + minuteOffset;
+                                    const timeStr = formatMinutesToHHMM(slotMin);
+                                    const occupied = occupiedIntervals.some(
+                                      iv => iv.startMin <= slotMin && iv.endMin > slotMin
+                                    );
+                                    return {
+                                      label: occupied
+                                        ? `${chair.name} already booked at ${timeStr} (click to add alongside)`
+                                        : `Book ${chair.name} at ${timeStr}`
+                                    };
+                                  }}
+                                  onSelectQuarterSlot={(hour, minuteOffset, timeStr) => {
+                                    const slotMin = hour * 60 + minuteOffset;
+                                    const smart = computeSmartSlotDuration(
+                                      slotMin,
+                                      occupiedIntervals,
+                                      30,
+                                      20 * 60
+                                    );
+                                    openNewBookingInspector({
+                                      doctorName: chair.doctor,
+                                      doctorId: chair.doctorId,
+                                      chairId: chair.id,
+                                      date: selectedDayIso,
+                                      time: timeStr,
+                                      durationMinutes: smart.suggestedDurationMinutes
+                                    });
+                                  }}
+                                  renderEvent={layout => {
+                                    const appt = layout.item;
+                                    const dur = Number(appt.durationMinutes) || 30;
+                                    const rangeLabel = formatTimeRangeFromIso(
+                                      appt.scheduledTime,
+                                      dur
+                                    );
+                                    const tooltip = `${rangeLabel} (${dur}m) · ${appt.patientName} · ${appt.reasonForVisit || 'General Consultation'} · ${appt.doctorName}`;
+
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          openDetailsInspector(appt);
+                                        }}
+                                        title={tooltip}
+                                        className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-between shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                          appt.status
+                                        )} ${
+                                          layout.density === 'micro'
+                                            ? 'px-2 py-0.5'
+                                            : layout.density === 'compact'
+                                            ? 'px-2.5 py-1'
+                                            : 'px-2.5 py-1.5'
+                                        }`}
+                                      >
+                                        {layout.density === 'micro' ? (
+                                          <div className="flex items-center justify-between gap-1.5 min-w-0 w-full my-auto">
+                                            <span className="text-[11px] font-bold tabular-nums shrink-0 opacity-85">
+                                              {formatTimeDisplay(appt.scheduledTime)}
+                                            </span>
+                                            <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate flex-1 min-w-0">
+                                              {appt.patientName}
+                                            </span>
+                                            <span className="text-[10.5px] font-medium tabular-nums opacity-75 shrink-0">
+                                              {dur}m
+                                            </span>
+                                          </div>
+                                        ) : layout.density === 'compact' ? (
+                                          <>
+                                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                              <span className="font-bold text-xs text-slate-900 dark:text-white truncate min-w-0">
                                                 {appt.patientName}
                                               </span>
-                                              <span className="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-[#121216] text-slate-700 dark:text-slate-300 shrink-0">
-                                                {formatTimeDisplay(appt.scheduledTime)}
+                                              <span className="text-[11px] tabular-nums font-semibold opacity-85 shrink-0">
+                                                {rangeLabel}
                                               </span>
                                             </div>
-
-                                            <div className="mt-1 flex items-center justify-between text-[11px] gap-2">
-                                              <span className="truncate font-medium text-slate-600 dark:text-slate-300">
-                                                {appt.reasonForVisit || 'General Consultation'}
+                                            <div className="flex items-center justify-between gap-1.5 text-[11px] min-w-0">
+                                              <span className="truncate opacity-85">
+                                                {appt.reasonForVisit || 'Consultation'}
                                               </span>
-                                              <span className="text-[11px] tabular-nums text-slate-400 shrink-0">
-                                                {formatPatientPhone(appt.patientPhone, maskPatientPii)}
-                                              </span>
-                                            </div>
-
-                                            <div className="mt-2 pt-1.5 flex items-center justify-between text-[11px]">
-                                              <span className="text-slate-500 font-medium truncate">
-                                                {appt.doctorName}
-                                              </span>
-                                              <span className="font-semibold capitalize text-slate-700 dark:text-slate-300 shrink-0">
+                                              <span className="text-[10.5px] font-semibold capitalize opacity-75 shrink-0">
                                                 {appt.status.replace('_', ' ')}
                                               </span>
                                             </div>
-                                          </div>
-                                        ))
-                                      )}
-                                    </div>
-                                  );
-                                })}
-                              </div>
-                            ))}
+                                          </>
+                                        ) : (
+                                          <>
+                                            <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                              <span className="font-bold text-xs text-slate-900 dark:text-white truncate min-w-0">
+                                                {appt.patientName}
+                                              </span>
+                                              <span className="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-white/80 dark:bg-[#121216] text-slate-700 dark:text-slate-300 shrink-0">
+                                                {formatTimeDisplay(appt.scheduledTime)} · {dur}m
+                                              </span>
+                                            </div>
+                                            <div className="flex items-center justify-between text-[11px] gap-2 min-w-0">
+                                              <span className="truncate font-medium opacity-90">
+                                                {appt.reasonForVisit || 'General Consultation'}
+                                              </span>
+                                              <span className="text-[11px] tabular-nums opacity-75 shrink-0">
+                                                {formatPatientPhone(appt.patientPhone, maskPatientPii)}
+                                              </span>
+                                            </div>
+                                            <div className="flex items-center justify-between text-[11px] min-w-0">
+                                              <span className="opacity-75 font-medium truncate">
+                                                {appt.doctorName}
+                                              </span>
+                                              <span className="font-semibold capitalize opacity-90 shrink-0">
+                                                {appt.status.replace('_', ' ')}
+                                              </span>
+                                            </div>
+                                          </>
+                                        )}
+                                      </button>
+                                    );
+                                  }}
+                                />
+                              );
+                            })}
                           </div>
                         </div>
                       </div>
@@ -4541,7 +4649,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                           All Rooms (
                           {
                             filteredAppointments.filter(a => {
-                              const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                              const aIso = toLocalIsoDate(a.scheduledTime);
                               return aIso === selectedDayIso;
                             }).length
                           }
@@ -4550,7 +4658,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         {dayGridChairs.map(chair => {
                           const fallbackChairId = dayGridChairs[0]?.id || 'chair_1';
                           const roomCount = filteredAppointments.filter(a => {
-                            const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                            const aIso = toLocalIsoDate(a.scheduledTime);
                             const chairMatch =
                               a.chairId === chair.id ||
                               (!isKnownChair(a.chairId) && chair.id === fallbackChairId);
@@ -4619,8 +4727,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                           const dayAppts = filteredAppointments
                             .filter(appt => {
                               try {
-                                const apptDate = new Date(appt.scheduledTime);
-                                const apptIso = apptDate.toISOString().split('T')[0];
+                                const apptIso = toLocalIsoDate(appt.scheduledTime);
                                 const chairMatches =
                                   mobileDayChairFilter === 'all' ||
                                   appt.chairId === mobileDayChairFilter ||
@@ -4712,139 +4819,165 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   </>
                 )}
 
-                {/* SCALE 2: WEEK TIME-GRID */}
+                {/* SCALE 2: WEEK TIME-GRID (Google Calendar Proportional 15-min Grid) */}
                 {calendarScale === 'week' && (
                   <>
                     <div className="hidden @[640px]:flex flex-1 flex-col overflow-hidden">
-                      <div className="grid grid-cols-8 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-[#121216] shrink-0 select-none">
-                        <div className="p-3 text-[11px] tabular-nums text-slate-400 border-r border-slate-200/80 dark:border-white/10 flex items-center justify-center">
-                          IST
-                        </div>
-
-                        {weekDays.map(d => {
-                          const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
-                          const dayNum = d.getDate();
-                          const isToday =
-                            d.toISOString().split('T')[0] ===
-                            new Date().toISOString().split('T')[0];
-
-                          return (
-                            <div
-                              key={d.toISOString()}
-                              onClick={() => {
-                                setCurrentCalendarDate(d);
-                                handleCalendarScaleChange('day');
-                              }}
-                              className={`p-3 text-center border-r border-slate-200/80 dark:border-white/10 last:border-r-0 cursor-pointer hover:bg-slate-100/70 dark:hover:bg-white/5 transition ${
-                                isToday ? 'bg-teal-50/40 dark:bg-teal-950/20' : ''
-                              }`}
-                              title="Click to view day schedule"
-                            >
-                              <span className="text-xs font-medium text-slate-500 block">
-                                {dayName}
-                              </span>
-                              <div className="mt-1 flex justify-center">
-                                <span
-                                  className={`w-7 h-7 flex items-center justify-center rounded-lg text-xs font-bold ${
-                                    isToday
-                                      ? 'bg-teal-600 text-white font-extrabold'
-                                      : 'text-slate-800 dark:text-slate-200'
-                                  }`}
-                                >
-                                  {dayNum}
-                                </span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-white/10">
-                        {OPERATING_HOURS.map(hour => (
+                      <div className="flex-1 overflow-auto overscroll-contain scrollbar-none">
+                        <div className="min-w-[820px] w-full">
                           <div
-                            key={hour}
-                            className="grid grid-cols-8 min-h-[85px] items-stretch group hover:bg-slate-50/20 dark:hover:bg-white/[0.02] transition"
+                            style={{ gridTemplateColumns: '68px repeat(7, minmax(0, 1fr))' }}
+                            className="grid sticky top-0 z-30 border-b border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#121216] select-none"
                           >
-                            <div className="p-2 border-r border-slate-200/80 dark:border-white/10 bg-slate-50/30 dark:bg-[#24242B]/40 text-right select-none flex items-start justify-end">
-                              <span className="text-[11px] tabular-nums font-medium text-slate-400">
-                                {String(hour).padStart(2, '0')}:00
-                              </span>
+                            <div className="sticky left-0 top-0 z-40 bg-slate-50 dark:bg-[#121216] p-3 text-[11px] tabular-nums font-bold text-slate-400 border-r border-slate-200/80 dark:border-white/10 flex items-center justify-center">
+                              IST
                             </div>
 
-                            {weekDays.map(dayDate => {
-                              const dayIso = dayDate.toISOString().split('T')[0];
-                              const isToday = dayIso === new Date().toISOString().split('T')[0];
-                              const cellAppts = filteredAppointments.filter(appt => {
-                                try {
-                                  const apptDate = new Date(appt.scheduledTime);
-                                  const apptIso = apptDate.toISOString().split('T')[0];
-                                  return apptIso === dayIso && apptDate.getHours() === hour;
-                                } catch {
-                                  return false;
-                                }
-                              });
+                            {weekDays.map(d => {
+                              const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
+                              const dayNum = d.getDate();
+                              const dayIso = toLocalIsoDate(d);
+                              const isToday = dayIso === toLocalIsoDate(new Date());
 
                               return (
                                 <div
                                   key={dayIso}
-                                  className={`p-1.5 border-r border-slate-200/80 dark:border-white/10 last:border-r-0 flex flex-col justify-center gap-1 relative ${
-                                    isToday ? 'bg-teal-50/10 dark:bg-teal-950/10' : ''
+                                  onClick={() => {
+                                    setCurrentCalendarDate(d);
+                                    handleCalendarScaleChange('day');
+                                  }}
+                                  className={`p-2.5 text-center border-r border-slate-200/80 dark:border-white/10 last:border-r-0 cursor-pointer hover:bg-slate-100/70 dark:hover:bg-white/5 transition ${
+                                    isToday ? 'bg-teal-500/[0.06] dark:bg-teal-400/[0.08]' : ''
                                   }`}
+                                  title="Click to view day schedule"
                                 >
-                                  {cellAppts.length === 0 ? (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const clickedTime = `${String(hour).padStart(2, '0')}:00`;
-                                        const available = getAvailableRoomsForSlot(
-                                          dayIso,
-                                          clickedTime,
-                                          30
-                                        );
-                                        const initialRoom =
-                                          available.length > 0 ? available[0] : dayGridChairs[0];
-                                        openNewBookingInspector({
-                                          doctorName: initialRoom?.doctor,
-                                          doctorId: initialRoom?.doctorId,
-                                          chairId: initialRoom?.id,
-                                          date: dayIso,
-                                          time: clickedTime
-                                        });
-                                      }}
-                                      className="w-full h-full min-h-[50px] rounded opacity-0 hover:opacity-100 border border-dashed border-teal-300 dark:border-teal-700/80 bg-teal-50/50 dark:bg-teal-950/30 text-teal-700 dark:text-teal-300 text-[11px] font-semibold flex items-center justify-center gap-1 transition cursor-pointer"
-                                      title={`Book slot on ${dayIso} at ${hour}:00`}
+                                  <span className="text-xs font-medium text-slate-500 block">
+                                    {dayName}
+                                  </span>
+                                  <div className="mt-1 flex justify-center">
+                                    <span
+                                      className={`w-7 h-7 flex items-center justify-center rounded-lg text-xs font-bold tabular-nums ${
+                                        isToday
+                                          ? 'bg-teal-600 text-white font-extrabold'
+                                          : 'text-slate-800 dark:text-slate-200'
+                                      }`}
                                     >
-                                      <Plus className="w-3 h-3" />
-                                      <span>Book</span>
-                                    </button>
-                                  ) : (
-                                    cellAppts.map(appt => (
-                                      <div
-                                        key={appt._id}
-                                        onClick={() => openDetailsInspector(appt)}
-                                        className={`p-1.5 rounded-lg border text-left cursor-pointer transition ${getEventCardStyles(
-                                          appt.status
-                                        )}`}
-                                      >
-                                        <div className="flex items-center justify-between gap-1">
-                                          <span className="font-bold text-[11px] truncate leading-tight">
-                                            {appt.patientName}
-                                          </span>
-                                          <span className="text-[11px] tabular-nums opacity-80 shrink-0">
-                                            {formatTimeDisplay(appt.scheduledTime)}
-                                          </span>
-                                        </div>
-                                        <div className="text-[11px] truncate opacity-90 mt-0.5 leading-tight">
-                                          {appt.reasonForVisit || 'Consultation'}
-                                        </div>
-                                      </div>
-                                    ))
-                                  )}
+                                      {dayNum}
+                                    </span>
+                                  </div>
                                 </div>
                               );
                             })}
                           </div>
-                        ))}
+
+                          <div
+                            style={{ gridTemplateColumns: '68px repeat(7, minmax(0, 1fr))' }}
+                            className="grid items-stretch"
+                          >
+                            <CalendarTimeAxis hours={OPERATING_HOURS} hourHeightPx={HOUR_ROW_HEIGHT_PX} />
+
+                            {weekDays.map(dayDate => {
+                              const dayIso = toLocalIsoDate(dayDate);
+                              const isToday = dayIso === toLocalIsoDate(new Date());
+                              const dayAppts = filteredAppointments
+                                .filter(appt => toLocalIsoDate(appt.scheduledTime) === dayIso)
+                                .sort(
+                                  (a, b) =>
+                                    new Date(a.scheduledTime).getTime() -
+                                    new Date(b.scheduledTime).getTime()
+                                );
+
+                              return (
+                                <CalendarProportionalColumn<DentalAppointment>
+                                  key={dayIso}
+                                  hours={OPERATING_HOURS}
+                                  hourHeightPx={HOUR_ROW_HEIGHT_PX}
+                                  events={dayAppts}
+                                  getId={appt => appt._id}
+                                  getStartMin={appt => parseLocalTimeMinutes(appt.scheduledTime)}
+                                  getDurationMin={appt => Number(appt.durationMinutes) || 30}
+                                  isToday={isToday}
+                                  compactLabels
+                                  className={`border-r border-slate-200/80 dark:border-white/10 last:border-r-0 ${
+                                    isToday ? 'bg-teal-500/[0.02] dark:bg-teal-400/[0.02]' : ''
+                                  }`}
+                                  getQuarterSlotState={(hour, minuteOffset) => {
+                                    const timeStr = `${String(hour).padStart(2, '0')}:${String(
+                                      minuteOffset
+                                    ).padStart(2, '0')}`;
+                                    const avail = getAvailableRoomsForSlot(dayIso, timeStr, 15);
+                                    return {
+                                      availableCount: avail.length,
+                                      label:
+                                        avail.length > 0
+                                          ? `${avail.length} chair(s) open at ${timeStr}`
+                                          : `Book on ${dayIso} at ${timeStr}`
+                                    };
+                                  }}
+                                  onSelectQuarterSlot={(_hour, _minuteOffset, timeStr) => {
+                                    const available = getAvailableRoomsForSlot(dayIso, timeStr, 15);
+                                    const initialRoom =
+                                      available.length > 0 ? available[0] : dayGridChairs[0];
+                                    openNewBookingInspector({
+                                      doctorName: initialRoom?.doctor,
+                                      doctorId: initialRoom?.doctorId,
+                                      chairId: initialRoom?.id,
+                                      date: dayIso,
+                                      time: timeStr,
+                                      durationMinutes: 30
+                                    });
+                                  }}
+                                  renderEvent={layout => {
+                                    const appt = layout.item;
+                                    const dur = Number(appt.durationMinutes) || 30;
+                                    const rangeLabel = formatTimeRangeFromIso(
+                                      appt.scheduledTime,
+                                      dur
+                                    );
+                                    return (
+                                      <button
+                                        type="button"
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          openDetailsInspector(appt);
+                                        }}
+                                        title={`${rangeLabel} (${dur}m) · ${appt.patientName} · ${appt.reasonForVisit || 'Consultation'}`}
+                                        className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-between shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                          appt.status
+                                        )} ${layout.density === 'micro' ? 'px-1.5 py-0.5' : 'px-1.5 py-1'}`}
+                                      >
+                                        {layout.density === 'micro' ? (
+                                          <div className="flex items-center justify-between gap-1 min-w-0 my-auto">
+                                            <span className="text-[10.5px] font-bold tabular-nums opacity-85 shrink-0">
+                                              {formatTimeDisplay(appt.scheduledTime)}
+                                            </span>
+                                            <span className="text-[10.5px] font-semibold truncate flex-1 min-w-0">
+                                              {appt.patientName}
+                                            </span>
+                                          </div>
+                                        ) : (
+                                          <>
+                                            <div className="flex items-center justify-between gap-1 min-w-0">
+                                              <span className="font-bold text-[11px] truncate min-w-0 leading-tight">
+                                                {appt.patientName}
+                                              </span>
+                                              <span className="text-[10.5px] tabular-nums opacity-85 shrink-0">
+                                                {formatTimeDisplay(appt.scheduledTime)}
+                                              </span>
+                                            </div>
+                                            <div className="text-[10.5px] truncate opacity-85 leading-tight">
+                                              {appt.reasonForVisit || 'Consultation'} · {dur}m
+                                            </div>
+                                          </>
+                                        )}
+                                      </button>
+                                    );
+                                  }}
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
                       </div>
                     </div>
 
@@ -4852,11 +4985,11 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     <div className="@[640px]:hidden flex-1 flex flex-col overflow-hidden bg-[#fafafa] dark:bg-[#121216]">
                       <div className="p-2.5 bg-white dark:bg-[#1C1C22] border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-1 shrink-0">
                         {weekDays.map(d => {
-                          const dayIso = d.toISOString().split('T')[0];
+                          const dayIso = toLocalIsoDate(d);
                           const isSelected = (mobileWeekSelectedDate || selectedDayIso) === dayIso;
-                          const isToday = dayIso === new Date().toISOString().split('T')[0];
+                          const isToday = dayIso === toLocalIsoDate(new Date());
                           const dayApptsCount = filteredAppointments.filter(a => {
-                            const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                            const aIso = toLocalIsoDate(a.scheduledTime);
                             return aIso === dayIso;
                           }).length;
                           const dayShort = d.toLocaleDateString('en-US', { weekday: 'narrow' });
@@ -4897,96 +5030,54 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                   </>
                 )}
 
-                {/* SCALE 3: MONTH VIEW */}
+                {/* SCALE 3: MONTH VIEW (Contained Tahoe Grid + "+N more" Day Popover) */}
                 {calendarScale === 'month' && (
                   <>
-                    <div className="hidden @[640px]:flex flex-1 flex-col overflow-hidden">
-                      <div className="grid grid-cols-7 border-b border-slate-200/80 dark:border-white/10 bg-slate-50/80 dark:bg-[#121216] shrink-0 select-none">
-                        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(day => (
-                          <div
-                            key={day}
-                            className="py-2 text-center text-xs font-semibold text-slate-500"
-                          >
-                            {day}
-                          </div>
-                        ))}
-                      </div>
-
-                      <div className="flex-1 grid grid-cols-7 grid-rows-5 sm:grid-rows-6 border-b border-slate-200 dark:border-white/10 divide-x divide-y divide-slate-100 dark:divide-white/10 overflow-y-auto">
-                        {monthGridDays.map(day => {
-                          const dayAppts = filteredAppointments.filter(appt => {
-                            try {
-                              const apptIso = new Date(appt.scheduledTime)
-                                .toISOString()
-                                .split('T')[0];
-                              return apptIso === day.fullIso;
-                            } catch {
-                              return false;
-                            }
+                    <div className="hidden @[640px]:flex flex-1 min-h-0 flex-col overflow-hidden">
+                      <CalendarMonthGrid<DentalAppointment>
+                        days={monthGridDays.map(day => ({
+                          iso: day.fullIso,
+                          dayNumber: day.dateNumber,
+                          dateObj: day.dateObj,
+                          isCurrentMonth: day.isCurrentMonth,
+                          isToday: day.isToday,
+                          events: filteredAppointments
+                            .filter(appt => toLocalIsoDate(appt.scheduledTime) === day.fullIso)
+                            .sort(
+                              (a, b) =>
+                                new Date(a.scheduledTime).getTime() -
+                                new Date(b.scheduledTime).getTime()
+                            )
+                        }))}
+                        getId={appt => appt._id}
+                        getStartTimeLabel={appt => formatTimeDisplay(appt.scheduledTime)}
+                        getDurationMinutes={appt => Number(appt.durationMinutes) || 30}
+                        getTitle={appt => appt.patientName}
+                        getSubtitle={appt =>
+                          `${appt.reasonForVisit || 'Consultation'} · ${appt.doctorName}`
+                        }
+                        getStripToneClass={appt =>
+                          getEventCardStyles(appt.status).replace('border-l-4', 'border-l-2')
+                        }
+                        onSelectDay={day => {
+                          setCurrentCalendarDate(day.dateObj);
+                          handleCalendarScaleChange('day');
+                        }}
+                        onQuickBookDay={day => {
+                          const available = getAvailableRoomsForSlot(day.iso, '10:00', 30);
+                          const initialRoom =
+                            available.length > 0 ? available[0] : dayGridChairs[0];
+                          openNewBookingInspector({
+                            doctorName: initialRoom?.doctor,
+                            doctorId: initialRoom?.doctorId,
+                            chairId: initialRoom?.id,
+                            date: day.iso,
+                            time: '10:00',
+                            durationMinutes: 30
                           });
-
-                          return (
-                            <div
-                              key={day.fullIso}
-                              onClick={() => {
-                                setCurrentCalendarDate(day.dateObj);
-                                handleCalendarScaleChange('day');
-                              }}
-                              className={`min-h-24 p-1.5 transition flex flex-col cursor-pointer group hover:bg-slate-50/60 dark:hover:bg-white/[0.03] ${
-                                !day.isCurrentMonth
-                                  ? 'bg-slate-50/30 dark:bg-[#24242B]/40 text-slate-300 dark:text-slate-700'
-                                  : ''
-                              } ${day.isToday ? 'bg-teal-50/20 dark:bg-teal-950/20' : ''}`}
-                              title="Click to view day schedule"
-                            >
-                              <div className="flex items-center justify-between mb-1">
-                                <span
-                                  className={`w-6 h-6 flex items-center justify-center rounded-lg text-xs font-bold ${
-                                    day.isToday
-                                      ? 'bg-teal-600 text-white font-extrabold'
-                                      : day.isCurrentMonth
-                                      ? 'text-slate-800 dark:text-slate-200'
-                                      : 'text-slate-400 dark:text-slate-600'
-                                  }`}
-                                >
-                                  {day.dateNumber}
-                                </span>
-
-                                <span className="opacity-0 group-hover:opacity-100 text-[11px] text-teal-600 font-semibold transition">
-                                  View Day →
-                                </span>
-                              </div>
-
-                              <div className="flex-1 space-y-1 overflow-hidden">
-                                {dayAppts.slice(0, 3).map(appt => (
-                                  <div
-                                    key={appt._id}
-                                    onClick={e => {
-                                      e.stopPropagation();
-                                      openDetailsInspector(appt);
-                                    }}
-                                    className={`px-1.5 py-0.5 rounded text-[11px] font-semibold truncate cursor-pointer transition border flex items-center gap-1 ${getEventCardStyles(
-                                      appt.status
-                                    )}`}
-                                    title={`${appt.patientName} · ${appt.reasonForVisit}`}
-                                  >
-                                    <span className="tabular-nums opacity-80 shrink-0">
-                                      {formatTimeDisplay(appt.scheduledTime)}
-                                    </span>
-                                    <span className="truncate">{appt.patientName}</span>
-                                  </div>
-                                ))}
-
-                                {dayAppts.length > 3 && (
-                                  <div className="text-[11px] font-semibold text-slate-400 pl-1">
-                                    +{dayAppts.length - 3} more
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
+                        }}
+                        onSelectEvent={appt => openDetailsInspector(appt)}
+                      />
                     </div>
 
                     {/* Mobile Month View */}
@@ -5005,7 +5096,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                             const isSelected =
                               (mobileMonthSelectedDate || selectedDayIso) === day.fullIso;
                             const dayApptsCount = filteredAppointments.filter(a => {
-                              const aIso = new Date(a.scheduledTime).toISOString().split('T')[0];
+                              const aIso = toLocalIsoDate(a.scheduledTime);
                               return aIso === day.fullIso;
                             }).length;
 
@@ -5058,7 +5149,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               closeAllInspectors();
             }}
             flushBody={activeInspectorMode === 'edit' || activeInspectorMode === 'new_booking'}
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             title={inspectorConfig?.title || ''}
             subtitle={inspectorConfig?.subtitle}
             headerActions={inspectorConfig?.headerActions}

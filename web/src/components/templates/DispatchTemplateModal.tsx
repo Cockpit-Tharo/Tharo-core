@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { MetaTemplate, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
+import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
 import {
   X,
   Send,
@@ -187,8 +188,8 @@ export const DispatchTemplateModal: React.FC<DispatchTemplateModalProps> = ({
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+            <div className="flex flex-col justify-end">
               <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
                 Recipient Phone (E.164)
               </label>
@@ -250,11 +251,11 @@ export const DispatchTemplateModal: React.FC<DispatchTemplateModalProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
                 <span>Fill Dynamic Body Parameters ({selectedTemplate.bodyVariableCount} required)</span>
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                 {Array.from({ length: selectedTemplate.bodyVariableCount }).map((_, idx) => {
                   const paramNum = idx + 1;
                   return (
-                    <div key={paramNum}>
+                    <div key={paramNum} className="flex flex-col justify-end">
                       <label className="font-medium text-[11px] text-slate-600 dark:text-slate-400 block mb-1">
                         Variable {'{{' + paramNum + '}}'}
                       </label>
@@ -277,14 +278,18 @@ export const DispatchTemplateModal: React.FC<DispatchTemplateModalProps> = ({
             <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1.5">
               Live Dispatch Preview
             </label>
-            <div className="p-4 bg-[#efeae2] dark:bg-[#0b141a] rounded-2xl border border-slate-200/90 dark:border-white/10">
-              <div className="max-w-md ml-auto bg-[#d9fdd3] dark:bg-[#005c4b] text-[#111b21] dark:text-[#e9edef] p-3.5 rounded-2xl rounded-tr-none shadow-sm text-xs leading-relaxed border border-emerald-600/10">
-                <p className="whitespace-pre-wrap">{getPreviewBodyText()}</p>
-                <div className="text-[10px] text-[#667781] dark:text-[#8696a0] text-right mt-1.5 font-mono">
-                  Meta 24-hour approved window
-                </div>
-              </div>
-            </div>
+            <WhatsAppThreadPreview
+              compact
+              showComposerPreview={false}
+              businessName={tenant?.name || 'Tharo Business'}
+              subtitle={customerPhone.trim() || 'Meta 24-Hour Approved Template'}
+              headerFormat={selectedTemplate?.components.find((c) => c.type === 'HEADER')?.format}
+              headerText={selectedTemplate?.components.find((c) => c.type === 'HEADER')?.text}
+              bodyContent={getPreviewBodyText()}
+              footerText={selectedTemplate?.components.find((c) => c.type === 'FOOTER')?.text}
+              buttons={selectedTemplate?.components.find((c) => c.type === 'BUTTONS')?.buttons}
+              dateLabel="Approved Template"
+            />
           </div>
         </form>
 

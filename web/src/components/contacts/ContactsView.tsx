@@ -1,8 +1,15 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
+import { useBranch } from '@/context/BranchContext';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
+import styles from './ContactsView.module.css';
+
+const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34, mass: 0.7 };
 import {
   Users,
   Search,
@@ -51,6 +58,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   onLaunchCampaign,
   onOpenChat
 }) => {
+  const { activeVertical } = useBranch();
+  const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
+
   const [availableTags, setAvailableTags] = useState<TenantTagSummary[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagMatch, setTagMatch] = useState<'any' | 'all'>('any');
@@ -353,34 +363,48 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans">
+    <div
+      data-tahoe-tooltip-scope="true"
+      className={`flex-1 flex flex-col m-2 sm:m-3 rounded-[22px] select-none overflow-hidden font-sans ${styles.trayGlassLight} dark:${styles.trayGlassDark}`}
+    >
+      <TahoeDelegatedTooltips />
       {/* Header Bar */}
-      <div className="px-4 sm:px-6 pt-4 pb-3 shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 pt-4 pb-3 shrink-0 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div className="flex items-center gap-3 flex-wrap">
-          <h1 className="text-base font-semibold text-slate-900 dark:text-white">
-            WhatsApp Contacts
-          </h1>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            {totalCount.toLocaleString()} total
-          </span>
+          <div className="w-8 h-8 rounded-[10px] bg-[#008069]/12 dark:bg-emerald-500/15 border border-[#008069]/20 dark:border-emerald-400/20 flex items-center justify-center text-[#008069] dark:text-emerald-400">
+            <Users className="w-4 h-4" />
+          </div>
+          <div>
+            <h1 className="text-[15px] font-semibold text-slate-900 dark:text-white leading-tight">
+              {verticalProfile.contactNoun} Directory
+            </h1>
+            <span className="text-[12px] text-slate-500 dark:text-slate-400 tabular-nums">
+              {totalCount.toLocaleString()} contacts
+            </span>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
           <div className="relative flex-1 sm:flex-initial sm:w-56">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               placeholder="Search name, phone, email"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              className="w-full pl-8 pr-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:border-[#008069]"
+              className={`w-full pl-8 pr-3 py-2 text-xs rounded-full text-slate-900 dark:text-white placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-[#008069]/30 ${styles.specularPillLight} dark:${styles.specularPillDark}`}
             />
           </div>
 
           <button
             type="button"
             onClick={() => setShowFilters((v) => !v)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            title={showFilters ? 'Hide audience filters' : 'Show audience filters'}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium cursor-pointer ${styles.stationaryAction} ${
+              showFilters
+                ? 'bg-[#008069]/12 dark:bg-emerald-500/15 text-[#008069] dark:text-emerald-300 border border-[#008069]/30'
+                : `${styles.specularPillLight} dark:${styles.specularPillDark} text-slate-700 dark:text-slate-200 hover:bg-white/95 dark:hover:bg-white/10`
+            }`}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
             <span>{showFilters ? 'Hide Filters' : 'Filters'}</span>
@@ -389,7 +413,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           <button
             type="button"
             onClick={() => setIsLabelsModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            title="Manage contact labels"
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white/95 dark:hover:bg-white/10 cursor-pointer ${styles.specularPillLight} dark:${styles.specularPillDark} ${styles.stationaryAction}`}
           >
             <Tag className="w-3.5 h-3.5" />
             <span>Labels</span>
@@ -398,7 +423,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           <button
             type="button"
             onClick={() => setIsAddOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            title="Add new WhatsApp contact"
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white/95 dark:hover:bg-white/10 cursor-pointer ${styles.specularPillLight} dark:${styles.specularPillDark} ${styles.stationaryAction}`}
           >
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add Contact</span>
@@ -407,7 +433,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           <button
             type="button"
             onClick={() => setIsImportOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+            title="Import contacts from CSV"
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white/95 dark:hover:bg-white/10 cursor-pointer ${styles.specularPillLight} dark:${styles.specularPillDark} ${styles.stationaryAction}`}
           >
             <Upload className="w-3.5 h-3.5" />
             <span>Import CSV</span>
@@ -417,7 +444,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             <button
               type="button"
               onClick={handleExportCsv}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
+              title="Export filtered contacts as CSV"
+              className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-white/95 dark:hover:bg-white/10 cursor-pointer ${styles.specularPillLight} dark:${styles.specularPillDark} ${styles.stationaryAction}`}
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export CSV</span>
@@ -436,10 +464,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               })
             }
             disabled={selectedIds.length === 0 && totalCount === 0}
-            className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#008069] hover:bg-[#006a56] text-white transition cursor-pointer disabled:opacity-50"
+            title="Launch a targeted WhatsApp broadcast"
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-full text-xs font-semibold bg-[#008069] hover:bg-[#006a56] text-white shadow-sm cursor-pointer disabled:opacity-50 ${styles.stationaryAction}`}
           >
             <Megaphone className="w-3.5 h-3.5" />
-            <span>
+            <span className="tabular-nums">
               {selectedIds.length > 0 ? `Broadcast (${selectedIds.length})` : 'Send Broadcast'}
             </span>
           </button>
@@ -447,136 +476,153 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       </div>
 
       {/* Notice Banner */}
-      {notice && (
-        <div className="mx-4 sm:mx-6 mb-2 px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs flex items-center justify-between">
-          <span>{notice}</span>
-          <button
-            type="button"
-            onClick={() => setNotice(null)}
-            className="text-xs font-semibold opacity-75 hover:opacity-100 cursor-pointer"
+      <AnimatePresence>
+        {notice && (
+          <motion.div
+            initial={{ opacity: 0, y: -6 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={TAB_SPRING}
+            className="mx-4 sm:mx-5 mb-2.5 px-4 py-2 rounded-full bg-slate-900/95 dark:bg-white/95 text-white dark:text-slate-900 text-xs flex items-center justify-between shadow-md"
           >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {/* Bulk Action Toolbar */}
-      {selectedIds.length > 0 && (
-        <div className="mx-4 sm:mx-6 mb-3 p-3 rounded-2xl bg-slate-100 dark:bg-slate-800/90 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold text-slate-900 dark:text-white">
-              {selectedIds.length} selected
-            </span>
+            <span>{notice}</span>
             <button
               type="button"
-              onClick={() => setSelectedIds([])}
-              className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+              onClick={() => setNotice(null)}
+              className="text-xs font-semibold opacity-75 hover:opacity-100 cursor-pointer"
             >
-              Clear
+              Dismiss
             </button>
-          </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center gap-1.5">
-              <input
-                type="text"
-                placeholder="Label name (e.g. vip)"
-                value={bulkTagInput}
-                onChange={(e) => setBulkTagInput(e.target.value)}
-                className="w-40 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none"
-              />
+      {/* Bulk Action Toolbar */}
+      <AnimatePresence>
+        {selectedIds.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: -8, scale: 0.99 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.99 }}
+            transition={TAB_SPRING}
+            className={`mx-4 sm:mx-5 mb-3 p-3 rounded-[18px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${styles.panelGlassLight} dark:${styles.panelGlassDark}`}
+          >
+            <div className="flex items-center gap-3">
+              <span className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums">
+                {selectedIds.length} selected
+              </span>
               <button
                 type="button"
-                disabled={isBulkWorking || !bulkTagInput.trim()}
-                onClick={() => runBulkLabels('add')}
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#008069] text-white hover:bg-[#006a56] disabled:opacity-50 cursor-pointer"
+                onClick={() => setSelectedIds([])}
+                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
-                Add Label
-              </button>
-              <button
-                type="button"
-                disabled={isBulkWorking || !bulkTagInput.trim()}
-                onClick={() => runBulkLabels('remove')}
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
-              >
-                Remove Label
+                Clear
               </button>
             </div>
 
-            <button
-              type="button"
-              disabled={isBulkWorking}
-              onClick={() => runBulkAction('set_status', { chatStatus: 'resolved' })}
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 cursor-pointer"
-            >
-              Mark Resolved
-            </button>
-
-            <button
-              type="button"
-              disabled={isBulkWorking}
-              onClick={() =>
-                runBulkAction('set_opt_out', { optOut: optOutMode !== 'opted_out' })
-              }
-              className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
-            >
-              <Ban className="w-3 h-3" />
-              <span>{optOutMode === 'opted_out' ? 'Re-subscribe' : 'Mark Opt-Out'}</span>
-            </button>
-
-            {availableWorkflows.length > 0 && (
+            <div className="flex items-center gap-2 flex-wrap">
               <div className="flex items-center gap-1.5">
-                <select
-                  value={selectedWorkflowId}
-                  onChange={(e) => setSelectedWorkflowId(e.target.value)}
-                  className="max-w-[160px] px-2 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-600 text-slate-800 dark:text-slate-100 outline-none"
-                  aria-label="Select workflow"
-                >
-                  {availableWorkflows.map((wf) => (
-                    <option key={wf._id} value={wf._id}>
-                      {wf.name}
-                    </option>
-                  ))}
-                </select>
+                <input
+                  type="text"
+                  placeholder="Label name (e.g. vip)"
+                  value={bulkTagInput}
+                  onChange={(e) => setBulkTagInput(e.target.value)}
+                  className="w-40 px-2.5 py-1.5 text-xs rounded-lg bg-white/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/15 text-slate-900 dark:text-white outline-none focus:border-[#008069]"
+                />
                 <button
                   type="button"
-                  disabled={isBulkWorking || !selectedWorkflowId}
-                  onClick={runBulkEnrollWorkflow}
-                  className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#008069] hover:bg-[#006a56] text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  disabled={isBulkWorking || !bulkTagInput.trim()}
+                  onClick={() => runBulkLabels('add')}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#008069] text-white hover:bg-[#006a56] disabled:opacity-50 cursor-pointer"
                 >
-                  <Play className="w-3 h-3" />
-                  <span>Run Workflow</span>
+                  Add Label
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkWorking || !bulkTagInput.trim()}
+                  onClick={() => runBulkLabels('remove')}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200/80 dark:border-white/15 bg-white/80 dark:bg-white/5 text-slate-700 dark:text-slate-200 disabled:opacity-50 cursor-pointer"
+                >
+                  Remove Label
                 </button>
               </div>
-            )}
 
-            <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
               <button
                 type="button"
                 disabled={isBulkWorking}
-                onClick={() => runBulkAction('delete')}
-                className="px-2.5 py-1.5 text-xs font-medium rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 cursor-pointer"
+                onClick={() => runBulkAction('set_status', { chatStatus: 'resolved' })}
+                className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200/80 dark:border-white/15 bg-white/80 dark:bg-white/5 text-slate-700 dark:text-slate-200 cursor-pointer"
               >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete</span>
+                Mark Resolved
               </button>
-            </RoleGuard>
-          </div>
-        </div>
-      )}
+
+              <button
+                type="button"
+                disabled={isBulkWorking}
+                onClick={() =>
+                  runBulkAction('set_opt_out', { optOut: optOutMode !== 'opted_out' })
+                }
+                className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-slate-200/80 dark:border-white/15 bg-white/80 dark:bg-white/5 text-slate-700 dark:text-slate-200 flex items-center gap-1 cursor-pointer"
+              >
+                <Ban className="w-3 h-3" />
+                <span>{optOutMode === 'opted_out' ? 'Re-subscribe' : 'Mark Opt-Out'}</span>
+              </button>
+
+              {availableWorkflows.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <select
+                    value={selectedWorkflowId}
+                    onChange={(e) => setSelectedWorkflowId(e.target.value)}
+                    className="max-w-[160px] px-2 py-1.5 text-xs rounded-lg bg-white/80 dark:bg-white/5 border border-slate-200/80 dark:border-white/15 text-slate-800 dark:text-slate-100 outline-none"
+                    aria-label="Select workflow"
+                  >
+                    {availableWorkflows.map((wf) => (
+                      <option key={wf._id} value={wf._id}>
+                        {wf.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    disabled={isBulkWorking || !selectedWorkflowId}
+                    onClick={runBulkEnrollWorkflow}
+                    className="px-2.5 py-1.5 text-xs font-medium rounded-lg bg-[#008069] hover:bg-[#006a56] text-white flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    <Play className="w-3 h-3" />
+                    <span>Run Workflow</span>
+                  </button>
+                </div>
+              )}
+
+              <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                <button
+                  type="button"
+                  disabled={isBulkWorking}
+                  onClick={() => runBulkAction('delete')}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              </RoleGuard>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Main Workspace */}
-      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden px-4 sm:px-6 pb-4 gap-5">
+      <div className="flex-1 flex flex-col md:flex-row overflow-y-auto md:overflow-hidden px-4 sm:px-5 pb-4 gap-4">
         {/* Universal Filters Panel */}
         {showFilters && (
-          <aside className="w-full md:w-72 bg-white dark:bg-slate-900/60 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-5">
+          <aside className={`w-full md:w-72 rounded-[20px] p-4 flex flex-col md:h-full md:overflow-y-auto shrink-0 space-y-5 ${styles.panelGlassLight} dark:${styles.panelGlassDark} ${styles.scrollViewport}`}>
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-900 dark:text-white">
+              <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
                 Audience Filters
               </span>
               <button
                 type="button"
                 onClick={resetFilters}
+                title="Reset all audience filters"
                 className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <RotateCcw className="w-3 h-3" />
@@ -589,27 +635,38 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-2">
                 WhatsApp 24h Window
               </label>
-              <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl">
+              <div className={`grid grid-cols-3 gap-1 p-1 rounded-[13px] ${styles.segmentedTrackLight} dark:${styles.segmentedTrackDark}`}>
                 {[
                   { id: 'all', label: 'All' },
                   { id: 'active', label: '24h Open' },
                   { id: 'expired', label: 'Template' }
-                ].map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => {
-                      setPage(1);
-                      setSessionWindow(opt.id as 'all' | 'active' | 'expired');
-                    }}
-                    className={`py-1.5 text-xs font-medium rounded-lg transition cursor-pointer ${sessionWindow === opt.id
-                      ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-slate-400'
+                ].map((opt) => {
+                  const isActive = sessionWindow === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setPage(1);
+                        setSessionWindow(opt.id as 'all' | 'active' | 'expired');
+                      }}
+                      className={`relative py-1.5 text-xs font-medium rounded-[10px] transition-colors cursor-pointer ${
+                        isActive
+                          ? 'text-slate-900 dark:text-white'
+                          : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                       }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
+                    >
+                      {isActive && (
+                        <motion.span
+                          layoutId="contacts-window-segment"
+                          transition={TAB_SPRING}
+                          className={`absolute inset-0 rounded-[10px] ${styles.activeSegmentLight} dark:${styles.activeSegmentDark}`}
+                        />
+                      )}
+                      <span className="relative z-10">{opt.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -761,22 +818,22 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
         )}
 
         {/* Contacts Directory Table */}
-        <div className="flex-1 flex flex-col min-w-0 bg-white dark:bg-slate-900/60 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-          <div className="px-5 py-3 flex items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800">
-            <div className="text-xs text-slate-600 dark:text-slate-300">
+        <div className={`flex-1 flex flex-col min-w-0 rounded-[20px] overflow-hidden ${styles.panelGlassLight} dark:${styles.panelGlassDark}`}>
+          <div className="px-5 py-3 flex items-center justify-between gap-4 border-b border-slate-200/70 dark:border-white/10">
+            <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
               Showing <span className="font-semibold text-slate-900 dark:text-white">{contacts.length}</span> of{' '}
               <span className="font-semibold text-slate-900 dark:text-white">{totalCount.toLocaleString()}</span> contacts
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
+            <div className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
               Est. broadcast fee: <span className="font-semibold text-slate-900 dark:text-white">{estimatedCost}</span>
             </div>
           </div>
 
-          <div className="flex-1 overflow-auto">
-            <table className="w-full min-w-[680px] text-left text-xs border-collapse">
+          <div className={`flex-1 overflow-auto ${styles.scrollViewport}`}>
+            <table className="w-full table-auto text-left text-xs border-collapse">
               <thead>
-                <tr className="bg-slate-50 dark:bg-slate-900/90 text-slate-500 dark:text-slate-400 border-b border-slate-100 dark:border-slate-800 sticky top-0 z-10 font-medium">
-                  <th className="py-3 pl-5 pr-2 w-9">
+                <tr className="bg-slate-50/85 dark:bg-white/[0.04] text-slate-500 dark:text-slate-400 border-b border-slate-200/70 dark:border-white/10 sticky top-0 z-10 font-medium backdrop-blur-md">
+                  <th className="py-3 pl-5 pr-2 w-9 border-r border-slate-200/50 dark:border-white/10">
                     <button
                       type="button"
                       onClick={toggleSelectAllVisible}
@@ -790,15 +847,15 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       )}
                     </button>
                   </th>
-                  <th className="py-3 px-3">Contact</th>
-                  <th className="py-3 px-3">Phone</th>
-                  <th className="py-3 px-3">Labels</th>
-                  <th className="py-3 px-3">24h Window</th>
-                  <th className="py-3 px-3">Last Active</th>
+                  <th className="py-3 px-3 border-r border-slate-200/50 dark:border-white/10">Contact</th>
+                  <th className="py-3 px-3 border-r border-slate-200/50 dark:border-white/10">Phone</th>
+                  <th className="py-3 px-3 border-r border-slate-200/50 dark:border-white/10">Labels</th>
+                  <th className="py-3 px-3 border-r border-slate-200/50 dark:border-white/10">24h Window</th>
+                  <th className="py-3 px-3 border-r border-slate-200/50 dark:border-white/10">Last Active</th>
                   <th className="py-3 pl-3 pr-5 text-right">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-slate-200/60 dark:divide-white/10">
                 {isLoading ? (
                   <tr>
                     <td colSpan={7} className="py-12 text-center text-slate-400">
@@ -821,15 +878,20 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   contacts.map((cust) => {
                     const checked = selectedIds.includes(cust._id);
                     const open24h = isWindowActive(cust.lastMessageReceivedAt);
+                    const initials = (cust.name || 'UC')
+                      .split(/\s+/)
+                      .map((part) => part[0])
+                      .join('')
+                      .slice(0, 2);
                     return (
                       <tr
                         key={cust._id}
-                        className={`transition ${checked
-                          ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
-                          : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/30'
+                        className={`transition-colors ${checked
+                          ? 'bg-[#008069]/[0.07] dark:bg-emerald-500/[0.12]'
+                          : 'hover:bg-black/[0.025] dark:hover:bg-white/[0.03]'
                           }`}
                       >
-                        <td className="py-3 pl-5 pr-2">
+                        <td className="py-3 pl-5 pr-2 border-r border-slate-200/50 dark:border-white/10">
                           <button
                             type="button"
                             onClick={() => toggleRowSelection(cust._id)}
@@ -844,29 +906,36 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           </button>
                         </td>
 
-                        <td className="py-3 px-3">
-                          <div className="font-semibold text-slate-900 dark:text-white">
-                            {cust.name || 'Unnamed Contact'}
-                          </div>
-                          {cust.email && (
-                            <div className="text-[11px] text-slate-400">{cust.email}</div>
-                          )}
-                          {cust.optOut && (
-                            <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5">
-                              Opted out
+                        <td className="py-3 px-3 border-r border-slate-200/50 dark:border-white/10">
+                          <div className="flex items-start gap-2.5 min-w-0">
+                            <div className="w-7 h-7 rounded-[9px] bg-[#008069]/12 dark:bg-emerald-500/15 text-[#008069] dark:text-emerald-400 border border-[#008069]/15 flex items-center justify-center text-[11px] font-semibold shrink-0 mt-0.5">
+                              {initials}
                             </div>
-                          )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-900 dark:text-white break-words">
+                                {cust.name || 'Unnamed Contact'}
+                              </div>
+                              {cust.email && (
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 break-all">{cust.email}</div>
+                              )}
+                              {cust.optOut && (
+                                <div className="text-[11px] text-rose-600 dark:text-rose-400 mt-0.5">
+                                  Opted out
+                                </div>
+                              )}
+                            </div>
+                          </div>
                         </td>
 
-                        <td className="py-3 px-3 text-slate-600 dark:text-slate-300 tabular-nums">
+                        <td className="py-3 px-3 text-slate-600 dark:text-slate-300 tabular-nums border-r border-slate-200/50 dark:border-white/10">
                           {cust.phone}
                         </td>
 
-                        <td className="py-3 px-3 text-slate-600 dark:text-slate-300">
+                        <td className="py-3 px-3 text-slate-600 dark:text-slate-300 border-r border-slate-200/50 dark:border-white/10">
                           {!cust.tags || cust.tags.length === 0 ? (
                             <span className="text-slate-400">None</span>
                           ) : (
-                            <span className="text-xs">
+                            <span className="text-xs break-words">
                               {cust.tags
                                 .slice(0, 4)
                                 .map((raw) => (typeof raw === 'string' ? raw : (raw as any)?.name || String(raw)))
@@ -876,7 +945,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           )}
                         </td>
 
-                        <td className="py-3 px-3">
+                        <td className="py-3 px-3 border-r border-slate-200/50 dark:border-white/10">
                           <span
                             className={
                               open24h
@@ -888,7 +957,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           </span>
                         </td>
 
-                        <td className="py-3 px-3 text-slate-500 dark:text-slate-400 tabular-nums">
+                        <td className="py-3 px-3 text-slate-500 dark:text-slate-400 tabular-nums border-r border-slate-200/50 dark:border-white/10">
                           {cust.lastInteraction
                             ? new Date(cust.lastInteraction).toLocaleDateString('en-IN', {
                               dateStyle: 'medium'
@@ -897,11 +966,12 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         </td>
 
                         <td className="py-3 pl-3 pr-5 text-right">
-                          <div className="inline-flex items-center gap-1.5 justify-end">
+                          <div className="inline-flex items-center gap-1.5 justify-end flex-wrap">
                             <button
                               type="button"
                               onClick={() => onOpenChat(cust)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:border-[#008069] hover:text-[#008069] transition cursor-pointer"
+                              title={`Open WhatsApp conversation with ${cust.name || cust.phone}`}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-medium text-slate-700 dark:text-slate-200 hover:text-[#008069] dark:hover:text-emerald-400 cursor-pointer ${styles.specularPillLight} dark:${styles.specularPillDark} ${styles.stationaryAction}`}
                             >
                               <MessageSquare className="w-3.5 h-3.5" />
                               <span>Chat</span>
@@ -909,8 +979,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setSelectedTemplateCustomer(cust)}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#008069]/10 hover:bg-[#008069]/20 text-[#008069] dark:text-emerald-400 text-xs font-medium transition cursor-pointer"
                               title="Dispatch approved Meta template directly"
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#008069] hover:bg-[#006a56] text-white text-xs font-medium cursor-pointer shadow-xs ${styles.stationaryAction}`}
                             >
                               <Send className="w-3.5 h-3.5" />
                               <span>Template</span>
@@ -926,8 +996,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           </div>
 
           {/* Pagination Footer */}
-          <div className="px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500">
-            <span>
+          <div className="px-5 py-3 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <span className="tabular-nums">
               Page {page} of {totalPages}
             </span>
             <div className="flex items-center gap-2">
@@ -935,7 +1005,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                 type="button"
                 disabled={page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+                className={`flex items-center gap-1 px-3 py-1.5 rounded-full disabled:opacity-40 cursor-pointer ${styles.specularPillLight} dark:${styles.specularPillDark}`}
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
                 <span>Previous</span>
@@ -944,7 +1014,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                 type="button"
                 disabled={page >= totalPages}
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 disabled:opacity-40 cursor-pointer"
+                className={`flex items-center gap-1 px-3 py-1.5 rounded-full disabled:opacity-40 cursor-pointer ${styles.specularPillLight} dark:${styles.specularPillDark}`}
               >
                 <span>Next</span>
                 <ChevronRight className="w-3.5 h-3.5" />

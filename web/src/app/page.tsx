@@ -103,6 +103,13 @@ function HomeContent() {
   const [isEditWidgetsOpen, setIsEditWidgetsOpen] = useState(false);
   const [activeUtilityPanel, setActiveUtilityPanel] = useState<UtilityPanelType>(null);
   const [isPipoOpen, setIsPipoOpen] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.dispatchEvent(
+      new CustomEvent('tharo-pipo-state-change', { detail: { isOpen: isPipoOpen } })
+    );
+  }, [isPipoOpen]);
   const [isNextStepDismissed, setIsNextStepDismissed] = useState(false);
   const modalHistoryPushedRef = useRef(false);
 
@@ -837,6 +844,7 @@ function HomeContent() {
         <div className="flex-1 flex min-h-0 overflow-hidden relative">
           <main
             id="tharo-bento-viewport"
+            data-pipo-open={isPipoOpen ? 'true' : 'false'}
             key={activeTab}
             className={`flex-1 flex min-w-0 overflow-hidden relative ${
               isDarkMode ? 'bg-[#0c0c0f]' : 'bg-white'

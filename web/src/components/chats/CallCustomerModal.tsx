@@ -144,26 +144,33 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4 animate-fade-in">
-      <div className="bg-white dark:bg-[#111b21] rounded-2xl shadow-2xl max-w-md w-full flex flex-col overflow-hidden border border-[#e9edef] dark:border-[#202c33] transition-colors">
+    <div
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+    >
+      <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl rounded-[24px] shadow-[0_24px_64px_rgba(0,0,0,0.22)] max-w-md w-full flex flex-col overflow-hidden border border-slate-200/80 dark:border-white/15 transition-colors">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#e9edef] dark:border-[#202c33] flex items-center justify-between bg-[#f0f2f5] dark:bg-[#202c33] transition-colors">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-full bg-[#008069]/10 dark:bg-emerald-950/40 text-[#008069] dark:text-emerald-400 flex items-center justify-center">
+        <div className="px-5 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between bg-white/60 dark:bg-white/[0.04] transition-colors">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-[10px] bg-[#008069]/12 dark:bg-emerald-500/15 text-[#008069] dark:text-emerald-400 flex items-center justify-center border border-[#008069]/20 dark:border-emerald-400/25">
               <Phone className="w-4 h-4" />
             </div>
             <div>
               <h2 className="text-[15px] font-semibold text-[#111b21] dark:text-[#e9edef] leading-tight">
                 Call {customer.name || 'Contact'}
               </h2>
-              <span className="text-[11px] text-[#54656f] dark:text-[#8696a0] font-mono">
+              <span className="text-[12px] text-[#54656f] dark:text-[#8696a0] tabular-nums">
                 {customer.phone}
               </span>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942] transition"
+            aria-label="Close"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>
@@ -205,7 +212,7 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
             </div>
           )}
 
-          <div className="text-xs font-semibold text-[#54656f] dark:text-[#8696a0] uppercase tracking-wider">
+          <div className="text-[12px] font-semibold text-[#54656f] dark:text-[#8696a0]">
             Select Calling Channel
           </div>
 
@@ -313,7 +320,7 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-[#e9edef] dark:border-[#202c33] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-end gap-2 transition-colors">
+        <div className="px-5 py-3.5 border-t border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] flex items-center justify-end gap-2 transition-colors">
           <button
             type="button"
             onClick={onClose}

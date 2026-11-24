@@ -16,7 +16,9 @@ import {
   X,
   Star,
   PackageCheck,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 import { DentalLabOrder, DentalVendor, DentalPatientEMR } from '@/types/dental';
 import { apiClient } from '@/lib/api';
@@ -29,6 +31,7 @@ import {
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalDatePicker } from '@/components/dental/shared/DentalDatePicker';
 import { DentalKpiCard, DentalKpiStrip } from '@/components/dental/shared/DentalKpiStrip';
 import { DentalSegmentedControl } from '@/components/dental/shared/DentalSegmentedControl';
 import { DentalPagedForm, DentalPagedFormBlock } from '@/components/dental/shared/DentalPagedForm';
@@ -39,11 +42,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -806,77 +808,79 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
 
   const newOrderBlocks: DentalPagedFormBlock[] = [
     {
-      id: 'lab-new-patient',
+      id: 'lab-new-patient-lookup',
       content: (
-        <div className="space-y-3 text-xs">
+        <div className="text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+            Select Registered Patient
+          </label>
+          <DentalSelect
+            value={newOrderForm.customerId}
+            onChange={val => {
+              const cust = patients.find(p => p.customerId === val);
+              if (cust) {
+                setNewOrderForm(prev => ({
+                  ...prev,
+                  customerId: cust.customerId,
+                  patientName: cust.name,
+                  patientPhone: cust.phone
+                }));
+              } else {
+                setNewOrderForm(prev => ({ ...prev, customerId: '' }));
+              }
+            }}
+            searchable
+            searchPlaceholder="Search patient by name or phone"
+            placeholder="Select patient or enter name below"
+            emptyText="No registered patients found"
+            className="w-full"
+            options={[
+              ...(newOrderForm.customerId
+                ? [{ value: '', label: 'Manual entry (clear selection)' }]
+                : []),
+              ...patients.map(p => ({
+                value: p.customerId,
+                label: p.name,
+                sublabel: p.phone || undefined
+              }))
+            ]}
+          />
+        </div>
+      )
+    },
+    {
+      id: 'lab-new-patient-name-tooth',
+      content: (
+        <div className="grid grid-cols-2 gap-3 text-xs">
           <div>
             <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-              Select Registered Patient
+              Patient Name *
             </label>
-            <DentalSelect
-              value={newOrderForm.customerId}
-              onChange={val => {
-                const cust = patients.find(p => p.customerId === val);
-                if (cust) {
-                  setNewOrderForm(prev => ({
-                    ...prev,
-                    customerId: cust.customerId,
-                    patientName: cust.name,
-                    patientPhone: cust.phone
-                  }));
-                } else {
-                  setNewOrderForm(prev => ({ ...prev, customerId: '' }));
-                }
-              }}
-              searchable
-              searchPlaceholder="Search patient by name or phone"
-              placeholder="Select patient or enter name below"
-              emptyText="No registered patients found"
-              className="w-full"
-              options={[
-                ...(newOrderForm.customerId
-                  ? [{ value: '', label: 'Manual entry (clear selection)' }]
-                  : []),
-                ...patients.map(p => ({
-                  value: p.customerId,
-                  label: p.name,
-                  sublabel: p.phone || undefined
-                }))
-              ]}
+            <input
+              type="text"
+              required
+              value={newOrderForm.patientName}
+              onChange={e =>
+                setNewOrderForm(prev => ({ ...prev, patientName: e.target.value }))
+              }
+              placeholder="Patient full name"
+              className={inputClass}
             />
           </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                Patient Name *
-              </label>
-              <input
-                type="text"
-                required
-                value={newOrderForm.patientName}
-                onChange={e =>
-                  setNewOrderForm(prev => ({ ...prev, patientName: e.target.value }))
-                }
-                placeholder="Patient full name"
-                className={inputClass}
-              />
-            </div>
-            <div>
-              <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                FDI Tooth # *
-              </label>
-              <input
-                type="text"
-                required
-                value={newOrderForm.toothNumbers}
-                onChange={e =>
-                  setNewOrderForm(prev => ({ ...prev, toothNumbers: e.target.value }))
-                }
-                placeholder="e.g. 16, 21, 36"
-                className={`${inputClass} tabular-nums`}
-              />
-            </div>
+          <div>
+            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+              FDI Tooth # *
+            </label>
+            <input
+              type="text"
+              required
+              value={newOrderForm.toothNumbers}
+              onChange={e =>
+                setNewOrderForm(prev => ({ ...prev, toothNumbers: e.target.value }))
+              }
+              placeholder="e.g. 16, 21, 36"
+              className={`${inputClass} tabular-nums`}
+            />
           </div>
         </div>
       )
@@ -985,36 +989,37 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
       )
     },
     {
-      id: 'lab-new-date-notes',
+      id: 'lab-new-date',
       content: (
-        <div className="space-y-3 text-xs">
-          <div>
-            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-              Expected Delivery Date *
-            </label>
-            <input
-              type="date"
-              required
-              value={newOrderForm.expectedDate}
-              onChange={e =>
-                setNewOrderForm(prev => ({ ...prev, expectedDate: e.target.value }))
-              }
-              className={`${inputClass} tabular-nums`}
-            />
-          </div>
-
-          <div>
-            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-              Technician Notes
-            </label>
-            <textarea
-              rows={2}
-              value={newOrderForm.notes}
-              onChange={e => setNewOrderForm(prev => ({ ...prev, notes: e.target.value }))}
-              placeholder="Lingual relief, margin specifications, bite check notes"
-              className={`${inputClass} resize-none`}
-            />
-          </div>
+        <div className="text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+            Expected Delivery Date *
+          </label>
+          <DentalDatePicker
+            required
+            value={newOrderForm.expectedDate}
+            onChange={e =>
+              setNewOrderForm(prev => ({ ...prev, expectedDate: e.target.value }))
+            }
+            className={`${inputClass} tabular-nums`}
+          />
+        </div>
+      )
+    },
+    {
+      id: 'lab-new-notes',
+      content: (
+        <div className="text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+            Technician Notes
+          </label>
+          <textarea
+            rows={2}
+            value={newOrderForm.notes}
+            onChange={e => setNewOrderForm(prev => ({ ...prev, notes: e.target.value }))}
+            placeholder="Lingual relief, margin specifications, bite check notes"
+            className={`${inputClass} resize-none`}
+          />
         </div>
       )
     }
@@ -1023,47 +1028,49 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
   const editOrderBlocks: DentalPagedFormBlock[] = editingOrder
     ? [
         {
-          id: 'lab-edit-spec',
+          id: 'lab-edit-type-shade',
           content: (
-            <div className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Prosthetic Type *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={editingOrder.itemType}
-                    onChange={e => setEditingOrder({ ...editingOrder, itemType: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                    Vita Shade
-                  </label>
-                  <input
-                    type="text"
-                    value={editingOrder.shade}
-                    onChange={e => setEditingOrder({ ...editingOrder, shade: e.target.value })}
-                    className={inputClass}
-                  />
-                </div>
-              </div>
-
+            <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  FDI Tooth Numbers
+                  Prosthetic Type *
                 </label>
                 <input
                   type="text"
-                  value={editingTeethInput}
-                  onChange={e => setEditingTeethInput(e.target.value)}
-                  placeholder="e.g. 16, 21"
-                  className={`${inputClass} tabular-nums`}
+                  required
+                  value={editingOrder.itemType}
+                  onChange={e => setEditingOrder({ ...editingOrder, itemType: e.target.value })}
+                  className={inputClass}
                 />
               </div>
+              <div>
+                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                  Vita Shade
+                </label>
+                <input
+                  type="text"
+                  value={editingOrder.shade}
+                  onChange={e => setEditingOrder({ ...editingOrder, shade: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          )
+        },
+        {
+          id: 'lab-edit-teeth',
+          content: (
+            <div className="text-xs">
+              <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                FDI Tooth Numbers
+              </label>
+              <input
+                type="text"
+                value={editingTeethInput}
+                onChange={e => setEditingTeethInput(e.target.value)}
+                placeholder="e.g. 16, 21"
+                className={`${inputClass} tabular-nums`}
+              />
             </div>
           )
         },
@@ -1109,8 +1116,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Expected Date *
                 </label>
-                <input
-                  type="date"
+                <DentalDatePicker
                   required
                   value={formatIsoDate(editingOrder.expectedDate)}
                   onChange={e =>
@@ -1310,12 +1316,12 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
   const settlePayableBlocks: DentalPagedFormBlock[] = payingVendor
     ? [
         {
-          id: 'lab-pay-amount',
+          id: 'lab-pay-amount-mode',
           content: (
-            <div className="space-y-3 text-xs">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs items-end">
+              <div className="flex flex-col justify-end">
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Settlement Amount (₹) *
+                  Amount (₹) *
                 </label>
                 <input
                   type="number"
@@ -1329,7 +1335,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                 />
               </div>
 
-              <div>
+              <div className="flex flex-col justify-end">
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Payment Mode *
                 </label>
@@ -1356,22 +1362,26 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
           )
         },
         {
-          id: 'lab-pay-ref',
+          id: 'lab-pay-reference',
+          content: (
+            <div className="text-xs">
+              <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                Transaction Reference
+              </label>
+              <input
+                type="text"
+                value={payForm.reference}
+                onChange={e => setPayForm({ ...payForm, reference: e.target.value })}
+                placeholder="UTR / Reference ID"
+                className={`${inputClass} tabular-nums`}
+              />
+            </div>
+          )
+        },
+        {
+          id: 'lab-pay-note-expense',
           content: (
             <div className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-                  Transaction Reference
-                </label>
-                <input
-                  type="text"
-                  value={payForm.reference}
-                  onChange={e => setPayForm({ ...payForm, reference: e.target.value })}
-                  placeholder="UTR / Reference ID"
-                  className={`${inputClass} tabular-nums`}
-                />
-              </div>
-
               <div>
                 <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Settlement Note
@@ -1469,7 +1479,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               setStatusFilter('all');
               setCurrentPage(1);
             }}
-            isActive={activeSection === 'orders' && statusFilter === 'all'}
+            isActive={false}
           />
           <DentalKpiCard
             label="In Fabrication"
@@ -1686,7 +1696,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
           {/* Center Main Area */}
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -1733,39 +1743,51 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-                  label="Refresh"
-                  onClick={onRefresh}
-                />
-
-                <DentalToolbarIconButton
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label="Export CSV"
-                  onClick={handleExportCsv}
-                />
-
-                <DentalToolbarIconButton
-                  icon={<Upload className="w-3.5 h-3.5" />}
-                  label="Import Partners"
-                  onClick={() => setIsImportModalOpen(true)}
-                />
-
-                {activeSection === 'orders' && (
-                  <DentalToolbarIconButton
-                    icon={<Wallet className="w-3.5 h-3.5" />}
-                    label="Add Lab Partner"
-                    onClick={handleOpenAddVendor}
-                  />
-                )}
-
-                <DentalViewModeToggle
-                  value={viewMode}
-                  onChange={next => {
-                    setViewMode(next);
-                    setCurrentPage(1);
+                <DentalToolbarOverflowMenu
+                  items={[
+                    {
+                      id: 'refresh-lab',
+                      label: 'Refresh Lab Orders',
+                      title: 'Refresh Lab Orders',
+                      icon: <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />,
+                      onClick: onRefresh,
+                    },
+                    {
+                      id: 'export-lab-csv',
+                      label: 'Export CSV',
+                      title: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      onClick: handleExportCsv,
+                    },
+                    {
+                      id: 'import-lab-partners',
+                      label: 'Import Partners',
+                      title: 'Import Partners',
+                      icon: <Upload className="w-3.5 h-3.5" />,
+                      onClick: () => setIsImportModalOpen(true),
+                    },
+                    {
+                      id: 'add-lab-partner',
+                      label: 'Add Lab Partner',
+                      title: 'Add Lab Partner',
+                      icon: <Wallet className="w-3.5 h-3.5" />,
+                      onClick: handleOpenAddVendor,
+                      hidden: activeSection !== 'orders',
+                    },
+                  ]}
+                  viewToggle={{
+                    layoutId: 'dental-lab-view-mode',
+                    ariaLabel: 'Lab view mode',
+                    value: viewMode,
+                    onChange: (next) => {
+                      setViewMode(next as DentalViewMode);
+                      setCurrentPage(1);
+                    },
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
                   }}
-                  layoutId="dental-lab-view-mode"
                 />
 
                 {activeSection === 'orders' ? (
@@ -1908,7 +1930,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   <>
                     {/* Desktop Table */}
                     <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                      <div className="overflow-x-hidden">
+                      <div className="overflow-x-auto scrollbar-none">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead>
                             <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
@@ -1928,14 +1950,14 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                               <th className="py-3 px-3">Patient</th>
                               <th className="hidden @[780px]:table-cell py-3 px-3">FDI Tooth #</th>
                               <th className="py-3 px-3">Prosthetic and Shade</th>
-                              <th className="hidden @[860px]:table-cell py-3 px-3">Lab Partner</th>
-                              <th className="py-3 px-3 text-right whitespace-nowrap">
+                              <th className="hidden @[920px]:table-cell py-3 px-3">Lab Partner</th>
+                              <th className="py-3 px-3 text-right">
                                 Lab Cost (₹)
                               </th>
-                              <th className="hidden @[920px]:table-cell py-3 px-3 whitespace-nowrap">
+                              <th className="hidden @[980px]:table-cell py-3 px-3">
                                 Expected
                               </th>
-                              <th className="py-3 pr-4 pl-2 text-right whitespace-nowrap">
+                              <th className="py-3 pr-4 pl-2 text-right">
                                 Actions
                               </th>
                             </tr>
@@ -1983,52 +2005,52 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                                         className={DENTAL_CHECKBOX_CLASS}
                                       />
                                     </td>
-                                    <td className="hidden @[980px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-900 dark:text-white whitespace-nowrap">
+                                    <td className="hidden @[980px]:table-cell py-3 px-3 tabular-nums font-semibold text-slate-900 dark:text-white">
                                       {String(orderId).slice(-8)}
                                     </td>
-                                    <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 min-w-0 max-w-[190px] @[860px]:max-w-none">
-                                      <div className="truncate">{order.patientName}</div>
-                                      <div className="text-[11px] text-slate-400 truncate tabular-nums">
+                                    <td className="py-3 px-3 font-medium text-slate-800 dark:text-slate-200 min-w-0">
+                                      <div className="break-words leading-snug">{order.patientName}</div>
+                                      <div className="text-[11px] text-slate-400 break-words leading-snug tabular-nums mt-0.5">
                                         <span>{getStatusLabel(order.status)}</span>
                                         {order.labName && (
-                                          <span className="@[860px]:hidden"> · {order.labName}</span>
+                                          <span className="@[920px]:hidden"> · {order.labName}</span>
                                         )}
                                         {order.expectedDate && (
-                                          <span className="@[920px]:hidden">
+                                          <span className="@[980px]:hidden">
                                             {' '}
                                             · Due {formatIsoDate(order.expectedDate)}
                                           </span>
                                         )}
                                       </div>
                                     </td>
-                                    <td className="hidden @[780px]:table-cell py-3 px-3 tabular-nums text-teal-600 dark:text-teal-400 font-semibold whitespace-nowrap">
+                                    <td className="hidden @[780px]:table-cell py-3 px-3 tabular-nums text-teal-600 dark:text-teal-400 font-semibold break-words">
                                       #{(order.toothNumbers || []).join(', #')}
                                     </td>
-                                    <td className="py-3 px-3 min-w-0 max-w-[180px] @[780px]:max-w-none">
-                                      <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                    <td className="py-3 px-3 min-w-0">
+                                      <div className="font-semibold text-slate-800 dark:text-slate-200 break-words leading-snug">
                                         {order.itemType}
                                       </div>
-                                      <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 truncate tabular-nums">
+                                      <div className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 break-words leading-snug tabular-nums mt-0.5">
                                         <span>Shade {order.shade}</span>
                                         <span className="@[780px]:hidden ml-1.5 text-teal-600 dark:text-teal-400">
                                           · #{(order.toothNumbers || []).join(', #')}
                                         </span>
                                       </div>
                                     </td>
-                                    <td className="hidden @[860px]:table-cell py-3 px-3 text-slate-600 dark:text-slate-400">
+                                    <td className="hidden @[920px]:table-cell py-3 px-3 text-slate-600 dark:text-slate-400 break-words leading-snug">
                                       {order.labName}
                                     </td>
-                                    <td className="py-3 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white whitespace-nowrap">
+                                    <td className="py-3 px-3 text-right tabular-nums font-bold text-slate-900 dark:text-white">
                                       ₹{Number(order.cost || 0).toLocaleString('en-IN')}
                                     </td>
-                                    <td className="hidden @[920px]:table-cell py-3 px-3 tabular-nums text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                                    <td className="hidden @[980px]:table-cell py-3 px-3 tabular-nums text-slate-500 dark:text-slate-400">
                                       {formatIsoDate(order.expectedDate)}
                                     </td>
                                     <td
-                                      className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                                      className="py-3 pr-4 pl-2 text-right"
                                       onClick={e => e.stopPropagation()}
                                     >
-                                      <div className="inline-flex items-center justify-end gap-1.5">
+                                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                         {renderOrderStageCta(order)}
                                         <DentalActionMenu
                                           items={renderOrderMenu(order)}
@@ -2133,17 +2155,17 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                     </div>
                   ) : viewMode === 'table' ? (
                     <div className="bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                      <div className="overflow-x-hidden">
+                      <div className="overflow-x-auto scrollbar-none">
                         <table className="w-full text-left text-xs border-collapse">
                           <thead>
                             <tr className="bg-slate-50 dark:bg-[#121216] text-[11px] font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
                               <th className="py-3 px-4">Partner</th>
                               <th className="hidden @[760px]:table-cell py-3 px-3">Specialties</th>
                               <th className="hidden @[860px]:table-cell py-3 px-3">Contact</th>
-                              <th className="py-3 px-3 text-right whitespace-nowrap">
+                              <th className="py-3 px-3 text-right">
                                 Payable (₹)
                               </th>
-                              <th className="py-3 px-4 text-right whitespace-nowrap">Actions</th>
+                              <th className="py-3 px-4 text-right">Actions</th>
                             </tr>
                           </thead>
                           <tbody className="divide-y divide-slate-100 dark:divide-white/10">
@@ -2167,34 +2189,34 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                                   }`}
                                 >
                                   <td className="py-3 px-4">
-                                    <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-                                      <span className="truncate">{ven.name}</span>
+                                    <div className="font-semibold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                                      <span className="break-words leading-snug">{ven.name}</span>
                                       <span className="text-[11px] text-amber-500 inline-flex items-center gap-0.5 tabular-nums">
                                         <Star className="w-3 h-3 fill-amber-500" />
                                         {ven.rating ?? 4.8}
                                       </span>
                                     </div>
-                                    <div className="text-[11px] text-slate-400">
+                                    <div className="text-[11px] text-slate-400 break-words leading-snug mt-0.5">
                                       {formatVendorCategory(ven.category)} ·{' '}
                                       {ven.city || 'Clinic Partner'}
                                       {ven.turnaroundDays ? ` · ${ven.turnaroundDays}d TAT` : ''}
                                     </div>
                                   </td>
-                                  <td className="hidden @[760px]:table-cell py-3 px-3 max-w-[200px] truncate text-slate-500 dark:text-zinc-400">
+                                  <td className="hidden @[760px]:table-cell py-3 px-3 text-slate-500 dark:text-zinc-400 break-words leading-snug">
                                     {(ven.specialties || []).join(', ') || 'General prosthetics'}
                                   </td>
-                                  <td className="hidden @[860px]:table-cell py-3 px-3 text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  <td className="hidden @[860px]:table-cell py-3 px-3 text-slate-500 dark:text-zinc-400 tabular-nums break-words leading-snug">
                                     {ven.contactPerson || 'Operations'} ·{' '}
                                     {ven.phone || 'No phone'}
                                   </td>
-                                  <td className="py-3 px-3 text-right font-bold tabular-nums text-rose-600 dark:text-rose-400 whitespace-nowrap">
+                                  <td className="py-3 px-3 text-right font-bold tabular-nums text-rose-600 dark:text-rose-400">
                                     ₹{Number(ven.outstandingPayables || 0).toLocaleString('en-IN')}
                                   </td>
                                   <td
-                                    className="py-3 px-4 text-right whitespace-nowrap"
+                                    className="py-3 px-4 text-right"
                                     onClick={e => e.stopPropagation()}
                                   >
-                                    <div className="inline-flex items-center justify-end gap-1.5">
+                                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                       <button
                                         type="button"
                                         onClick={() => handleOpenSettlePayable(ven)}
@@ -2302,7 +2324,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
             isOpen={inspectorMode !== null}
             onClose={closeInspector}
             flushBody
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             title={
               inspectorMode === 'new_order'
                 ? 'New Lab Order'

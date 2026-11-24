@@ -11,6 +11,12 @@ import React, {
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import {
+  BLOCK_STACK_GAP_PX,
+  computeInspectorBodyBudget,
+  packPagedFormBlocks,
+  resolveInspectorBoundingElements,
+} from '@/lib/pagedFormLayout';
+import {
   SalonValidationError,
   SalonValidationPopover,
   validateSalonFormContainer,
@@ -40,7 +46,6 @@ interface SalonPagedFormProps {
 }
 
 const DEFAULT_MAX_BODY_BUDGET = 440;
-const BLOCK_STACK_GAP_PX = 10;
 
 /**
  * Automatically packs ordered form field blocks into zero-scroll pages sized to
@@ -71,7 +76,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   const measureHostRef = useRef<HTMLDivElement>(null);
   const activePageRef = useRef<HTMLDivElement>(null);
 
-  const [measureWidth, setMeasureWidth] = useState<number>(420);
+  const [measureWidth, setMeasureWidth] = useState<number>(340);
   const [pages, setPages] = useState<number[][]>(() =>
     blocks.length > 0 ? [blocks.map((_, idx) => idx)] : [[]]
   );
@@ -88,9 +93,10 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   const structureKey = useMemo(() => blocks.map((b) => b.id).join('|'), [blocks]);
 
   const recomputePages = useCallback(() => {
+    const form = formRef.current;
     const viewport = bodyViewportRef.current;
     const host = measureHostRef.current;
-    if (!viewport || !host || blocks.length === 0) {
+    if (!form || !viewport || !host || blocks.length === 0) {
       setPages(blocks.length > 0 ? [blocks.map((_, i) => i)] : [[]]);
       return;
     }
@@ -99,13 +105,14 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     // Ignore transient spring-collapsed widths/heights while drawer animates open
     if (viewportRect.width < 220) return;
 
-    const rawViewportHeight =
-      viewportRect.height > 200 ? viewportRect.height : DEFAULT_MAX_BODY_BUDGET;
-    const bannerEl = host.querySelector('[data-salon-paged-banner="true"]') as HTMLElement | null;
-    const bannerHeight = bannerEl ? bannerEl.offsetHeight + BLOCK_STACK_GAP_PX : 0;
-
-    // Account for p-4 top/bottom padding (32px) + subpixel slack (+6px) so tight single-page forms never false-split
-    const availableBudget = Math.max(150, rawViewportHeight - 32 - bannerHeight + 6);
+    const availableBudget = computeInspectorBodyBudget({
+      formEl: form,
+      viewportEl: viewport,
+      hostEl: host,
+      bannerSelector: '[data-salon-paged-banner="true"]',
+      fallbackBudget: DEFAULT_MAX_BODY_BUDGET,
+      stackGapPx: BLOCK_STACK_GAP_PX,
+    });
 
     const measuredEls = Array.from(
       host.querySelectorAll<HTMLElement>('[data-salon-paged-block]')
@@ -115,28 +122,12 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       return;
     }
 
-    const computed: number[][] = [];
-    let currentIndices: number[] = [];
-    let currentHeight = 0;
+    const nextPages = packPagedFormBlocks(
+      measuredEls.map((el) => el.offsetHeight || 54),
+      availableBudget,
+      BLOCK_STACK_GAP_PX
+    );
 
-    for (let i = 0; i < measuredEls.length; i++) {
-      const h = measuredEls[i].offsetHeight || 54;
-      const gap = currentIndices.length > 0 ? BLOCK_STACK_GAP_PX : 0;
-      if (currentIndices.length > 0 && currentHeight + gap + h > availableBudget) {
-        computed.push(currentIndices);
-        currentIndices = [i];
-        currentHeight = h;
-      } else {
-        currentIndices.push(i);
-        currentHeight += gap + h;
-      }
-    }
-
-    if (currentIndices.length > 0) {
-      computed.push(currentIndices);
-    }
-
-    const nextPages = computed.length > 0 ? computed : [blocks.map((_, i) => i)];
     setPages((prev) => {
       if (
         prev.length === nextPages.length &&
@@ -170,6 +161,18 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
 
     scheduleRecompute();
 
+    const { inspectorRoot, workspaceRoot } = resolveInspectorBoundingElements(formRef.current);
+    const observedSet = new Set<HTMLElement>();
+    [
+      bodyViewportRef.current,
+      measureHostRef.current,
+      inspectorRoot,
+      inspectorRoot?.parentElement ?? null,
+      workspaceRoot,
+    ].forEach((el) => {
+      if (el) observedSet.add(el);
+    });
+
     const ro =
       typeof ResizeObserver !== 'undefined'
         ? new ResizeObserver(() => {
@@ -186,14 +189,15 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
         : null;
 
     if (ro) {
-      if (bodyViewportRef.current) ro.observe(bodyViewportRef.current);
-      if (measureHostRef.current) ro.observe(measureHostRef.current);
+      observedSet.forEach((el) => ro.observe(el));
     }
+    window.addEventListener('resize', scheduleRecompute);
 
     return () => {
       cancelAnimationFrame(rafId);
       cancelAnimationFrame(rafNested);
       ro?.disconnect();
+      window.removeEventListener('resize', scheduleRecompute);
     };
   }, [recomputePages, structureKey, measureWidth, resetKey]);
 
@@ -277,7 +281,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       ref={formRef}
       noValidate
       onSubmit={handleFormSubmit}
-      className="flex flex-col flex-1 min-h-0 relative"
+      className="flex flex-col flex-initial w-full min-w-0 max-h-full relative"
     >
       {/* Hidden offscreen measuring host using settled drawer width */}
       <div
@@ -285,11 +289,11 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
         aria-hidden="true"
         tabIndex={-1}
         style={{ width: measureWidth }}
-        className="fixed -left-[9999px] top-0 pointer-events-none opacity-0 select-none flex flex-col gap-2.5"
+        className="fixed -left-[9999px] top-0 pointer-events-none opacity-0 select-none flex flex-col gap-2.5 [&_.grid>*]:min-w-0"
       >
         {topBanner && <div data-salon-paged-banner="true">{topBanner}</div>}
         {blocks.map((block) => (
-          <div key={`measure_${block.id}`} data-salon-paged-block={block.id}>
+          <div key={`measure_${block.id}`} data-salon-paged-block={block.id} className="w-full min-w-0">
             {block.content}
           </div>
         ))}
@@ -298,25 +302,25 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       {/* Active Page Viewport */}
       <div
         ref={bodyViewportRef}
-        className={`flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-4 ${bodyClassName}`}
+        className={`flex-initial w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none p-4 ${bodyClassName}`}
       >
         <MotionConfig reducedMotion="user">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={`${resetKey || 'form'}-page-${safePage}`}
               ref={activePageRef}
-              initial={{ opacity: 0, x: 8 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -8 }}
-              transition={{ duration: 0.14 }}
-              className="space-y-2.5"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.12 }}
+              className="w-full min-w-0 space-y-2.5 [&_.grid>*]:min-w-0"
             >
               {topBanner}
               {activeIndices.map((blockIdx) => {
                 const blk = blocks[blockIdx];
                 if (!blk) return null;
                 return (
-                  <div key={blk.id} data-salon-paged-block={blk.id}>
+                  <div key={blk.id} data-salon-paged-block={blk.id} className="w-full min-w-0">
                     {blk.content}
                   </div>
                 );
@@ -328,6 +332,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
 
       {/* Pinned Footer */}
       <div
+        data-paged-form-footer="true"
         className={`px-4 py-3 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-900/80 flex items-center justify-between gap-2 shrink-0 ${footerClassName}`}
       >
         <div className="min-w-0">

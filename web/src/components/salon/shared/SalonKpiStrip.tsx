@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { ArrowUpRight } from 'lucide-react';
 
 interface SalonKpiStripProps {
   visible: boolean;
@@ -22,8 +23,8 @@ export const SalonKpiStrip: React.FC<SalonKpiStripProps> = ({
 }) => {
   const gridClass =
     columns === 5
-      ? 'grid gap-2 @[640px]:gap-2.5 grid-cols-2 @[440px]:grid-cols-3 @[540px]:grid-cols-5'
-      : 'grid gap-2 @[640px]:gap-3 grid-cols-2 @[460px]:grid-cols-4';
+      ? 'grid gap-2 @[640px]:gap-2.5 grid-cols-2 @[480px]:grid-cols-3 @[760px]:grid-cols-5'
+      : 'grid gap-2 @[640px]:gap-3 grid-cols-2 @[580px]:grid-cols-4';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -37,7 +38,7 @@ export const SalonKpiStrip: React.FC<SalonKpiStripProps> = ({
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             className="shrink-0 overflow-hidden"
           >
-            <div className={`pb-3 lg:pb-3.5 ${gridClass} ${className}`}>{children}</div>
+            <div className={`pt-1 px-0.5 pb-3 lg:pb-3.5 ${gridClass} ${className}`}>{children}</div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -72,11 +73,11 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
   className = '',
   subtextClassName = 'text-slate-500 dark:text-slate-400',
 }) => {
-  const baseClass = `p-2.5 @[680px]:p-3 @[960px]:p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs flex flex-col justify-between min-h-[68px] @[680px]:min-h-[76px] text-left transition min-w-0 ${
+  const baseClass = `p-2.5 @[680px]:p-3 @[960px]:p-3.5 rounded-2xl border shadow-2xs flex flex-col justify-between min-h-[68px] @[680px]:min-h-[76px] text-left transition-all duration-150 min-w-0 ${
     isActive
-      ? 'border-teal-600/75 dark:border-teal-500/75 ring-1 ring-teal-600/20'
-      : 'border-slate-200/80 dark:border-slate-800'
-  } ${onClick ? 'cursor-pointer hover:border-slate-300 dark:hover:border-slate-700' : ''} ${className}`;
+      ? 'bg-slate-900/[0.035] dark:bg-white/[0.07] border-slate-300/95 dark:border-white/22 shadow-xs'
+      : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800'
+  } ${onClick ? 'group cursor-pointer hover:-translate-y-[1px] hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-xs' : ''} ${className}`;
 
   const content = (
     <>
@@ -101,11 +102,16 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
         <div className="text-base @[680px]:text-lg @[960px]:text-xl font-bold text-slate-900 dark:text-white tabular-nums leading-tight truncate">
           {value}
         </div>
-        {subtext !== undefined && subtext !== null && (
-          <div className={`text-[10px] @[680px]:text-[10.5px] font-medium mt-0.5 truncate ${subtextClassName}`}>
-            {subtext}
+        {(subtext !== undefined && subtext !== null) || onClick ? (
+          <div className="mt-0.5 flex items-center justify-between gap-1.5 min-w-0">
+            <div className={`text-[10px] @[680px]:text-[10.5px] font-medium truncate ${subtextClassName}`}>
+              {subtext}
+            </div>
+            {onClick && (
+              <ArrowUpRight className="w-3 h-3 shrink-0 text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-75 transition-opacity" />
+            )}
           </div>
-        )}
+        ) : null}
       </div>
     </>
   );

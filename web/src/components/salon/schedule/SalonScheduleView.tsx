@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { createPortal } from 'react-dom';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
@@ -10,7 +11,7 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
-  SalonToolbarIconButton,
+  SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   paginateSalonItems,
@@ -30,6 +31,26 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { Tenant } from '@/types';
 import { SalonAppointment, SalonService, SalonStaff } from '@/types/salon';
 import { apiClient, getStoredTenantId } from '@/lib/api';
+import {
+  HOUR_ROW_HEIGHT_PX,
+  QUARTER_OFFSETS,
+  computeSmartSlotDuration,
+  formatMinutesToHHMM,
+  formatTimeRangeFromIso,
+  formatTimeRangeFromMinutes,
+  parseHHMMToMinutes,
+  parseLocalTimeMinutes,
+  toLocalIsoDate
+} from '@/lib/scheduleGrid';
+import {
+  CalendarMonthGrid,
+  CalendarProportionalColumn,
+  CalendarTimeAxis,
+  DurationPresetPicker,
+  QuarterHourIntervalPicker,
+  SubHourScheduleControls
+} from '@/components/shared/calendar/CalendarGridPrimitives';
+export { toLocalIsoDate };
 import {
   Table as TableIcon,
   Calendar as CalendarIcon,
@@ -54,8 +75,7 @@ import {
   Users,
   Trash2,
   Check,
-  PanelLeftClose,
-  MoreHorizontal
+  PanelLeftClose
 } from 'lucide-react';
 
 interface SalonScheduleViewProps {
@@ -140,16 +160,6 @@ export const SERVICE_GROUPS = [
 ];
 
 export const OPERATING_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
-
-// Format Date or ISO string to YYYY-MM-DD in LOCAL timezone (avoids UTC off-by-one shift in IST)
-export const toLocalIsoDate = (dateInput: Date | string): string => {
-  const d = typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
-  if (Number.isNaN(d.getTime())) return '';
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-};
 
 export interface SalonHoliday {
   date: string; // "YYYY-MM-DD"
@@ -443,12 +453,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     notes: ''
   });
 
-  // Reassignment inside Details Modal
+  // Reschedule & Assignment inside Details Drawer
   const [assignStylistVal, setAssignStylistVal] = useState<string>('');
+  const [rescheduleDate, setRescheduleDate] = useState<string>(() => toLocalIsoDate(new Date()));
+  const [rescheduleTimeStr, setRescheduleTimeStr] = useState<string>('10:00');
+  const [rescheduleDuration, setRescheduleDuration] = useState<number>(45);
+  const [isUpdatingSchedule, setIsUpdatingSchedule] = useState<boolean>(false);
 
   useEffect(() => {
     if (selectedAppointment) {
       setAssignStylistVal(selectedAppointment.stylistName || 'Rahul M.');
+      setRescheduleDate(toLocalIsoDate(selectedAppointment.scheduledTime));
+      setRescheduleTimeStr(formatMinutesToHHMM(parseLocalTimeMinutes(selectedAppointment.scheduledTime)));
+      setRescheduleDuration(Number(selectedAppointment.durationMinutes) || 45);
     }
   }, [selectedAppointment]);
 
@@ -510,22 +527,27 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     : null;
   const isAnyPanelOpen = activeSidePanel !== null;
   const [openStylistStatusMenuId, setOpenStylistStatusMenuId] = useState<string | null>(null);
+  const [stylistMenuCoords, setStylistMenuCoords] = useState<{ top: number; left: number } | null>(null);
 
   useEffect(() => {
     if (!openStylistStatusMenuId) return;
-    const handlePointerDown = (e: MouseEvent) => {
+    const handlePointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('[data-stylist-status-menu="true"]')) return;
+      if (target?.closest('[data-stylist-status-portal="true"]')) return;
       setOpenStylistStatusMenuId(null);
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpenStylistStatusMenuId(null);
     };
-    window.addEventListener('mousedown', handlePointerDown);
+    const handleScroll = () => setOpenStylistStatusMenuId(null);
+    window.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, true);
     return () => {
-      window.removeEventListener('mousedown', handlePointerDown);
+      window.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll, true);
     };
   }, [openStylistStatusMenuId]);
 
@@ -1242,33 +1264,64 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
-  // CHECK STYLIST AVAILABILITY FOR A GIVEN TIME SLOT
-  // Returns isBusy: true if the stylist has an existing appointment overlapping that hour
-  const checkSlotBusy = (hour: number, stylistName: string, dateStr: string) => {
-    const slotStartMin = hour * 60;
-    const slotEndMin = (hour + 1) * 60;
+  // CHECK STYLIST AVAILABILITY FOR AN EXACT SUB-HOUR MINUTE INTERVAL
+  const checkIntervalBusy = (
+    startMin: number,
+    durationMin: number,
+    stylistName: string,
+    dateStr: string,
+    excludeApptId?: string
+  ) => {
+    const endMin = startMin + Math.max(10, Number(durationMin) || 30);
 
-    const overlapping = appointments.find(appt => {
-      if (appt.status === 'cancelled') return false;
+    return appointments.some(appt => {
+      if (excludeApptId && appt._id === excludeApptId) return false;
+      if (appt.status === 'cancelled' || appt.status === 'no_show') return false;
       if (appt.stylistName !== stylistName) return false;
 
       const apptIso = toLocalIsoDate(appt.scheduledTime);
       if (apptIso !== dateStr) return false;
 
-      const apptDate = new Date(appt.scheduledTime);
-      const apptStartMin = apptDate.getHours() * 60 + apptDate.getMinutes();
-      const apptEndMin = apptStartMin + (appt.durationMinutes || 45);
-
-      // Overlap condition
-      return slotStartMin < apptEndMin && slotEndMin > apptStartMin;
+      const apptStartMin = parseLocalTimeMinutes(appt.scheduledTime);
+      const apptEndMin = apptStartMin + (Number(appt.durationMinutes) || 45);
+      return startMin < apptEndMin && endMin > apptStartMin;
     });
-
-    return !!overlapping;
   };
 
-  // Open Booking Modal: Pre-fills stylist, selected hour, and optional date override
-  const handleOpenBooking = (targetStylistName?: string, hour?: number, targetDateIso?: string) => {
-    const hourStr = hour ? `${String(hour).padStart(2, '0')}:00` : '10:00';
+  // Returns true only when all 4 quarter-hour slots in an hour are unavailable for the given duration
+  const checkSlotBusy = (
+    hour: number,
+    stylistName: string,
+    dateStr: string,
+    durationMin: number = 30
+  ) => {
+    return QUARTER_OFFSETS.every(qMin =>
+      checkIntervalBusy(hour * 60 + qMin, durationMin, stylistName, dateStr)
+    );
+  };
+
+  const getFirstOpenQuarterInHour = (
+    hour: number,
+    stylistName: string,
+    dateStr: string,
+    durationMin: number = 30
+  ): string | null => {
+    for (const qMin of QUARTER_OFFSETS) {
+      const startMin = hour * 60 + qMin;
+      if (!checkIntervalBusy(startMin, durationMin, stylistName, dateStr)) {
+        return formatMinutesToHHMM(startMin);
+      }
+    }
+    return null;
+  };
+
+  // Open Booking Modal: Pre-fills stylist, exact time ("HH:MM" or hour), optional date, and duration
+  const handleOpenBooking = (
+    targetStylistName?: string,
+    hourOrTimeStr?: number | string,
+    targetDateIso?: string,
+    overrideDurationMinutes?: number
+  ) => {
     const firstAvailable = stylists.find(s => s.status !== 'off_duty')?.name || stylists[0]?.name || 'Rahul M.';
     const requestedObj = targetStylistName ? stylists.find(s => s.name === targetStylistName) : undefined;
     const targetStylist =
@@ -1276,6 +1329,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
     // Suggest first service matching stylist specialty
     const matchingService = liveServices.find(s => s.recommendedStylist === targetStylist) || liveServices[0] || ALL_SALON_SERVICES[0];
+    const resolvedTimeStr =
+      typeof hourOrTimeStr === 'string' && /^\d{1,2}:\d{2}$/.test(hourOrTimeStr)
+        ? hourOrTimeStr.padStart(5, '0')
+        : typeof hourOrTimeStr === 'number'
+        ? `${String(hourOrTimeStr).padStart(2, '0')}:00`
+        : '10:00';
+    const resolvedDuration =
+      typeof overrideDurationMinutes === 'number' && overrideDurationMinutes >= 10
+        ? overrideDurationMinutes
+        : matchingService.durationMinutes;
 
     setBookingForm({
       clientName: '',
@@ -1283,10 +1346,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       serviceId: matchingService.id,
       serviceName: matchingService.name,
       price: matchingService.price,
-      durationMinutes: matchingService.durationMinutes,
+      durationMinutes: resolvedDuration,
       stylistName: targetStylist,
       date: targetDateIso || selectedDayIso,
-      timeStr: hourStr,
+      timeStr: resolvedTimeStr,
       notes: ''
     });
 
@@ -1377,6 +1440,50 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
   };
 
+  // Full Reschedule + Duration + Stylist Save
+  const handleSaveReschedule = async () => {
+    if (!selectedAppointment) return;
+    const [hours, minutes] = rescheduleTimeStr.split(':').map(Number);
+    const nextDate = new Date(`${rescheduleDate}T00:00:00`);
+    nextDate.setHours(hours || 0, minutes || 0, 0, 0);
+    const nextIso = nextDate.toISOString();
+    const nextStylist = assignStylistVal || selectedAppointment.stylistName;
+    const nextDuration = Math.min(240, Math.max(10, Number(rescheduleDuration) || 30));
+
+    setIsUpdatingSchedule(true);
+    try {
+      const res = await apiClient<{ success?: boolean; appointment?: SalonAppointment; error?: string }>(
+        `/api/salon/appointments/${selectedAppointment._id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            scheduledTime: nextIso,
+            durationMinutes: nextDuration,
+            stylistName: nextStylist,
+            allowHolidayOverride: Boolean(isDateHoliday(rescheduleDate))
+          })
+        }
+      );
+
+      const updated: SalonAppointment = res?.appointment || {
+        ...selectedAppointment,
+        scheduledTime: nextIso,
+        durationMinutes: nextDuration,
+        stylistName: nextStylist
+      };
+
+      setAppointments(prev => prev.map(a => (a._id === selectedAppointment._id ? updated : a)));
+      setSelectedAppointment(updated);
+      showToast(
+        `Updated to ${rescheduleTimeStr} (${nextDuration}m) with ${nextStylist}`
+      );
+    } catch (err: any) {
+      showToast(err?.message || 'Could not reschedule appointment. Please check stylist availability.');
+    } finally {
+      setIsUpdatingSchedule(false);
+    }
+  };
+
   // Update Status
   const handleUpdateStatus = async (
     apptId: string,
@@ -1464,7 +1571,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             {a.clientName}
           </span>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+            <span className="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
               {formatTimeDisplay(a.scheduledTime)}
             </span>
             {isExpanded ? (
@@ -1480,7 +1587,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             {a.serviceName} · <span className="font-medium text-slate-700 dark:text-slate-300">{a.stylistName}</span>
           </span>
           <span
-            className={`px-1.5 py-0.2 rounded-md border text-[9.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(a.status)}`}
+            className={`px-1.5 py-0.2 rounded-md border text-[10.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(a.status)}`}
           >
             {a.status.replace('_', ' ')}
           </span>
@@ -1493,7 +1600,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <span>
                 {a.serviceName} ({a.durationMinutes} mins)
               </span>
-              <span className="font-mono font-bold text-slate-900 dark:text-white shrink-0">
+              <span className="tabular-nums font-bold text-slate-900 dark:text-white shrink-0">
                 ₹{a.price}
               </span>
             </div>
@@ -1505,7 +1612,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <a
                 href={`tel:${a.clientPhone.replace(/\s+/g, '')}`}
                 onClick={e => e.stopPropagation()}
-                className="font-mono text-slate-600 dark:text-slate-300 hover:underline flex items-center gap-1"
+                className="tabular-nums text-slate-600 dark:text-slate-300 hover:underline flex items-center gap-1"
               >
                 <Phone className="w-3 h-3 text-slate-400" />
                 <span>{new Date(a.scheduledTime).toLocaleDateString([], { day: '2-digit', month: 'short' })} · {a.clientPhone}</span>
@@ -1579,7 +1686,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
     if (activeSidePanel === 'dispatch') {
       return (
-        <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -1763,113 +1870,126 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           ),
         },
         {
-          id: 'booking-service',
+          id: 'booking-service-stylist',
           content: (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  Services *
-                </label>
-                <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400">
-                  {bookingForm.durationMinutes} mins
-                </span>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <div className="flex items-center justify-between mb-1 gap-1">
+                  <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                    Services *
+                  </label>
+                  <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                    {bookingForm.durationMinutes}m
+                  </span>
+                </div>
+                <SalonSelect
+                  value={bookingForm.serviceId}
+                  onChange={e => {
+                    const srv = liveServices.find(s => s.id === e.target.value) || ALL_SALON_SERVICES.find(s => s.id === e.target.value);
+                    if (srv) {
+                      setBookingForm({
+                        ...bookingForm,
+                        serviceId: srv.id,
+                        serviceName: srv.name,
+                        price: srv.price,
+                        durationMinutes: srv.durationMinutes,
+                        stylistName: srv.recommendedStylist || bookingForm.stylistName
+                      });
+                    }
+                  }}
+                  className={selectClass}
+                >
+                  {Array.from(new Set(liveServices.map(s => s.category || 'Haircuts & Styling'))).map(group => (
+                    <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
+                      {liveServices.filter(s => (s.category || 'Haircuts & Styling') === group).map(s => (
+                        <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
+                          {s.name} - ₹{s.price} ({s.durationMinutes}m)
+                        </option>
+                      ))}
+                    </optgroup>
+                  ))}
+                </SalonSelect>
               </div>
-              <SalonSelect
-                value={bookingForm.serviceId}
-                onChange={e => {
-                  const srv = liveServices.find(s => s.id === e.target.value) || ALL_SALON_SERVICES.find(s => s.id === e.target.value);
-                  if (srv) {
-                    setBookingForm({
-                      ...bookingForm,
-                      serviceId: srv.id,
-                      serviceName: srv.name,
-                      price: srv.price,
-                      durationMinutes: srv.durationMinutes,
-                      stylistName: srv.recommendedStylist || bookingForm.stylistName
-                    });
-                  }
-                }}
-                className={selectClass}
-              >
-                {Array.from(new Set(liveServices.map(s => s.category || 'Haircuts & Styling'))).map(group => (
-                  <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
-                    {liveServices.filter(s => (s.category || 'Haircuts & Styling') === group).map(s => (
-                      <option key={s.id} value={s.id} className="font-normal text-slate-800 dark:text-slate-200">
-                        {s.name} - ₹{s.price} ({s.durationMinutes} mins)
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </SalonSelect>
+
+              <div>
+                <div className="flex items-center justify-between mb-1 gap-1">
+                  <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">
+                    Stylist *
+                  </label>
+                </div>
+                <SalonSelect
+                  value={bookingForm.stylistName}
+                  onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
+                  className={selectClass}
+                >
+                  {stylists.map(s => (
+                    <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
+                      {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
             </div>
           ),
         },
         {
-          id: 'booking-stylist',
+          id: 'booking-date-time',
           content: (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  Stylist *
-                </label>
-                <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400">
-                  Matches specialty
-                </span>
-              </div>
-              <SalonSelect
-                value={bookingForm.stylistName}
-                onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
-                className={selectClass}
-              >
-                {stylists.map(s => (
-                  <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
-                    {s.name} ({s.specialty}){s.status === 'off_duty' ? ' · Absent' : s.status === 'in_chair' ? ' · On Chair' : ''}
-                  </option>
-                ))}
-              </SalonSelect>
-            </div>
-          ),
-        },
-        {
-          id: 'booking-date',
-          content: (
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  Date *
-                </label>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBookingForm({ ...bookingForm, date: toLocalIsoDate(new Date()) });
-                    }}
-                    className="px-2.5 py-1 md:px-2 md:py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] md:text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                  >
-                    Today
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const tmrw = new Date();
-                      tmrw.setDate(tmrw.getDate() + 1);
-                      setBookingForm({ ...bookingForm, date: toLocalIsoDate(tmrw) });
-                    }}
-                    className="px-2.5 py-1 md:px-2 md:py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[11px] md:text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                  >
-                    Tomorrow
-                  </button>
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <div className="flex items-center justify-between mb-1 gap-1">
+                    <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Date *
+                    </label>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setBookingForm({ ...bookingForm, date: toLocalIsoDate(new Date()) });
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      >
+                        Today
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const tmrw = new Date();
+                          tmrw.setDate(tmrw.getDate() + 1);
+                          setBookingForm({ ...bookingForm, date: toLocalIsoDate(tmrw) });
+                        }}
+                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      >
+                        Tomorrow
+                      </button>
+                    </div>
+                  </div>
+                  <SalonDatePicker
+                    required
+                    value={bookingForm.date}
+                    onChange={e => setBookingForm({ ...bookingForm, date: e.target.value })}
+                    className={`${fieldClass} tabular-nums`}
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+                    Exact Start Time *
+                  </label>
+                  <input
+                    type="time"
+                    step={300}
+                    required
+                    value={bookingForm.timeStr}
+                    onChange={e => setBookingForm({ ...bookingForm, timeStr: e.target.value })}
+                    className={`${fieldClass} tabular-nums`}
+                  />
                 </div>
               </div>
-              <input
-                type="date"
-                required
-                value={bookingForm.date}
-                onChange={e => setBookingForm({ ...bookingForm, date: e.target.value })}
-                className={`${fieldClass} tabular-nums`}
-              />
+
               {bookingDateHoliday && (
-                <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 text-[11px] font-medium text-amber-950 dark:text-amber-100">
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 text-[11px] font-medium text-amber-950 dark:text-amber-100">
                   {bookingDateHoliday.name} — Salon Closed (Override Booking)
                 </div>
               )}
@@ -1877,32 +1997,52 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           ),
         },
         {
-          id: 'booking-slots',
+          id: 'booking-hourly-jump',
           content: (
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                  Time Slot *
+                  Hourly Jump Availability
                 </label>
-                <span className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400">
-                  Busy slots dimmed
+                <span className="text-[10.5px] text-slate-500 dark:text-slate-400">
+                  Partial hours remain open
                 </span>
               </div>
 
               <div className="grid grid-cols-4 md:grid-cols-5 gap-1.5">
                 {OPERATING_HOURS.map(hour => {
-                  const timeStr = `${String(hour).padStart(2, '0')}:00`;
-                  const isBusy = checkSlotBusy(hour, bookingForm.stylistName, bookingForm.date);
-                  const isSelected = bookingForm.timeStr === timeStr;
+                  const defaultHourStr = `${String(hour).padStart(2, '0')}:00`;
+                  const isAllQuartersBusy = checkSlotBusy(
+                    hour,
+                    bookingForm.stylistName,
+                    bookingForm.date,
+                    bookingForm.durationMinutes
+                  );
+                  const firstOpenInHour = getFirstOpenQuarterInHour(
+                    hour,
+                    bookingForm.stylistName,
+                    bookingForm.date,
+                    bookingForm.durationMinutes
+                  );
+                  const hasSomeBooking = QUARTER_OFFSETS.some(q =>
+                    checkIntervalBusy(
+                      hour * 60 + q,
+                      15,
+                      bookingForm.stylistName,
+                      bookingForm.date
+                    )
+                  );
+                  const activeHour = Math.floor(parseHHMMToMinutes(bookingForm.timeStr) / 60);
+                  const isSelectedHour = activeHour === hour;
 
-                  if (isBusy) {
+                  if (isAllQuartersBusy) {
                     return (
                       <div
                         key={hour}
-                        title={`${bookingForm.stylistName} is already booked at ${timeStr}`}
-                        className="min-h-[36px] md:min-h-0 py-2 md:py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums border border-slate-200/50 dark:border-slate-800/50 bg-slate-100/60 dark:bg-slate-800/30 text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed flex items-center justify-center"
+                        title={`${bookingForm.stylistName} has no open ${bookingForm.durationMinutes}m intervals in ${defaultHourStr}`}
+                        className="min-h-[34px] md:min-h-0 py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums border border-slate-200/50 dark:border-slate-800/50 bg-slate-100/60 dark:bg-slate-800/30 text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed flex items-center justify-center"
                       >
-                        {timeStr}
+                        {defaultHourStr}
                       </div>
                     );
                   }
@@ -1911,21 +2051,79 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     <button
                       key={hour}
                       type="button"
-                      onClick={() => setBookingForm({ ...bookingForm, timeStr })}
-                      className={`min-h-[36px] md:min-h-0 py-2 md:py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums font-semibold transition cursor-pointer border flex items-center justify-center ${
-                        isSelected
+                      onClick={() =>
+                        setBookingForm({
+                          ...bookingForm,
+                          timeStr: firstOpenInHour || defaultHourStr
+                        })
+                      }
+                      title={
+                        hasSomeBooking && firstOpenInHour
+                          ? `Sub-hour slots open inside ${hour}:00 (jumps to ${firstOpenInHour})`
+                          : `Select ${defaultHourStr}`
+                      }
+                      className={`min-h-[34px] md:min-h-0 py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums font-semibold transition cursor-pointer border flex items-center justify-center gap-1 ${
+                        isSelectedHour
                           ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white shadow-2xs'
+                          : hasSomeBooking
+                          ? 'bg-teal-50/70 dark:bg-teal-950/35 text-teal-800 dark:text-teal-200 border-teal-300/80 dark:border-teal-700/60 hover:border-teal-500'
                           : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400'
                       }`}
                     >
-                      {timeStr}
+                      <span>{defaultHourStr}</span>
                     </button>
                   );
                 })}
               </div>
+            </div>
+          ),
+        },
+        {
+          id: 'booking-quarter-interval',
+          content: (
+            <QuarterHourIntervalPicker
+              timeStr={bookingForm.timeStr}
+              durationMinutes={Number(bookingForm.durationMinutes) || 30}
+              onChangeTime={nextTime => setBookingForm(prev => ({ ...prev, timeStr: nextTime }))}
+              isQuarterBusy={(startMin, dur) =>
+                checkIntervalBusy(startMin, dur, bookingForm.stylistName, bookingForm.date)
+              }
+            />
+          ),
+        },
+        {
+          id: 'booking-duration',
+          content: (
+            <DurationPresetPicker
+              durationMinutes={Number(bookingForm.durationMinutes) || 30}
+              onChangeDuration={nextDuration =>
+                setBookingForm(prev => ({ ...prev, durationMinutes: nextDuration }))
+              }
+              inputClassName={fieldClass}
+            />
+          ),
+        },
+        {
+          id: 'booking-slot-summary',
+          content: (
+            <div className="space-y-1.5">
+              {checkIntervalBusy(
+                parseHHMMToMinutes(bookingForm.timeStr),
+                bookingForm.durationMinutes,
+                bookingForm.stylistName,
+                bookingForm.date
+              ) && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[11px] font-medium">
+                  {bookingForm.stylistName} already has a booking overlapping{' '}
+                  {formatTimeRangeFromMinutes(
+                    parseHHMMToMinutes(bookingForm.timeStr),
+                    bookingForm.durationMinutes
+                  )}
+                </div>
+              )}
 
-              <p className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400 mt-1.5">
-                Selected: <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">{bookingForm.timeStr}</span> · {bookingForm.stylistName} · {bookingForm.date}
+              <p className="text-[11px] md:text-[10.5px] text-slate-500 dark:text-slate-400">
+                Selected: <span className="font-semibold text-slate-800 dark:text-slate-200 tabular-nums">{bookingForm.timeStr}</span> · {bookingForm.durationMinutes}m · {bookingForm.stylistName} · {bookingForm.date}
               </p>
             </div>
           ),
@@ -1950,7 +2148,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       ];
 
       return (
-        <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -1989,7 +2187,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           : selectedAppointment.status.charAt(0).toUpperCase() + selectedAppointment.status.slice(1);
 
       return (
-        <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -2050,31 +2248,80 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               )}
             </div>
 
-            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 space-y-1.5 text-xs">
-              <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block">
-                Change Stylist
-              </label>
-              <div className="flex items-center gap-2">
-                <SalonSelect
-                  value={assignStylistVal}
-                  onChange={e => setAssignStylistVal(e.target.value)}
-                  className={`${selectClass} flex-1 min-w-0`}
-                >
-                  {stylists.map(s => (
-                    <option key={s.id} value={s.name}>
-                      {s.name} ({s.specialty})
-                    </option>
-                  ))}
-                </SalonSelect>
-                {assignStylistVal && assignStylistVal !== selectedAppointment.stylistName && (
+            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                  Reschedule Time & Stylist
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">
+                    Date
+                  </label>
+                  <SalonDatePicker
+                    value={rescheduleDate}
+                    onChange={e => setRescheduleDate(e.target.value)}
+                    className={`${fieldClass} tabular-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] text-slate-500 dark:text-slate-400 block mb-1">
+                    Start Time
+                  </label>
+                  <input
+                    type="time"
+                    step={300}
+                    value={rescheduleTimeStr}
+                    onChange={e => setRescheduleTimeStr(e.target.value)}
+                    className={`${fieldClass} tabular-nums`}
+                  />
+                </div>
+              </div>
+
+              <SubHourScheduleControls
+                timeStr={rescheduleTimeStr}
+                durationMinutes={rescheduleDuration}
+                onChangeTime={setRescheduleTimeStr}
+                onChangeDuration={setRescheduleDuration}
+                isQuarterBusy={(startMin, dur) =>
+                  checkIntervalBusy(
+                    startMin,
+                    dur,
+                    assignStylistVal || selectedAppointment.stylistName,
+                    rescheduleDate,
+                    selectedAppointment._id
+                  )
+                }
+                inputClassName={fieldClass}
+              />
+
+              <div className="space-y-1">
+                <label className="text-[11px] text-slate-500 dark:text-slate-400 block">
+                  Assigned Stylist
+                </label>
+                <div className="flex items-center gap-2">
+                  <SalonSelect
+                    value={assignStylistVal}
+                    onChange={e => setAssignStylistVal(e.target.value)}
+                    className={`${selectClass} flex-1 min-w-0`}
+                  >
+                    {stylists.map(s => (
+                      <option key={s.id} value={s.name}>
+                        {s.name} ({s.specialty})
+                      </option>
+                    ))}
+                  </SalonSelect>
                   <button
                     type="button"
-                    onClick={() => handleReassignStylist(selectedAppointment._id, assignStylistVal)}
-                    className="min-h-[40px] md:min-h-0 px-3.5 md:px-3 py-2 md:py-1.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-xs cursor-pointer shrink-0"
+                    disabled={isUpdatingSchedule}
+                    onClick={handleSaveReschedule}
+                    className="min-h-[40px] md:min-h-0 px-3.5 md:px-3 py-2 md:py-1.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 font-bold text-xs cursor-pointer shrink-0 disabled:opacity-50"
                   >
-                    Update
+                    {isUpdatingSchedule ? 'Saving...' : 'Update'}
                   </button>
-                )}
+                </div>
               </div>
             </div>
 
@@ -2151,7 +2398,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
     if (activeSidePanel === 'holidays') {
       return (
-        <div className="flex flex-col min-h-0 flex-1 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <CalendarOff className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0" />
@@ -2227,8 +2474,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
                 <div>
-                  <input
-                    type="date"
+                  <SalonDatePicker
                     value={newHolidayDate}
                     onChange={e => setNewHolidayDate(e.target.value)}
                     className={`${fieldClass} bg-slate-50 dark:bg-slate-900 tabular-nums`}
@@ -2350,9 +2596,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             subtext={
               selectedDayHoliday
                 ? selectedDayHoliday.name
-                : `${selectedDayPulse.confirmed} confirmed`
+                : `${selectedDayPulse.confirmed} confirmed · View table`
             }
             icon={<CalendarDays className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+            onClick={() => {
+              setViewMode('table');
+              setStatusFilter('all');
+              setTablePage(1);
+            }}
           />
           <SalonKpiCard
             label="On Chair Now"
@@ -2363,12 +2614,29 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 : `${stylists.filter(s => s.status === 'in_chair').length} stylist(s) active`
             }
             icon={<UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+            onClick={() => {
+              setViewMode('table');
+              setStatusFilter(prev => (prev === 'in_chair' ? 'all' : 'in_chair'));
+              setTablePage(1);
+            }}
+            isActive={viewMode === 'table' && statusFilter === 'in_chair'}
           />
           <SalonKpiCard
             label="Est. Day Value"
             value={`₹${selectedDayPulse.revenue.toLocaleString('en-IN')}`}
-            subtext="Booked services total"
+            subtext="Open billing ledger"
             icon={<DollarSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('tharo:widget-drilldown', {
+                  detail: {
+                    vertical: 'salon',
+                    widgetId: 'salon_revenue_collected',
+                    targetSubTab: 'invoices',
+                  },
+                })
+              );
+            }}
           />
           <SalonKpiCard
             label="Team Coverage"
@@ -2383,6 +2651,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 : `${stylists.filter(s => s.status === 'available').length} available · ${stylists.filter(s => s.status === 'off_duty').length} absent`
             }
             icon={<Users className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('tharo:widget-drilldown', {
+                  detail: {
+                    vertical: 'salon',
+                    widgetId: 'salon_staff_utilization',
+                    targetSubTab: 'staff',
+                  },
+                })
+              );
+            }}
           />
         </SalonKpiStrip>
 
@@ -2587,9 +2866,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           </SalonAdaptiveFilterDrawer>
 
           <div className="flex-1 min-w-0 w-full @container space-y-3 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-            {/* ── UNIFIED SINGLE-ROW TOOLBAR (Wraps only when drawers / tight width require) ── */}
-            <SalonToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            {/* ── UNIFIED SINGLE-ROW TOOLBAR (Maintains strict horizontal alignment) ── */}
+            <SalonToolbarBar compact={isAnyPanelOpen ? true : undefined} className="shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
                 <SalonFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   compact={filterController.isToolbarCompact}
@@ -2620,7 +2899,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     placeholder="Search client, phone, service..."
                     compact={viewMode === 'calendar' || filterController.isToolbarCompact}
                     enableSlashShortcut={false}
-                    className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                    className="w-28 @[560px]:w-40 @[780px]:w-52 min-w-[96px] max-w-full shrink"
                   />
                 )}
 
@@ -2698,34 +2977,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 )}
               </div>
 
-              {/* Trailing Edge Strict Order: Utilities → Pagination → Refresh → View Toggle → +Book */}
+              {/* Trailing Edge Strict Order: Pagination → Utilities / Overflow → +Book */}
               <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                <SalonToolbarIconButton
-                  icon={<Send className="w-4 h-4 shrink-0" />}
-                  label="Send Booking Link"
-                  title={
-                    activeSidePanel === 'dispatch'
-                      ? 'Close Send Booking Link'
-                      : 'Send self-booking link via WhatsApp'
-                  }
-                  onClick={openDispatchPanel}
-                  isActive={activeSidePanel === 'dispatch'}
-                />
-
-                {viewMode === 'calendar' && (
-                  <SalonToolbarIconButton
-                    icon={<CalendarOff className="w-4 h-4 shrink-0" />}
-                    label="Holidays & Off-Days"
-                    title={
-                      activeSidePanel === 'holidays'
-                        ? 'Close Holidays & Off-Days'
-                        : 'Configure Salon Holidays & Off-Days'
-                    }
-                    onClick={() => openHolidayPanel(selectedDayIso)}
-                    isActive={activeSidePanel === 'holidays'}
-                  />
-                )}
-
                 {viewMode === 'table' && (
                   <SalonListPagination
                     totalItems={filteredAppointments.length}
@@ -2735,39 +2988,60 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   />
                 )}
 
-                <SalonToolbarIconButton
-                  icon={
-                    <RefreshCw
-                      className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                    />
-                  }
-                  label="Refresh"
-                  title="Refresh Schedule & Staff"
-                  onClick={handleRefreshAll}
-                />
-
-                <SalonSegmentedControl
-                  layoutId="salon-schedule-view-mode"
-                  ariaLabel="Schedule view mode"
-                  equalWidth={false}
-                  className="w-fit self-start shrink-0"
-                  buttonClassName="w-8 px-0"
-                  value={viewMode}
-                  onChange={setViewMode}
-                  options={[
+                <SalonToolbarOverflowMenu
+                  compact={filterController.isToolbarCompact || isAnyPanelOpen ? true : undefined}
+                  items={[
                     {
-                      value: 'table',
-                      title: 'Table View',
-                      ariaLabel: 'Table View',
-                      label: <TableIcon className="w-3.5 h-3.5 shrink-0" />,
+                      id: 'send-booking-link',
+                      label:
+                        activeSidePanel === 'dispatch'
+                          ? 'Close Send Booking Link'
+                          : 'Send Booking Link',
+                      title:
+                        activeSidePanel === 'dispatch'
+                          ? 'Close Send Booking Link'
+                          : 'Send self-booking link via WhatsApp',
+                      icon: <Send className="w-4 h-4 shrink-0" />,
+                      onClick: openDispatchPanel,
+                      isActive: activeSidePanel === 'dispatch',
                     },
                     {
-                      value: 'calendar',
-                      title: 'Calendar View',
-                      ariaLabel: 'Calendar View',
-                      label: <CalendarIcon className="w-3.5 h-3.5 shrink-0" />,
+                      id: 'holidays-off-days',
+                      label:
+                        activeSidePanel === 'holidays'
+                          ? 'Close Holidays & Off-Days'
+                          : 'Holidays & Off-Days',
+                      title:
+                        activeSidePanel === 'holidays'
+                          ? 'Close Holidays & Off-Days'
+                          : 'Configure Salon Holidays & Off-Days',
+                      icon: <CalendarOff className="w-4 h-4 shrink-0" />,
+                      onClick: () => openHolidayPanel(selectedDayIso),
+                      isActive: activeSidePanel === 'holidays',
+                      hidden: viewMode !== 'calendar',
+                    },
+                    {
+                      id: 'refresh-schedule',
+                      label: 'Refresh Schedule & Staff',
+                      title: 'Refresh Schedule & Staff',
+                      icon: (
+                        <RefreshCw
+                          className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                        />
+                      ),
+                      onClick: handleRefreshAll,
                     },
                   ]}
+                  viewToggle={{
+                    layoutId: 'salon-schedule-view-mode',
+                    ariaLabel: 'Schedule view mode',
+                    value: viewMode,
+                    onChange: (next) => setViewMode(next as 'table' | 'calendar'),
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'calendar', label: 'Calendar View', icon: <CalendarIcon className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
+                  }}
                 />
 
                 <SalonToolbarPrimaryButton
@@ -2834,283 +3108,382 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </div>
                 )}
 
-                {/* Unified Shared CSS Grid (Header + All Hourly Rows share identical columns) */}
+                {/* Unified Shared CSS Grid (Header + Proportional 15-Min Columns share exact tracks) */}
                 <div
-                  className="grid w-full min-w-max"
+                  className="w-full min-w-max"
                   style={{
-                    gridTemplateColumns: `64px repeat(${displayedStylists.length}, minmax(172px, 1fr))`,
+                    minWidth: `${68 + displayedStylists.length * 176}px`,
                     ...(selectedDayHoliday && selectedDayIso >= todayIso ? getHolidayHatchStyle(isDarkMode) : {})
                   }}
                 >
-                  <div className="sticky top-0 left-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 border-b border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center select-none shadow-2xs">
-                    IST
-                  </div>
+                  <div
+                    className="grid sticky top-0 z-30"
+                    style={{
+                      gridTemplateColumns: `68px repeat(${displayedStylists.length}, minmax(176px, 1fr))`
+                    }}
+                  >
+                    <div className="sticky left-0 top-0 z-40 bg-slate-50 dark:bg-[#121216] p-2.5 text-[11px] font-semibold text-slate-700 dark:text-slate-200 border-b border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center select-none shadow-2xs">
+                      IST
+                    </div>
 
-                  {displayedStylists.map((stylist, stylistIdx) => {
-                    const isLastCol = stylistIdx === displayedStylists.length - 1;
-                    const stylistApptsCount = selectedDayHoliday
-                      ? 0
-                      : filteredAppointments.filter(a => {
-                          const aIso = toLocalIsoDate(a.scheduledTime);
-                          return aIso === selectedDayIso && a.stylistName === stylist.name;
-                        }).length;
-                    const effectiveStatus = selectedDayHoliday ? 'off_duty' : (stylist.status || 'available');
-                    const statusLabel =
-                      effectiveStatus === 'in_chair'
-                        ? 'On Chair'
-                        : effectiveStatus === 'off_duty'
-                        ? 'Absent'
-                        : 'Available';
-                    const isMenuOpen = openStylistStatusMenuId === stylist.id;
+                    {displayedStylists.map((stylist, stylistIdx) => {
+                      const isLastCol = stylistIdx === displayedStylists.length - 1;
+                      const stylistApptsCount = selectedDayHoliday
+                        ? 0
+                        : filteredAppointments.filter(a => {
+                            const aIso = toLocalIsoDate(a.scheduledTime);
+                            return aIso === selectedDayIso && a.stylistName === stylist.name;
+                          }).length;
+                      const effectiveStatus = selectedDayHoliday ? 'off_duty' : (stylist.status || 'available');
+                      const statusLabel =
+                        effectiveStatus === 'in_chair'
+                          ? 'On Chair'
+                          : effectiveStatus === 'off_duty'
+                          ? 'Absent'
+                          : 'Available';
+                      const isMenuOpen = openStylistStatusMenuId === stylist.id;
 
-                    return (
-                      <div
-                        key={stylist.id}
-                        className={`sticky top-0 z-20 relative p-2.5 border-b ${
-                          isLastCol ? '' : 'border-r'
-                        } border-slate-200/80 dark:border-slate-800 backdrop-blur-md flex flex-col items-center justify-center gap-0.5 min-w-0 text-center transition select-none shadow-2xs ${
-                          effectiveStatus === 'off_duty'
-                            ? 'bg-slate-50/90 dark:bg-slate-950/90 opacity-85'
-                            : effectiveStatus === 'in_chair'
-                            ? 'bg-teal-50/90 dark:bg-teal-950/85'
-                            : 'bg-white/90 dark:bg-slate-900/90'
-                        }`}
-                      >
-                        {/* Corner 3-Dot Availability Trigger + Hover Tooltip */}
+                      return (
                         <div
-                          data-stylist-status-menu="true"
-                          className="absolute top-1.5 right-1.5 z-30"
+                          key={stylist.id}
+                          className={`relative p-2.5 border-b ${
+                            isLastCol ? '' : 'border-r'
+                          } border-slate-200/80 dark:border-slate-800 flex flex-col items-center justify-center gap-0.5 min-w-0 text-center transition select-none shadow-2xs ${
+                            effectiveStatus === 'off_duty'
+                              ? 'bg-slate-50 dark:bg-[#141418]'
+                              : effectiveStatus === 'in_chair'
+                              ? 'bg-teal-50 dark:bg-[#0d2826]'
+                              : 'bg-white dark:bg-[#121216]'
+                          }`}
                         >
+                          <div className="flex items-center justify-center gap-1.5 px-2 min-w-0 max-w-full">
+                            <span className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                              {stylist.name}
+                            </span>
+                            {!selectedDayHoliday && stylistApptsCount > 0 && (
+                              <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
+                                ({stylistApptsCount})
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-full px-2">
+                            {stylist.specialty}
+                          </span>
                           <button
                             type="button"
-                            onClick={() =>
-                              setOpenStylistStatusMenuId((prev) =>
-                                prev === stylist.id ? null : stylist.id
-                              )
-                            }
+                            data-stylist-status-menu="true"
                             aria-expanded={isMenuOpen}
                             aria-haspopup="menu"
                             aria-label={`${stylist.name} availability: ${statusLabel}`}
-                            title={`Availability: ${statusLabel}`}
-                            className={`group/avail h-6 px-1.5 rounded-lg inline-flex items-center justify-center transition cursor-pointer ${
+                            title={`Change availability for ${stylist.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              if (isMenuOpen) {
+                                setOpenStylistStatusMenuId(null);
+                                return;
+                              }
+                              const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                              const menuWidth = 176;
+                              const clampedLeft = Math.max(
+                                12,
+                                Math.min(
+                                  rect.left + rect.width / 2 - menuWidth / 2,
+                                  window.innerWidth - menuWidth - 12
+                                )
+                              );
+                              setStylistMenuCoords({
+                                top: rect.bottom + 6,
+                                left: clampedLeft
+                              });
+                              setOpenStylistStatusMenuId(stylist.id);
+                            }}
+                            className={`mt-0.5 h-5 px-2 rounded-md inline-flex items-center justify-center gap-1 text-[11px] font-medium transition cursor-pointer ${
                               isMenuOpen
                                 ? 'bg-slate-900/10 dark:bg-white/15 text-slate-900 dark:text-white'
-                                : 'text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-slate-100/90 dark:hover:bg-white/10'
+                                : 'hover:bg-slate-900/[0.06] dark:hover:bg-white/[0.08]'
+                            } ${
+                              effectiveStatus === 'in_chair'
+                                ? 'salon-active-shimmer-teal font-semibold'
+                                : effectiveStatus === 'off_duty'
+                                ? 'text-slate-400 dark:text-slate-500'
+                                : 'text-slate-600 dark:text-slate-300'
                             }`}
                           >
-                            <span
-                              className={`text-[10px] font-medium whitespace-nowrap overflow-hidden transition-all duration-150 max-w-0 opacity-0 group-hover/avail:max-w-[72px] group-hover/avail:opacity-100 group-hover/avail:mr-1 ${
-                                effectiveStatus === 'in_chair'
-                                  ? 'text-teal-700 dark:text-teal-300'
-                                  : ''
+                            <span>{statusLabel}</span>
+                            <ChevronDown
+                              className={`w-3 h-3 shrink-0 opacity-70 transition-transform duration-150 ${
+                                isMenuOpen ? 'rotate-180' : ''
                               }`}
-                            >
-                              {statusLabel}
-                            </span>
-                            <MoreHorizontal className="w-3.5 h-3.5 shrink-0" />
+                            />
                           </button>
-
-                          {isMenuOpen && (
-                            <div
-                              role="menu"
-                              aria-label={`Set availability for ${stylist.name}`}
-                              className="absolute right-0 top-full mt-1 w-40 rounded-2xl salon-liquid-glass p-1.5 text-left z-50 space-y-0.5 animate-in fade-in zoom-in-95 duration-100"
-                            >
-                              <div className="px-2.5 py-1 text-[10.5px] font-medium text-slate-400 dark:text-zinc-500">
-                                Availability
-                              </div>
-                              {(
-                                [
-                                  { value: 'available', label: 'Available' },
-                                  { value: 'in_chair', label: 'On Chair' },
-                                  { value: 'off_duty', label: 'Absent' },
-                                ] as const
-                              ).map((opt) => {
-                                const isSelected = effectiveStatus === opt.value;
-                                return (
-                                  <button
-                                    key={opt.value}
-                                    type="button"
-                                    role="menuitemradio"
-                                    aria-checked={isSelected}
-                                    onClick={() => {
-                                      setOpenStylistStatusMenuId(null);
-                                      if (selectedDayHoliday) {
-                                        showToast(
-                                          `Salon is closed on this date (${selectedDayHoliday.name}). All stylists are Absent.`
-                                        );
-                                        return;
-                                      }
-                                      handleUpdateStylistStatus(stylist, opt.value);
-                                    }}
-                                    className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
-                                      isSelected
-                                        ? 'bg-slate-900/[0.07] dark:bg-white/[0.11] text-slate-950 dark:text-white font-semibold'
-                                        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] font-medium'
-                                    }`}
-                                  >
-                                    <span>{opt.label}</span>
-                                    {isSelected && <Check className="w-3.5 h-3.5 text-slate-900 dark:text-white shrink-0" />}
-                                  </button>
-                                );
-                              })}
-                            </div>
-                          )}
                         </div>
+                      );
+                    })}
+                  </div>
 
-                        <div className="flex items-center justify-center gap-1.5 px-5 min-w-0 max-w-full">
-                          <span className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
-                            {stylist.name}
-                          </span>
-                          {!selectedDayHoliday && stylistApptsCount > 0 && (
-                            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 shrink-0 tabular-nums">
-                              ({stylistApptsCount})
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate max-w-full px-3">
-                          {stylist.specialty}
-                        </span>
-                        <span
-                          className={`text-[10.5px] font-medium ${
-                            effectiveStatus === 'in_chair'
-                              ? 'salon-active-shimmer-teal font-semibold'
-                              : effectiveStatus === 'off_duty'
-                              ? 'text-slate-400 dark:text-slate-500'
-                              : 'text-slate-500 dark:text-slate-400'
-                          }`}
-                        >
-                          {statusLabel}
-                        </span>
-                      </div>
-                    );
-                  })}
-
-                  {/* Hourly Grid Rows */}
-                  {OPERATING_HOURS.map(hour => {
-                    const isCurrentHour = selectedDayIso === todayIso && new Date().getHours() === hour;
-
-                    return (
-                      <div key={hour} className="contents group">
-                        {/* Column 1: Time Label (Sticky Left Functional Rail — Regular Liquid Glass) */}
-                        <div
-                          className={`sticky left-0 z-10 min-h-[84px] p-2.5 border-b border-r border-slate-200/80 dark:border-slate-800 backdrop-blur-md text-right select-none flex flex-col items-end justify-start gap-0.5 transition ${
-                            isCurrentHour
-                              ? 'bg-teal-50/90 dark:bg-teal-950/60'
-                              : 'bg-white/95 dark:bg-slate-900/95'
-                          }`}
-                        >
-                          <span
-                            className={`text-xs tabular-nums ${
-                              isCurrentHour ? 'font-bold text-teal-700 dark:text-teal-300' : 'font-semibold text-slate-900 dark:text-slate-100'
-                            }`}
+                  {/* Portaled Tahoe Liquid Glass Stylist Availability Menu (zero backdrop-root bleed) */}
+                  {typeof document !== 'undefined' &&
+                    openStylistStatusMenuId &&
+                    stylistMenuCoords &&
+                    (() => {
+                      const activeStylist = displayedStylists.find(
+                        s => s.id === openStylistStatusMenuId
+                      );
+                      if (!activeStylist) return null;
+                      const activeStatus = selectedDayHoliday
+                        ? 'off_duty'
+                        : activeStylist.status || 'available';
+                      return createPortal(
+                        <div className={isDarkMode ? 'dark' : ''}>
+                          <div
+                            data-stylist-status-portal="true"
+                            role="menu"
+                            aria-label={`Set availability for ${activeStylist.name}`}
+                            style={{
+                              position: 'fixed',
+                              top: `${stylistMenuCoords.top}px`,
+                              left: `${stylistMenuCoords.left}px`,
+                              width: '176px'
+                            }}
+                            className="z-[220] rounded-2xl salon-liquid-glass p-1.5 text-left space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100"
                           >
-                            {String(hour).padStart(2, '0')}:00
-                          </span>
-                          {isCurrentHour && (
-                            <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300">
-                              Now
-                            </span>
-                          )}
-                        </div>
+                            <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500 truncate">
+                              {activeStylist.name}
+                            </div>
+                            {(
+                              [
+                                { value: 'available', label: 'Available' },
+                                { value: 'in_chair', label: 'On Chair' },
+                                { value: 'off_duty', label: 'Absent' },
+                              ] as const
+                            ).map(opt => {
+                              const isSelected = activeStatus === opt.value;
+                              return (
+                                <button
+                                  key={opt.value}
+                                  type="button"
+                                  role="menuitemradio"
+                                  aria-checked={isSelected}
+                                  onClick={() => {
+                                    setOpenStylistStatusMenuId(null);
+                                    if (selectedDayHoliday) {
+                                      showToast(
+                                        `Salon is closed on this date (${selectedDayHoliday.name}). All stylists are Absent.`
+                                      );
+                                      return;
+                                    }
+                                    handleUpdateStylistStatus(activeStylist, opt.value);
+                                  }}
+                                  className={`w-full px-2.5 py-2 rounded-xl text-xs flex items-center justify-between gap-2 transition cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-slate-900/[0.08] dark:bg-white/[0.12] text-slate-950 dark:text-white font-semibold'
+                                      : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.07] font-medium'
+                                  }`}
+                                >
+                                  <span>{opt.label}</span>
+                                  {isSelected && (
+                                    <Check className="w-3.5 h-3.5 text-slate-900 dark:text-white shrink-0" />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>,
+                        document.body
+                      );
+                    })()}
 
-                        {/* Stylist Columns */}
-                        {displayedStylists.map((stylist, stylistIdx) => {
-                          const isLastCol = stylistIdx === displayedStylists.length - 1;
-                          const cellAppts = selectedDayHoliday
-                            ? []
-                            : filteredAppointments
-                                .filter(appt => {
-                                  const apptDate = new Date(appt.scheduledTime);
-                                  const apptIso = toLocalIsoDate(apptDate);
-                                  const matchesHour = apptIso === selectedDayIso && apptDate.getHours() === hour;
-                                  if (!matchesHour) return false;
-                                  return appt.stylistName === stylist.name;
-                                })
-                                .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+                  {/* Proportional 15-Min Stylist Grid Body */}
+                  <div
+                    className="grid items-stretch"
+                    style={{
+                      gridTemplateColumns: `68px repeat(${displayedStylists.length}, minmax(176px, 1fr))`
+                    }}
+                  >
+                    <CalendarTimeAxis
+                      hours={OPERATING_HOURS}
+                      hourHeightPx={HOUR_ROW_HEIGHT_PX}
+                      className="sticky left-0 z-20 bg-slate-50 dark:bg-[#121216]"
+                    />
 
-                          const isStylistAbsent = Boolean(selectedDayHoliday) || stylist.status === 'off_duty';
+                    {displayedStylists.map((stylist, stylistIdx) => {
+                      const isLastCol = stylistIdx === displayedStylists.length - 1;
+                      const stylistDayAppts = selectedDayHoliday
+                        ? []
+                        : filteredAppointments
+                            .filter(appt => {
+                              return (
+                                toLocalIsoDate(appt.scheduledTime) === selectedDayIso &&
+                                appt.stylistName === stylist.name
+                              );
+                            })
+                            .sort(
+                              (a, b) =>
+                                new Date(a.scheduledTime).getTime() -
+                                new Date(b.scheduledTime).getTime()
+                            );
 
-                          return (
-                            <div
-                              key={`${hour}-${stylist.id}`}
-                              className={`min-h-[84px] p-1.5 border-b ${
-                                isLastCol ? '' : 'border-r'
-                              } border-slate-200/70 dark:border-slate-800/80 flex flex-col justify-center gap-1.5 group/cell min-w-0 transition ${
-                                isCurrentHour ? 'bg-teal-50/20 dark:bg-teal-950/10' : 'hover:bg-slate-50/40 dark:hover:bg-slate-900/10'
-                              } ${!selectedDayHoliday && isStylistAbsent ? 'bg-slate-50/80 dark:bg-slate-900/40' : ''}`}
-                            >
-                              {cellAppts.length === 0 ? (
-                                isStylistAbsent ? (
-                                  <div className="w-full h-full min-h-[70px] rounded-xl flex items-center justify-center text-[11px] font-medium text-slate-500 dark:text-slate-400 select-none">
-                                    Absent
+                      const occupiedIntervals = stylistDayAppts
+                        .filter(a => a.status !== 'cancelled' && a.status !== 'no_show')
+                        .map(a => {
+                          const startMin = parseLocalTimeMinutes(a.scheduledTime);
+                          return {
+                            startMin,
+                            endMin: startMin + (Number(a.durationMinutes) || 45)
+                          };
+                        });
+
+                      const isStylistOffDuty = stylist.status === 'off_duty';
+
+                      return (
+                        <CalendarProportionalColumn<SalonAppointment>
+                          key={stylist.id}
+                          hours={OPERATING_HOURS}
+                          hourHeightPx={HOUR_ROW_HEIGHT_PX}
+                          events={stylistDayAppts}
+                          getId={appt => appt._id}
+                          getStartMin={appt => parseLocalTimeMinutes(appt.scheduledTime)}
+                          getDurationMin={appt => Number(appt.durationMinutes) || 45}
+                          isToday={selectedDayIso === todayIso}
+                          className={`${isLastCol ? '' : 'border-r'} border-slate-200/70 dark:border-slate-800/80`}
+                          isClosedOverlay={
+                            isStylistOffDuty ? (
+                              <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                                Stylist Absent
+                              </span>
+                            ) : selectedDayHoliday ? (
+                              <div className="flex flex-col items-center gap-2 text-center">
+                                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
+                                  {selectedDayHoliday.name}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBooking(stylist.name, '10:00', selectedDayIso)}
+                                  className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                                >
+                                  + Book Override
+                                </button>
+                              </div>
+                            ) : undefined
+                          }
+                          getQuarterSlotState={(hour, minuteOffset) => {
+                            const slotMin = hour * 60 + minuteOffset;
+                            const timeStr = formatMinutesToHHMM(slotMin);
+                            const busy = occupiedIntervals.some(
+                              iv => iv.startMin <= slotMin && iv.endMin > slotMin
+                            );
+                            return {
+                              label: busy
+                                ? `${stylist.name} has a booking at ${timeStr}`
+                                : `Book ${stylist.name} at ${timeStr}`
+                            };
+                          }}
+                          onSelectQuarterSlot={(hour, minuteOffset, timeStr) => {
+                            const slotMin = hour * 60 + minuteOffset;
+                            const smart = computeSmartSlotDuration(
+                              slotMin,
+                              occupiedIntervals,
+                              30,
+                              21 * 60
+                            );
+                            handleOpenBooking(
+                              stylist.name,
+                              timeStr,
+                              selectedDayIso,
+                              smart.suggestedDurationMinutes
+                            );
+                          }}
+                          renderEvent={layout => {
+                            const appt = layout.item;
+                            const dur = Number(appt.durationMinutes) || 45;
+                            const rangeLabel = formatTimeRangeFromIso(appt.scheduledTime, dur);
+
+                            return (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  openDetailsPanel(appt);
+                                }}
+                                title={`${rangeLabel} (${dur}m) · ${appt.clientName} · ${appt.serviceName} · ₹${appt.price}`}
+                                className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-between shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                  appt.status
+                                )} ${
+                                  layout.density === 'micro'
+                                    ? 'px-2 py-0.5'
+                                    : layout.density === 'compact'
+                                    ? 'px-2.5 py-1'
+                                    : 'px-2.5 py-1.5'
+                                }`}
+                              >
+                                {layout.density === 'micro' ? (
+                                  <div className="flex items-center justify-between gap-1.5 min-w-0 my-auto">
+                                    <span className="text-[11px] font-bold tabular-nums opacity-85 shrink-0">
+                                      {formatTimeDisplay(appt.scheduledTime)}
+                                    </span>
+                                    <span className="text-[11px] font-semibold text-slate-900 dark:text-white truncate flex-1 min-w-0">
+                                      {appt.clientName}
+                                    </span>
+                                    <span className="text-[10.5px] tabular-nums opacity-75 shrink-0">
+                                      {dur}m
+                                    </span>
                                   </div>
-                                ) : selectedDayHoliday ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenBooking(stylist.name, hour)}
-                                    className="w-full h-full min-h-[70px] rounded-xl border border-transparent hover:border-dashed hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 text-[10.5px] font-semibold flex items-center justify-center gap-1 opacity-50 hover:opacity-100 transition cursor-pointer"
-                                    title={`Salon Holiday: ${selectedDayHoliday.name}. Click to book override.`}
-                                  >
-                                    <CalendarOff className="w-3 h-3 text-slate-400" />
-                                    <span className="truncate">Book Override</span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenBooking(stylist.name, hour)}
-                                    className="w-full h-full min-h-[70px] rounded-xl border border-transparent hover:border-dashed hover:border-slate-300 dark:hover:border-slate-700 hover:bg-slate-100/60 dark:hover:bg-slate-800/40 text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 text-[11px] font-semibold flex items-center justify-center gap-1 opacity-0 group-hover/cell:opacity-100 focus:opacity-100 transition cursor-pointer"
-                                    title={`Book ${stylist.name} at ${String(hour).padStart(2, '0')}:00`}
-                                  >
-                                    <Plus className="w-3.5 h-3.5" />
-                                    <span>Book {String(hour).padStart(2, '0')}:00</span>
-                                  </button>
-                                )
-                              ) : (
-                                cellAppts.map(appt => (
-                                  <div
-                                    key={appt._id}
-                                    onClick={() => openDetailsPanel(appt)}
-                                    className={`p-2.5 rounded-xl border text-left cursor-pointer transition shadow-2xs hover:shadow-xs hover:scale-[1.008] min-w-0 ${getEventCardStyles(appt.status)}`}
-                                  >
-                                    <div className="flex items-center justify-between gap-1.5">
-                                      <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                                ) : layout.density === 'compact' ? (
+                                  <>
+                                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                      <span className="font-bold text-xs text-slate-900 dark:text-white truncate min-w-0">
                                         {appt.clientName}
                                       </span>
-                                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 shrink-0">
-                                        {formatTimeDisplay(appt.scheduledTime)}
+                                      <span className="text-[11px] tabular-nums font-semibold opacity-85 shrink-0">
+                                        {rangeLabel}
                                       </span>
                                     </div>
-
-                                    <div className="mt-1 flex items-center justify-between text-[11px] gap-1.5">
-                                      <span className="truncate font-medium text-slate-700 dark:text-slate-200">
-                                        {appt.serviceName}
-                                      </span>
-                                      <span className="text-[10px] font-mono font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                                    <div className="flex items-center justify-between gap-1.5 text-[11px] min-w-0">
+                                      <span className="truncate opacity-85">{appt.serviceName}</span>
+                                      <span className="tabular-nums font-semibold opacity-80 shrink-0">
                                         ₹{appt.price}
                                       </span>
                                     </div>
-
-                                    <div className="mt-1.5 pt-1.5 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[10px]">
-                                      <span className="text-slate-400 font-mono truncate">
-                                        {appt.durationMinutes}m
+                                  </>
+                                ) : (
+                                  <>
+                                    <div className="flex items-center justify-between gap-1.5 min-w-0">
+                                      <span className="font-bold text-xs text-slate-900 dark:text-white truncate min-w-0">
+                                        {appt.clientName}
                                       </span>
-
+                                      <span className="text-[11px] tabular-nums font-bold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 shrink-0">
+                                        {formatTimeDisplay(appt.scheduledTime)}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] gap-1.5 min-w-0">
+                                      <span className="truncate font-medium text-slate-700 dark:text-slate-200">
+                                        {appt.serviceName}
+                                      </span>
+                                      <span className="text-[11px] tabular-nums font-bold text-slate-600 dark:text-slate-300 shrink-0">
+                                        ₹{appt.price}
+                                      </span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10.5px] min-w-0">
+                                      <span className="text-slate-500 dark:text-slate-400 tabular-nums truncate">
+                                        {dur}m
+                                      </span>
                                       <span
-                                        className={`px-1.5 py-0.2 rounded border text-[9.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(appt.status)}`}
+                                        className={`px-1.5 py-0.2 rounded border text-[10.5px] font-semibold capitalize shrink-0 ${getStatusBadgeStyles(
+                                          appt.status
+                                        )}`}
                                       >
                                         {appt.status.replace('_', ' ')}
                                       </span>
                                     </div>
-                                  </div>
-                                ))
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    );
-                  })}
+                                  </>
+                                )}
+                              </button>
+                            );
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -3327,7 +3700,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                                 className="w-full py-1.5 px-3 rounded-xl border border-dashed border-slate-200/80 dark:border-slate-800 hover:border-slate-400 text-slate-400 text-[11px] font-medium flex items-center justify-between transition cursor-pointer"
                               >
                                 <span>+ Available at {hourStr}</span>
-                                <span className="text-[10px] font-mono">Book</span>
+                                <span className="text-[10.5px] font-semibold tabular-nums">Book</span>
                               </button>
                             )
                           ) : (
@@ -3347,67 +3720,57 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {/* SCALE 2: WEEK VIEW */}
           {calendarScale === 'week' && (
             <>
-              {/* 2A. DESKTOP WEEK VIEW (7 Side-by-Side Day Columns fitting single view) */}
-              <div className="hidden md:flex md:flex-col p-3 overflow-x-auto lg:flex-1 lg:min-h-0 scrollbar-none">
-                <div className={`grid grid-cols-7 gap-2.5 flex-1 min-h-0 ${isAnyPanelOpen ? 'min-w-[660px]' : ''}`}>
-                  {weekDays.map((dayDate, idx) => {
-                    const dayIso = toLocalIsoDate(dayDate);
-                    const isToday = dayIso === todayIso;
-                    const isPast = dayIso < todayIso;
-                    const isUpcomingOrToday = dayIso >= todayIso;
-                    const isSelected = dayIso === selectedDayIso;
-                    const dayHoliday = isDateHoliday(dayIso);
-                    const showHatch = isUpcomingOrToday && Boolean(dayHoliday);
-                    const dayAppts = dayHoliday
-                      ? []
-                      : filteredAppointments
-                          .filter(a => toLocalIsoDate(a.scheduledTime) === dayIso)
-                          .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+              {/* 2A. DESKTOP WEEK VIEW (Google Calendar 7-Day Proportional 15-min Time-Grid) */}
+              <div className="hidden md:flex md:flex-col overflow-auto max-h-[72vh] lg:max-h-none lg:flex-1 lg:min-h-0 scrollbar-none w-full min-w-0">
+                <div className="min-w-[820px] w-full">
+                  <div
+                    style={{ gridTemplateColumns: '68px repeat(7, minmax(0, 1fr))' }}
+                    className="grid sticky top-0 z-30 border-b border-slate-200/80 dark:border-slate-800 bg-slate-50 dark:bg-[#121216] select-none"
+                  >
+                    <div className="sticky left-0 top-0 z-40 bg-slate-50 dark:bg-[#121216] p-2.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 border-r border-slate-200/80 dark:border-slate-800 flex items-center justify-center">
+                      IST
+                    </div>
 
-                    return (
-                      <div
-                        key={idx}
-                        style={showHatch ? getHolidayHatchStyle(isDarkMode) : undefined}
-                        className={`rounded-2xl p-2.5 border transition flex flex-col h-full min-h-[280px] relative ${
-                          showHatch
-                            ? 'border-slate-300 dark:border-slate-700 shadow-2xs'
-                            : isToday
-                            ? 'bg-teal-50/30 dark:bg-slate-800/60 border-teal-500/50 dark:border-teal-500/40'
-                            : isSelected
-                            ? 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-400 dark:border-slate-600'
-                            : isPast
-                            ? 'bg-slate-50/50 dark:bg-slate-900/30 border-slate-200/80 dark:border-slate-800 text-slate-400'
-                            : 'bg-white dark:bg-slate-900/50 border-slate-200/80 dark:border-slate-800'
-                        }`}
-                      >
+                    {weekDays.map((dayDate, idx) => {
+                      const dayIso = toLocalIsoDate(dayDate);
+                      const isToday = dayIso === todayIso;
+                      const isUpcomingOrToday = dayIso >= todayIso;
+                      const dayHoliday = isDateHoliday(dayIso);
+                      const showHatch = isUpcomingOrToday && Boolean(dayHoliday);
+                      const dayCount = dayHoliday
+                        ? 0
+                        : filteredAppointments.filter(a => toLocalIsoDate(a.scheduledTime) === dayIso).length;
+
+                      return (
                         <div
+                          key={idx}
                           onClick={() => {
                             updateCalendarDate(dayDate);
                             setCalendarScale('day');
                           }}
-                          className="pb-2 mb-2 border-b border-slate-200/60 dark:border-slate-800 flex items-center justify-between cursor-pointer group"
-                          title="Click to view full day grid"
+                          className={`p-2.5 border-r border-slate-200/80 dark:border-slate-800 last:border-r-0 flex items-center justify-between gap-1 cursor-pointer group transition ${
+                            isToday
+                              ? 'bg-teal-500/[0.06] dark:bg-teal-400/[0.08]'
+                              : 'hover:bg-slate-100/70 dark:hover:bg-white/5'
+                          }`}
+                          title="Click to view full day schedule"
                         >
                           <div className="flex items-center gap-1.5 min-w-0">
                             <span
-                              className={`w-7 h-7 rounded-lg tabular-nums text-xs font-black flex items-center justify-center shrink-0 ${
+                              className={`w-7 h-7 rounded-lg tabular-nums text-xs font-bold flex items-center justify-center shrink-0 ${
                                 isToday
-                                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
-                                  : isPast
-                                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-400 dark:text-slate-500'
-                                  : 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800'
+                                  ? 'bg-teal-600 text-white'
+                                  : 'text-slate-800 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800'
                               }`}
                             >
                               {dayDate.getDate()}
                             </span>
                             <div className="min-w-0">
-                              <span className={`text-[10.5px] font-semibold block transition ${
-                                isPast ? 'text-slate-400 dark:text-slate-600' : 'text-slate-500 group-hover:text-slate-900 dark:group-hover:text-white'
-                              }`}>
+                              <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300 block truncate">
                                 {dayDate.toLocaleDateString('en-US', { weekday: 'short' })}
                               </span>
                               {isToday && (
-                                <span className="text-[9.5px] font-semibold text-teal-600 dark:text-teal-400 block leading-none">
+                                <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300 block leading-none">
                                   Today
                                 </span>
                               )}
@@ -3415,106 +3778,169 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
-                            {dayHoliday ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleDateHoliday(dayIso);
-                                }}
-                                className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-400 hover:text-slate-700 dark:hover:text-white flex items-center justify-center transition cursor-pointer"
-                                title={`Unmark holiday for ${dayIso} (${dayHoliday.name})`}
-                              >
-                                <CalendarOff className="w-3 h-3 text-slate-500" />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleDateHoliday(dayIso);
-                                }}
-                                className="w-5 h-5 rounded-md hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                                title={`Mark ${dayIso} as holiday`}
-                              >
-                                <CalendarOff className="w-3 h-3" />
-                              </button>
-                            )}
-                            {!dayHoliday && dayAppts.length > 0 && (
-                              <span className="text-[10px] font-semibold text-slate-400">
-                                ({dayAppts.length})
+                            {!showHatch && dayCount > 0 && (
+                              <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums">
+                                ({dayCount})
                               </span>
                             )}
+                            <button
+                              type="button"
+                              onClick={e => {
+                                e.stopPropagation();
+                                handleToggleDateHoliday(dayIso);
+                              }}
+                              className={`w-5 h-5 rounded-md flex items-center justify-center transition cursor-pointer ${
+                                dayHoliday
+                                  ? 'text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                  : 'opacity-0 group-hover:opacity-100 text-slate-400 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-200/80 dark:hover:bg-slate-800'
+                              }`}
+                              title={
+                                dayHoliday
+                                  ? `Unmark holiday for ${dayIso} (${dayHoliday.name})`
+                                  : `Mark ${dayIso} as holiday`
+                              }
+                            >
+                              <CalendarOff className="w-3 h-3" />
+                            </button>
                           </div>
                         </div>
+                      );
+                    })}
+                  </div>
 
-                        {/* Holiday Card (only for upcoming specific holidays) */}
-                        {showHatch && dayHoliday && !dayHoliday.isWeeklyOff && (
-                          <div className="mb-2 p-2.5 rounded-xl bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 text-amber-950 dark:text-amber-100 shadow-2xs select-none">
-                            <span className="font-semibold text-xs leading-snug block" title={dayHoliday.name}>
-                              {dayHoliday.name}
-                            </span>
-                            <span className="text-[10px] font-medium text-amber-700/90 dark:text-amber-300/80 block mt-0.5">
-                              Salon Holiday
-                            </span>
-                          </div>
-                        )}
+                  <div
+                    style={{ gridTemplateColumns: '68px repeat(7, minmax(0, 1fr))' }}
+                    className="grid items-stretch"
+                  >
+                    <CalendarTimeAxis
+                      hours={OPERATING_HOURS}
+                      hourHeightPx={HOUR_ROW_HEIGHT_PX}
+                      className="sticky left-0 z-20 bg-slate-50 dark:bg-[#121216]"
+                    />
 
-                        <div className="space-y-1.5 flex-1 min-h-0 overflow-y-auto scrollbar-none">
-                          {dayAppts.length === 0 ? (
-                            showHatch ? (
-                              <div className="my-auto py-8 flex flex-col items-center justify-center text-center gap-1.5 p-2 select-none">
-                                {dayHoliday?.isWeeklyOff && (
-                                  <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                                    Weekly Off
-                                  </span>
-                                )}
+                    {weekDays.map((dayDate, idx) => {
+                      const dayIso = toLocalIsoDate(dayDate);
+                      const isToday = dayIso === todayIso;
+                      const isUpcomingOrToday = dayIso >= todayIso;
+                      const dayHoliday = isDateHoliday(dayIso);
+                      const showHatch = isUpcomingOrToday && Boolean(dayHoliday);
+                      const dayAppts = dayHoliday
+                        ? []
+                        : filteredAppointments
+                            .filter(a => toLocalIsoDate(a.scheduledTime) === dayIso)
+                            .sort(
+                              (a, b) =>
+                                new Date(a.scheduledTime).getTime() -
+                                new Date(b.scheduledTime).getTime()
+                            );
+
+                      return (
+                        <CalendarProportionalColumn<SalonAppointment>
+                          key={idx}
+                          hours={OPERATING_HOURS}
+                          hourHeightPx={HOUR_ROW_HEIGHT_PX}
+                          events={dayAppts}
+                          getId={a => a._id}
+                          getStartMin={a => parseLocalTimeMinutes(a.scheduledTime)}
+                          getDurationMin={a => Number(a.durationMinutes) || 45}
+                          isToday={isToday}
+                          compactLabels
+                          className={`border-r border-slate-200/70 dark:border-slate-800/80 last:border-r-0 ${
+                            isToday ? 'bg-teal-500/[0.02] dark:bg-teal-400/[0.02]' : ''
+                          }`}
+                          isClosedOverlay={
+                            showHatch && dayHoliday ? (
+                              <div className="flex flex-col items-center text-center gap-2 p-2">
+                                <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                  {dayHoliday.name}
+                                </span>
                                 <button
                                   type="button"
                                   onClick={() => handleToggleDateHoliday(dayIso)}
-                                  className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                                  className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
                                 >
                                   Open Day
                                 </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenBooking(undefined, '10:00', dayIso)}
+                                  className="px-2 py-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                  + Override
+                                </button>
                               </div>
-                            ) : (
-                              <div className="text-center py-8 text-[11px] text-slate-400">
-                                No bookings
-                              </div>
-                            )
-                          ) : (
-                            dayAppts.map(a => (
-                              <div
-                                key={a._id}
-                                onClick={() => openDetailsPanel(a)}
-                                className={`p-2 rounded-xl border text-left cursor-pointer transition text-xs shadow-2xs hover:scale-[1.01] ${getEventCardStyles(a.status)}`}
-                              >
-                                <div className="flex items-center justify-between font-bold text-[11px] gap-1">
-                                  <span className="truncate">{a.clientName}</span>
-                                  <span className="text-[9.5px] font-mono shrink-0">{formatTimeDisplay(a.scheduledTime)}</span>
-                                </div>
-                                <div className="text-[10px] text-slate-600 dark:text-slate-300 truncate mt-0.5">
-                                  {a.serviceName}
-                                </div>
-                                <div className="flex items-center justify-between text-[9.5px] text-slate-500 font-semibold mt-1">
-                                  <span className="truncate">{a.stylistName}</span>
-                                  <span className="font-mono text-slate-700 dark:text-slate-300">₹{a.price}</span>
-                                </div>
-                              </div>
-                            ))
-                          )}
-                        </div>
+                            ) : undefined
+                          }
+                          getQuarterSlotState={(hour, minuteOffset) => {
+                            const slotMin = hour * 60 + minuteOffset;
+                            const timeStr = formatMinutesToHHMM(slotMin);
+                            const freeStylistsCount = displayedStylists.filter(
+                              s =>
+                                s.status !== 'off_duty' &&
+                                !checkIntervalBusy(slotMin, 15, s.name, dayIso)
+                            ).length;
+                            return {
+                              availableCount: freeStylistsCount,
+                              label: `${freeStylistsCount} stylist(s) open at ${timeStr}`
+                            };
+                          }}
+                          onSelectQuarterSlot={(hour, minuteOffset, timeStr) => {
+                            const slotMin = hour * 60 + minuteOffset;
+                            const openStylist = displayedStylists.find(
+                              s =>
+                                s.status !== 'off_duty' &&
+                                !checkIntervalBusy(slotMin, 30, s.name, dayIso)
+                            );
+                            handleOpenBooking(openStylist?.name, timeStr, dayIso, 30);
+                          }}
+                          renderEvent={layout => {
+                            const a = layout.item;
+                            const dur = Number(a.durationMinutes) || 45;
+                            const rangeLabel = formatTimeRangeFromIso(a.scheduledTime, dur);
 
-                        <button
-                          type="button"
-                          onClick={() => handleOpenBooking(undefined, undefined, dayIso)}
-                          className="mt-2 w-full py-1 text-center rounded-lg border border-dashed border-slate-300 dark:border-slate-700 hover:border-slate-500 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 text-[10px] font-semibold transition cursor-pointer"
-                        >
-                          {dayHoliday ? `+ Book Override on ${dayDate.getDate()}` : `+ Book on ${dayDate.getDate()}`}
-                        </button>
-                      </div>
-                    );
-                  })}
+                            return (
+                              <button
+                                type="button"
+                                onClick={e => {
+                                  e.stopPropagation();
+                                  openDetailsPanel(a);
+                                }}
+                                title={`${rangeLabel} (${dur}m) · ${a.clientName} · ${a.serviceName} · ${a.stylistName}`}
+                                className={`h-full w-full rounded-lg border text-left cursor-pointer transition overflow-hidden flex flex-col justify-between shadow-2xs hover:brightness-95 dark:hover:brightness-110 ${getEventCardStyles(
+                                  a.status
+                                )} ${layout.density === 'micro' ? 'px-1.5 py-0.5' : 'px-1.5 py-1'}`}
+                              >
+                                {layout.density === 'micro' ? (
+                                  <div className="flex items-center justify-between gap-1 min-w-0 my-auto">
+                                    <span className="text-[10.5px] font-bold tabular-nums opacity-85 shrink-0">
+                                      {formatTimeDisplay(a.scheduledTime)}
+                                    </span>
+                                    <span className="text-[10.5px] font-semibold truncate flex-1 min-w-0">
+                                      {a.clientName}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="flex items-center justify-between gap-1 min-w-0">
+                                      <span className="font-bold text-[11px] truncate leading-tight min-w-0">
+                                        {a.clientName}
+                                      </span>
+                                      <span className="text-[10.5px] tabular-nums opacity-85 shrink-0">
+                                        {formatTimeDisplay(a.scheduledTime)}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10.5px] truncate opacity-85 leading-tight">
+                                      {a.serviceName} · {a.stylistName}
+                                    </div>
+                                  </>
+                                )}
+                              </button>
+                            );
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
                 </div>
               </div>
 
@@ -3560,7 +3986,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           {Array.from({ length: Math.min(dayCount, 3) }).map((_, dotIdx) => (
                             <span
                               key={dotIdx}
-                              className={`w-1 h-1 rounded-full ${isSelected ? 'bg-teal-400' : 'bg-slate-800 dark:bg-slate-200'}`}
+                              className={`w-1.5 h-0.5 rounded-xs ${isSelected ? 'bg-teal-400' : 'bg-slate-800 dark:bg-slate-200'}`}
                             />
                           ))}
                         </div>
@@ -3623,192 +4049,48 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           {/* SCALE 3: FULL MONTH CALENDAR VIEW (Desktop 7-Column One-View Grid + Mobile Compact Grid) */}
           {calendarScale === 'month' && (
             <>
-              {/* 3A. DESKTOP FULL MONTH CALENDAR (All 6 weeks fit in a single viewport) */}
-              <div className="hidden md:flex md:flex-col p-2.5 sm:p-3 overflow-x-auto lg:flex-1 lg:min-h-0 overflow-y-hidden scrollbar-none">
-                <div className={`flex-1 min-h-0 flex flex-col gap-1.5 ${isAnyPanelOpen ? 'min-w-[620px]' : ''}`}>
-                  {/* Month Grid Headers (Mon to Sun) */}
-                <div className="shrink-0 grid grid-cols-7 gap-px rounded-xl overflow-hidden bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-800 text-center py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                  <div>Mon</div>
-                  <div>Tue</div>
-                  <div>Wed</div>
-                  <div>Thu</div>
-                  <div>Fri</div>
-                  <div>Sat</div>
-                  <div>Sun</div>
-                </div>
-
-                {/* 42-Cell Month Day Grid (6 equal height rows filling 100% of remaining viewport) */}
-                <div className="flex-1 min-h-0 grid grid-cols-7 grid-rows-6 gap-px rounded-2xl overflow-hidden bg-slate-200/80 dark:border-slate-800 dark:bg-slate-800 border border-slate-200 dark:border-slate-800">
-                  {monthGridDays.map((cell, idx) => {
+              {/* 3A. DESKTOP FULL MONTH CALENDAR (Contained Tahoe Grid + "+N more" Popover) */}
+              <div className="hidden md:flex md:flex-col flex-1 min-h-0 overflow-hidden">
+                <CalendarMonthGrid<SalonAppointment>
+                  days={monthGridDays.map(cell => {
                     const cellHoliday = isDateHoliday(cell.iso);
-                    const isPast = cell.iso < todayIso;
-                    const isUpcomingOrToday = cell.iso >= todayIso;
-                    const showHatch = cell.isCurrentMonth && isUpcomingOrToday && Boolean(cellHoliday);
-
-                    return (
-                      <div
-                        key={idx}
-                        onClick={() => {
-                          updateCalendarDate(cell.date);
-                          if (showHatch && cellHoliday) {
-                            openHolidayPanel(cell.iso);
-                          } else {
-                            setCalendarScale('day');
-                          }
-                        }}
-                        style={showHatch ? getHolidayHatchStyle(isDarkMode) : undefined}
-                        className={`p-1.5 flex flex-col justify-between min-h-0 overflow-hidden transition-colors duration-150 cursor-pointer group relative ${
-                          showHatch ? 'border border-slate-200/80 dark:border-slate-800' : ''
-                        } ${
-                          cell.isSelected && !cell.isToday
-                            ? 'ring-1 ring-inset ring-teal-700/35 dark:ring-teal-400/35 bg-teal-500/[0.03]'
-                            : ''
-                        } ${
-                          !cell.isCurrentMonth
-                            ? 'bg-slate-50/75 dark:bg-[#090d16]/75 text-slate-300 dark:text-slate-600'
-                            : isPast && !showHatch
-                            ? 'bg-slate-50/35 dark:bg-[#0c1222]/55 text-slate-400 dark:text-slate-500 hover:bg-slate-50/80'
-                            : cell.isToday && !showHatch
-                            ? 'bg-teal-50/30 dark:bg-teal-950/20 hover:bg-teal-50/50 dark:hover:bg-teal-950/30'
-                            : showHatch
-                            ? 'hover:brightness-[0.98]'
-                            : 'bg-white dark:bg-[#0f172a] hover:bg-slate-50/80 dark:hover:bg-slate-900/60'
-                        }`}
-                        title={
-                          showHatch && cellHoliday
-                            ? `${cellHoliday.name} — Click to manage holiday`
-                            : 'Click to open day schedule'
-                        }
-                      >
-                        {/* Day Cell Header: Number + Today label + Hover Actions */}
-                        <div className="flex items-center justify-between pb-0.5 gap-1 shrink-0">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span
-                              className={`font-mono text-[11px] font-bold shrink-0 ${
-                                cell.isToday
-                                  ? 'w-5 h-5 rounded-full bg-slate-900 text-white dark:bg-white dark:text-slate-900 flex items-center justify-center font-black shadow-2xs'
-                                  : cell.isCurrentMonth && !isPast
-                                  ? 'text-slate-900 dark:text-white'
-                                  : cell.isCurrentMonth
-                                  ? 'text-slate-500 dark:text-slate-400'
-                                  : 'text-slate-300 dark:text-slate-600'
-                              }`}
-                            >
-                              {cell.dayNumber}
-                            </span>
-                            {cell.isToday && (
-                              <span className="text-[9.5px] font-semibold text-teal-700 dark:text-teal-300 truncate">
-                                Today
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            {cellHoliday ? (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleDateHoliday(cell.iso);
-                                }}
-                                className="w-5 h-5 rounded-md bg-white/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer shadow-2xs"
-                                title={`Open ${cell.iso} (remove holiday)`}
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleToggleDateHoliday(cell.iso);
-                                }}
-                                className="w-5 h-5 rounded-md bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                                title={`Mark ${cell.iso} as Holiday`}
-                              >
-                                <CalendarOff className="w-3 h-3" />
-                              </button>
-                            )}
-                            {!cellHoliday && cell.appointments.length > 0 && (
-                              <span className="text-[10px] font-semibold text-slate-400">
-                                ({cell.appointments.length})
-                              </span>
-                            )}
-                            {!cellHoliday && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleOpenBooking(undefined, undefined, cell.iso);
-                                }}
-                                className="w-5 h-5 rounded-md bg-teal-50/90 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-700 dark:text-teal-300 flex items-center justify-center opacity-0 group-hover:opacity-100 transition cursor-pointer"
-                                title={`Book appointment on ${cell.iso}`}
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Middle: Appointment Preview or Closed Indicator */}
-                        {!cellHoliday ? (
-                          <div className="space-y-0.5 flex-1 min-h-0 overflow-hidden mt-0.5">
-                            {cell.appointments.slice(0, 2).map(a => (
-                              <div
-                                key={a._id}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  openDetailsPanel(a);
-                                }}
-                                className={`px-1.5 py-0.5 rounded text-[10px] leading-tight hover:bg-slate-200 dark:hover:bg-slate-700 transition flex items-center justify-between gap-1 border-l-2 ${
-                                  a.status === 'confirmed'
-                                    ? 'border-l-teal-600 bg-slate-100/90 dark:bg-slate-800 text-slate-800 dark:text-slate-200'
-                                    : a.status === 'in_chair'
-                                    ? 'border-l-slate-900 dark:border-l-white bg-slate-200/80 dark:bg-slate-700 text-slate-900 dark:text-white'
-                                    : a.status === 'cancelled'
-                                    ? 'border-l-slate-300 bg-slate-100 dark:bg-slate-900 text-slate-400 line-through'
-                                    : 'border-l-slate-400 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
-                                }`}
-                                title={`${a.clientName} (${a.serviceName}) with ${a.stylistName}`}
-                              >
-                                <span className="truncate font-semibold">{a.clientName}</span>
-                                <span className="font-mono text-[9px] text-slate-400 shrink-0">{formatTimeDisplay(a.scheduledTime)}</span>
-                              </div>
-                            ))}
-                            {cell.appointments.length > 2 && (
-                              <span className="text-[9.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline pl-1 block leading-tight">
-                                +{cell.appointments.length - 2} more
-                              </span>
-                            )}
-                          </div>
-                        ) : !cellHoliday.isWeeklyOff ? (
-                          <div className="flex-1 min-h-0 flex flex-col justify-center my-0.5 select-none">
-                            <div className="p-1.5 rounded-lg bg-amber-50/95 dark:bg-amber-950/60 border border-amber-200/90 dark:border-amber-800/60 text-amber-950 dark:text-amber-100 shadow-2xs text-left">
-                              <span
-                                className="block text-[10.5px] font-semibold leading-tight break-words line-clamp-2"
-                                title={cellHoliday.name}
-                              >
-                                {cellHoliday.name}
-                              </span>
-                              <span className="block text-[9px] font-medium text-amber-700/90 dark:text-amber-300/80 mt-0.5">
-                                Salon Holiday
-                              </span>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="flex-1 min-h-0 flex items-end select-none">
-                            {showHatch && (
-                              <span className="text-[9.5px] font-medium text-slate-400 dark:text-slate-500">
-                                Weekly Off
-                              </span>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
+                    const showHoliday = cell.isCurrentMonth && cell.iso >= todayIso && Boolean(cellHoliday);
+                    return {
+                      iso: cell.iso,
+                      dayNumber: cell.dayNumber,
+                      dateObj: cell.date,
+                      isCurrentMonth: cell.isCurrentMonth,
+                      isToday: cell.isToday,
+                      isSelected: cell.isSelected,
+                      holidayLabel: showHoliday && cellHoliday ? cellHoliday.name : undefined,
+                      events: cell.appointments
+                    };
                   })}
-                </div>
-                </div>
+                  getId={a => a._id}
+                  getStartTimeLabel={a => formatTimeDisplay(a.scheduledTime)}
+                  getDurationMinutes={a => Number(a.durationMinutes) || 45}
+                  getTitle={a => a.clientName}
+                  getSubtitle={a => `${a.serviceName} · ${a.stylistName}`}
+                  getStripToneClass={a =>
+                    a.status === 'confirmed'
+                      ? 'border-l-2 border-l-teal-600 bg-slate-100/90 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-200/70 dark:border-slate-700'
+                      : a.status === 'in_chair'
+                      ? 'border-l-2 border-l-slate-900 dark:border-l-white bg-slate-200/80 dark:bg-slate-700 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600'
+                      : a.status === 'cancelled'
+                      ? 'border-l-2 border-l-slate-300 bg-slate-100 dark:bg-slate-900 text-slate-400 line-through border-slate-200/60 dark:border-slate-800'
+                      : 'border-l-2 border-l-slate-400 bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200/70 dark:border-slate-700'
+                  }
+                  onSelectDay={day => {
+                    updateCalendarDate(day.dateObj);
+                    if (day.holidayLabel) {
+                      openHolidayPanel(day.iso);
+                    } else {
+                      setCalendarScale('day');
+                    }
+                  }}
+                  onQuickBookDay={day => handleOpenBooking(undefined, '10:00', day.iso)}
+                  onSelectEvent={a => openDetailsPanel(a)}
+                />
               </div>
 
               {/* 3B. MOBILE MONTH VIEW (Compact Calendar + Day Agenda List - ZERO SLIDING) */}
@@ -3851,14 +4133,14 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             : 'text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
                         }`}
                       >
-                        <span className="font-mono text-xs leading-none flex items-center justify-center">
+                        <span className="tabular-nums font-semibold text-xs leading-none flex items-center justify-center">
                           {cell.dayNumber}
                         </span>
                         <div className="flex items-center gap-0.5 mt-1 h-1">
                           {!cellHoliday && Array.from({ length: Math.min(cell.appointments.length, 3) }).map((_, dotIdx) => (
                             <span
                               key={dotIdx}
-                              className={`w-1 h-1 rounded-full ${isSelected ? 'bg-teal-400' : 'bg-slate-800 dark:bg-white'}`}
+                              className={`w-1.5 h-0.5 rounded-xs ${isSelected ? 'bg-teal-400' : 'bg-slate-800 dark:bg-white'}`}
                             />
                           ))}
                         </div>
@@ -3925,20 +4207,20 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       {/* ── WORKSPACE VIEW 2: TABLE VIEW (Desktop Table + Mobile Cards - ZERO SLIDING) ── */}
       {viewMode === 'table' && (
-        <div className="bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden h-fit max-h-full lg:min-h-0 lg:flex lg:flex-col">
+        <div className="@container bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden h-fit max-h-full lg:min-h-0 lg:flex lg:flex-col">
 
           {/* Desktop Table */}
           <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap">
-                  <th className="py-3 px-4">Client</th>
-                  <th className="py-3 px-4">Date &amp; Time</th>
-                  <th className="py-3 px-4">Service</th>
-                  <th className="py-3 px-4">Stylist</th>
-                  <th className="py-3 px-4">Price</th>
-                  <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
+                  <th className="py-2.5 px-3 @[960px]:px-4">Client</th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4">Date &amp; Time</th>
+                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Service</th>
+                  <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Stylist</th>
+                  <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-right">Price</th>
+                  <th className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Status</th>
+                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -3955,11 +4237,12 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
                       onClick={() => openDetailsPanel(appt)}
                     >
-                      <td className="py-3 px-4">
-                        <div className="font-bold text-slate-900 dark:text-white">{appt.clientName}</div>
-                        <div className="text-[10.5px] text-slate-400 tabular-nums">{appt.clientPhone}</div>
+                      <td className="py-2.5 px-3 @[960px]:px-4">
+                        <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{appt.clientName}</div>
+                        <div className="text-[10.5px] text-slate-400 tabular-nums break-words mt-0.5">{appt.clientPhone}</div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">{appt.serviceName}</div>
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4">
                         <span className="tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
                           {formatTimeDisplay(appt.scheduledTime)}
                         </span>
@@ -3967,22 +4250,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           {new Date(appt.scheduledTime).toLocaleDateString()}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-slate-700 dark:text-slate-300 font-medium">
-                        {appt.serviceName}
+                      <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-700 dark:text-slate-300 font-medium">
+                        <div className="break-words leading-snug">{appt.serviceName}</div>
                       </td>
-                      <td className="py-3 px-4 font-semibold text-slate-800 dark:text-slate-200">
-                        {appt.stylistName}
+                      <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 font-semibold text-slate-800 dark:text-slate-200">
+                        <div className="break-words leading-snug">{appt.stylistName}</div>
                       </td>
-                      <td className="py-3 px-4 tabular-nums font-bold text-slate-900 dark:text-white">
+                      <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-right tabular-nums font-bold text-slate-900 dark:text-white">
                         ₹{appt.price}
                       </td>
-                      <td className="py-3 px-4">
+                      <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
                           {appt.status.replace('_', ' ')}
                         </span>
                       </td>
-                      <td className="py-3 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
                           {onNavigateToChats && (
                             <button
                               type="button"

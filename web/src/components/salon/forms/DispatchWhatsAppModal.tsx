@@ -108,7 +108,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
   };
 
   return (
-    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
       <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0 bg-emerald-50/40 dark:bg-emerald-950/20">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -160,7 +160,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
                 <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
               </button>
             </div>
-            <div className="text-xs font-mono text-slate-800 dark:text-slate-200 truncate select-all">
+            <div className="text-xs tabular-nums text-slate-800 dark:text-slate-200 truncate select-all">
               {dispatchedResult.secureUrl}
             </div>
           </div>
@@ -204,39 +204,36 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
               ),
             },
             {
-              id: 'wa-client-name',
+              id: 'wa-client-identity',
               content: (
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    Client Full Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={clientName}
-                    onChange={(e) => setClientName(e.target.value)}
-                    placeholder="e.g. Meenakshi Sundaram"
-                    required
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                  />
-                </div>
-              ),
-            },
-            {
-              id: 'wa-client-phone',
-              content: (
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    WhatsApp Phone Number *
-                  </label>
-                  <input
-                    type="tel"
-                    value={clientPhone}
-                    onChange={(e) => setClientPhone(e.target.value)}
-                    placeholder="e.g. +91 98201 11223"
-                    required
-                    data-salon-phone="true"
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-mono"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      Client Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={clientName}
+                      onChange={(e) => setClientName(e.target.value)}
+                      placeholder="e.g. Meenakshi Sundaram"
+                      required
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      WhatsApp Phone *
+                    </label>
+                    <input
+                      type="tel"
+                      value={clientPhone}
+                      onChange={(e) => setClientPhone(e.target.value)}
+                      placeholder="e.g. +91 98201 11223"
+                      required
+                      data-salon-phone="true"
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                    />
+                  </div>
                 </div>
               ),
             },

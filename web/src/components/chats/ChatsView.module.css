@@ -1,0 +1,467 @@
+/* Scoped macOS 26 (Tahoe / Golden Gate) 5-Layer Optical Liquid Glass Styles for WhatsApp Suite */
+
+/*
+ * LAYER 1: Feathered Sibling Outer Tray Backdrop
+ * Mounted behind relative content stack to preserve Chromium Backdrop Root isolation.
+ */
+.trayGlassDark {
+  background-color: rgba(18, 18, 22, 0.16);
+  -webkit-backdrop-filter: blur(14px) saturate(135%);
+  backdrop-filter: blur(14px) saturate(135%);
+  border: none;
+  box-shadow: none;
+  transform: translateZ(0);
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
+.trayGlassLight {
+  background-color: rgba(255, 255, 255, 0.14);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+  backdrop-filter: blur(14px) saturate(140%);
+  border: none;
+  box-shadow: none;
+  transform: translateZ(0);
+  -webkit-mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(
+      to right,
+      transparent 0px,
+      rgba(0, 0, 0, 0.5) 16px,
+      #000 34px,
+      #000 calc(100% - 16px),
+      rgba(0, 0, 0, 0.55) calc(100% - 6px),
+      transparent 100%
+    ),
+    linear-gradient(
+      to bottom,
+      transparent 0px,
+      rgba(0, 0, 0, 0.55) 12px,
+      #000 28px,
+      #000 calc(100% - 28px),
+      rgba(0, 0, 0, 0.45) calc(100% - 12px),
+      transparent 100%
+    );
+  mask-composite: intersect;
+}
+
+/*
+ * Regular Liquid Glass Left Sidebar
+ */
+.sidebarGlassDark {
+  background-color: rgba(22, 22, 26, 0.78);
+  -webkit-backdrop-filter: blur(32px) saturate(175%);
+  backdrop-filter: blur(32px) saturate(175%);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.sidebarGlassLight {
+  background-color: rgba(255, 255, 255, 0.78);
+  -webkit-backdrop-filter: blur(32px) saturate(175%);
+  backdrop-filter: blur(32px) saturate(175%);
+  border-right: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+/*
+ * Tactile Rounded-14px Conversation Rows (Zero Jump Stationary Hover)
+ */
+.rowCardLight {
+  background-color: transparent;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.rowCardLight:hover {
+  background-color: rgba(255, 255, 255, 0.78);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.92),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.65),
+    0 2px 10px rgba(15, 23, 42, 0.05);
+}
+
+.rowCardSelectedLight {
+  background-color: rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 1),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 0 rgba(15, 23, 42, 0.05),
+    0 4px 14px rgba(15, 23, 42, 0.08);
+}
+
+.rowCardDark {
+  background-color: transparent;
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.rowCardDark:hover {
+  background-color: rgba(42, 42, 48, 0.56);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.09),
+    0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.rowCardSelectedDark {
+  background-color: rgba(48, 48, 56, 0.84);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.22),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 0 rgba(255, 255, 255, 0.04),
+    0 6px 18px rgba(0, 0, 0, 0.28);
+}
+
+/*
+ * Content Layer: Warm Golden Gate Daylight / Obsidian Dark Chat Canvas (Zero Gradients)
+ */
+.chatCanvasLight {
+  background-color: #f4f1ea;
+}
+
+.chatCanvasDark {
+  background-color: #101114;
+}
+
+/*
+ * Functional Layer: Floating Specular Header & Composer Bars
+ */
+.floatingHeaderLight {
+  background-color: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    0 4px 16px rgba(15, 23, 42, 0.04);
+}
+
+.floatingHeaderDark {
+  background-color: rgba(24, 24, 28, 0.8);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.12),
+    0 6px 20px rgba(0, 0, 0, 0.28);
+}
+
+.floatingComposerLight {
+  background-color: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 1),
+    0 8px 26px rgba(15, 23, 42, 0.09);
+}
+
+.floatingComposerDark {
+  background-color: rgba(28, 28, 34, 0.86);
+  -webkit-backdrop-filter: blur(28px) saturate(180%);
+  backdrop-filter: blur(28px) saturate(180%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    0 10px 30px rgba(0, 0, 0, 0.36);
+}
+
+/*
+ * Authentic WhatsApp for Mac Message Bubbles
+ */
+.bubbleOutboundLight {
+  background-color: #d9fdd3;
+  color: #111b21;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.78),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.5),
+    0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.bubbleOutboundDark {
+  background-color: #005c4b;
+  color: #f0f4f3;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.09),
+    0 3px 10px rgba(0, 0, 0, 0.28);
+}
+
+.bubbleInboundLight {
+  background-color: #ffffff;
+  color: #111b21;
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.06),
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
+    0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+.bubbleInboundDark {
+  background-color: #1f2428;
+  color: #f1f5f9;
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.11),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.06),
+    0 3px 10px rgba(0, 0, 0, 0.26);
+}
+
+/*
+ * Layer 4: Specular Liquid Glass Pills, Tracks, Inspectors & Modals
+ */
+.specularPillLight {
+  background-color: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.specularPillLight:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.92);
+}
+
+.specularPillDark {
+  background-color: rgba(255, 255, 255, 0.1);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+
+.specularPillDark:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+.segmentedTrackLight {
+  background-color: rgba(15, 23, 42, 0.055);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+}
+
+.segmentedTrackDark {
+  background-color: rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.activeSegmentLight {
+  background-color: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.98);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.09);
+}
+
+.activeSegmentDark {
+  background-color: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.inspectorGlassLight {
+  background-color: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(185%);
+  border-left: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: -8px 0 30px rgba(15, 23, 42, 0.08);
+}
+
+.inspectorGlassDark {
+  background-color: rgba(22, 22, 26, 0.88);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(185%);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: -10px 0 36px rgba(0, 0, 0, 0.42);
+}
+
+.modalGlassLight {
+  background-color: rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 1),
+    0 24px 60px rgba(15, 23, 42, 0.18);
+}
+
+.modalGlassDark {
+  background-color: rgba(26, 26, 30, 0.92);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  backdrop-filter: blur(36px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.16),
+    0 24px 64px rgba(0, 0, 0, 0.56);
+}
+
+/*
+ * Dynamic Scroll Edge Fading & Stationary Hover Controls
+ */
+.scrollViewport {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 116, 139, 0.28) transparent;
+}
+
+:global(.dark) .scrollViewport {
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+.scrollViewport[data-scroll-top="true"][data-scroll-bottom="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 calc(100% - 22px), transparent 100%);
+}
+
+.scrollViewport[data-scroll-top="true"][data-scroll-bottom="false"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
+}
+
+.scrollViewport[data-scroll-top="false"][data-scroll-bottom="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 22px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 22px), transparent 100%);
+}
+
+.stationaryAction {
+  transform: none !important;
+  transition: opacity 120ms ease, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+/*
+ * Accessibility & Hardware Fallbacks
+ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .trayGlassLight,
+  .sidebarGlassLight,
+  .floatingHeaderLight,
+  .floatingComposerLight,
+  .inspectorGlassLight,
+  .modalGlassLight {
+    background-color: #ffffff;
+  }
+
+  .trayGlassDark,
+  .sidebarGlassDark,
+  .floatingHeaderDark,
+  .floatingComposerDark,
+  .inspectorGlassDark,
+  .modalGlassDark {
+    background-color: #16161a;
+  }
+
+  .specularPillLight {
+    background-color: #f1f5f9;
+  }
+
+  .specularPillDark {
+    background-color: #27272c;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .trayGlassDark,
+  .trayGlassLight,
+  .sidebarGlassDark,
+  .sidebarGlassLight,
+  .floatingHeaderDark,
+  .floatingHeaderLight,
+  .floatingComposerDark,
+  .floatingComposerLight,
+  .inspectorGlassDark,
+  .inspectorGlassLight,
+  .modalGlassDark,
+  .modalGlassLight,
+  .specularPillDark,
+  .specularPillLight {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+  }
+
+  .sidebarGlassLight,
+  .floatingHeaderLight,
+  .floatingComposerLight,
+  .inspectorGlassLight,
+  .modalGlassLight {
+    background-color: #ffffff !important;
+    border-color: rgba(15, 23, 42, 0.16) !important;
+  }
+
+  .sidebarGlassDark,
+  .floatingHeaderDark,
+  .floatingComposerDark,
+  .inspectorGlassDark,
+  .modalGlassDark {
+    background-color: #16161a !important;
+    border-color: rgba(255, 255, 255, 0.24) !important;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rowCardLight,
+  .rowCardDark,
+  .specularPillLight,
+  .specularPillDark,
+  .stationaryAction {
+    transition-duration: 0.01ms !important;
+  }
+}

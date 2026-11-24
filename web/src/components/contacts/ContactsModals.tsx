@@ -89,17 +89,26 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white dark:bg-[#0f172a] w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
+    <div
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+    >
+      <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl w-full max-w-md rounded-[24px] border border-slate-200/80 dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
+        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04]">
           <div className="flex items-center gap-2.5">
-            <UserPlus className="w-4 h-4 text-[#008069]" />
+            <div className="w-7 h-7 rounded-[9px] bg-[#008069]/12 dark:bg-emerald-500/15 flex items-center justify-center text-[#008069] dark:text-emerald-400">
+              <UserPlus className="w-4 h-4" />
+            </div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Add WhatsApp Contact</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white transition cursor-pointer"
+            aria-label="Close"
+            className="p-1.5 rounded-full text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -137,7 +146,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+919876543210"
                 required
-                className="flex-1 px-3.5 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white outline-none focus:border-[#008069]"
+                className="flex-1 px-3.5 py-2 text-xs rounded-xl bg-slate-50/90 dark:bg-white/5 border border-slate-200/80 dark:border-white/15 text-slate-900 dark:text-white tabular-nums outline-none focus:border-[#008069]"
               />
               <button
                 type="button"
@@ -303,17 +312,26 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white dark:bg-[#0f172a] w-full max-w-lg rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
+    <div
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+    >
+      <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl w-full max-w-lg rounded-[24px] border border-slate-200/80 dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
+        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04]">
           <div className="flex items-center gap-2.5">
-            <Upload className="w-4 h-4 text-[#008069]" />
+            <div className="w-7 h-7 rounded-[9px] bg-[#008069]/12 dark:bg-emerald-500/15 flex items-center justify-center text-[#008069] dark:text-emerald-400">
+              <Upload className="w-4 h-4" />
+            </div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Import WhatsApp Contacts</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            aria-label="Close"
+            className="p-1.5 rounded-full text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -459,17 +477,26 @@ export const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="bg-white dark:bg-[#0f172a] w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden">
-        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
-          <div className="flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#008069]" />
+    <div
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+    >
+      <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl w-full max-w-md rounded-[24px] border border-slate-200/80 dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
+        <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-[9px] bg-[#008069]/12 dark:bg-emerald-500/15 flex items-center justify-center text-[#008069] dark:text-emerald-400">
+              <ShieldCheck className="w-4 h-4" />
+            </div>
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Manage Contact Labels</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+            aria-label="Close"
+            className="p-1.5 rounded-full text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 hover:text-slate-700 dark:hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>

@@ -2,14 +2,13 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
-import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
-  SalonToolbarIconButton,
+  SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   paginateSalonItems,
@@ -726,94 +725,96 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           ),
         },
         {
-          id: 'client-segment-demographics',
+          id: 'client-segment-tier',
           content: (
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                    Segment
-                  </label>
-                  <SalonSelect
-                    value={formData.segment}
-                    onChange={(e) =>
-                      setFormData((p) => ({
-                        ...p,
-                        segment: e.target.value as SalonClient['segment'],
-                      }))
-                    }
-                    className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                  >
-                    <option value="New">New</option>
-                    <option value="Regular">Regular</option>
-                    <option value="VIP">VIP</option>
-                    <option value="At-Risk">Follow-Up Due (At-Risk)</option>
-                    <option value="Inactive">Inactive</option>
-                  </SalonSelect>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                    Membership Tier
-                  </label>
-                  <SalonSelect
-                    value={formData.membershipTier}
-                    onChange={(e) =>
-                      setFormData((p) => ({
-                        ...p,
-                        membershipTier: e.target.value as SalonClient['membershipTier'],
-                      }))
-                    }
-                    className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                  >
-                    <option value="None">None</option>
-                    <option value="Silver">Silver</option>
-                    <option value="Gold">Gold</option>
-                    <option value="Platinum">Platinum</option>
-                  </SalonSelect>
-                </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                  Segment
+                </label>
+                <SalonSelect
+                  value={formData.segment}
+                  onChange={(e) =>
+                    setFormData((p) => ({
+                      ...p,
+                      segment: e.target.value as SalonClient['segment'],
+                    }))
+                  }
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                >
+                  <option value="New">New</option>
+                  <option value="Regular">Regular</option>
+                  <option value="VIP">VIP</option>
+                  <option value="At-Risk">Follow-Up Due (At-Risk)</option>
+                  <option value="Inactive">Inactive</option>
+                </SalonSelect>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                    Gender
-                  </label>
-                  <SalonSelect
-                    value={formData.gender}
-                    onChange={(e) =>
-                      setFormData((p) => ({
-                        ...p,
-                        gender: e.target.value as 'female' | 'male' | 'other',
-                      }))
-                    }
-                    className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                  >
-                    <option value="female">Female</option>
-                    <option value="male">Male</option>
-                    <option value="other">Other</option>
-                  </SalonSelect>
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                  Membership Tier
+                </label>
+                <SalonSelect
+                  value={formData.membershipTier}
+                  onChange={(e) =>
+                    setFormData((p) => ({
+                      ...p,
+                      membershipTier: e.target.value as SalonClient['membershipTier'],
+                    }))
+                  }
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                >
+                  <option value="None">None</option>
+                  <option value="Silver">Silver</option>
+                  <option value="Gold">Gold</option>
+                  <option value="Platinum">Platinum</option>
+                </SalonSelect>
+              </div>
+            </div>
+          ),
+        },
+        {
+          id: 'client-gender-stylist',
+          content: (
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                  Gender
+                </label>
+                <SalonSelect
+                  value={formData.gender}
+                  onChange={(e) =>
+                    setFormData((p) => ({
+                      ...p,
+                      gender: e.target.value as 'female' | 'male' | 'other',
+                    }))
+                  }
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                >
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                </SalonSelect>
+              </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                    Preferred Stylist
-                  </label>
-                  <SalonSelect
-                    value={formData.preferredStylist}
-                    onChange={(e) =>
-                      setFormData((p) => ({ ...p, preferredStylist: e.target.value }))
-                    }
-                    className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                  >
-                    <option value="">No Preference</option>
-                    {liveStylists.map((stylistName) => (
-                      <option key={stylistName} value={stylistName}>
-                        {stylistName}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                  Preferred Stylist
+                </label>
+                <SalonSelect
+                  value={formData.preferredStylist}
+                  onChange={(e) =>
+                    setFormData((p) => ({ ...p, preferredStylist: e.target.value }))
+                  }
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                >
+                  <option value="">No Preference</option>
+                  {liveStylists.map((stylistName) => (
+                    <option key={stylistName} value={stylistName}>
+                      {stylistName}
+                    </option>
+                  ))}
+                </SalonSelect>
               </div>
             </div>
           ),
@@ -821,10 +822,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
         {
           id: 'client-allergy-keywords',
           content: (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-end">
+              <div className="flex flex-col justify-end">
                 <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                  Scalp &amp; Allergy Alert
+                  Allergy Alert
                 </label>
                 <input
                   type="text"
@@ -837,7 +838,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 />
               </div>
 
-              <div>
+              <div className="flex flex-col justify-end">
                 <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
                   Profile Keywords
                 </label>
@@ -853,45 +854,47 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           ),
         },
         {
-          id: 'client-formulas-and-notes',
+          id: 'client-color-formula',
           content: (
-            <div className="space-y-2.5">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                  Color Formula Notes
-                </label>
-                <input
-                  type="text"
-                  placeholder="e.g. L'Oréal Majirel 7.1 + 20 Vol root touchup"
-                  value={formData.colorFormulaNotes}
-                  onChange={(e) =>
-                    setFormData((p) => ({ ...p, colorFormulaNotes: e.target.value }))
-                  }
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
-                  Client Notes
-                </label>
-                <textarea
-                  rows={2}
-                  placeholder="Beverage preference, quiet chair request, consultation details"
-                  value={formData.generalNotes}
-                  onChange={(e) =>
-                    setFormData((p) => ({ ...p, generalNotes: e.target.value }))
-                  }
-                  className="w-full px-3 py-2 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 resize-none"
-                />
-              </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                Color Formula Notes
+              </label>
+              <input
+                type="text"
+                placeholder="e.g. L'Oréal Majirel 7.1 + 20 Vol root touchup"
+                value={formData.colorFormulaNotes}
+                onChange={(e) =>
+                  setFormData((p) => ({ ...p, colorFormulaNotes: e.target.value }))
+                }
+                className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+              />
+            </div>
+          ),
+        },
+        {
+          id: 'client-general-notes',
+          content: (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-zinc-300 mb-1">
+                Client Notes
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Beverage preference, quiet chair request, consultation details"
+                value={formData.generalNotes}
+                onChange={(e) =>
+                  setFormData((p) => ({ ...p, generalNotes: e.target.value }))
+                }
+                className="w-full px-3 py-2 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 resize-none"
+              />
             </div>
           ),
         },
       ];
 
       return (
-        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Header */}
           <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
@@ -963,7 +966,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       const history = selectedClient.treatmentHistory || [];
 
       return (
-        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Header */}
           <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-2 shrink-0">
             <div className="min-w-0">
@@ -1463,14 +1466,20 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             label="Total Clients"
             value={summaryStats.totalClients}
             subtext={`${summaryStats.totalVisitsAll.toLocaleString('en-IN')} visits recorded`}
-            onClick={() => setSelectedSegment('All')}
-            isActive={selectedSegment === 'All'}
+            onClick={() => {
+              setSelectedSegment('All');
+              setCurrentPage(1);
+            }}
+            isActive={false}
           />
           <SalonKpiCard
             label="VIP & Tier Members"
             value={summaryStats.vipAndTierCount}
             subtext={`₹${summaryStats.totalRevenueAll.toLocaleString('en-IN')} lifetime spend`}
-            onClick={() => setSelectedSegment('VIP')}
+            onClick={() => {
+              setSelectedSegment(prev => (prev === 'VIP' ? 'All' : 'VIP'));
+              setCurrentPage(1);
+            }}
             isActive={selectedSegment === 'VIP'}
           />
           <SalonKpiCard
@@ -1481,15 +1490,27 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 ? 'Tap to review inactive clients'
                 : 'All clients recently active'
             }
-            onClick={() =>
-              setSelectedSegment((prev) => (prev === 'At-Risk' ? 'All' : 'At-Risk'))
-            }
+            onClick={() => {
+              setSelectedSegment((prev) => (prev === 'At-Risk' ? 'All' : 'At-Risk'));
+              setCurrentPage(1);
+            }}
             isActive={selectedSegment === 'At-Risk'}
           />
           <SalonKpiCard
             label="Active Packages"
             value={summaryStats.activePackagePasses}
             subtext={`${summaryStats.remainingPackageSessions} sessions remaining`}
+            onClick={() => {
+              window.dispatchEvent(
+                new CustomEvent('tharo:widget-drilldown', {
+                  detail: {
+                    vertical: 'salon',
+                    widgetId: 'salon_client_packages',
+                    targetSubTab: 'loyalty',
+                  },
+                })
+              );
+            }}
           />
         </SalonKpiStrip>
 
@@ -1615,8 +1636,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           {/* Main Catalog Column (Toolbar + List/Grid) */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
             {/* Unified Full-Width Controls Toolbar (Pinned & Never Shifts) */}
-            <SalonToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            <SalonToolbarBar className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 {onBack && (
                   <button
                     type="button"
@@ -1646,10 +1667,6 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   />
                 )}
 
-                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                  {visibleClients.length} {visibleClients.length === 1 ? 'client' : 'clients'}
-                </span>
-
                 {(activeClientFilterCount > 0 || searchQuery.trim() !== '') && (
                   <button
                     type="button"
@@ -1669,40 +1686,39 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <SalonToolbarIconButton
-                  icon={
-                    <RotateCw
-                      className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                    />
-                  }
-                  label="Refresh"
-                  title="Refresh client records"
-                  onClick={fetchClients}
-                />
-
-                {/* Grid | List View Switcher */}
-                <SalonSegmentedControl
-                  layoutId="salon-clients-view-mode"
-                  ariaLabel="View layout"
-                  equalWidth={false}
-                  className="w-fit self-start shrink-0"
-                  buttonClassName="w-8 px-0"
-                  value={viewMode}
-                  onChange={setViewMode}
-                  options={[
+                <SalonToolbarOverflowMenu
+                  compact={filterController.isToolbarCompact || isAnyPanelOpen ? true : undefined}
+                  items={[
                     {
-                      value: 'list',
-                      title: 'List View',
-                      ariaLabel: 'List View',
-                      label: <List className="w-3.5 h-3.5 shrink-0" />,
-                    },
-                    {
-                      value: 'grid',
-                      title: 'Grid View',
-                      ariaLabel: 'Grid View',
-                      label: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+                      id: 'refresh-clients',
+                      label: 'Refresh client records',
+                      title: 'Refresh client records',
+                      icon: (
+                        <RotateCw
+                          className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                        />
+                      ),
+                      onClick: fetchClients,
                     },
                   ]}
+                  viewToggle={{
+                    layoutId: 'salon-clients-view-mode',
+                    ariaLabel: 'View layout',
+                    value: viewMode,
+                    onChange: (next) => setViewMode(next as ViewMode),
+                    options: [
+                      {
+                        value: 'list',
+                        label: 'List View',
+                        icon: <List className="w-3.5 h-3.5 shrink-0" />,
+                      },
+                      {
+                        value: 'grid',
+                        label: 'Grid View',
+                        icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+                      },
+                    ],
+                  }}
                 />
 
                 <SalonToolbarPrimaryButton
@@ -1894,13 +1910,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               </div>
             ) : (
               /* ── LIST / TABLE VIEW (Apple HIG Sortable Desktop Table + Zero-Scroll Mobile Rows) ── */
-              <div className="h-fit max-h-full flex flex-col rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+              <div className="@container h-fit max-h-full flex flex-col rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 overflow-hidden">
                 {/* Desktop Sortable Table */}
                 <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                       <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-xs font-semibold text-slate-600 dark:text-zinc-400">
-                        <th className="py-2.5 px-4">
+                        <th className="py-2.5 px-3 @[960px]:px-4">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('name')}
@@ -1910,10 +1926,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             {renderSortIcon('name')}
                           </button>
                         </th>
-                        <th className="py-2.5 px-3">Phone</th>
-                        <th className="py-2.5 px-3">Segment</th>
-                        <th className="py-2.5 px-3">Stylist</th>
-                        <th className="py-2.5 px-3">
+                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3">Phone</th>
+                        <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3">Segment</th>
+                        <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3">Stylist</th>
+                        <th className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('lastVisit')}
@@ -1923,7 +1939,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             {renderSortIcon('lastVisit')}
                           </button>
                         </th>
-                        <th className="py-2.5 px-3 text-right">
+                        <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-right">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('totalVisits')}
@@ -1933,7 +1949,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             {renderSortIcon('totalVisits')}
                           </button>
                         </th>
-                        <th className="py-2.5 px-3 text-right">
+                        <th className="py-2.5 px-2.5 @[960px]:px-3 text-right">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('totalSpent')}
@@ -1943,7 +1959,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             {renderSortIcon('totalSpent')}
                           </button>
                         </th>
-                        <th className="py-2.5 px-4 text-right">Actions</th>
+                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
@@ -1961,9 +1977,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
                             }`}
                           >
-                            <td className="py-3 px-4">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-semibold text-slate-900 dark:text-white truncate">
+                            <td className="py-2.5 px-3 @[960px]:px-4">
+                              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                                <span className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                   {client.name}
                                 </span>
                                 {client.patchTestAlert && (
@@ -1976,36 +1992,39 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 )}
                               </div>
                               {client.membershipTier !== 'None' && (
-                                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-words leading-snug">
                                   {client.membershipTier} Tier
                                 </div>
                               )}
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words @[720px]:hidden">
+                                {client.phone}
+                              </div>
                             </td>
-                            <td className="py-3 px-3 text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
+                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-slate-600 dark:text-zinc-300 tabular-nums">
                               {client.phone}
                             </td>
-                            <td className="py-3 px-3 whitespace-nowrap">
+                            <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3">
                               <span className={getSegmentTextClass(client.segment)}>
                                 {getSegmentDisplayLabel(client.segment)}
                               </span>
                             </td>
-                            <td className="py-3 px-3 text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                            <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-slate-600 dark:text-zinc-300 break-words leading-snug">
                               {client.preferredStylist || 'Any'}
                             </td>
-                            <td className="py-3 px-3 text-slate-600 dark:text-zinc-300 tabular-nums whitespace-nowrap">
+                            <td className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-slate-600 dark:text-zinc-300 tabular-nums">
                               {formatShortDate(client.lastVisit)}
                             </td>
-                            <td className="py-3 px-3 text-right font-medium text-slate-800 dark:text-zinc-200 tabular-nums whitespace-nowrap">
+                            <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-right font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
                               {client.totalVisits || 0}
                             </td>
-                            <td className="py-3 px-3 text-right font-semibold text-slate-900 dark:text-white tabular-nums whitespace-nowrap">
+                            <td className="py-2.5 px-2.5 @[960px]:px-3 text-right font-semibold text-slate-900 dark:text-white tabular-nums">
                               ₹{(client.totalSpent || 0).toLocaleString('en-IN')}
                             </td>
                             <td
-                              className="py-3 px-4 text-right whitespace-nowrap"
+                              className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="inline-flex items-center justify-end gap-1">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
                                 {onNavigateToChats && (
                                   <button
                                     type="button"

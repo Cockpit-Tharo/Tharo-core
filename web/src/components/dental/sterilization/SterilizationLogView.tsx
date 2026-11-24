@@ -21,11 +21,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -45,7 +44,9 @@ import {
   Gauge,
   FlaskConical,
   Edit2,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 export interface SterilizationCycleRecord {
@@ -488,10 +489,10 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
       )
     },
     {
-      id: 'cyc-cassettes',
+      id: 'cyc-cassette-input',
       content: (
-        <div className="space-y-2">
-          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block">
+        <div>
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
             Instrument Cassette IDs (comma-separated)
           </label>
           <input
@@ -501,25 +502,30 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
             placeholder="e.g. CAS-RCT-01, CAS-SURG-02"
             className={inputClass}
           />
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
-            {PRESET_CASSETTES.map(label => {
-              const checked = selectedCassettesSet.has(label);
-              return (
-                <label
-                  key={label}
-                  className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer select-none"
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={() => handleTogglePresetCassette(label)}
-                    className={`${DENTAL_CHECKBOX_CLASS} shrink-0`}
-                  />
-                  <span className="truncate">{label}</span>
-                </label>
-              );
-            })}
-          </div>
+        </div>
+      )
+    },
+    {
+      id: 'cyc-cassette-presets',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {PRESET_CASSETTES.map(label => {
+            const checked = selectedCassettesSet.has(label);
+            return (
+              <label
+                key={label}
+                className="flex items-center gap-2 text-xs text-slate-700 dark:text-zinc-300 cursor-pointer select-none"
+              >
+                <input
+                  type="checkbox"
+                  checked={checked}
+                  onChange={() => handleTogglePresetCassette(label)}
+                  className={`${DENTAL_CHECKBOX_CLASS} shrink-0`}
+                />
+                <span className="truncate">{label}</span>
+              </label>
+            );
+          })}
         </div>
       )
     },
@@ -739,7 +745,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
               value={totalCycles}
               subtext={activeBranchName}
               onClick={handleResetSterilizationFilters}
-              isActive={sporeFilter === 'all' && chemFilter === 'all'}
+              isActive={false}
             />
             <DentalKpiCard
               label="Chemical Indicator Pass"
@@ -770,7 +776,8 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
               value={uniqueUnitsCount}
               labelClassName="text-teal-700 dark:text-teal-400"
               valueClassName="text-teal-700 dark:text-teal-300"
-              subtext="CSSD sterilization chambers"
+              subtext="Log chamber cycle"
+              onClick={handleOpenLogInspector}
             />
           </DentalKpiStrip>
         </div>
@@ -912,7 +919,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
           {/* Main Cycles Area */}
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0 print:hidden">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -932,10 +939,6 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                     className="w-40 @[640px]:w-52"
                   />
                 )}
-
-                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                  {filteredCycles.length} {filteredCycles.length === 1 ? 'cycle' : 'cycles'}
-                </span>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -946,32 +949,44 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-                  label="Refresh"
-                  onClick={fetchCycles}
-                />
-
-                <DentalToolbarIconButton
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label="Export CSV"
-                  disabled={cycles.length === 0}
-                  onClick={handleExportNABHLog}
-                />
-
-                <DentalToolbarIconButton
-                  icon={<Printer className="w-3.5 h-3.5" />}
-                  label="Print SOP Log"
-                  onClick={() => printDentalDocument()}
-                />
-
-                <DentalViewModeToggle
-                  value={viewMode}
-                  onChange={next => {
-                    setViewMode(next);
-                    setCurrentPage(1);
+                <DentalToolbarOverflowMenu
+                  items={[
+                    {
+                      id: 'refresh-cycles',
+                      label: 'Refresh Cycles',
+                      title: 'Refresh Cycles',
+                      icon: <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />,
+                      onClick: fetchCycles,
+                    },
+                    {
+                      id: 'export-nabh-csv',
+                      label: 'Export CSV',
+                      title: 'Export CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: cycles.length === 0,
+                      onClick: handleExportNABHLog,
+                    },
+                    {
+                      id: 'print-sop-log',
+                      label: 'Print SOP Log',
+                      title: 'Print SOP Log',
+                      icon: <Printer className="w-3.5 h-3.5" />,
+                      onClick: () => printDentalDocument(),
+                    },
+                  ]}
+                  viewToggle={{
+                    layoutId: 'dental-sterilization-view-mode',
+                    ariaLabel: 'Sterilization view mode',
+                    value: viewMode,
+                    onChange: (next) => {
+                      setViewMode(next as DentalViewMode);
+                      setCurrentPage(1);
+                    },
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
                   }}
-                  layoutId="dental-sterilization-view-mode"
                 />
 
                 <DentalToolbarPrimaryButton
@@ -1178,7 +1193,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                       : 'hidden @[560px]:block print:block bg-white dark:bg-[#1C1C22] print:bg-white rounded-2xl border border-slate-200/80 dark:border-white/[0.08] print:border-slate-300 overflow-hidden'
                   }
                 >
-                  <div className="overflow-x-hidden print:overflow-visible">
+                  <div className="overflow-x-auto scrollbar-none print:overflow-visible">
                     <table className="w-full text-left text-xs">
                       <thead className="bg-slate-50 dark:bg-[#24242B] print:bg-slate-100 border-b border-slate-100 dark:border-white/[0.06] print:border-slate-300 text-slate-500 dark:text-zinc-400 print:text-slate-700 text-xs font-semibold">
                         <tr>
@@ -1188,19 +1203,19 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                           <th className="hidden @[860px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 font-semibold">
                             Instrument Cassettes
                           </th>
-                          <th className="hidden @[760px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 font-semibold whitespace-nowrap">
+                          <th className="hidden @[760px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 font-semibold">
                             Cycle Parameters
                           </th>
-                          <th className="py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">
+                          <th className="py-3 px-3 @[860px]:px-4 font-semibold">
                             Chemical Indicator
                           </th>
-                          <th className="py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">
+                          <th className="py-3 px-3 @[860px]:px-4 font-semibold">
                             Spore Test
                           </th>
-                          <th className="hidden @[960px]:table-cell print:table-cell py-3 px-4 font-semibold whitespace-nowrap">
+                          <th className="hidden @[960px]:table-cell print:table-cell py-3 px-4 font-semibold">
                             Operator
                           </th>
-                          <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap print:hidden">
+                          <th className="py-3 pr-4 pl-2 text-right font-semibold print:hidden">
                             Actions
                           </th>
                         </tr>
@@ -1261,11 +1276,11 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                     : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                                 }`}
                               >
-                                <td className="py-3 px-3 @[860px]:px-4 min-w-0 max-w-[220px] @[960px]:max-w-none">
-                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 print:text-slate-900 tabular-nums truncate">
+                                <td className="py-3 px-3 @[860px]:px-4 min-w-0">
+                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 print:text-slate-900 tabular-nums break-words leading-snug">
                                     {cycle.cycleNumber}
                                   </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 print:text-slate-600 mt-0.5 truncate">
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 print:text-slate-600 mt-0.5 break-words leading-snug">
                                     {cycle.autoclaveUnit}
                                     {timestamp
                                       ? ` · ${new Date(timestamp).toLocaleDateString('en-IN', {
@@ -1276,7 +1291,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                         })}`
                                       : ''}
                                   </div>
-                                  <div className="@[960px]:hidden print:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums truncate">
+                                  <div className="@[960px]:hidden print:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums break-words leading-snug">
                                     <span className="@[760px]:hidden">
                                       {cycle.temperatureCelsius}°C · {cycle.pressurePsi} PSI ·{' '}
                                       {cycle.durationMinutes}m ·{' '}
@@ -1286,19 +1301,19 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                   </div>
                                 </td>
 
-                                <td className="hidden @[860px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 max-w-xs">
-                                  <div className="text-xs text-slate-800 dark:text-zinc-200 print:text-slate-900">
+                                <td className="hidden @[860px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4">
+                                  <div className="text-xs text-slate-800 dark:text-zinc-200 print:text-slate-900 break-words leading-snug">
                                     {cassettesLabel}
                                   </div>
                                   {cycle.notes && (
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 print:text-slate-600 truncate mt-0.5">
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 print:text-slate-600 break-words leading-snug mt-0.5">
                                       {cycle.notes}
                                     </div>
                                   )}
                                 </td>
 
-                                <td className="hidden @[760px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 tabular-nums whitespace-nowrap">
-                                  <div className="flex items-center gap-2 text-slate-800 dark:text-zinc-200 print:text-slate-900 font-medium">
+                                <td className="hidden @[760px]:table-cell print:table-cell py-3 px-3 @[960px]:px-4 tabular-nums">
+                                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-slate-800 dark:text-zinc-200 print:text-slate-900 font-medium">
                                     <span className="inline-flex items-center gap-1">
                                       <Thermometer className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
                                       {cycle.temperatureCelsius}°C
@@ -1313,7 +1328,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                   </div>
                                 </td>
 
-                                <td className="py-3 px-3 @[860px]:px-4 whitespace-nowrap">
+                                <td className="py-3 px-3 @[860px]:px-4">
                                   {cycle.chemicalIndicatorResult === 'pass' ? (
                                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
                                       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1328,7 +1343,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                 </td>
 
                                 <td
-                                  className="py-3 px-3 @[860px]:px-4 whitespace-nowrap"
+                                  className="py-3 px-3 @[860px]:px-4"
                                   onClick={e => e.stopPropagation()}
                                 >
                                   <span className="hidden print:inline font-semibold text-slate-900">
@@ -1371,8 +1386,8 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                                   {cycle.operatorName || 'Clinical Staff'}
                                 </td>
 
-                                <td className="py-3 pr-4 pl-2 text-right whitespace-nowrap print:hidden">
-                                  <div className="inline-flex justify-end">
+                                <td className="py-3 pr-4 pl-2 text-right print:hidden">
+                                  <div className="inline-flex flex-wrap justify-end">
                                     <DentalActionMenu
                                       ariaLabel={`Actions for cycle ${cycle.cycleNumber}`}
                                       items={[
@@ -1606,7 +1621,7 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
                   : 'Record Class-B cycle temperature, PSI, chemical integrator, and spore audit'
               }
               flushBody
-              heightClassName="h-full max-h-full"
+              heightClassName="max-h-full"
               panelKey={editingCycle ? `cycle-${editingCycle._id}` : 'cycle-new'}
             >
               <DentalPagedForm

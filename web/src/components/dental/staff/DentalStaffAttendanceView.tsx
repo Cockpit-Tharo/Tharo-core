@@ -11,6 +11,7 @@ import { DENTAL_INPUT_CLASS, downloadCsvFile } from '../shared/DentalMotionAndUI
 import { DentalSplitInspector } from '../shared/DentalInspectorContext';
 import { DentalActionMenu } from '../shared/DentalActionPopover';
 import { DentalSelect } from '../shared/DentalSelect';
+import { DentalDatePicker } from '../shared/DentalDatePicker';
 import { DentalKpiCard, DentalKpiStrip } from '../shared/DentalKpiStrip';
 import { DentalPagedForm, DentalPagedFormBlock } from '../shared/DentalPagedForm';
 import {
@@ -19,11 +20,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -43,7 +43,9 @@ import {
   Upload,
   LogOut,
   Edit2,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface DentalStaffAttendanceViewProps {
@@ -517,53 +519,79 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
     ...(!selectedStaffRecord
       ? [
           {
-            id: 'clock-name',
+            id: 'clock-name-status',
             content: (
-              <div>
-                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-                  Staff Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={clockForm.staffName}
-                  onChange={e => setClockForm({ ...clockForm, staffName: e.target.value })}
-                  placeholder="Staff full name"
-                  className={inputClass}
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Staff Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={clockForm.staffName}
+                    onChange={e => setClockForm({ ...clockForm, staffName: e.target.value })}
+                    placeholder="Staff full name"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                    Status
+                  </label>
+                  <DentalSelect
+                    value={clockForm.status}
+                    onChange={val =>
+                      setClockForm({
+                        ...clockForm,
+                        status: val as DentalAttendanceRecord['status']
+                      })
+                    }
+                    searchable={false}
+                    className="w-full"
+                    options={[
+                      { value: 'present', label: 'Present (Full Day)' },
+                      { value: 'late', label: 'Late Arrival' },
+                      { value: 'half_day', label: 'Half Day' },
+                      { value: 'on_leave', label: 'Approved Leave' },
+                      { value: 'absent', label: 'Absent' }
+                    ]}
+                  />
+                </div>
               </div>
             )
           }
         ]
-      : []),
-    {
-      id: 'clock-status',
-      content: (
-        <div>
-          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-            Status
-          </label>
-          <DentalSelect
-            value={clockForm.status}
-            onChange={val =>
-              setClockForm({
-                ...clockForm,
-                status: val as DentalAttendanceRecord['status']
-              })
-            }
-            searchable={false}
-            className="w-full"
-            options={[
-              { value: 'present', label: 'Present (Full Day)' },
-              { value: 'late', label: 'Late Arrival' },
-              { value: 'half_day', label: 'Half Day' },
-              { value: 'on_leave', label: 'Approved Leave' },
-              { value: 'absent', label: 'Absent' }
-            ]}
-          />
-        </div>
-      )
-    },
+      : [
+          {
+            id: 'clock-status',
+            content: (
+              <div>
+                <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+                  Status
+                </label>
+                <DentalSelect
+                  value={clockForm.status}
+                  onChange={val =>
+                    setClockForm({
+                      ...clockForm,
+                      status: val as DentalAttendanceRecord['status']
+                    })
+                  }
+                  searchable={false}
+                  className="w-full"
+                  options={[
+                    { value: 'present', label: 'Present (Full Day)' },
+                    { value: 'late', label: 'Late Arrival' },
+                    { value: 'half_day', label: 'Half Day' },
+                    { value: 'on_leave', label: 'Approved Leave' },
+                    { value: 'absent', label: 'Absent' }
+                  ]}
+                />
+              </div>
+            )
+          }
+        ]),
     ...(!isOffStatus
       ? [
           {
@@ -623,20 +651,34 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
 
   const inviteFormBlocks: DentalPagedFormBlock[] = [
     {
-      id: 'invite-name',
+      id: 'invite-name-designation',
       content: (
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-            Full Name *
-          </label>
-          <input
-            type="text"
-            required
-            placeholder="Dr. Kavya Menon"
-            value={inviteForm.name}
-            onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })}
-            className={inputClass}
-          />
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Full Name *
+            </label>
+            <input
+              type="text"
+              required
+              placeholder="Dr. Kavya Menon"
+              value={inviteForm.name}
+              onChange={e => setInviteForm({ ...inviteForm, name: e.target.value })}
+              className={inputClass}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Designation
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. Endodontist, Front Desk"
+              value={inviteForm.designation}
+              onChange={e => setInviteForm({ ...inviteForm, designation: e.target.value })}
+              className={inputClass}
+            />
+          </div>
         </div>
       )
     },
@@ -668,23 +710,6 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
               className={inputClass}
             />
           </div>
-        </div>
-      )
-    },
-    {
-      id: 'invite-designation',
-      content: (
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-            Designation
-          </label>
-          <input
-            type="text"
-            placeholder="e.g. Endodontist, Front Desk Executive"
-            value={inviteForm.designation}
-            onChange={e => setInviteForm({ ...inviteForm, designation: e.target.value })}
-            className={inputClass}
-          />
         </div>
       )
     },
@@ -785,7 +810,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
               setStatusFilter('all');
               setCurrentPage(1);
             }}
-            isActive={statusFilter === 'all'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Present in Clinic"
@@ -881,19 +906,19 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                   onToggle={() => setOpenSections(prev => ({ ...prev, date: !prev.date }))}
                 >
                   <div className="px-1 py-1">
-                    <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/90 dark:bg-[#24242B] text-xs">
-                      <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                      <input
-                        type="date"
-                        value={selectedDate}
-                        onChange={e => {
-                          setSelectedDate(e.target.value);
-                          setCurrentPage(1);
-                        }}
-                        aria-label="Select attendance date"
-                        className="w-full bg-transparent text-slate-900 dark:text-zinc-100 focus:outline-none cursor-pointer tabular-nums"
-                      />
-                    </div>
+                    <DentalDatePicker
+                      value={selectedDate}
+                      onChange={e => {
+                        setSelectedDate(e.target.value);
+                        setCurrentPage(1);
+                      }}
+                      showIcon={false}
+                      leadingIcon={
+                        <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 pointer-events-none" />
+                      }
+                      aria-label="Select attendance date"
+                      className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200/90 dark:border-white/12 bg-white/90 dark:bg-[#24242B] text-xs text-slate-900 dark:text-zinc-100 cursor-pointer tabular-nums"
+                    />
                   </div>
                 </DentalFilterDisclosureSection>
 
@@ -986,8 +1011,8 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
 
           {/* Center Main List Column */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-            <DentalToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            <DentalToolbarBar className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   compact={filterController.isToolbarCompact}
@@ -1009,11 +1034,6 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                   />
                 )}
 
-                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                  {filteredRecords.length}{' '}
-                  {filteredRecords.length === 1 ? 'member' : 'members'}
-                </span>
-
                 {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
                   <button
                     type="button"
@@ -1033,46 +1053,52 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={
-                    <RefreshCw
-                      className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                    />
-                  }
-                  label="Refresh"
-                  title="Refresh Attendance"
-                  onClick={fetchAttendance}
-                />
-
-                <DentalViewModeToggle
-                  layoutId="dental-staff-view-mode"
-                  value={viewMode}
-                  onChange={setViewMode}
-                />
-
-                <DentalActionMenu
-                  ariaLabel="Staff and attendance tools"
+                <DentalToolbarOverflowMenu
                   items={[
+                    {
+                      id: 'refresh-attendance',
+                      label: 'Refresh Attendance',
+                      title: 'Refresh Attendance',
+                      icon: (
+                        <RefreshCw
+                          className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                        />
+                      ),
+                      onClick: fetchAttendance,
+                    },
                     {
                       id: 'invite-staff',
                       label: 'Invite Staff Member',
+                      title: 'Invite Staff Member',
                       icon: <UserPlus className="w-3.5 h-3.5" />,
-                      onClick: handleOpenInviteInspector
+                      onClick: handleOpenInviteInspector,
                     },
                     {
                       id: 'import-staff',
                       label: 'Import Staff CSV',
+                      title: 'Import Staff CSV',
                       icon: <Upload className="w-3.5 h-3.5" />,
-                      onClick: () => setIsImportModalOpen(true)
+                      onClick: () => setIsImportModalOpen(true),
                     },
                     {
                       id: 'export-attendance',
                       label: 'Export Attendance CSV',
+                      title: 'Export Attendance CSV',
                       icon: <Download className="w-3.5 h-3.5" />,
                       disabled: records.length === 0,
-                      onClick: handleExportCSV
-                    }
+                      onClick: handleExportCSV,
+                    },
                   ]}
+                  viewToggle={{
+                    layoutId: 'dental-staff-view-mode',
+                    ariaLabel: 'Attendance view mode',
+                    value: viewMode,
+                    onChange: (next) => setViewMode(next as DentalViewMode),
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
+                  }}
                 />
 
                 <DentalToolbarPrimaryButton
@@ -1203,27 +1229,27 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                 <>
                   {/* Desktop Attendance Table */}
                   <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-auto scrollbar-none">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                           <tr>
                             <th className="py-3 px-3 @[760px]:px-4 font-semibold">Staff Member</th>
-                            <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold">
                               Shift In
                             </th>
-                            <th className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 font-semibold">
                               Shift Out
                             </th>
-                            <th className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 font-semibold">
                               Total Hours
                             </th>
-                            <th className="py-3 px-3 @[760px]:px-4 font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 @[760px]:px-4 font-semibold">
                               Status
                             </th>
                             <th className="hidden @[860px]:table-cell py-3 px-4 font-semibold">
                               Clinical Notes
                             </th>
-                            <th className="py-3 pr-4 pl-2 text-right font-semibold whitespace-nowrap">
+                            <th className="py-3 pr-4 pl-2 text-right font-semibold">
                               Actions
                             </th>
                           </tr>
@@ -1243,22 +1269,22 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                                     : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                                 }`}
                               >
-                                <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[200px] @[860px]:max-w-none">
-                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5">
-                                    <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                    <span className="truncate">{rec.staffName}</span>
+                                <td className="py-3 px-3 @[760px]:px-4 min-w-0">
+                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-start gap-1.5 min-w-0">
+                                    <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                                    <span className="break-words leading-snug min-w-0">{rec.staffName}</span>
                                   </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words leading-snug">
                                     {rec.role}
                                   </div>
                                   {rec.notes && (
-                                    <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 truncate">
+                                    <div className="@[860px]:hidden text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 break-words leading-snug">
                                       {rec.notes}
                                     </div>
                                   )}
                                 </td>
 
-                                <td className="py-3 px-3 @[760px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
+                                <td className="py-3 px-3 @[760px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200">
                                   <div>
                                     <span>{rec.checkInTime || '--:--'}</span>
                                     <span className="@[680px]:hidden text-slate-400 dark:text-zinc-500 font-normal">
@@ -1273,15 +1299,15 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                                   ) : null}
                                 </td>
 
-                                <td className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200 whitespace-nowrap">
+                                <td className="hidden @[680px]:table-cell py-3 px-3 @[780px]:px-4 tabular-nums font-medium text-slate-800 dark:text-zinc-200">
                                   {rec.checkOutTime || '--:--'}
                                 </td>
 
-                                <td className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 tabular-nums text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                                <td className="hidden @[780px]:table-cell py-3 px-3 @[860px]:px-4 tabular-nums text-slate-600 dark:text-zinc-300">
                                   {rec.totalHours ? `${rec.totalHours} hrs` : '--'}
                                 </td>
 
-                                <td className="py-3 px-3 @[760px]:px-4 whitespace-nowrap">
+                                <td className="py-3 px-3 @[760px]:px-4">
                                   <span
                                     className={`text-xs font-semibold ${
                                       rec.status === 'present'
@@ -1297,15 +1323,15 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
                                   </span>
                                 </td>
 
-                                <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 truncate max-w-xs text-[11px]">
+                                <td className="hidden @[860px]:table-cell py-3 px-4 text-slate-500 dark:text-zinc-400 break-words leading-snug text-[11px]">
                                   {rec.notes || 'No notes'}
                                 </td>
 
                                 <td
-                                  className="py-3 pr-4 pl-2 text-right whitespace-nowrap"
+                                  className="py-3 pr-4 pl-2 text-right"
                                   onClick={e => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex justify-end">
+                                  <div className="inline-flex flex-wrap justify-end">
                                     <DentalActionMenu
                                       ariaLabel={`Actions for ${rec.staffName}`}
                                       items={[
@@ -1440,7 +1466,7 @@ export const DentalStaffAttendanceView: React.FC<DentalStaffAttendanceViewProps>
             isOpen={inspectorMode !== null}
             onClose={() => setInspectorMode(null)}
             flushBody
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             title={
               inspectorMode === 'invite'
                 ? 'Invite Staff Member'

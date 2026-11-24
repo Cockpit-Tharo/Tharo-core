@@ -30,11 +30,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -58,7 +57,9 @@ import {
   Pencil,
   Trash2,
   Eye,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface DentalDigitalFormsViewProps {
@@ -962,46 +963,50 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
       )
     },
     {
-      id: 'consent-body',
+      id: 'consent-legal-textarea',
       content: (
-        <div className="space-y-3 text-xs">
-          <div>
-            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-              Legal Informed Consent Body *
-            </label>
-            <textarea
-              rows={5}
-              required
-              value={newFormData.content}
-              onChange={e => setNewFormData({ ...newFormData, content: e.target.value })}
-              className={`${inputClass} resize-none leading-relaxed`}
-            />
-          </div>
-
-          {inspectorMode === 'create' && (
-            <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] cursor-pointer select-none">
-              <input
-                type="checkbox"
-                checked={newFormData.sendWhatsApp}
-                onChange={e =>
-                  setNewFormData({ ...newFormData, sendWhatsApp: e.target.checked })
-                }
-                className={DENTAL_CHECKBOX_CLASS}
-              />
-              <div className="min-w-0">
-                <span className="font-semibold text-slate-900 dark:text-zinc-100 text-xs block">
-                  Dispatch WhatsApp Notification
-                </span>
-                <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
-                  Sends secure e-signing link to{' '}
-                  {newFormData.patientPhone || 'patient WhatsApp number'}
-                </span>
-              </div>
-            </label>
-          )}
+        <div className="text-xs">
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+            Legal Informed Consent Body *
+          </label>
+          <textarea
+            rows={4}
+            required
+            value={newFormData.content}
+            onChange={e => setNewFormData({ ...newFormData, content: e.target.value })}
+            className={`${inputClass} resize-none leading-relaxed`}
+          />
         </div>
       )
-    }
+    },
+    ...(inspectorMode === 'create'
+      ? [
+          {
+            id: 'consent-whatsapp-dispatch',
+            content: (
+              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] cursor-pointer select-none text-xs">
+                <input
+                  type="checkbox"
+                  checked={newFormData.sendWhatsApp}
+                  onChange={e =>
+                    setNewFormData({ ...newFormData, sendWhatsApp: e.target.checked })
+                  }
+                  className={DENTAL_CHECKBOX_CLASS}
+                />
+                <div className="min-w-0">
+                  <span className="font-semibold text-slate-900 dark:text-zinc-100 text-xs block">
+                    Dispatch WhatsApp Notification
+                  </span>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
+                    Sends secure e-signing link to{' '}
+                    {newFormData.patientPhone || 'patient WhatsApp number'}
+                  </span>
+                </div>
+              </label>
+            )
+          }
+        ]
+      : [])
   ];
 
   return (
@@ -1047,7 +1052,7 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
             value={totalCount}
             subtext="Paperless consent registry"
             onClick={handleResetFormFilters}
-            isActive={statusFilter === 'all' && filterType === 'All'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Digitally Signed"
@@ -1083,7 +1088,8 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
             icon={<MessageCircle className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
             labelClassName="text-teal-700 dark:text-teal-400"
             valueClassName="text-teal-700 dark:text-teal-300"
-            subtext="Sent via remote patient link"
+            subtext="Create & send remote link"
+            onClick={handleOpenAddModal}
           />
         </DentalKpiStrip>
 
@@ -1227,7 +1233,7 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
           {/* Center Main Area */}
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -1247,10 +1253,6 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                     className="w-40 @[640px]:w-52"
                   />
                 )}
-
-                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                  {filteredForms.length} {filteredForms.length === 1 ? 'form' : 'forms'}
-                </span>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1261,26 +1263,37 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-                  label="Refresh"
-                  onClick={fetchForms}
-                />
-
-                <DentalToolbarIconButton
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label="Export Forms CSV"
-                  disabled={filteredForms.length === 0}
-                  onClick={handleExportFormsCsv}
-                />
-
-                <DentalViewModeToggle
-                  value={viewMode}
-                  onChange={next => {
-                    setViewMode(next);
-                    setCurrentPage(1);
+                <DentalToolbarOverflowMenu
+                  items={[
+                    {
+                      id: 'refresh-forms',
+                      label: 'Refresh Forms',
+                      title: 'Refresh Forms',
+                      icon: <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />,
+                      onClick: fetchForms,
+                    },
+                    {
+                      id: 'export-forms-csv',
+                      label: 'Export Forms CSV',
+                      title: 'Export Forms CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: filteredForms.length === 0,
+                      onClick: handleExportFormsCsv,
+                    },
+                  ]}
+                  viewToggle={{
+                    layoutId: 'dental-forms-view-mode',
+                    ariaLabel: 'Forms view mode',
+                    value: viewMode,
+                    onChange: (next) => {
+                      setViewMode(next as DentalViewMode);
+                      setCurrentPage(1);
+                    },
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
                   }}
-                  layoutId="dental-forms-view-mode"
                 />
 
                 <DentalToolbarPrimaryButton
@@ -1504,7 +1517,7 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
 
                   {/* Forms Desktop Table (hidden @[560px]:block) */}
                   <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-auto scrollbar-none">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-xs font-semibold">
                           <tr>
@@ -1521,7 +1534,7 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                             <th className="hidden @[820px]:table-cell py-3 px-4 font-semibold">
                               Signed Date
                             </th>
-                            <th className="py-3 px-3 @[760px]:px-4 text-right font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 @[760px]:px-4 text-right font-semibold">
                               Actions
                             </th>
                           </tr>
@@ -1580,35 +1593,35 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                                       : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                                   }`}
                                 >
-                                  <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[180px]">
-                                    <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-1.5 min-w-0">
-                                      <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                                      <span className="truncate">{form.patientName}</span>
+                                  <td className="py-3 px-3 @[760px]:px-4 min-w-0">
+                                    <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-start gap-1.5 min-w-0">
+                                      <User className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                                      <span className="break-words leading-snug min-w-0">{form.patientName}</span>
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 break-words">
                                       {form.patientPhone || 'No phone recorded'}
                                     </div>
                                   </td>
 
-                                  <td className="py-3 px-3 @[760px]:px-4 min-w-0 max-w-[240px]">
-                                    <div className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                                  <td className="py-3 px-3 @[760px]:px-4 min-w-0">
+                                    <div className="font-semibold text-slate-900 dark:text-zinc-100 break-words leading-snug">
                                       {form.title}
                                     </div>
-                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words leading-snug">
                                       {form.dispatchedViaWhatsApp
                                         ? 'WhatsApp signing link dispatched'
                                         : 'In-clinic paperless intake'}
                                     </div>
-                                    <div className="@[820px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                    <div className="@[820px]:hidden text-[11px] text-slate-400 break-words leading-snug mt-0.5">
                                       {form.doctorName} · {signedLabel}
                                     </div>
                                   </td>
 
-                                  <td className="hidden @[820px]:table-cell py-3 px-4 font-medium text-slate-700 dark:text-zinc-300">
+                                  <td className="hidden @[820px]:table-cell py-3 px-4 font-medium text-slate-700 dark:text-zinc-300 break-words leading-snug">
                                     {form.doctorName}
                                   </td>
 
-                                  <td className="py-3 px-3 @[760px]:px-4 whitespace-nowrap">
+                                  <td className="py-3 px-3 @[760px]:px-4">
                                     <span
                                       className={`text-xs font-semibold ${
                                         form.status === 'signed'
@@ -1620,17 +1633,17 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                                     </span>
                                   </td>
 
-                                  <td className="hidden @[820px]:table-cell py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px] whitespace-nowrap">
+                                  <td className="hidden @[820px]:table-cell py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px]">
                                     {signedLabel}
                                   </td>
 
-                                  <td className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap">
-                                    <div className="flex items-center justify-end gap-1.5">
+                                  <td className="py-3 px-3 @[760px]:px-4 text-right">
+                                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                       {form.status !== 'signed' ? (
                                         <button
                                           type="button"
                                           onClick={() => handleOpenSignModal(form)}
-                                          className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                                          className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer inline-flex items-center gap-1"
                                         >
                                           <PenTool className="w-3 h-3" />
                                           <span>Sign Now</span>
@@ -1679,7 +1692,7 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
             title={inspectorTitle}
             subtitle={inspectorSubtitle}
             flushBody={inspectorMode === 'create' || inspectorMode === 'edit'}
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             panelKey={inspectorPanelKey}
             footer={inspectorFooter}
           >

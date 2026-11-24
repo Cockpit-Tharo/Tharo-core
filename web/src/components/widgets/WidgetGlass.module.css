@@ -144,6 +144,7 @@
   container-type: inline-size;
   container-name: widgetgrid;
   width: 100%;
+  padding: 3px 2px;
 }
 
 .widgetBentoGrid {

@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import { X, MousePointerClick, Plus, Trash2, Send, AlertCircle } from 'lucide-react';
+import { WhatsAppThreadPreview } from './WhatsAppThreadPreview';
 
 interface QuickButtonsModalProps {
   tenant: Tenant | null;
@@ -90,17 +91,25 @@ export const QuickButtonsModal: React.FC<QuickButtonsModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-[#111b21] rounded-xl shadow-2xl max-w-lg w-full flex flex-col max-h-[90vh] overflow-hidden border border-[#e9edef] dark:border-[#202c33] transition-colors">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isSubmitting) onClose();
+      }}
+    >
+      <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl rounded-[24px] shadow-2xl max-w-lg w-full flex flex-col max-h-[90vh] overflow-hidden border border-slate-200/80 dark:border-white/15">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#e9edef] dark:border-[#202c33] flex items-center justify-between bg-[#f0f2f5] dark:bg-[#202c33] transition-colors">
-          <div className="flex items-center gap-2">
-            <MousePointerClick className="w-4 h-4 text-[#008069] dark:text-[#00a884]" />
-            <h2 className="text-[16px] font-semibold text-[#111b21] dark:text-[#e9edef]">Send Interactive Buttons</h2>
+        <div className="px-5 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between bg-white/60 dark:bg-white/[0.04]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-xl bg-[#008069] text-white flex items-center justify-center">
+              <MousePointerClick className="w-3.5 h-3.5" />
+            </div>
+            <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">Send Interactive Buttons</h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942] transition"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -109,14 +118,14 @@ export const QuickButtonsModal: React.FC<QuickButtonsModalProps> = ({
         {/* Content */}
         <form onSubmit={handleSend} className="flex-1 overflow-y-auto p-5 space-y-4">
           {errorMsg && (
-            <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 rounded-xl text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
               <span>{errorMsg}</span>
             </div>
           )}
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
               Header Text (Optional)
             </label>
             <input
@@ -124,25 +133,25 @@ export const QuickButtonsModal: React.FC<QuickButtonsModalProps> = ({
               placeholder="e.g. Appointment Confirmation"
               value={headerText}
               onChange={(e) => setHeaderText(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
+              className="w-full px-3 py-1.5 text-xs border border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
               Body Message Text *
             </label>
             <textarea
               rows={3}
               value={bodyText}
               onChange={(e) => setBodyText(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
+              className="w-full px-3 py-1.5 text-xs border border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
               required
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
               Footer Text (Optional)
             </label>
             <input
@@ -150,21 +159,21 @@ export const QuickButtonsModal: React.FC<QuickButtonsModalProps> = ({
               placeholder="e.g. Select an option below"
               value={footerText}
               onChange={(e) => setFooterText(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
+              className="w-full px-3 py-1.5 text-xs border border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
             />
           </div>
 
           {/* Buttons List */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase">
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-400">
                 Interactive Buttons (Max 3)
               </label>
               {buttons.length < 3 && (
                 <button
                   type="button"
                   onClick={handleAddButton}
-                  className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-[#00a884] hover:underline"
+                  className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Add Button</span>
@@ -180,13 +189,13 @@ export const QuickButtonsModal: React.FC<QuickButtonsModalProps> = ({
                   value={btn}
                   onChange={(e) => handleButtonChange(idx, e.target.value)}
                   placeholder={`Button ${idx + 1}`}
-                  className="flex-1 px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
+                  className="flex-1 px-3 py-1.5 text-xs border border-slate-200/80 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
                 />
                 {buttons.length > 1 && (
                   <button
                     type="button"
                     onClick={() => handleRemoveButton(idx)}
-                    className="p-1.5 text-[#8696a0] hover:text-red-500 rounded transition"
+                    className="p-1.5 text-slate-400 hover:text-rose-500 rounded-lg transition cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -195,47 +204,43 @@ export const QuickButtonsModal: React.FC<QuickButtonsModalProps> = ({
             ))}
           </div>
 
-          {/* Preview */}
-          <div className="pt-2">
-            <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1.5">
-              Customer Experience Preview
+          {/* Shared Tahoe WhatsApp Preview */}
+          <div className="pt-1">
+            <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+              Live WhatsApp Preview
             </label>
-            <div className="p-3 bg-[#efeae2] dark:bg-[#0b141a] rounded-xl border border-[#d1d7db] dark:border-[#202c33]">
-              <div className="max-w-xs ml-auto bg-white dark:bg-[#202c33] rounded-lg shadow-sm border border-[#e9edef] dark:border-[#2a3942] overflow-hidden text-xs">
-                <div className="p-3 space-y-1">
-                  {headerText && <div className="font-semibold text-[#111b21] dark:text-[#e9edef]">{headerText}</div>}
-                  <div className="text-[#111b21] dark:text-[#e9edef] leading-relaxed">{bodyText || 'Body text here'}</div>
-                  {footerText && <div className="text-[10px] text-[#667781] dark:text-[#8696a0]">{footerText}</div>}
-                </div>
-                <div className="border-t border-[#e9edef] dark:border-[#2a3942] divide-y divide-[#e9edef] dark:divide-[#2a3942]">
-                  {buttons.map((b, i) => (
-                    <div
-                      key={i}
-                      className="py-2 text-center text-[#008069] dark:text-[#00a884] font-medium text-xs hover:bg-[#f0f2f5] dark:hover:bg-[#111b21] transition select-none"
-                    >
-                      {b || `Button ${i + 1}`}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <WhatsAppThreadPreview
+              compact
+              showComposerPreview={false}
+              businessName={tenant?.name || 'Tharo Business'}
+              subtitle={customer?.phone || 'Interactive Reply Preview'}
+              headerFormat={headerText.trim() ? 'TEXT' : 'NONE'}
+              headerText={headerText.trim() || undefined}
+              bodyContent={bodyText || 'Body text here'}
+              footerText={footerText.trim() || undefined}
+              buttons={buttons.map((b, i) => ({
+                type: 'QUICK_REPLY',
+                text: b || `Button ${i + 1}`,
+              }))}
+            />
           </div>
         </form>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-[#e9edef] dark:border-[#202c33] bg-[#f0f2f5] dark:bg-[#202c33] flex items-center justify-end gap-2 transition-colors">
+        <div className="px-5 py-3.5 border-t border-slate-200/70 dark:border-white/10 bg-black/[0.02] dark:bg-white/[0.02] flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="px-3 py-1.5 text-xs text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#202c33] rounded-md transition"
+            className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition cursor-pointer"
           >
             Cancel
           </button>
           <button
+            type="button"
             onClick={handleSend}
             disabled={isSubmitting}
-            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md shadow-sm transition disabled:opacity-50"
+            className="flex items-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-xl shadow-xs transition disabled:opacity-50 cursor-pointer"
           >
             <Send className="w-3 h-3" />
             <span>{isSubmitting ? 'Sending...' : 'Send Interactive Message'}</span>

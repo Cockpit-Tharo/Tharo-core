@@ -35,6 +35,8 @@ import { SalonServicesView } from './services/SalonServicesView';
 import { SalonSplitInspector } from './shared/SalonSplitInspector';
 import { SalonDatePicker } from './shared/SalonDatePicker';
 import { SalonSegmentedControl } from './shared/SalonSegmentedControl';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { SalonClientsView } from './clients/SalonClientsView';
 import { SalonScheduleView } from './schedule/SalonScheduleView';
 import { SalonStaffView } from './staff/SalonStaffView';
@@ -375,6 +377,60 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
   // Google Profile & Live Review Sync State
   const [isGoogleConfigOpen, setIsGoogleConfigOpen] = useState(false);
+
+  const handleWidgetSubTabNavigate = (tab: string) => {
+    if (tab === 'reviews') {
+      setIsGoogleConfigOpen(true);
+      return;
+    }
+    onSubTabChange?.(tab);
+  };
+
+  useEffect(() => {
+    const handleWidgetDrilldown = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{
+          vertical?: string;
+          widgetId?: string;
+          targetSubTab?: string;
+        }>
+      ).detail;
+      if (!detail || (detail.vertical && detail.vertical !== 'salon')) return;
+
+      if (detail.widgetId === 'salon_google_reputation' || detail.targetSubTab === 'reviews') {
+        setIsGoogleConfigOpen(true);
+        return;
+      }
+
+      if (detail.widgetId === 'salon_retail_product_depletion') {
+        try {
+          window.sessionStorage.setItem('tharo_salon_open_inventory_alerts', 'true');
+          window.dispatchEvent(new Event('tharo-open-salon-inventory-alerts'));
+        } catch {}
+        onSubTabChange?.('inventory');
+        return;
+      }
+
+      if (
+        detail.widgetId === 'salon_loyalty_expiries' ||
+        detail.widgetId === 'salon_client_packages' ||
+        detail.widgetId === 'salon_loyalty_passes'
+      ) {
+        try {
+          window.sessionStorage.setItem('tharo_salon_loyalty_target_tab', 'active_packages');
+        } catch {}
+        onSubTabChange?.('loyalty');
+        return;
+      }
+
+      if (detail.targetSubTab) {
+        onSubTabChange?.(detail.targetSubTab);
+      }
+    };
+
+    window.addEventListener('tharo:widget-drilldown', handleWidgetDrilldown);
+    return () => window.removeEventListener('tharo:widget-drilldown', handleWidgetDrilldown);
+  }, [onSubTabChange]);
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
   const [googleBusinessName, setGoogleBusinessName] = useState(tenant?.name || 'Salon Branch');
   const [googleRating, setGoogleRating] = useState('0.0');
@@ -723,6 +779,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   };
 
   const { isSuperAdmin, isMultiBranch, currentBranch } = useBranch();
+  const { isToolbarCompact: isHubCompact } = useAdaptiveWorkspaceLayout('salon-os-workspace');
   const [liveSalonWidgets, setLiveSalonWidgets] = useState<Record<string, Record<string, unknown>> | null>(null);
 
   useEffect(() => {
@@ -865,7 +922,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   ]);
 
   return (
-    <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans">
+    <div
+      data-tahoe-tooltip-scope="true"
+      className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans"
+    >
+      <TahoeDelegatedTooltips />
       {/* ── UNIFIED SALON ACTION HEADER BAR (Identical standard to Dental Hub) ── */}
       <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 sm:gap-3 min-w-0 shrink-0">
         {/* Left: Active Module Identity */}
@@ -980,27 +1041,65 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           </div>
 
           {/* Contextual Action (Dashboard Return & Widgets Toggle when on sub-modules) */}
-          {currentSubTab !== 'dashboard' && (
+          {currentSubTab !== 'dashboard' && (() => {
+            const tabHasKpiWidgets = [
+              'services',
+              'clients',
+              'schedule',
+              'staff',
+              'pos',
+              'invoices',
+              'inventory',
+              'expenses',
+              'waitlist',
+              'loyalty',
+              'forms',
+            ].includes(currentSubTab);
+            return (
             <>
               <button
                 type="button"
-                onClick={toggleKpiWidgets}
-                aria-pressed={showKpiWidgets}
-                title={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
-                aria-label={showKpiWidgets ? 'Hide Summary Widgets' : 'Show Summary Widgets'}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0 ${
-                  showKpiWidgets
-                    ? 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300'
-                    : 'border-teal-600/35 dark:border-teal-500/40 bg-teal-50/70 dark:bg-teal-950/35 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-teal-700 dark:text-teal-300'
+                disabled={!tabHasKpiWidgets}
+                aria-disabled={!tabHasKpiWidgets || undefined}
+                onClick={() => {
+                  if (tabHasKpiWidgets) toggleKpiWidgets();
+                }}
+                aria-pressed={tabHasKpiWidgets ? showKpiWidgets : undefined}
+                title={
+                  !tabHasKpiWidgets
+                    ? 'No summary widgets on this view'
+                    : showKpiWidgets
+                    ? 'Hide Summary Widgets'
+                    : 'Show Summary Widgets'
+                }
+                aria-label={
+                  !tabHasKpiWidgets
+                    ? 'No summary widgets on this view'
+                    : showKpiWidgets
+                    ? 'Hide Summary Widgets'
+                    : 'Show Summary Widgets'
+                }
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition shrink-0 ${
+                  !tabHasKpiWidgets
+                    ? 'border-slate-200/75 dark:border-slate-800/70 bg-slate-100/75 dark:bg-slate-900/40 text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
+                    : showKpiWidgets
+                    ? 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer'
+                    : 'border-slate-300 dark:border-white/20 bg-slate-100/90 dark:bg-white/[0.08] hover:bg-slate-200/70 dark:hover:bg-white/[0.12] text-slate-800 dark:text-zinc-100 cursor-pointer'
                 }`}
               >
-                {showKpiWidgets ? (
+                {tabHasKpiWidgets && showKpiWidgets ? (
                   <PanelTopClose className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300" />
                 ) : (
-                  <PanelTopOpen className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                  <PanelTopOpen
+                    className={`w-3.5 h-3.5 ${
+                      tabHasKpiWidgets
+                        ? 'text-teal-600 dark:text-teal-400'
+                        : 'text-slate-400 dark:text-zinc-500'
+                    }`}
+                  />
                 )}
                 <span className="hidden md:inline">
-                  {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                  {!tabHasKpiWidgets || showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
                 </span>
               </button>
 
@@ -1013,18 +1112,23 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 <span className="hidden sm:inline">Dashboard</span>
               </button>
             </>
-          )}
+            );
+          })()}
         </div>
       </header>
 
-      {/* ── SCROLLABLE BODY CONTENT (Responsive padding, zero horizontal overflow) ── */}
+      {/* ── SALON WORKSPACE ROOT + SCROLLABLE BODY (Matches #dental-os-workspace for floating inspectors) ── */}
       <div
-        className={
-          currentSubTab !== 'dashboard'
-            ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col p-3 sm:p-5 space-y-4 lg:space-y-0 scrollbar-none'
-            : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 scrollbar-none'
-        }
+        id="salon-os-workspace"
+        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden"
       >
+        <div
+          className={
+            currentSubTab !== 'dashboard'
+              ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col p-3 sm:p-5 space-y-4 lg:space-y-0 scrollbar-none'
+              : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 p-3 sm:p-6 space-y-4 sm:space-y-5 scrollbar-none'
+          }
+        >
         {/* Subtab: Dashboard */}
         {currentSubTab === 'dashboard' && (
           <div className="flex items-start min-w-0">
@@ -1054,6 +1158,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               <SalonSegmentedControl
                 layoutId="salon-hub-time-scope"
                 ariaLabel="Dashboard time horizon"
+                compact={isHubCompact}
                 className="shrink-0 self-start md:self-center"
                 buttonClassName="px-3"
                 value={timeScope}
@@ -1078,7 +1183,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               isDarkMode={isDarkMode}
               liveData={salonLiveData}
               handlers={{
-                onNavigateSubTab: onSubTabChange,
+                onNavigateSubTab: handleWidgetSubTabNavigate,
                 onUpdateSalonApptStatus: handleUpdateApptStatus,
                 onSeatSalonWaitlist: handleSeatWaitlistClient,
                 onOpenGoogleConfig: () => setIsGoogleConfigOpen((prev) => !prev),
@@ -1152,7 +1257,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             }
                           }}
                           placeholder="Paste link here (e.g. https://maps.app.goo.gl/... or https://g.page/r/...)"
-                          className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400 font-mono"
+                          className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
                         />
                         <button
                           type="button"
@@ -1189,7 +1294,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             </span>
                           </div>
                           {fetchedPlaceInfo?.placeId && (
-                            <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-300 bg-white/80 dark:bg-black/40 px-2 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-800">
+                            <span className="text-[10px] tabular-nums text-emerald-700 dark:text-emerald-300 bg-white/80 dark:bg-black/40 px-2 py-0.5 rounded-md border border-emerald-300 dark:border-emerald-800">
                               {fetchedPlaceInfo.placeId}
                             </span>
                           )}
@@ -1219,7 +1324,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">
                               Total Reviews
                             </div>
-                            <div className="text-xs font-black font-mono text-emerald-700 dark:text-emerald-300 mt-0.5">
+                            <div className="text-xs font-black tabular-nums text-emerald-700 dark:text-emerald-300 mt-0.5">
                               {googleReviewCount} Reviews
                             </div>
                           </div>
@@ -1424,6 +1529,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             </button>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

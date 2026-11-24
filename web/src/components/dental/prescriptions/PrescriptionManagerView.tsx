@@ -27,11 +27,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController
@@ -53,7 +52,9 @@ import {
   Download,
   MessageCircle,
   Eye,
-  PanelLeftClose
+  PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface PrescriptionManagerViewProps {
@@ -876,9 +877,9 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
 
   const composerFormBlocks: DentalPagedFormBlock[] = [
     {
-      id: 'rx-patient-doctor',
+      id: 'rx-patient-doctor-row',
       content: (
-        <div className="space-y-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
             <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
               Select Patient *
@@ -892,7 +893,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
               placeholder={
                 composerPatients.length === 0
                   ? 'No registered patients available'
-                  : 'Select a registered patient'
+                  : 'Select patient'
               }
               ariaLabel="Select registered patient"
               disabled={composerPatients.length === 0}
@@ -929,64 +930,72 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
               }))}
             />
           </div>
-
-          {selectedPatient && selectedPatient.medicalAlerts.length > 0 && (
-            <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span className="font-semibold text-amber-900 dark:text-amber-200 text-xs">
-                  Medical Alerts: {selectedPatient.medicalAlerts.join(', ')}
-                </span>
+        </div>
+      )
+    },
+    ...(selectedPatient && selectedPatient.medicalAlerts.length > 0
+      ? [
+          {
+            id: 'rx-allergy-banner',
+            content: (
+              <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/30 flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="font-semibold text-amber-900 dark:text-amber-200">
+                    Medical Alerts: {selectedPatient.medicalAlerts.join(', ')}
+                  </span>
+                </div>
+                {hasPenicillinAllergy && (
+                  <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 shrink-0">
+                    Penicillin Allergy
+                  </span>
+                )}
               </div>
-              {hasPenicillinAllergy && (
-                <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 shrink-0">
-                  Penicillin Allergy
-                </span>
-              )}
-            </div>
-          )}
+            )
+          }
+        ]
+      : []),
+    {
+      id: 'rx-diagnosis-indication',
+      content: (
+        <div className="text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+            Diagnosis or Clinical Indication *
+          </label>
+          <input
+            type="text"
+            required
+            value={diagnosis}
+            onChange={e => setDiagnosis(e.target.value)}
+            placeholder="e.g. Acute Irreversible Pulpitis #36"
+            className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#24242B]`}
+          />
         </div>
       )
     },
     {
-      id: 'rx-diagnosis',
+      id: 'rx-clinical-findings',
       content: (
-        <div className="space-y-3 text-xs">
-          <div>
-            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-              Diagnosis or Clinical Indication *
-            </label>
-            <input
-              type="text"
-              required
-              value={diagnosis}
-              onChange={e => setDiagnosis(e.target.value)}
-              placeholder="e.g. Acute Irreversible Pulpitis #36"
-              className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#24242B]`}
-            />
-          </div>
-
-          <div>
-            <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
-              Clinical Examination Findings
-            </label>
-            <input
-              type="text"
-              value={clinicalFindings}
-              onChange={e => setClinicalFindings(e.target.value)}
-              placeholder="e.g. Tenderness on percussion, disto-occlusal cavity"
-              className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#24242B]`}
-            />
-          </div>
+        <div className="text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block mb-1">
+            Clinical Examination Findings
+          </label>
+          <input
+            type="text"
+            value={clinicalFindings}
+            onChange={e => setClinicalFindings(e.target.value)}
+            placeholder="e.g. Tenderness on percussion, disto-occlusal cavity"
+            className={`${DENTAL_INPUT_CLASS} bg-white dark:bg-[#24242B]`}
+          />
         </div>
       )
     },
     {
-      id: 'rx-presets',
+      id: 'rx-quick-regimens',
       content: (
-        <div className="space-y-2 text-xs">
+        <div className="space-y-1.5 text-xs">
           <div className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-            Quick Regimen Presets &amp; Formulary
+            Quick Regimen Presets
           </div>
           <div className="flex flex-wrap gap-1.5">
             <button
@@ -1014,7 +1023,13 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
               <span>Add Rinse</span>
             </button>
           </div>
-
+        </div>
+      )
+    },
+    {
+      id: 'rx-formulary-picker',
+      content: (
+        <div className="text-xs">
           <DentalSelect
             value=""
             onChange={val => {
@@ -1023,7 +1038,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
             }}
             searchable
             searchPlaceholder="Search formulary medications"
-            placeholder="Add another formulary medication"
+            placeholder="Add formulary medication"
             ariaLabel="Add formulary medication"
             size="sm"
             triggerClassName="w-full bg-white dark:bg-[#24242B]"
@@ -1077,104 +1092,108 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
       )
     },
     {
-      id: 'rx-items',
+      id: 'rx-medication-list',
       content: (
-        <div className="space-y-2.5 text-xs">
-          <div className="space-y-2">
-            <label className="font-semibold text-slate-700 dark:text-slate-300 block">
-              Prescription Items ({rxItems.length})
-            </label>
-            {rxItems.length === 0 ? (
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-zinc-400">
-                No medications added yet. Select a quick regimen or add a custom medication
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {rxItems.map((item, idx) => {
-                  const isPenItem =
-                    item.medicineName.toLowerCase().includes('amox') ||
-                    item.medicineName.toLowerCase().includes('augmentin') ||
-                    (item.genericComposition || '').toLowerCase().includes('amoxicillin');
-                  return (
-                    <div
-                      key={idx}
-                      className={`p-3 rounded-xl border flex items-start justify-between gap-2 ${
-                        isPenItem && hasPenicillinAllergy
-                          ? 'bg-rose-500/10 border-rose-500/40'
-                          : 'bg-slate-50 dark:bg-[#24242B] border-slate-200 dark:border-white/10'
-                      }`}
-                    >
-                      <div className="space-y-0.5 min-w-0">
-                        <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
-                          <span>{item.medicineName}</span>
-                          {isPenItem && hasPenicillinAllergy && (
-                            <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
-                              <AlertTriangle className="w-3 h-3" />
-                              <span>Contraindicated</span>
-                            </span>
-                          )}
-                        </div>
-                        {item.genericComposition && (
-                          <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                            {item.genericComposition}
-                          </div>
+        <div className="space-y-2 text-xs">
+          <label className="font-semibold text-slate-700 dark:text-slate-300 block">
+            Prescription Items ({rxItems.length})
+          </label>
+          {rxItems.length === 0 ? (
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200 dark:border-white/10 text-[11px] text-slate-500 dark:text-zinc-400">
+              No medications added yet. Select a quick regimen or add a custom medication
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {rxItems.map((item, idx) => {
+                const isPenItem =
+                  item.medicineName.toLowerCase().includes('amox') ||
+                  item.medicineName.toLowerCase().includes('augmentin') ||
+                  (item.genericComposition || '').toLowerCase().includes('amoxicillin');
+                return (
+                  <div
+                    key={idx}
+                    className={`p-3 rounded-xl border flex items-start justify-between gap-2 ${
+                      isPenItem && hasPenicillinAllergy
+                        ? 'bg-rose-500/10 border-rose-500/40'
+                        : 'bg-slate-50 dark:bg-[#24242B] border-slate-200 dark:border-white/10'
+                    }`}
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                        <span>{item.medicineName}</span>
+                        {isPenItem && hasPenicillinAllergy && (
+                          <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1">
+                            <AlertTriangle className="w-3 h-3" />
+                            <span>Contraindicated</span>
+                          </span>
                         )}
-                        <div className="text-[11px] text-teal-700 dark:text-teal-300 tabular-nums">
-                          {item.dosage} · {item.duration}
-                          {item.instructions ? ` · ${item.instructions}` : ''}
-                        </div>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveItem(idx)}
-                        className="text-slate-400 hover:text-rose-500 p-1 shrink-0 cursor-pointer"
-                        aria-label={`Remove ${item.medicineName}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      {item.genericComposition && (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                          {item.genericComposition}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-teal-700 dark:text-teal-300 tabular-nums">
+                        {item.dosage} · {item.duration}
+                        {item.instructions ? ` · ${item.instructions}` : ''}
+                      </div>
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
 
-          {showAllergyWarning && (
-            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/40 space-y-2">
-              <div className="flex items-start gap-2">
-                <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
-                <div>
-                  <div className="font-bold text-rose-700 dark:text-rose-300 text-xs">
-                    Severe Clinical Contraindication Detected
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(idx)}
+                      className="text-slate-400 hover:text-rose-500 p-1 shrink-0 cursor-pointer"
+                      aria-label={`Remove ${item.medicineName}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
                   </div>
-                  <p className="text-[11px] text-rose-600 dark:text-rose-200 mt-0.5">
-                    Patient has a recorded <strong>Penicillin Allergy</strong>. Prescribing Augmentin
-                    or Amoxicillin risks acute anaphylaxis
-                  </p>
-                  <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 mt-1">
-                    Safe alternative: <strong>Dalacin C 300mg (Clindamycin)</strong> or{' '}
-                    <strong>Erythromycin 500mg</strong>
-                  </div>
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 pt-1.5 border-t border-rose-500/20 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={overrideAllergy}
-                  onChange={e => setOverrideAllergy(e.target.checked)}
-                  className={DENTAL_CHECKBOX_CLASS}
-                />
-                <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-200">
-                  I acknowledge the allergy risk and authorize clinical override under my registration
-                </span>
-              </label>
+                );
+              })}
             </div>
           )}
         </div>
       )
-    }
+    },
+    ...(showAllergyWarning
+      ? [
+          {
+            id: 'rx-allergy-override',
+            content: (
+              <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/40 space-y-2 text-xs">
+                <div className="flex items-start gap-2">
+                  <AlertTriangle className="w-5 h-5 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                  <div>
+                    <div className="font-bold text-rose-700 dark:text-rose-300 text-xs">
+                      Severe Clinical Contraindication Detected
+                    </div>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-200 mt-0.5">
+                      Patient has a recorded <strong>Penicillin Allergy</strong>. Prescribing Augmentin
+                      or Amoxicillin risks acute anaphylaxis
+                    </p>
+                    <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 mt-1">
+                      Safe alternative: <strong>Dalacin C 300mg (Clindamycin)</strong> or{' '}
+                      <strong>Erythromycin 500mg</strong>
+                    </div>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 pt-1.5 border-t border-rose-500/20 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={overrideAllergy}
+                    onChange={e => setOverrideAllergy(e.target.checked)}
+                    className={DENTAL_CHECKBOX_CLASS}
+                  />
+                  <span className="text-[11px] font-semibold text-rose-700 dark:text-rose-200">
+                    I acknowledge the allergy risk and authorize clinical override under my registration
+                  </span>
+                </label>
+              </div>
+            )
+          }
+        ]
+      : [])
   ];
 
   return (
@@ -1232,7 +1251,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
             icon={<Pill className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
             subtext="Electronic Rx records"
             onClick={handleResetRxFilters}
-            isActive={allergyFilter === 'all' && doctorFilter === 'All'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Penicillin Allergy Cases"
@@ -1252,12 +1271,15 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
             value={rxStats.totalMedications}
             labelClassName="text-teal-700 dark:text-teal-400"
             valueClassName="text-teal-700 dark:text-teal-300"
-            subtext="Total dispensed drug items"
+            subtext="Write new prescription"
+            onClick={handleOpenBlankComposer}
           />
           <DentalKpiCard
             label="Unique Patients"
             value={rxStats.uniquePatients}
             subtext={`${Math.max(0, doctorFilterOptions.length - 1)} prescribing doctors`}
+            onClick={filterController.toggleFilters}
+            isActive={doctorFilter !== 'All'}
           />
         </DentalKpiStrip>
 
@@ -1430,7 +1452,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
           {/* Main Rx Area */}
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   onClick={filterController.toggleFilters}
@@ -1450,11 +1472,6 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                     className="w-40 @[640px]:w-52"
                   />
                 )}
-
-                <span className="text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                  {filteredPrescriptions.length}{' '}
-                  {filteredPrescriptions.length === 1 ? 'prescription' : 'prescriptions'}
-                </span>
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -1465,28 +1482,38 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                   onPageChange={setCurrentPage}
                 />
 
-                {onRefresh && (
-                  <DentalToolbarIconButton
-                    icon={<RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />}
-                    label="Refresh"
-                    onClick={onRefresh}
-                  />
-                )}
-
-                <DentalToolbarIconButton
-                  icon={<Download className="w-3.5 h-3.5" />}
-                  label="Export Rx CSV"
-                  disabled={filteredPrescriptions.length === 0}
-                  onClick={handleExportRxCsv}
-                />
-
-                <DentalViewModeToggle
-                  value={viewMode}
-                  onChange={next => {
-                    setViewMode(next);
-                    setCurrentPage(1);
+                <DentalToolbarOverflowMenu
+                  items={[
+                    {
+                      id: 'refresh-rx',
+                      label: 'Refresh Prescriptions',
+                      title: 'Refresh Prescriptions',
+                      icon: <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />,
+                      onClick: () => onRefresh?.(),
+                      hidden: !onRefresh,
+                    },
+                    {
+                      id: 'export-rx-csv',
+                      label: 'Export Rx CSV',
+                      title: 'Export Rx CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: filteredPrescriptions.length === 0,
+                      onClick: handleExportRxCsv,
+                    },
+                  ]}
+                  viewToggle={{
+                    layoutId: 'dental-rx-view-mode',
+                    ariaLabel: 'Prescriptions view mode',
+                    value: viewMode,
+                    onChange: (next) => {
+                      setViewMode(next as DentalViewMode);
+                      setCurrentPage(1);
+                    },
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
                   }}
-                  layoutId="dental-rx-view-mode"
                 />
 
                 <DentalToolbarPrimaryButton
@@ -1753,7 +1780,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
 
                   {/* Prescriptions Desktop Table (hidden @[560px]:block) */}
                   <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/10 overflow-hidden">
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-auto scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead>
                           <tr className="bg-slate-50 dark:bg-[#121216] text-xs font-semibold text-slate-500 dark:text-slate-400 border-b border-slate-200/80 dark:border-white/10">
@@ -1769,7 +1796,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                                 title={isAllRxSelected ? 'Deselect all' : 'Select all'}
                               />
                             </th>
-                            <th className="hidden @[720px]:table-cell py-3 px-3 font-semibold whitespace-nowrap">
+                            <th className="hidden @[720px]:table-cell py-3 px-3 font-semibold">
                               Date
                             </th>
                             <th className="py-3 px-3 font-semibold">Patient &amp; Phone</th>
@@ -1780,7 +1807,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                             <th className="hidden @[820px]:table-cell py-3 px-3 font-semibold">
                               Prescribed Medicines
                             </th>
-                            <th className="py-3 px-3 text-right font-semibold whitespace-nowrap">
+                            <th className="py-3 px-3 text-right font-semibold">
                               Actions
                             </th>
                           </tr>
@@ -1859,36 +1886,36 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                                       className={`${DENTAL_CHECKBOX_CLASS} disabled:opacity-30`}
                                     />
                                   </td>
-                                  <td className="hidden @[720px]:table-cell py-3 px-3 text-slate-500 dark:text-slate-400 text-[11px] tabular-nums whitespace-nowrap">
+                                  <td className="hidden @[720px]:table-cell py-3 px-3 text-slate-500 dark:text-slate-400 text-[11px] tabular-nums">
                                     {dateLabel}
                                   </td>
-                                  <td className="py-3 px-3 min-w-0 max-w-[180px]">
-                                    <div className="font-semibold text-slate-900 dark:text-white truncate">
+                                  <td className="py-3 px-3 min-w-0">
+                                    <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                       {rx.patientName}
                                     </div>
-                                    <div className="text-[11px] text-slate-400 tabular-nums truncate">
+                                    <div className="text-[11px] text-slate-400 tabular-nums break-words leading-snug mt-0.5">
                                       {rx.patientPhone}
                                       <span className="@[720px]:hidden"> · {dateLabel}</span>
                                     </div>
                                   </td>
                                   <td className="hidden @[820px]:table-cell py-3 px-3">
-                                    <div className="font-medium text-slate-800 dark:text-slate-200">
+                                    <div className="font-medium text-slate-800 dark:text-slate-200 break-words leading-snug">
                                       {rx.doctorName}
                                     </div>
-                                    <div className="text-[11px] text-teal-600 dark:text-teal-400 tabular-nums">
+                                    <div className="text-[11px] text-teal-600 dark:text-teal-400 tabular-nums mt-0.5">
                                       Reg: {rx.doctorRegNo}
                                     </div>
                                   </td>
-                                  <td className="py-3 px-3 min-w-0 max-w-[240px]">
-                                    <div className="font-medium text-slate-900 dark:text-white truncate">
+                                  <td className="py-3 px-3 min-w-0">
+                                    <div className="font-medium text-slate-900 dark:text-white break-words leading-snug">
                                       {rx.diagnosis}
                                     </div>
                                     {rx.clinicalFindings && (
-                                      <div className="text-[11px] text-slate-400 truncate">
+                                      <div className="text-[11px] text-slate-400 break-words leading-snug mt-0.5">
                                         {rx.clinicalFindings}
                                       </div>
                                     )}
-                                    <div className="@[820px]:hidden text-[11px] text-slate-400 truncate mt-0.5">
+                                    <div className="@[820px]:hidden text-[11px] text-slate-400 break-words leading-snug mt-0.5">
                                       {rx.doctorName} ·{' '}
                                       {rx.items.map(i => i.medicineName.split(' ')[0]).join(', ')}
                                     </div>
@@ -1902,8 +1929,8 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                                       ))}
                                     </div>
                                   </td>
-                                  <td className="py-3 px-3 whitespace-nowrap">
-                                    <div className="flex items-center justify-end gap-1.5">
+                                  <td className="py-3 px-3">
+                                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
                                       <button
                                         type="button"
                                         onClick={() => {
@@ -1947,7 +1974,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
             title={inspectorTitle}
             subtitle={inspectorSubtitle}
             flushBody={isComposerOpen}
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             panelKey={inspectorPanelKey}
             footer={inspectorFooter}
           >

@@ -51,6 +51,7 @@ import {
   printDentalDocument
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalDatePicker } from '@/components/dental/shared/DentalDatePicker';
 import { DentalSegmentedControl } from '@/components/dental/shared/DentalSegmentedControl';
 
 interface PointOfSaleViewProps {
@@ -2403,11 +2404,10 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                   onChange={e => handleUpdateInstallment(idx, 'amount', Number(e.target.value) || 0)}
                   className="col-span-5 @[440px]:col-span-3 px-2 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] text-right tabular-nums"
                 />
-                <input
-                  type="date"
+                <DentalDatePicker
                   value={inst.dueDate}
                   onChange={e => handleUpdateInstallment(idx, 'dueDate', e.target.value)}
-                  className="col-span-6 @[440px]:col-span-3 px-1 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
+                  className="col-span-6 @[440px]:col-span-3 px-2 py-1 rounded-lg border border-slate-200/90 dark:border-white/12 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white text-[11px] tabular-nums"
                 />
                 <button
                   type="button"

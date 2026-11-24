@@ -584,7 +584,7 @@ export const BulkCsvImporterModal: React.FC<BulkCsvImporterModalProps> = ({
                         <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-200/70 dark:border-white/10 text-slate-600 dark:text-zinc-300">
                           <tr>
                             {previewColumns.map(col => (
-                              <th key={col} className="py-2 px-3 font-semibold whitespace-nowrap">
+                              <th key={col} className="py-2 px-3 font-semibold">
                                 {template.columnLabels[col] || col}
                               </th>
                             ))}
@@ -596,7 +596,7 @@ export const BulkCsvImporterModal: React.FC<BulkCsvImporterModalProps> = ({
                               {previewColumns.map(col => (
                                 <td
                                   key={col}
-                                  className="py-2 px-3 whitespace-nowrap max-w-[180px] truncate"
+                                  className="py-2 px-3 break-words leading-snug"
                                 >
                                   {row[col] || 'N/A'}
                                 </td>

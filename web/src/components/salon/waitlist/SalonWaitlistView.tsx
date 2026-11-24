@@ -9,11 +9,10 @@ import {
   SalonFiltersToggleButton,
   SalonListPagination,
   SalonToolbarBar,
-  SalonToolbarIconButton,
+  SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
   SalonToolbarSearch,
   SalonViewMode,
-  SalonViewModeToggle,
   paginateSalonItems,
   useSalonDynamicPageSize,
   useSalonFilterController,
@@ -34,7 +33,9 @@ import {
   AlertCircle,
   X,
   PanelLeftClose,
-  Edit2
+  Edit2,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import { SalonWaitlistEntry, SalonWaitlistStats, SalonService, SalonStaff } from '@/types/salon';
@@ -372,15 +373,24 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         <SalonKpiCard
           label="Total In Queue"
           value={stats.total}
-          subtext="Active requests"
+          subtext="Show all requests"
           subtextClassName="text-teal-600 dark:text-teal-400"
           icon={<Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          onClick={() => {
+            setSelectedStatus('all');
+            setCurrentPage(1);
+          }}
         />
         <SalonKpiCard
           label="Standby Waiting"
           value={<span className="text-amber-600 dark:text-amber-400">{stats.waiting}</span>}
           subtext="Ready for slot opening"
           icon={<AlertCircle className="w-4 h-4 text-amber-500" />}
+          onClick={() => {
+            setSelectedStatus(prev => (prev === 'Waiting' ? 'all' : 'Waiting'));
+            setCurrentPage(1);
+          }}
+          isActive={selectedStatus === 'Waiting'}
         />
         <SalonKpiCard
           label="Notified WhatsApp"
@@ -388,6 +398,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           subtext="Awaiting client confirmation"
           subtextClassName="text-sky-600 dark:text-sky-400"
           icon={<Send className="w-4 h-4 text-sky-500" />}
+          onClick={() => {
+            setSelectedStatus(prev => (prev === 'Notified' ? 'all' : 'Notified'));
+            setCurrentPage(1);
+          }}
+          isActive={selectedStatus === 'Notified'}
         />
         <SalonKpiCard
           label="Converted & Booked"
@@ -395,6 +410,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           subtext={`${stats.fillRate}% Slot fill rate`}
           subtextClassName="text-emerald-600 dark:text-emerald-400"
           icon={<CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          onClick={() => {
+            setSelectedStatus(prev => (prev === 'Booked' ? 'all' : 'Booked'));
+            setCurrentPage(1);
+          }}
+          isActive={selectedStatus === 'Booked'}
         />
       </SalonKpiStrip>
 
@@ -511,8 +531,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
         <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
           {/* Unified Responsive Toolbar */}
-          <SalonToolbarBar className="shrink-0 flex-wrap">
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap min-w-0 flex-1">
+          <SalonToolbarBar className="shrink-0">
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
               <SalonFiltersToggleButton
                 isOpen={filterController.isFilterVisible}
                 onClick={filterController.toggleFilters}
@@ -530,10 +550,6 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
                 />
               )}
-
-              <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
-                {waitlist.length} in queue
-              </span>
 
               {(activeWaitlistFilterCount > 0 || searchQuery.trim() !== '') && (
                 <button
@@ -553,20 +569,30 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
               />
-              <SalonToolbarIconButton
-                icon={
-                  <RefreshCw
-                    className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                  />
-                }
-                label="Refresh"
-                title="Refresh Waitlist"
-                onClick={fetchWaitlist}
-              />
-              <SalonViewModeToggle
-                layoutId="salon-waitlist-view-mode"
-                value={viewMode}
-                onChange={setViewMode}
+              <SalonToolbarOverflowMenu
+                items={[
+                  {
+                    id: 'refresh-waitlist',
+                    label: 'Refresh Waitlist',
+                    title: 'Refresh Waitlist',
+                    icon: (
+                      <RefreshCw
+                        className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                      />
+                    ),
+                    onClick: fetchWaitlist,
+                  },
+                ]}
+                viewToggle={{
+                  layoutId: 'salon-waitlist-view-mode',
+                  ariaLabel: 'Waitlist view mode',
+                  value: viewMode,
+                  onChange: (next) => setViewMode(next as SalonViewMode),
+                  options: [
+                    { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                  ],
+                }}
               />
               <SalonToolbarPrimaryButton
                 icon={<UserPlus className="w-3.5 h-3.5" />}
@@ -709,13 +735,13 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-              <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold text-[11px] whitespace-nowrap">
-                <th className="py-3 px-4">Client</th>
-                <th className="py-3 px-4">Requested Service &amp; Stylist</th>
-                <th className="py-3 px-4">Date &amp; Slot</th>
-                <th className="py-3 px-4">Notes</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Actions</th>
+              <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
+                <th className="py-2.5 px-3 @[960px]:px-4">Client</th>
+                <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Requested Service &amp; Stylist</th>
+                <th className="py-2.5 px-2.5 @[960px]:px-4">Date &amp; Slot</th>
+                <th className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Notes</th>
+                <th className="hidden @[540px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Status</th>
+                <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -731,39 +757,42 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 paginatedWaitlist.map(entry => (
                   <tr key={entry._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition">
                     {/* Client */}
-                    <td className="py-3 px-4">
-                      <div className="font-bold text-slate-900 dark:text-white">{entry.clientName}</div>
+                    <td className="py-2.5 px-3 @[960px]:px-4">
+                      <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{entry.clientName}</div>
                       <div className="text-[11px] tabular-nums text-slate-400 flex items-center gap-1 mt-0.5">
-                        <Phone className="w-3 h-3 text-slate-400" />
-                        <span>{entry.clientPhone}</span>
+                        <Phone className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span className="break-words">{entry.clientPhone}</span>
                       </div>
                     </td>
 
                     {/* Service & Stylist */}
-                    <td className="py-3 px-4">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                        <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                        <span>{entry.serviceName}</span>
+                    <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                      <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-start gap-1.5 min-w-0">
+                        <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                        <span className="break-words leading-snug min-w-0">{entry.serviceName}</span>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 break-words leading-snug">
                         Stylist: <span className="font-semibold">{entry.stylistName}</span>
                       </div>
                     </td>
 
                     {/* Date & Time Slot */}
-                    <td className="py-3 px-4">
+                    <td className="py-2.5 px-2.5 @[960px]:px-4">
                       <div className="tabular-nums text-slate-800 dark:text-slate-200 font-semibold flex items-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                         <span>{entry.requestedDate}</span>
                       </div>
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 break-words leading-snug">
                         {entry.preferredTime}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                        {entry.serviceName}
                       </div>
                     </td>
 
                     {/* Notes */}
-                    <td className="py-3 px-4 max-w-[200px]">
-                      <div className="text-[11px] text-slate-600 dark:text-slate-300 truncate" title={entry.notes}>
+                    <td className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 break-words leading-snug" title={entry.notes}>
                         {entry.notes || <span className="text-slate-400">No notes</span>}
                       </div>
                       {entry.notifiedAt && (
@@ -774,7 +803,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     </td>
 
                     {/* Status Badge */}
-                    <td className="py-3 px-4">
+                    <td className="hidden @[540px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
                           entry.status === 'Waiting'
@@ -795,17 +824,17 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     </td>
 
                     {/* Actions */}
-                    <td className="py-3 px-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
+                    <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1">
                         {entry.status !== 'Booked' && (
                           <button
                             type="button"
                             onClick={() => handleOpenNotifyModal(entry)}
                             title="Dispatch slot availability WhatsApp"
-                            className="px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900 border border-sky-200/80 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer"
+                            className="px-1.5 @[800px]:px-2 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 dark:bg-sky-950/60 dark:hover:bg-sky-900 border border-sky-200/80 dark:border-sky-800 text-sky-700 dark:text-sky-300 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer"
                           >
                             <Send className="w-3 h-3" />
-                            <span>Notify</span>
+                            <span className="hidden @[680px]:inline">Notify</span>
                           </button>
                         )}
 
@@ -815,10 +844,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                             disabled={bookingEntryId === entry._id}
                             onClick={() => handleBookFromWaitlist(entry)}
                             title="Create confirmed appointment and mark Booked"
-                            className="px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
+                            className="px-1.5 @[800px]:px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 border border-emerald-200/80 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px] flex items-center gap-1 transition cursor-pointer disabled:opacity-50"
                           >
                             <CheckCircle2 className="w-3 h-3" />
-                            <span>{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
+                            <span className="hidden @[680px]:inline">{bookingEntryId === entry._id ? 'Booking...' : 'Book'}</span>
                           </button>
                         )}
 
@@ -973,7 +1002,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       >
       {/* ── Modal: Add Client to Waitlist ── */}
       {isAddModalOpen && (
-        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
@@ -1007,39 +1036,37 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             isSubmitting={submitting}
             blocks={[
               {
-                id: 'wl-name',
+                id: 'wl-client-identity',
                 content: (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Client Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      placeholder="e.g. Meera Kapoor"
-                      value={formData.clientName}
-                      onChange={e => setFormData({ ...formData, clientName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
-                    />
-                  </div>
-                ),
-              },
-              {
-                id: 'wl-phone',
-                content: (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      WhatsApp Phone Number *
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      data-salon-phone="true"
-                      placeholder="+91 98765 43210"
-                      value={formData.clientPhone}
-                      onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
-                    />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Client Full Name *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        placeholder="e.g. Meera Kapoor"
+                        value={formData.clientName}
+                        onChange={e => setFormData({ ...formData, clientName: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        WhatsApp Phone *
+                      </label>
+                      <input
+                        type="tel"
+                        required
+                        data-salon-phone="true"
+                        placeholder="+91 98765 43210"
+                        value={formData.clientPhone}
+                        onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                      />
+                    </div>
                   </div>
                 ),
               },
@@ -1078,55 +1105,53 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 ),
               },
               {
-                id: 'wl-service',
+                id: 'wl-service-stylist',
                 content: (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Desired Treatment / Service
-                    </label>
-                    <SalonSelect
-                      value={formData.serviceName}
-                      onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
-                    >
-                      <option value="">Select treatment</option>
-                      {formData.serviceName &&
-                        !serviceCatalog.some(s => s.name === formData.serviceName) && (
-                          <option value={formData.serviceName}>{formData.serviceName}</option>
-                        )}
-                      {serviceCatalog.map(s => (
-                        <option key={s._id} value={s.name}>
-                          {s.name} · ₹{s.price}
-                        </option>
-                      ))}
-                    </SalonSelect>
-                  </div>
-                ),
-              },
-              {
-                id: 'wl-stylist',
-                content: (
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
-                      Requested Stylist
-                    </label>
-                    <SalonSelect
-                      value={formData.stylistName}
-                      onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
-                    >
-                      <option value="Any Available Senior Stylist">Any Available Senior Stylist</option>
-                      {formData.stylistName &&
-                        formData.stylistName !== 'Any Available Senior Stylist' &&
-                        !stylistCatalog.some(s => s.name === formData.stylistName) && (
-                          <option value={formData.stylistName}>{formData.stylistName}</option>
-                        )}
-                      {stylistCatalog.map(st => (
-                        <option key={st._id} value={st.name}>
-                          {st.name} ({st.role})
-                        </option>
-                      ))}
-                    </SalonSelect>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Desired Service
+                      </label>
+                      <SalonSelect
+                        value={formData.serviceName}
+                        onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                      >
+                        <option value="">Select treatment</option>
+                        {formData.serviceName &&
+                          !serviceCatalog.some(s => s.name === formData.serviceName) && (
+                            <option value={formData.serviceName}>{formData.serviceName}</option>
+                          )}
+                        {serviceCatalog.map(s => (
+                          <option key={s._id} value={s.name}>
+                            {s.name} · ₹{s.price}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+
+                    <div>
+                      <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-300 mb-1">
+                        Requested Stylist
+                      </label>
+                      <SalonSelect
+                        value={formData.stylistName}
+                        onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                      >
+                        <option value="Any Available Senior Stylist">Any Senior Stylist</option>
+                        {formData.stylistName &&
+                          formData.stylistName !== 'Any Available Senior Stylist' &&
+                          !stylistCatalog.some(s => s.name === formData.stylistName) && (
+                            <option value={formData.stylistName}>{formData.stylistName}</option>
+                          )}
+                        {stylistCatalog.map(st => (
+                          <option key={st._id} value={st.name}>
+                            {st.name} ({st.role})
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
                   </div>
                 ),
               },
@@ -1154,7 +1179,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
       {/* ── Modal: Notify via WhatsApp ── */}
       {isNotifyModalOpen && selectedEntry && !isAddModalOpen && (
-        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">

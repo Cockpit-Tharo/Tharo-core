@@ -5,6 +5,15 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
+import { useBranch } from '@/context/BranchContext';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
+import {
+  BroadcastPresetItem,
+  getVerticalWhatsAppProfile
+} from '../chats/verticalWhatsAppPresets';
+
+const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34, mass: 0.7 };
 import {
   Megaphone,
   Plus,
@@ -100,39 +109,15 @@ const DEFAULT_PLAYBOOKS = [
   }
 ];
 
-// Sample preview contact models for live parameter substitution in the WhatsApp device
-const PREVIEW_SAMPLES = [
-  {
-    name: 'Ananya Sharma',
-    phone: '+91 98201 12345',
-    doctor: 'Dr. Saachi Sharma',
-    date: 'Tomorrow at 11:30 AM',
-    treatment: 'Dental Hygiene & Scaling',
-    dueBalance: '₹850'
-  },
-  {
-    name: 'Rahul Verma',
-    phone: '+91 98202 23456',
-    doctor: 'Dr. Vikram Seth',
-    date: 'Friday at 4:00 PM',
-    treatment: 'Invisible Aligners Consultation',
-    dueBalance: '₹0'
-  },
-  {
-    name: 'Priya Mehta',
-    phone: '+91 98203 34567',
-    doctor: 'Dr. Saachi Sharma',
-    date: 'Saturday at 10:00 AM',
-    treatment: 'Ceramic Crown Follow-up',
-    dueBalance: '₹1,200'
-  }
-];
-
 export const BroadcastView: React.FC<BroadcastViewProps> = ({
   tenant,
   onRefreshWallet,
   initialSegmentRules
 }) => {
+  const { activeVertical } = useBranch();
+  const activeDomain = activeVertical || tenant?.vertical || 'dental';
+  const verticalProfile = getVerticalWhatsAppProfile(activeDomain);
+
   // Theme detector for Tahoe Optical Glass (follows app-level .dark class on <html>)
   const [isDark, setIsDark] = useState(false);
   useEffect(() => {
@@ -178,7 +163,6 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   });
 
   // Adaptive Domain Targeting State
-  const activeDomain = tenant?.vertical || 'dental';
   const [targetTags, setTargetTags] = useState<string[]>([]);
   const [targetLeadStages, setTargetLeadStages] = useState<string[]>([]);
   const [targetInactiveDays, setTargetInactiveDays] = useState<string>('');
@@ -539,31 +523,23 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     reader.readAsText(file);
   };
 
-  // Quick Preset Handlers
-  const applyDomainPreset = (presetName: string) => {
-    if (presetName === 'dental_recall') {
-      setCampaignTitle('6-Month Dental Hygiene Recall');
-      setTargetTags(['recall-due', 'treated']);
+  // Quick Preset Handlers (4-OS Vertical Registry)
+  const applyDomainPreset = (preset: BroadcastPresetItem) => {
+    setCampaignTitle(preset.title);
+    setTargetTags(preset.tags);
+    if (preset.inactiveDays) {
+      setTargetInactiveDays(preset.inactiveDays);
+    }
+    if (preset.id === 'hygiene_recall') {
       setDentalTreatments(['Hygiene & Scaling']);
       setDentalRecallOverdueDays('180');
-      const t = templates.find(tpl => tpl.name.includes('recall') || tpl.category === 'MARKETING');
-      if (t) setSelectedTemplateName(t.name);
-    } else if (presetName === 'aligners_offer') {
-      setCampaignTitle('Festival Smile Makeover & Aligners Promo');
-      setTargetTags(['inquiries', 'cosmetic']);
-      setDentalTreatments(['Invisible Aligners']);
-      const t = templates.find(tpl => tpl.category === 'MARKETING');
-      if (t) setSelectedTemplateName(t.name);
-    } else if (presetName === 'inactive_recall') {
-      setCampaignTitle('VIP Patient Re-Engagement');
-      setTargetInactiveDays('45');
-      setTargetTags(['vip']);
-    } else if (presetName === 'pending_ledger') {
-      setCampaignTitle('Friendly Treatment Statement Reminder');
+    } else if (preset.id === 'pending_ledger') {
       setHasPendingBalance(true);
-      const t = templates.find(tpl => tpl.category === 'UTILITY');
-      if (t) setSelectedTemplateName(t.name);
     }
+    const matchedTpl = templates.find(
+      (tpl) => tpl.category === preset.category || tpl.name.includes('recall')
+    );
+    if (matchedTpl) setSelectedTemplateName(matchedTpl.name);
   };
 
   // Filtered campaigns for table
@@ -608,7 +584,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const estimatedTentativeMax = (audienceCount * metaCategoryRate * 1.05).toFixed(2);
 
   // Active sample for right pane preview substitution
-  const currentPreviewSample = PREVIEW_SAMPLES[activePreviewSampleIndex] || PREVIEW_SAMPLES[0];
+  const currentPreviewSample =
+    verticalProfile.previewSamples[activePreviewSampleIndex] || verticalProfile.previewSamples[0];
 
   // Hydrated text preview for live simulator
   const previewBodyText = useMemo(() => {
@@ -636,7 +613,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   }, [currentTemplate, paramMappings, currentPreviewSample, detectedVariableCount, tenant]);
 
   return (
-    <div className="relative flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans">
+    <div
+      data-tahoe-tooltip-scope="true"
+      className="relative flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans"
+    >
+      <TahoeDelegatedTooltips />
       {/*
         LAYER 1: Sibling Backdrop Outer Tray Blur
         Mounted behind relative content stack to isolate Chromium Backdrop Root.
@@ -883,24 +864,39 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               <div className="px-5 py-3 border-b border-slate-200/50 dark:border-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 {/* Segmented Filter */}
                 <div
-                  className={`inline-flex items-center p-0.5 rounded-lg text-xs ${
+                  className={`inline-flex items-center p-0.5 rounded-[11px] text-xs ${
                     isDark ? styles.segmentedTrackDark : styles.segmentedTrackLight
                   }`}
                 >
-                  {(['all', 'running', 'scheduled', 'completed'] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setActiveTabFilter(tab)}
-                      className={`px-3 py-1 rounded-md text-xs font-medium capitalize transition cursor-pointer ${
-                        activeTabFilter === tab
-                          ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
-                          : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                      }`}
-                    >
-                      {tab}
-                    </button>
-                  ))}
+                  {[
+                    { id: 'all', label: 'All' },
+                    { id: 'running', label: 'Running' },
+                    { id: 'scheduled', label: 'Scheduled' },
+                    { id: 'completed', label: 'Completed' }
+                  ].map((tab) => {
+                    const isActive = activeTabFilter === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setActiveTabFilter(tab.id as 'all' | 'running' | 'scheduled' | 'completed')}
+                        className={`relative px-3 py-1 rounded-[9px] text-xs font-medium transition-colors cursor-pointer ${
+                          isActive
+                            ? 'text-slate-900 dark:text-white'
+                            : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
+                        }`}
+                      >
+                        {isActive && (
+                          <motion.span
+                            layoutId="broadcast-pipeline-tab"
+                            transition={TAB_SPRING}
+                            className={`absolute inset-0 rounded-[9px] bg-white dark:bg-white/15 shadow-xs`}
+                          />
+                        )}
+                        <span className="relative z-10">{tab.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
                 {/* Search Bar */}
@@ -1172,37 +1168,21 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   required
                 />
 
-                {/* 1-Click Domain Smart Presets */}
+                {/* 1-Click 4-OS Domain Smart Presets */}
                 <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                  <span className="text-[11px] text-slate-400">Presets:</span>
-                  <button
-                    type="button"
-                    onClick={() => applyDomainPreset('dental_recall')}
-                    className="px-2 py-1 rounded-md text-[11px] font-medium bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-                  >
-                    6-Mo Hygiene Recall
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyDomainPreset('aligners_offer')}
-                    className="px-2 py-1 rounded-md text-[11px] font-medium bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-                  >
-                    Aligners & Smile Offer
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyDomainPreset('inactive_recall')}
-                    className="px-2 py-1 rounded-md text-[11px] font-medium bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-                  >
-                    VIP Inactive Recall
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => applyDomainPreset('pending_ledger')}
-                    className="px-2 py-1 rounded-md text-[11px] font-medium bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-                  >
-                    Pending Balance Nudge
-                  </button>
+                  <span className="text-[11px] text-slate-400">
+                    {verticalProfile.osDisplayName} Presets:
+                  </span>
+                  {verticalProfile.broadcastPresets.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => applyDomainPreset(preset)}
+                      className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-black/5 dark:bg-white/5 hover:bg-[#008069]/12 hover:text-[#008069] dark:hover:text-emerald-400 text-slate-700 dark:text-slate-300 transition cursor-pointer"
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -1276,8 +1256,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           <span className="text-[10px] text-slate-400">Substituted per contact</span>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
+                        <div className="grid grid-cols-2 gap-2 items-end">
+                          <div className="flex flex-col justify-end">
                             <label className="block text-[10px] text-slate-400 mb-1">Data Source</label>
                             <select
                               value={mapping.source}
@@ -1387,8 +1367,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                     </div>
 
                     {/* Universal Inactivity Window */}
-                    <div className="grid grid-cols-2 gap-2">
-                      <div>
+                    <div className="grid grid-cols-2 gap-2 items-end">
+                      <div className="flex flex-col justify-end">
                         <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
                           Inactive Dormancy Days
                         </label>
@@ -1398,12 +1378,12 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           placeholder="e.g. 30 (inactive 30+ days)"
                           value={targetInactiveDays}
                           onChange={(e) => setTargetInactiveDays(e.target.value)}
-                          className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white outline-none"
+                          className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white outline-none tabular-nums"
                         />
                       </div>
 
                       {/* CSV File Upload for Custom Batches */}
-                      <div>
+                      <div className="flex flex-col justify-end">
                         <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
                           Upload Custom CSV (Optional)
                         </label>
@@ -1417,14 +1397,14 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Dynamic Domain Specific Controls */}
+                    {/* Dynamic 4-OS Domain Specific Controls */}
                     {activeDomain === 'dental' && (
                       <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2">
                         <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                           Clinic OS Smart Connectors
                         </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div>
+                        <div className="grid grid-cols-2 gap-2 items-end">
+                          <div className="flex flex-col justify-end">
                             <label className="block text-[10px] text-slate-400 mb-1">Hygiene Recall Due</label>
                             <select
                               value={dentalRecallOverdueDays}
@@ -1436,7 +1416,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                               <option value="365">Overdue &gt; 1 Year</option>
                             </select>
                           </div>
-                          <div className="flex items-center gap-2 pt-4">
+                          <div className="flex items-center gap-2 pb-1">
                             <input
                               type="checkbox"
                               id="pendingLedger"
@@ -1447,6 +1427,78 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                             <label htmlFor="pendingLedger" className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                               Pending Ledger Balance
                             </label>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {activeDomain === 'salon' && (
+                      <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2">
+                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Salon OS Smart Connectors
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 items-end">
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[10px] text-slate-400 mb-1">Service Category</label>
+                            <select
+                              value={salonServices[0] || ''}
+                              onChange={(e) => setSalonServices(e.target.value ? [e.target.value] : [])}
+                              className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
+                            >
+                              <option value="">All Salon &amp; Spa Treatments</option>
+                              <option value="Hair Color & Balayage">Hair Color &amp; Balayage</option>
+                              <option value="Keratin & Hair Spa">Keratin &amp; Hair Spa</option>
+                              <option value="Bridal & Grooming">Bridal &amp; Grooming</option>
+                            </select>
+                          </div>
+                          <div className="flex items-center gap-2 pb-1">
+                            <input
+                              type="checkbox"
+                              id="salonMembershipExpiring"
+                              checked={membershipExpiring}
+                              onChange={(e) => setMembershipExpiring(e.target.checked)}
+                              className="rounded border-slate-300 text-[#008069] focus:ring-0"
+                            />
+                            <label htmlFor="salonMembershipExpiring" className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                              VIP Membership Expiring
+                            </label>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {(activeDomain === 'developer_os' || activeDomain === 'real_estate' || activeDomain === 'broker_os') && (
+                      <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2">
+                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {verticalProfile.osDisplayName} Smart Connectors
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 items-end">
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[10px] text-slate-400 mb-1">
+                              {activeDomain === 'broker_os' ? 'Mandate / Listing Focus' : 'Project & Tower Focus'}
+                            </label>
+                            <select
+                              value={propertyTags[0] || ''}
+                              onChange={(e) => setPropertyTags(e.target.value ? [e.target.value] : [])}
+                              className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
+                            >
+                              <option value="">All Inventory Inquiries</option>
+                              <option value="3BHK Luxury">3BHK Luxury Residences</option>
+                              <option value="Penthouse">Skyline Penthouses</option>
+                              <option value="Commercial Lease">Commercial &amp; Retail</option>
+                            </select>
+                          </div>
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[10px] text-slate-400 mb-1">Ticket Budget Band</label>
+                            <select
+                              value={budgetTier}
+                              onChange={(e) => setBudgetTier(e.target.value)}
+                              className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
+                            >
+                              <option value="">All Budgets</option>
+                              <option value="1Cr-3Cr">₹1 Cr – ₹3 Cr</option>
+                              <option value="3Cr+">₹3 Cr+ Luxury</option>
+                            </select>
                           </div>
                         </div>
                       </div>
@@ -1464,8 +1516,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   <span className="text-[11px] text-slate-400">Meta Quality Protection</span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
+                <div className="grid grid-cols-2 gap-3 items-end">
+                  <div className="flex flex-col justify-end">
                     <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
                       Dispatch Rate Limit
                     </label>
@@ -1580,9 +1632,9 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   <select
                     value={activePreviewSampleIndex}
                     onChange={(e) => setActivePreviewSampleIndex(Number(e.target.value))}
-                    className="px-2 py-1 text-[11px] bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-300"
+                    className="px-2.5 py-1 text-[11px] bg-white/80 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 rounded-full text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
                   >
-                    {PREVIEW_SAMPLES.map((s, idx) => (
+                    {verticalProfile.previewSamples.map((s, idx) => (
                       <option key={s.name} value={idx}>
                         Preview: {s.name}
                       </option>
@@ -1590,82 +1642,37 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   </select>
                 </div>
 
-                {/* WhatsApp Device Container */}
-                <div className="rounded-2xl overflow-hidden border border-[#d1d7db] dark:border-[#222d34] bg-[#efeae2] dark:bg-[#0b141a] shadow-xs">
-                  {/* WhatsApp Header Strip */}
-                  <div className="px-3.5 py-2.5 bg-[#008069] text-white flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <div className="w-7 h-7 rounded-full bg-white/20 flex items-center justify-center font-bold text-xs">
-                        {tenant?.name?.charAt(0) || 'T'}
-                      </div>
-                      <div>
-                        <div className="text-xs font-semibold leading-tight">
-                          {tenant?.name || 'Tharo Official'}
-                        </div>
-                        <div className="text-[10px] text-white/80 leading-tight">
-                          Official Business Account
-                        </div>
-                      </div>
-                    </div>
-                    <span className="text-[10px] bg-white/20 px-2 py-0.5 rounded text-white">
+                {/* Shared macOS Tahoe WhatsApp Device Preview */}
+                <WhatsAppThreadPreview
+                  isDarkMode={isDark}
+                  businessName={tenant?.name || verticalProfile.defaultOrgFallback}
+                  subtitle="Official Business Account"
+                  headerRightSlot={
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#008069]/12 dark:bg-emerald-500/20 text-[#008069] dark:text-emerald-300 border border-[#008069]/20">
                       Live
                     </span>
-                  </div>
-
-                  {/* WhatsApp Chat Body */}
-                  <div className="p-3.5 space-y-2">
-                    <div className="max-w-[320px] rounded-lg bg-white dark:bg-[#202c33] text-slate-900 dark:text-white text-xs shadow-xs overflow-hidden">
-                      {/* Media Header Banner if present */}
-                      {mediaHeaderUrl ? (
-                        <div className="w-full h-32 bg-slate-200 dark:bg-slate-700 overflow-hidden relative">
-                          <img
-                            src={mediaHeaderUrl}
-                            alt="Campaign Header"
-                            className="w-full h-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLElement).style.display = 'none';
-                            }}
-                          />
-                        </div>
-                      ) : mediaHeaderType !== 'NONE' ? (
-                        <div className="w-full py-6 bg-slate-100 dark:bg-slate-800 text-center text-slate-400 text-[11px] flex items-center justify-center gap-1.5 border-b border-slate-200/50 dark:border-slate-700/50">
-                          <FileText className="w-4 h-4 text-[#008069]" />
-                          <span>Attached {mediaHeaderType} Banner</span>
-                        </div>
-                      ) : null}
-
-                      {/* Message Content */}
-                      <div className="p-3 space-y-2">
-                        <div className="font-semibold text-[#008069] dark:text-emerald-400 text-[11.5px]">
-                          {currentTemplate?.displayName || currentTemplate?.name}
-                        </div>
-                        <p className="whitespace-pre-wrap leading-relaxed text-[11.5px] text-slate-800 dark:text-slate-100">
-                          {previewBodyText}
-                        </p>
-                        <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-700/60">
-                          <span>{templateCategory}</span>
-                          <span className="flex items-center gap-1">
-                            <span>12:00 PM</span>
-                            <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Interactive Buttons Preview */}
-                      {currentTemplate?.hasButtons && currentTemplate.components && (
-                        <div className="border-t border-slate-100 dark:border-slate-700/60 divide-y divide-slate-100 dark:divide-slate-700/60 text-center text-[11.5px] font-medium text-[#008069] dark:text-emerald-400">
-                          {currentTemplate.components
-                            .find(c => c.type === 'BUTTONS')
-                            ?.buttons?.map((b, bIdx) => (
-                              <div key={bIdx} className="py-2 hover:bg-black/5 dark:hover:bg-white/5 transition">
-                                {b.text}
-                              </div>
-                            ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                  }
+                  headerFormat={
+                    mediaHeaderType !== 'NONE'
+                      ? mediaHeaderType
+                      : currentTemplate?.components?.find((c) => c.type === 'HEADER')?.format || 'TEXT'
+                  }
+                  headerText={
+                    currentTemplate?.components?.find((c) => c.type === 'HEADER')?.text ||
+                    currentTemplate?.displayName ||
+                    currentTemplate?.name
+                  }
+                  mediaHeaderUrl={mediaHeaderUrl.trim() || undefined}
+                  bodyContent={previewBodyText}
+                  footerText={
+                    currentTemplate?.components?.find((c) => c.type === 'FOOTER')?.text ||
+                    `${templateCategory} Campaign`
+                  }
+                  timestamp="12:00 PM"
+                  buttons={currentTemplate?.components?.find((c) => c.type === 'BUTTONS')?.buttons}
+                  showComposerPreview={true}
+                  className="min-h-[340px]"
+                />
 
                 {/* ── Meta Pay-As-You-Go Cost & Audience Forecaster ── */}
                 <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 space-y-2 text-xs">

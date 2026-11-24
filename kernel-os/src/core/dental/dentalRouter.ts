@@ -296,8 +296,14 @@ async function computeBranchAvailability(
   tenantId: string,
   branchId: string,
   dateStr?: string,
-  requestedDoctorId?: string
+  requestedDoctorId?: string,
+  options?: { intervalMinutes?: number; durationMinutes?: number }
 ) {
+  const intervalMinutes = options?.intervalMinutes === 15 ? 15 : 30;
+  const slotDurationMinutes = options?.durationMinutes
+    ? Math.min(240, Math.max(10, Number(options.durationMinutes) || intervalMinutes))
+    : intervalMinutes;
+  const minuteSteps = intervalMinutes === 15 ? [0, 15, 30, 45] : [0, 30];
   const { dateIso, dayStart, dayEnd, year, month, day } = parseDateBounds(dateStr);
   const branch =
     (await DentalBranch.findOne({ tenantId, branchId, isActive: true }).lean()) ||
@@ -356,9 +362,9 @@ async function computeBranchAvailability(
   }> = [];
 
   for (let hour = 9; hour <= 19; hour++) {
-    for (const minute of [0, 30]) {
+    for (const minute of minuteSteps) {
       const slotStart = new Date(year, month - 1, day, hour, minute, 0, 0);
-      const slotEnd = new Date(slotStart.getTime() + 30 * 60 * 1000);
+      const slotEnd = new Date(slotStart.getTime() + slotDurationMinutes * 60 * 1000);
       const time = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
       const label = slotStart.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
       const period: 'morning' | 'afternoon' | 'evening' =
@@ -528,8 +534,16 @@ router.get('/public/availability', async (req: Request, res: Response) => {
     const branchId = (req.query.branchId as string) || resolved.activeBranch.branchId || 'branch_calicut';
     const dateStr = (req.query.date as string) || undefined;
     const doctorId = (req.query.doctorId as string) || undefined;
+    const rawInterval = Number(req.query.interval || req.query.intervalMinutes);
+    const intervalMinutes = rawInterval === 15 ? 15 : 30;
+    const rawDuration = Number(req.query.durationMinutes);
+    const durationMinutes =
+      Number.isFinite(rawDuration) && rawDuration >= 10 ? Math.min(240, rawDuration) : undefined;
 
-    const availability = await computeBranchAvailability(resolved.tenantId, branchId, dateStr, doctorId);
+    const availability = await computeBranchAvailability(resolved.tenantId, branchId, dateStr, doctorId, {
+      intervalMinutes,
+      durationMinutes
+    });
     return res.status(200).json({
       success: true,
       ...availability

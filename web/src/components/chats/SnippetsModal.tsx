@@ -77,17 +77,25 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4">
-      <div className="bg-white dark:bg-[#111b21] rounded-xl shadow-2xl max-w-xl w-full flex flex-col max-h-[85vh] overflow-hidden border border-[#e9edef] dark:border-[#202c33] transition-colors">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl rounded-[24px] shadow-2xl max-w-xl w-full flex flex-col max-h-[85vh] overflow-hidden border border-slate-200/80 dark:border-white/15">
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-[#e9edef] dark:border-[#202c33] flex items-center justify-between bg-[#f0f2f5] dark:bg-[#202c33] transition-colors">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#008069] dark:text-[#00a884]" />
-            <h2 className="text-[16px] font-semibold text-[#111b21] dark:text-[#e9edef]">Quick Canned Snippets</h2>
+        <div className="px-5 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between bg-white/60 dark:bg-white/[0.04]">
+          <div className="flex items-center gap-2.5">
+            <div className="w-7 h-7 rounded-xl bg-[#008069] text-white flex items-center justify-center">
+              <FileText className="w-3.5 h-3.5" />
+            </div>
+            <h2 className="text-[15px] font-semibold text-slate-900 dark:text-white">Quick Canned Snippets</h2>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#2a3942] transition"
+            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-slate-400 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -100,7 +108,7 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
               {/* Search & New Button */}
               <div className="flex items-center gap-2">
                 <div className="relative flex-1">
-                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#8696a0]">
+                  <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
                     <Search className="w-3.5 h-3.5" />
                   </span>
                   <input
@@ -108,12 +116,13 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
                     placeholder="Search shortcuts (e.g. /greeting, /hours)..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#f0f2f5] dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] border border-[#e9edef] dark:border-[#2a3942] rounded-lg focus:outline-none focus:bg-white dark:focus:bg-[#111b21] focus:border-[#008069]"
+                    className="w-full pl-9 pr-3 py-1.5 text-xs bg-slate-100/80 dark:bg-white/5 text-slate-900 dark:text-white border border-slate-200/80 dark:border-white/10 rounded-xl focus:outline-none focus:border-[#008069]"
                   />
                 </div>
                 <button
+                  type="button"
                   onClick={() => setIsCreating(true)}
-                  className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-lg transition"
+                  className="flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-xl transition cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>New</span>
@@ -123,10 +132,10 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
               {/* Snippets List */}
               <div className="space-y-2 mt-2">
                 {isLoading ? (
-                  <div className="py-8 text-center text-xs text-[#667781] dark:text-[#8696a0]">Loading snippets...</div>
+                  <div className="py-8 text-center text-xs text-slate-400">Loading snippets...</div>
                 ) : filteredSnippets.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-[#667781] dark:text-[#8696a0]">
-                    No snippets found. Click "New" to create one.
+                  <div className="py-8 text-center text-xs text-slate-400">
+                    No snippets found. Click &quot;New&quot; to create one.
                   </div>
                 ) : (
                   filteredSnippets.map((snippet) => (
@@ -136,18 +145,18 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
                         onSelectSnippet(snippet.content);
                         onClose();
                       }}
-                      className="p-3 border border-[#e9edef] dark:border-[#202c33] hover:border-[#008069] dark:hover:border-[#00a884] rounded-lg cursor-pointer transition hover:bg-[#f0f2f5]/60 dark:hover:bg-[#202c33]/60 group"
+                      className="p-3 border border-slate-200/80 dark:border-white/10 hover:border-[#008069] dark:hover:border-emerald-500 rounded-2xl cursor-pointer transition hover:bg-black/[0.03] dark:hover:bg-white/[0.04] group"
                     >
                       <div className="flex items-center justify-between mb-1">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded text-[11px] font-mono font-semibold bg-[#e9edef] dark:bg-[#202c33] text-[#008069] dark:text-[#00a884] group-hover:bg-[#008069] group-hover:text-white transition">
+                          <span className="px-2 py-0.5 rounded-lg text-[11px] font-semibold bg-[#008069]/10 text-[#008069] dark:text-emerald-400 group-hover:bg-[#008069] group-hover:text-white transition">
                             {snippet.code}
                           </span>
-                          <span className="text-xs font-semibold text-[#111b21] dark:text-[#e9edef]">{snippet.title}</span>
+                          <span className="text-xs font-semibold text-slate-900 dark:text-white">{snippet.title}</span>
                         </div>
-                        <span className="text-[10px] text-[#8696a0]">Click to insert</span>
+                        <span className="text-[10.5px] text-slate-400">Click to insert</span>
                       </div>
-                      <p className="text-xs text-[#54656f] dark:text-[#8696a0] line-clamp-2">{snippet.content}</p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2">{snippet.content}</p>
                     </div>
                   ))
                 )}
@@ -156,39 +165,41 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
           ) : (
             <form onSubmit={handleCreate} className="space-y-3">
               {saveError && (
-                <div className="p-2.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-xs text-red-700 dark:text-red-300 rounded-lg">
+                <div className="p-2.5 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 rounded-xl">
                   {saveError}
                 </div>
               )}
-              <div>
-                <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
-                  Shortcut Code (e.g. /hours)
-                </label>
-                <input
-                  type="text"
-                  placeholder="/hours"
-                  value={newCode}
-                  onChange={(e) => setNewCode(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
-                  required
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div className="flex flex-col justify-end">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Shortcut Code (e.g. /hours)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="/hours"
+                    value={newCode}
+                    onChange={(e) => setNewCode(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
+                    required
+                  />
+                </div>
+
+                <div className="flex flex-col justify-end">
+                  <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
+                    Title
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Operating Hours"
+                    value={newTitle}
+                    onChange={(e) => setNewTitle(e.target.value)}
+                    className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
+                  />
+                </div>
               </div>
 
               <div>
-                <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
-                  Title
-                </label>
-                <input
-                  type="text"
-                  placeholder="Operating Hours"
-                  value={newTitle}
-                  onChange={(e) => setNewTitle(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
-                />
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-[#54656f] dark:text-[#8696a0] uppercase mb-1">
+                <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                   Response Content
                 </label>
                 <textarea
@@ -196,7 +207,7 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
                   placeholder="We are open Monday to Saturday, 9:00 AM to 7:00 PM."
                   value={newContent}
                   onChange={(e) => setNewContent(e.target.value)}
-                  className="w-full px-3 py-1.5 text-xs border border-[#d1d7db] dark:border-[#374248] bg-white dark:bg-[#202c33] text-[#111b21] dark:text-[#e9edef] rounded-lg focus:outline-none focus:border-[#008069]"
+                  className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 bg-slate-100/70 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:outline-none focus:border-[#008069]"
                   required
                 />
               </div>
@@ -205,13 +216,13 @@ export const SnippetsModal: React.FC<SnippetsModalProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsCreating(false)}
-                  className="px-3 py-1.5 text-xs text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#202c33] rounded-md transition"
+                  className="px-3.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-black/5 dark:hover:bg-white/10 rounded-xl transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-1.5 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-md transition"
+                  className="px-4 py-1.5 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-xl transition cursor-pointer"
                 >
                   Save Snippet
                 </button>

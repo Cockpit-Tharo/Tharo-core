@@ -3,6 +3,10 @@
 import React from 'react';
 import { LayoutGroup, MotionConfig, motion } from 'framer-motion';
 import { TAB_SPRING } from './DentalMotionAndUI';
+import {
+  CompactSegmentedLayersButton,
+  useToolbarCompact,
+} from '@/components/shared/ToolbarCompactContext';
 
 export interface DentalSegmentedOption<T extends string> {
   value: T;
@@ -18,6 +22,7 @@ export interface DentalSegmentedControlProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   ariaLabel: string;
+  compact?: boolean;
   className?: string;
   buttonClassName?: string;
   equalWidth?: boolean;
@@ -26,7 +31,7 @@ export interface DentalSegmentedControlProps<T extends string> {
 
 /**
  * macOS 26 Tahoe Liquid Glass capsule segmented control with spring-interpolated thumb
- * matching Salon OS's SalonSegmentedControl physics and specular hairline surfaces.
+ * matching Salon OS's SalonSegmentedControl physics, collapsing to the Image-6 Layers switcher in compact toolbars.
  */
 export function DentalSegmentedControl<T extends string>({
   layoutId,
@@ -34,11 +39,26 @@ export function DentalSegmentedControl<T extends string>({
   value,
   onChange,
   ariaLabel,
+  compact,
   className = '',
   buttonClassName = '',
   equalWidth = true,
   prefixNode,
 }: DentalSegmentedControlProps<T>) {
+  const isToolbarCompact = useToolbarCompact();
+  const useCompactLayers = compact ?? isToolbarCompact;
+
+  if (useCompactLayers) {
+    return (
+      <CompactSegmentedLayersButton<T>
+        options={options}
+        value={value}
+        onChange={onChange}
+        ariaLabel={ariaLabel}
+      />
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <LayoutGroup id={layoutId}>
@@ -81,6 +101,7 @@ export function DentalSegmentedControl<T extends string>({
                 {isSelected && (
                   <motion.span
                     layoutId={layoutId}
+                    initial={false}
                     transition={TAB_SPRING}
                     className="absolute inset-0 rounded-full salon-tahoe-thumb"
                   />

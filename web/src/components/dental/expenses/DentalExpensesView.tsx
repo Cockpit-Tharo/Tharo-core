@@ -12,6 +12,7 @@ import {
   downloadCsvFile
 } from '@/components/dental/shared/DentalMotionAndUI';
 import { DentalSelect } from '@/components/dental/shared/DentalSelect';
+import { DentalDatePicker } from '@/components/dental/shared/DentalDatePicker';
 import { DentalSplitInspector } from '@/components/dental/shared/DentalInspectorContext';
 import { DentalActionMenu, DentalActionMenuItem } from '@/components/dental/shared/DentalActionPopover';
 import { DentalKpiCard, DentalKpiStrip } from '@/components/dental/shared/DentalKpiStrip';
@@ -22,11 +23,10 @@ import {
   DentalFiltersToggleButton,
   DentalListPagination,
   DentalToolbarBar,
-  DentalToolbarIconButton,
+  DentalToolbarOverflowMenu,
   DentalToolbarPrimaryButton,
   DentalToolbarSearch,
   DentalViewMode,
-  DentalViewModeToggle,
   paginateDentalItems,
   useDentalDynamicPageSize,
   useDentalFilterController,
@@ -45,6 +45,8 @@ import {
   ExternalLink,
   Eye,
   PanelLeftClose,
+  Table as TableIcon,
+  LayoutGrid,
 } from 'lucide-react';
 
 interface DentalExpensesViewProps {
@@ -529,10 +531,10 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
     {
       id: 'expense-vendor-date',
       content: (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
+        <div className="grid grid-cols-2 gap-3 items-end">
+          <div className="flex flex-col justify-end">
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-              Vendor / Payee Name
+              Vendor / Payee
             </label>
             <input
               type="text"
@@ -543,12 +545,11 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
             />
           </div>
 
-          <div>
+          <div className="flex flex-col justify-end">
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-              Date of Payment *
+              Payment Date *
             </label>
-            <input
-              type="date"
+            <DentalDatePicker
               required
               value={formData.date}
               onChange={e => setFormData({ ...formData, date: e.target.value })}
@@ -561,8 +562,8 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
     {
       id: 'expense-payment-ref',
       content: (
-        <div className="grid grid-cols-2 gap-3">
-          <div>
+        <div className="grid grid-cols-2 gap-3 items-end">
+          <div className="flex flex-col justify-end">
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
               Payment Mode
             </label>
@@ -586,9 +587,9 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
             />
           </div>
 
-          <div>
+          <div className="flex flex-col justify-end">
             <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-              Invoice / Receipt Ref No
+              Receipt Ref No
             </label>
             <input
               type="text"
@@ -619,32 +620,34 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
       )
     },
     {
-      id: 'expense-notes-recurring',
+      id: 'expense-notes',
       content: (
-        <div className="space-y-2.5">
-          <div>
-            <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
-              Notes / Breakdown
-            </label>
-            <textarea
-              rows={3}
-              value={formData.notes}
-              onChange={e => setFormData({ ...formData, notes: e.target.value })}
-              placeholder="Additional remarks or itemized expense breakdown"
-              className={`${inputClass} resize-none`}
-            />
-          </div>
-
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={formData.isRecurring}
-              onChange={e => setFormData({ ...formData, isRecurring: e.target.checked })}
-              className={DENTAL_CHECKBOX_CLASS}
-            />
-            <span>Mark as monthly recurring expense</span>
+        <div>
+          <label className="text-xs font-medium text-slate-700 dark:text-zinc-300 block mb-1">
+            Notes / Breakdown
           </label>
+          <textarea
+            rows={2}
+            value={formData.notes}
+            onChange={e => setFormData({ ...formData, notes: e.target.value })}
+            placeholder="Additional remarks or itemized expense breakdown"
+            className={`${inputClass} resize-none`}
+          />
         </div>
+      )
+    },
+    {
+      id: 'expense-recurring',
+      content: (
+        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer pt-0.5">
+          <input
+            type="checkbox"
+            checked={formData.isRecurring}
+            onChange={e => setFormData({ ...formData, isRecurring: e.target.checked })}
+            className={DENTAL_CHECKBOX_CLASS}
+          />
+          <span>Mark as monthly recurring expense</span>
+        </label>
       )
     }
   ];
@@ -695,7 +698,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
               setSelectedCategory('All');
               setCurrentPage(1);
             }}
-            isActive={selectedCategory === 'All'}
+            isActive={false}
           />
           <DentalKpiCard
             label="Dental Lab Dues"
@@ -730,68 +733,6 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
             isActive={selectedCategory === 'equipment_maintenance'}
           />
         </DentalKpiStrip>
-
-        {/* Category Breakdown Strip (collapses cleanly with Show/Hide Widgets) */}
-        <AnimatePresence initial={false}>
-          {showKpiWidgets && categoryBreakdown.length > 0 && (
-            <motion.div
-              key="expense-cat-breakdown"
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-              className="shrink-0 overflow-hidden"
-            >
-              <div className="mb-3 p-3.5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/[0.08] space-y-2">
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-slate-800 dark:text-zinc-200">
-                    Spend Breakdown by Category
-                  </span>
-                  <span className="text-[11px] text-slate-400 tabular-nums">
-                    {monthExpenses.length} entries
-                  </span>
-                </div>
-
-                <div className="h-2 w-full rounded-lg overflow-hidden bg-slate-100 dark:bg-[#24242B] flex">
-                  {categoryBreakdown.map(item => (
-                    <div
-                      key={item.category}
-                      style={{ width: `${Math.max(2, item.percentage)}%` }}
-                      className={`${CATEGORY_COLORS[item.category]} transition-all`}
-                      title={`${formatLabel(item.category)}: ₹${item.amount.toLocaleString('en-IN')} (${item.percentage.toFixed(1)}%)`}
-                    />
-                  ))}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px]">
-                  {categoryBreakdown.map(item => (
-                    <button
-                      key={item.category}
-                      type="button"
-                      onClick={() => {
-                        setSelectedCategory(prev =>
-                          prev === item.category ? 'All' : item.category
-                        );
-                        setCurrentPage(1);
-                      }}
-                      className={`inline-flex items-center gap-1.5 cursor-pointer transition ${
-                        selectedCategory === item.category
-                          ? 'font-bold text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                      }`}
-                    >
-                      <span className={`w-2.5 h-2.5 rounded-xs ${CATEGORY_COLORS[item.category]}`} />
-                      <span>{formatLabel(item.category)}</span>
-                      <span className="tabular-nums text-slate-400">
-                        {item.percentage.toFixed(0)}%
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
 
         {/* Split Workspace: Adaptive Left Filter Rail + Toolbar/List + Right Split Inspector */}
         <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
@@ -956,8 +897,8 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
 
           {/* Center Main List Column */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-            <DentalToolbarBar className="shrink-0 flex-wrap">
-              <div className="flex items-center gap-2 flex-wrap min-w-0 flex-1">
+            <DentalToolbarBar compact={inspectorMode !== null ? true : undefined} className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 <DentalFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
                   compact={filterController.isToolbarCompact}
@@ -979,11 +920,6 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                   />
                 )}
 
-                <span className="hidden @[720px]:inline text-xs font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                  {filteredExpenses.length}{' '}
-                  {filteredExpenses.length === 1 ? 'expense' : 'expenses'}
-                </span>
-
                 {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
                   <button
                     type="button"
@@ -1003,39 +939,45 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                   onPageChange={setCurrentPage}
                 />
 
-                <DentalToolbarIconButton
-                  icon={
-                    <RefreshCw
-                      className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                    />
-                  }
-                  label="Refresh"
-                  title="Refresh Expenses"
-                  onClick={fetchExpenses}
-                />
-
-                <DentalViewModeToggle
-                  layoutId="dental-expenses-view-mode"
-                  value={viewMode}
-                  onChange={setViewMode}
-                />
-
-                <DentalActionMenu
-                  ariaLabel="Expense CSV tools"
+                <DentalToolbarOverflowMenu
+                  compact={filterController.isToolbarCompact || inspectorMode !== null ? true : undefined}
                   items={[
+                    {
+                      id: 'refresh-expenses',
+                      label: 'Refresh Expenses',
+                      title: 'Refresh Expenses',
+                      icon: (
+                        <RefreshCw
+                          className={`w-4 h-4 shrink-0 ${loading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                        />
+                      ),
+                      onClick: fetchExpenses,
+                    },
                     {
                       id: 'export-expenses-csv',
                       label: 'Export Expenses CSV',
+                      title: 'Export Expenses CSV',
                       icon: <Download className="w-3.5 h-3.5" />,
-                      onClick: handleExportCsv
+                      onClick: handleExportCsv,
                     },
                     {
                       id: 'import-expenses-csv',
                       label: 'Import Expenses CSV',
+                      title: 'Import Expenses CSV',
                       icon: <Upload className="w-3.5 h-3.5" />,
-                      onClick: () => setIsImportModalOpen(true)
-                    }
+                      onClick: () => setIsImportModalOpen(true),
+                    },
                   ]}
+                  viewToggle={{
+                    layoutId: 'dental-expenses-view-mode',
+                    ariaLabel: 'Expenses view mode',
+                    value: viewMode,
+                    onChange: (next) => setViewMode(next as DentalViewMode),
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
+                  }}
                 />
 
                 <DentalToolbarPrimaryButton
@@ -1136,7 +1078,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                 <>
                   {/* Desktop Expenses Table */}
                   <div className="hidden @[560px]:block bg-white dark:bg-[#1C1C22] rounded-2xl border border-slate-200/80 dark:border-white/[0.08] overflow-hidden">
-                    <div className="overflow-x-hidden">
+                    <div className="overflow-x-auto scrollbar-none">
                       <table className="w-full text-left text-xs">
                         <thead className="bg-slate-50 dark:bg-[#24242B] border-b border-slate-100 dark:border-white/[0.06] text-slate-500 dark:text-zinc-400 text-[11px] font-semibold">
                           <tr>
@@ -1172,16 +1114,16 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                                     : 'hover:bg-slate-50/60 dark:hover:bg-[#24242B]/60'
                                 }`}
                               >
-                                <td className="py-3 px-4 max-w-[240px]">
-                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 flex items-center gap-2 min-w-0">
-                                    <span className="truncate">{exp.title}</span>
+                                <td className="py-3 px-4">
+                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 flex flex-wrap items-center gap-1.5 min-w-0">
+                                    <span className="break-words leading-snug">{exp.title}</span>
                                     {exp.isRecurring && (
                                       <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400 shrink-0">
                                         Recurring
                                       </span>
                                     )}
                                   </div>
-                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+                                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words leading-snug">
                                     <span>{exp.vendorName || 'General Clinic Overhead'}</span>
                                     <span className="@[800px]:hidden">
                                       {' '}
@@ -1200,11 +1142,11 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                                   </div>
                                 </td>
 
-                                <td className="hidden @[800px]:table-cell py-3 px-4 text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                                <td className="hidden @[800px]:table-cell py-3 px-4 text-slate-600 dark:text-zinc-300 break-words leading-snug">
                                   {formatLabel(exp.category)}
                                 </td>
 
-                                <td className="py-3 px-3 @[760px]:px-4 tabular-nums text-slate-500 dark:text-zinc-400 whitespace-nowrap">
+                                <td className="py-3 px-3 @[760px]:px-4 tabular-nums text-slate-500 dark:text-zinc-400">
                                   {new Date(exp.date).toLocaleDateString('en-IN', {
                                     day: '2-digit',
                                     month: 'short',
@@ -1212,23 +1154,23 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
                                   })}
                                 </td>
 
-                                <td className="py-3 px-3 @[760px]:px-4 text-right tabular-nums font-semibold text-slate-900 dark:text-zinc-100 whitespace-nowrap">
+                                <td className="py-3 px-3 @[760px]:px-4 text-right tabular-nums font-semibold text-slate-900 dark:text-zinc-100">
                                   ₹{exp.amount.toLocaleString('en-IN')}
                                 </td>
 
-                                <td className="hidden @[880px]:table-cell py-3 px-4 text-xs font-medium text-slate-600 dark:text-zinc-300 whitespace-nowrap">
+                                <td className="hidden @[880px]:table-cell py-3 px-4 text-xs font-medium text-slate-600 dark:text-zinc-300 break-words">
                                   {formatLabel(exp.paymentMode)}
                                 </td>
 
-                                <td className="hidden @[960px]:table-cell py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px] whitespace-nowrap">
+                                <td className="hidden @[960px]:table-cell py-3 px-4 tabular-nums text-slate-500 dark:text-zinc-400 text-[11px] break-words">
                                   {exp.invoiceRef || 'Not recorded'}
                                 </td>
 
                                 <td
-                                  className="py-3 px-3 @[760px]:px-4 text-right whitespace-nowrap"
+                                  className="py-3 px-3 @[760px]:px-4 text-right"
                                   onClick={e => e.stopPropagation()}
                                 >
-                                  <div className="inline-flex items-center justify-end">
+                                  <div className="inline-flex flex-wrap items-center justify-end">
                                     <DentalActionMenu
                                       items={renderExpenseMenu(exp)}
                                       ariaLabel={`Actions for ${exp.title}`}
@@ -1305,7 +1247,7 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
             isOpen={inspectorMode !== null}
             onClose={closeInspector}
             flushBody={inspectorMode === 'create' || inspectorMode === 'edit'}
-            heightClassName="h-full max-h-full"
+            heightClassName="max-h-full"
             title={
               inspectorMode === 'create'
                 ? 'Record Clinic Expense'
