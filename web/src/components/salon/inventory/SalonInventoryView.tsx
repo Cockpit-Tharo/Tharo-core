@@ -16,6 +16,7 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import { createPortal } from 'react-dom';
+import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-motion';
 
 const INSPECTOR_SPRING = {
@@ -2978,7 +2979,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   <div
                     role="menu"
                     onClick={(e) => e.stopPropagation()}
-                    className="block absolute right-0 top-full mt-2 z-[160] w-56 rounded-2xl salon-liquid-glass p-1.5 text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-150"
+                    className={`block absolute right-0 top-full mt-2 z-[160] w-56 rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} p-1.5 text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-150`}
                   >
                     <button
                       type="button"
@@ -3749,7 +3750,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                       ? { top: `${rowMenuPos.top}px` }
                                       : { bottom: `${rowMenuPos.bottom}px` })
                                   }}
-                                  className="w-56 rounded-2xl salon-liquid-glass z-50 p-1.5 text-left text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100"
+                                  className={`w-56 rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} z-50 p-1.5 text-left text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100`}
                                 >
                                   {/* Quick 1-Tap Restock Set Batch + Adjust Trigger */}
                                   <div className="flex items-center gap-1 mb-1">

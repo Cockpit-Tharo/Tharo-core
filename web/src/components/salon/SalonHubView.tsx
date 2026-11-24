@@ -930,47 +930,27 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       {/* ── UNIFIED SALON ACTION HEADER BAR (Identical standard to Dental Hub) ── */}
       <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 sm:gap-3 min-w-0 shrink-0">
         {/* Left: Active Module Identity */}
-        {currentSubTab === 'inventory' ? (
-          <div className="min-w-0 py-0.5">
-            <h1 className={`text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight font-salon-${inventoryFont}`}>
-              Inventory &amp; Stock
-            </h1>
-          </div>
-        ) : (
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
-              {currentSubTab === 'dashboard' && <LayoutDashboard className="w-4 h-4" />}
-              {currentSubTab === 'services' && <Scissors className="w-4 h-4" />}
-              {currentSubTab === 'clients' && <Users className="w-4 h-4" />}
-              {currentSubTab === 'schedule' && <CalendarDays className="w-4 h-4" />}
-              {currentSubTab === 'staff' && <UserCheck className="w-4 h-4" />}
-              {currentSubTab === 'pos' && <CreditCard className="w-4 h-4" />}
-              {currentSubTab === 'invoices' && <FileText className="w-4 h-4" />}
-              {currentSubTab === 'expenses' && <Receipt className="w-4 h-4" />}
-              {currentSubTab === 'waitlist' && <Clock className="w-4 h-4" />}
-              {currentSubTab === 'loyalty' && <Sparkles className="w-4 h-4" />}
-              {currentSubTab === 'reviews' && <Star className="w-4 h-4" />}
-              {currentSubTab === 'forms' && <ClipboardList className="w-4 h-4" />}
-            </div>
-
-            <div className="min-w-0">
-              <h1 className="font-bold text-xs sm:text-sm tracking-tight text-slate-900 dark:text-white leading-tight truncate">
-                {currentSubTab === 'dashboard' && 'Salon Cockpit & Daily Pulse'}
-                {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
-                {currentSubTab === 'clients' && 'Client CRM & Dossier'}
-                {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
-                {currentSubTab === 'staff' && 'Attendance & Commissions'}
-                {currentSubTab === 'pos' && 'Point of Sale (POS)'}
-                {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
-                {currentSubTab === 'expenses' && 'Operating Expenses'}
-                {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
-                {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
-                {currentSubTab === 'reviews' && 'Reputation & Reviews'}
-                {currentSubTab === 'forms' && 'Consultation & Consent'}
-              </h1>
-            </div>
-          </div>
-        )}
+        <div className="min-w-0 py-0.5">
+          <h1
+            className={`text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate ${
+              currentSubTab === 'inventory' ? `font-salon-${inventoryFont}` : ''
+            }`.trim()}
+          >
+            {currentSubTab === 'dashboard' && 'Salon Cockpit & Daily Pulse'}
+            {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
+            {currentSubTab === 'clients' && 'Client CRM & Dossier'}
+            {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
+            {currentSubTab === 'staff' && 'Attendance & Commissions'}
+            {currentSubTab === 'pos' && 'Point of Sale (POS)'}
+            {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
+            {currentSubTab === 'expenses' && 'Operating Expenses'}
+            {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
+            {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
+            {currentSubTab === 'reviews' && 'Reputation & Reviews'}
+            {currentSubTab === 'forms' && 'Consultation & Consent'}
+            {currentSubTab === 'inventory' && 'Inventory & Stock'}
+          </h1>
+        </div>
 
         {/* Right: Location, Date & Quick Switcher CTA */}
         <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
@@ -1140,14 +1120,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <TrendingUp className="w-5 h-5" />
                 </div>
                 <div>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                      {currentScopeData.scopeTitle}
-                    </h2>
-                    <span className="text-[10px] tabular-nums font-semibold px-2 py-0.5 rounded-full bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80">
-                      {currentScopeData.rangeLabel}
-                    </span>
-                  </div>
+                  <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    {currentScopeData.scopeTitle}
+                  </h2>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
                     {currentScopeData.scopeSubtitle}
                   </p>

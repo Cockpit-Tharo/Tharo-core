@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
+import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 
 export interface SalonDatePickerProps {
   value?: string;
@@ -29,6 +30,8 @@ export interface SalonDatePickerProps {
   id?: string;
   name?: string;
   title?: string;
+  getDateStatus?: (dateIso: string) => { isClosed?: boolean; isHalfDay?: boolean; label?: string } | null;
+  disableClosedDates?: boolean;
   'aria-label'?: string;
   'aria-labelledby'?: string;
 }
@@ -121,6 +124,8 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   id,
   name,
   title,
+  getDateStatus,
+  disableClosedDates = false,
   'aria-label': ariaLabel,
   'aria-labelledby': ariaLabelledBy,
 }) => {
@@ -129,6 +134,8 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
   const parsedValue = useMemo(() => parseIsoDate(activeValue), [activeValue]);
   const todayIso = useMemo(() => getTodayIso(), []);
   const todayParsed = useMemo(() => parseIsoDate(todayIso)!, [todayIso]);
+  const minParsed = useMemo(() => parseIsoDate(min), [min]);
+  const maxParsed = useMemo(() => parseIsoDate(max), [max]);
 
   const [isOpen, setIsOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
@@ -184,19 +191,22 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
 
   const openPopover = useCallback(() => {
     if (disabled) return;
-    const target = parsedValue ?? todayParsed;
+    const preferredTarget =
+      parsedValue && (!min || activeValue >= min)
+        ? parsedValue
+        : minParsed ?? todayParsed;
     setIsDark(
       Boolean(
         triggerRef.current?.closest('.dark') ||
           (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
       )
     );
-    setViewYear(target.year);
-    setViewMonth(target.month);
+    setViewYear(preferredTarget.year);
+    setViewMonth(preferredTarget.month);
     setViewMode('days');
     updatePopoverPosition();
     setIsOpen(true);
-  }, [disabled, parsedValue, todayParsed, updatePopoverPosition]);
+  }, [disabled, parsedValue, min, activeValue, minParsed, todayParsed, updatePopoverPosition]);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
@@ -254,6 +264,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
       if (iso) {
         if (min && iso < min) return;
         if (max && iso > max) return;
+        if (disableClosedDates && getDateStatus?.(iso)?.isClosed) return;
       }
       if (value === undefined) {
         setInternalValue(iso);
@@ -263,8 +274,25 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
       setIsOpen(false);
       triggerRef.current?.focus();
     },
-    [value, min, max, onChange, onValueChange]
+    [value, min, max, disableClosedDates, getDateStatus, onChange, onValueChange]
   );
+
+  const canGoPrev = useMemo(() => {
+    if (!minParsed) return true;
+    if (viewMode === 'months') return viewYear > minParsed.year;
+    return viewYear > minParsed.year || (viewYear === minParsed.year && viewMonth > minParsed.month);
+  }, [minParsed, viewMode, viewYear, viewMonth]);
+
+  const canGoNext = useMemo(() => {
+    if (!maxParsed) return true;
+    if (viewMode === 'months') return viewYear < maxParsed.year;
+    return viewYear < maxParsed.year || (viewYear === maxParsed.year && viewMonth < maxParsed.month);
+  }, [maxParsed, viewMode, viewYear, viewMonth]);
+
+  const isTodayDisabled =
+    Boolean(min && todayIso < min) ||
+    Boolean(max && todayIso > max) ||
+    Boolean(disableClosedDates && getDateStatus?.(todayIso)?.isClosed);
 
   const shiftMonth = (delta: number) => {
     if (viewMode === 'months') {
@@ -346,7 +374,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
             left: `${popoverPosition.left}px`,
             width: 'min(282px, calc(100vw - 24px))',
           }}
-          className={`z-[260] rounded-[20px] p-3.5 salon-liquid-glass text-slate-900 dark:text-white select-none ${popoverClassName}`}
+          className={`z-[260] rounded-2xl p-3.5 ${TAHOE_GLASS_MENU_SURFACE} text-slate-900 dark:text-white select-none animate-in fade-in zoom-in-95 duration-100 ${popoverClassName}`}
         >
           {/* Popover Header: Month Year >  < > */}
           <div className="flex items-center justify-between gap-2 pb-2.5">
@@ -370,17 +398,19 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
             <div className="flex items-center gap-0.5">
               <button
                 type="button"
+                disabled={!canGoPrev}
                 onClick={() => shiftMonth(-1)}
                 aria-label={viewMode === 'days' ? 'Previous month' : 'Previous year'}
-                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
+                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronLeft className="w-4 h-4 stroke-[2.2]" />
               </button>
               <button
                 type="button"
+                disabled={!canGoNext}
                 onClick={() => shiftMonth(1)}
                 aria-label={viewMode === 'days' ? 'Next month' : 'Next year'}
-                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
+                className="w-7 h-7 flex items-center justify-center rounded-full text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 disabled:opacity-30 disabled:cursor-not-allowed transition cursor-pointer"
               >
                 <ChevronRight className="w-4 h-4 stroke-[2.2]" />
               </button>
@@ -393,18 +423,32 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
                 const isCurrentMonth =
                   mIdx === viewMonth &&
                   (!parsedValue || parsedValue.year === viewYear);
+                const isMonthDisabled =
+                  Boolean(
+                    minParsed &&
+                      (viewYear < minParsed.year ||
+                        (viewYear === minParsed.year && mIdx < minParsed.month))
+                  ) ||
+                  Boolean(
+                    maxParsed &&
+                      (viewYear > maxParsed.year ||
+                        (viewYear === maxParsed.year && mIdx > maxParsed.month))
+                  );
                 return (
                   <button
                     key={mLabel}
                     type="button"
+                    disabled={isMonthDisabled}
                     onClick={() => {
                       setViewMonth(mIdx);
                       setViewMode('days');
                     }}
-                    className={`h-9 rounded-xl text-[13px] font-medium transition cursor-pointer ${
-                      isCurrentMonth
-                        ? 'bg-[#0f766e] dark:bg-teal-500 text-white font-semibold shadow-2xs'
-                        : 'text-slate-800 dark:text-white/90 hover:bg-slate-900/[0.06] dark:hover:bg-white/12'
+                    className={`h-9 rounded-xl text-[13px] font-medium transition ${
+                      isMonthDisabled
+                        ? 'text-slate-300 dark:text-white/25 cursor-not-allowed'
+                        : isCurrentMonth
+                        ? 'bg-[#0f766e] dark:bg-teal-500 text-white font-semibold shadow-2xs cursor-pointer'
+                        : 'text-slate-800 dark:text-white/90 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
                     }`}
                   >
                     {mLabel}
@@ -435,9 +479,13 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
 
                   const isSelected = cell.iso === activeValue;
                   const isToday = cell.iso === todayIso;
-                  const isDisabled =
+                  const dateStatus = getDateStatus?.(cell.iso) ?? null;
+                  const isClosed = Boolean(dateStatus?.isClosed);
+                  const isHalfDay = Boolean(dateStatus?.isHalfDay);
+                  const isOutOfRange =
                     Boolean(min && cell.iso < min) ||
                     Boolean(max && cell.iso > max);
+                  const isDisabled = isOutOfRange || (disableClosedDates && isClosed);
 
                   return (
                     <button
@@ -445,13 +493,28 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
                       type="button"
                       disabled={isDisabled}
                       onClick={() => selectDate(cell.iso!)}
-                      aria-label={formatDisplayDate(cell.iso)}
+                      title={
+                        isOutOfRange
+                          ? 'Unavailable date'
+                          : dateStatus?.label
+                      }
+                      aria-label={
+                        dateStatus?.label
+                          ? `${formatDisplayDate(cell.iso)} (${dateStatus.label})`
+                          : formatDisplayDate(cell.iso)
+                      }
                       aria-pressed={isSelected}
                       className={`w-8 h-8 mx-auto rounded-full flex items-center justify-center text-[13px] tabular-nums transition-colors ${
-                        isDisabled
+                        isOutOfRange
                           ? 'text-slate-300 dark:text-white/25 cursor-not-allowed'
+                          : isClosed && disableClosedDates
+                          ? 'bg-slate-200/75 dark:bg-white/[0.08] text-slate-400 dark:text-zinc-500 cursor-not-allowed'
                           : isSelected
                           ? 'bg-[#0f766e] dark:bg-teal-500 text-white font-semibold shadow-2xs cursor-pointer'
+                          : isClosed
+                          ? 'bg-slate-200/75 dark:bg-white/[0.08] text-slate-400 dark:text-zinc-500 hover:bg-slate-200 dark:hover:bg-white/[0.14] cursor-pointer'
+                          : isHalfDay
+                          ? 'bg-amber-500/12 dark:bg-amber-400/15 text-amber-800 dark:text-amber-200 hover:bg-amber-500/20 cursor-pointer'
                           : isToday
                           ? 'text-[#0f766e] dark:text-teal-300 font-semibold ring-1 ring-[#0f766e]/35 dark:ring-teal-400/40 hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
                           : 'text-slate-900 dark:text-white/95 font-normal hover:bg-slate-900/[0.06] dark:hover:bg-white/12 cursor-pointer'
@@ -469,7 +532,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
           <div className="mt-2.5 pt-2 border-t border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-2 text-[11.5px]">
             <button
               type="button"
-              disabled={Boolean((min && todayIso < min) || (max && todayIso > max))}
+              disabled={isTodayDisabled}
               onClick={() => selectDate(todayIso)}
               className="px-2 py-1 rounded-lg font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition cursor-pointer"
             >

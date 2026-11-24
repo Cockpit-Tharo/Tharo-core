@@ -9,6 +9,15 @@ import { debitTenantWallet } from '../wallet/walletService';
 import { checkWhatsAppNumberExists } from './numberVerifier';
 import MetaTemplate from '../templates/MetaTemplate';
 import {
+  buildDualFormatTemplate,
+  formatNumberedPlainTextMenu,
+  renderPlainTextWithParams,
+  resolveSemanticActionId,
+} from '../templates/templateCategoryClassifier';
+import {
+  SALON_WORKFLOW_KEY_TO_TEMPLATE,
+} from '../templates/salonTemplateLibrary';
+import {
   checkChannelCircuitBreaker,
   tripCircuitBreaker,
   resetCircuitBreaker,
@@ -72,6 +81,18 @@ export interface ISendMessageOptions {
   };
   senderRole?: string;
   userRole?: string;
+  menuContext?: {
+    appointmentId?: string;
+    workflowKey?: string;
+    vertical?: string;
+    options?: Array<{
+      index: number;
+      label: string;
+      actionId: string;
+      payload?: Record<string, any>;
+    }>;
+  };
+  forceNativeInteractive?: boolean;
 }
 
 export const APPOINTMENT_CONFIRMATION_TEMPLATE_NAME = 'tharo_appointment_confirmation_v1';
@@ -80,7 +101,9 @@ export type BookingCompletionAction =
   | 'complete_only'
   | 'thank_you_only'
   | 'review_and_thank_you'
-  | 'schedule_followup';
+  | 'schedule_followup'
+  | 'followup_and_review'
+  | 'complete_all_three';
 
 /**
  * Builds domain-appropriate completion WhatsApp copy for Dental, Salon, and Real Estate bookings.
@@ -118,12 +141,30 @@ export function buildCompletionWhatsAppCopy(params: {
       ? 'https://g.page/r/tharo-salon-review'
       : 'https://g.page/r/tharo-realty-review');
 
+  const when = followUpDateLabel
+    ? `${followUpDateLabel}${followUpTimeLabel ? ` at ${followUpTimeLabel}` : ''}`
+    : 'your upcoming slot';
+
+  if (action === 'followup_and_review') {
+    if (vertical === 'salon') {
+      return `Hello ${customerName}, this is from ${businessName}. Your follow-up booking for ${followUpSubject || 'your next salon visit'} is fixed on ${when}. Please reply YES to confirm. You can also share a quick review of today's visit here: ${defaultReviewUrl}`;
+    }
+    return `Hello ${customerName}, your follow-up${followUpSubject ? ` for ${followUpSubject}` : ''} at ${businessName} is fixed on ${when}. Please reply YES to confirm. Share your quick review here: ${defaultReviewUrl}`;
+  }
+
+  if (action === 'complete_all_three') {
+    if (vertical === 'salon') {
+      return `Hello ${customerName}, thank you for visiting ${businessName} today. Your follow-up booking for ${followUpSubject || 'your next salon visit'} is fixed on ${when} (reply YES to confirm). We would appreciate your review of today's visit here: ${defaultReviewUrl}`;
+    }
+    return `Hello ${customerName}, thank you for visiting ${businessName} today! Your follow-up booking for ${followUpSubject || 'your next visit'} is fixed on ${when} (reply YES to confirm). Please share a quick review here: ${defaultReviewUrl}`;
+  }
+
   if (action === 'review_and_thank_you') {
     if (vertical === 'dental') {
       return `Dear ${customerName}, thank you for visiting ${businessName} today! ${providerName || 'Our dental team'} was pleased to care for you. If you had a comfortable visit, we would appreciate a quick review here: ${defaultReviewUrl}`;
     }
     if (vertical === 'salon') {
-      return `Hello ${customerName}, thank you for visiting ${businessName} today! We hope you loved your session with ${providerName || 'our styling team'}. We'd love your quick review here: ${defaultReviewUrl}`;
+      return `Hello ${customerName}, thank you for visiting ${businessName} today for your ${followUpSubject || 'session'} with ${providerName || 'our styling team'}. We hope you loved your visit. Share a quick review here: ${defaultReviewUrl}`;
     }
     return `Hello ${customerName}, thank you for touring ${followUpSubject || 'our property'} with ${businessName} today! ${providerName ? `Hosted by ${providerName}. ` : ''}Share your experience with a quick review here: ${defaultReviewUrl}`;
   }
@@ -133,20 +174,17 @@ export function buildCompletionWhatsAppCopy(params: {
       return `Dear ${customerName}, thank you for choosing ${businessName} today! Please follow the post-treatment instructions shared by ${providerName || 'your dentist'}. Reply here anytime if you have any questions.`;
     }
     if (vertical === 'salon') {
-      return `Hello ${customerName}, thank you for visiting ${businessName} today! We hope you enjoy your fresh look with ${providerName || 'our team'}. Reply anytime for styling care tips or your next booking.`;
+      return `Hello ${customerName}, thank you for visiting ${businessName} today for your ${followUpSubject || 'session'} with ${providerName || 'our team'}. Your appointment has been completed and your visit record is updated.`;
     }
     return `Hello ${customerName}, thank you for visiting ${followUpSubject || 'the site'} with ${businessName} today! Let us know if you would like the floor plan, cost sheet, or payment schedule sent over WhatsApp.`;
   }
 
   // schedule_followup
-  const when = followUpDateLabel
-    ? `${followUpDateLabel}${followUpTimeLabel ? ` at ${followUpTimeLabel}` : ''}`
-    : 'your upcoming slot';
   if (vertical === 'dental') {
     return `Dear ${customerName}, thank you for visiting ${businessName} today! Your follow-up dental visit${followUpSubject ? ` (${followUpSubject})` : ''} with ${providerName || 'our clinic'} is confirmed for ${when}. Reply anytime if you need to reschedule.`;
   }
   if (vertical === 'salon') {
-    return `Hello ${customerName}, thank you for visiting ${businessName} today! Your follow-up appointment${followUpSubject ? ` for ${followUpSubject}` : ''} with ${providerName || 'our stylist'} is confirmed for ${when}. Reply anytime to adjust your timing.`;
+    return `Hello ${customerName}, this is from ${businessName}. Your follow-up booking for ${followUpSubject || 'your next salon session'} is fixed on ${when}. Please reply YES to confirm.`;
   }
   return `Hello ${customerName}, thank you for your site tour with ${businessName} today! Your 2nd visit${followUpSubject ? ` at ${followUpSubject}` : ''} with ${providerName || 'our relationship manager'} is confirmed for ${when}. Reply anytime if you need chauffeur pickup.`;
 }
@@ -187,6 +225,63 @@ export async function resolveAppointmentConfirmationTemplate(params: {
       params.dateTimeLabel,
       params.businessName
     ]
+  };
+}
+
+/**
+ * Resolves a fixed Salon workflow template + dual-format options for instant confirmation,
+ * 2-hour reminder, or post-visit completion actions.
+ */
+export async function resolveSalonWorkflowTemplate(params: {
+  tenantId: string;
+  workflowKey: string;
+  templateParams: string[];
+  appointmentId?: string;
+}): Promise<{
+  templateName?: string;
+  templateLanguage?: string;
+  templateParams?: string[];
+  menuContext?: ISendMessageOptions['menuContext'];
+}> {
+  const catalogEntry = SALON_WORKFLOW_KEY_TO_TEMPLATE[params.workflowKey];
+  if (!catalogEntry) return {};
+
+  let tpl: any = null;
+  if (params.tenantId && mongoose.Types.ObjectId.isValid(params.tenantId)) {
+    tpl = await MetaTemplate.findOne({
+      tenantId: params.tenantId,
+      name: catalogEntry.name,
+      status: 'APPROVED',
+    })
+      .select('name language workflowKey interactiveOptions')
+      .lean();
+  }
+
+  const quickOpts = (
+    tpl?.interactiveOptions ||
+    buildDualFormatTemplate(catalogEntry.components).interactiveOptions
+  )
+    .filter((o: any) => o.type === 'QUICK_REPLY' && o.index > 0)
+    .map((o: any) => ({
+      index: o.index,
+      label: o.label,
+      actionId: o.actionId,
+    }));
+
+  return {
+    ...(tpl
+      ? {
+          templateName: tpl.name,
+          templateLanguage: tpl.language || 'en',
+          templateParams: params.templateParams,
+        }
+      : {}),
+    menuContext: {
+      appointmentId: params.appointmentId,
+      workflowKey: params.workflowKey,
+      vertical: 'salon',
+      options: quickOpts,
+    },
   };
 }
 
@@ -254,7 +349,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   }
 
-  // 2. Check 24-Hour Active Window
+  // 2. Check 24-Hour Active Service Window
   let isWindowOpen = false;
   if (customer.lastMessageReceivedAt) {
     const hoursSince = (Date.now() - new Date(customer.lastMessageReceivedAt).getTime()) / (1000 * 60 * 60);
@@ -263,8 +358,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   }
 
-  // 3. Smart Interception Logic: Can we send as Free-Form instead of Paid Template?
-  let sendAsFreeForm = isWindowOpen || (!templateName && (customText || interactive));
+  // 3. Smart Interception Routing Rules:
+  //    - Window OPEN: send FREE plain-text (and convert interactive quick-reply buttons to a numbered menu).
+  //    - Window CLOSED: fall back strictly to an approved Meta template.
   let payload: any = {
     messaging_product: 'whatsapp',
     recipient_type: 'individual',
@@ -291,36 +387,64 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   }
 
-  let finalContent = customText || '';
+  let templateDoc: any = null;
+  if (templateName) {
+    templateDoc = await MetaTemplate.findOne({
+      tenantId: tenant._id,
+      name: templateName,
+    });
+  }
 
-  // If 24-hour window is open and a template was selected, dynamically resolve the template
-  // copy and substitute variables so the customer receives the exact template content as a FREE-FORM message (₹0 Cost)
+  // Extract interactive quick-reply options (from caller menuContext, native button interactive, or MetaTemplate)
+  let menuOptions: Array<{ index: number; label: string; actionId: string; payload?: Record<string, any> }> =
+    Array.isArray(options.menuContext?.options) ? [...options.menuContext!.options] : [];
+
+  if (menuOptions.length === 0 && interactive?.type === 'button' && interactive.action?.buttons?.length) {
+    menuOptions = interactive.action.buttons.slice(0, 3).map((b, idx) => ({
+      index: idx + 1,
+      label: b.title.trim(),
+      actionId: b.id || resolveSemanticActionId(b.title, idx + 1),
+    }));
+  } else if (menuOptions.length === 0 && templateDoc) {
+    const quickOpts =
+      Array.isArray(templateDoc.interactiveOptions) && templateDoc.interactiveOptions.length > 0
+        ? templateDoc.interactiveOptions.filter((o: any) => o.type === 'QUICK_REPLY' && o.index > 0)
+        : buildDualFormatTemplate(templateDoc.components || []).interactiveOptions.filter(
+            (o) => o.type === 'QUICK_REPLY' && o.index > 0
+          );
+    menuOptions = quickOpts.map((o: any) => ({
+      index: o.index,
+      label: o.label,
+      actionId: o.actionId,
+    }));
+  }
+
+  const sendAsFreeForm = isWindowOpen;
+  let convertButtonToPlainMenu = false;
+  let finalContent = customText || '';
   let resolvedText = customText;
+
+  // When 24h window is OPEN and a template was requested, resolve its plain-text counterpart + numbered menu (₹0 Cost)
   if (sendAsFreeForm && templateName && (!resolvedText || resolvedText.trim() === '')) {
     try {
-      const templateDoc = await MetaTemplate.findOne({
-        tenantId: tenant._id,
-        name: templateName,
-        status: { $in: ['APPROVED', 'PENDING'] }
-      });
-
       if (templateDoc) {
-        const bodyComp = templateDoc.components?.find((c: any) => c.type === 'BODY');
-        let text = bodyComp?.text || '';
+        const baseTemplateText =
+          templateDoc.plainTextBody ||
+          buildDualFormatTemplate(templateDoc.components || []).plainTextBody;
+        let text = renderPlainTextWithParams(baseTemplateText, templateParams || []);
 
-        // Replace all {{1}}, {{2}}, {{N}} placeholders with supplied templateParams
-        (templateParams || []).forEach((param, idx) => {
-          text = text.replace(new RegExp(`\\{\\{${idx + 1}\\}\\}`, 'g'), param);
-        });
+        // Append non-quick-reply URL / Phone lines if any
+        const linkOptions = (
+          Array.isArray(templateDoc.interactiveOptions) && templateDoc.interactiveOptions.length > 0
+            ? templateDoc.interactiveOptions
+            : buildDualFormatTemplate(templateDoc.components || []).interactiveOptions
+        ).filter((o: any) => (o.type === 'URL' && o.url) || (o.type === 'PHONE_NUMBER' && o.phoneNumber));
 
-        const headerComp = templateDoc.components?.find((c: any) => c.type === 'HEADER');
-        if (headerComp?.text) {
-          text = `*${headerComp.text}*\n\n` + text;
-        }
-
-        const footerComp = templateDoc.components?.find((c: any) => c.type === 'FOOTER');
-        if (footerComp?.text) {
-          text = text + `\n\n_${footerComp.text}_`;
+        const extraLinks = linkOptions
+          .map((o: any) => (o.type === 'URL' ? `${o.label}: ${o.url}` : `${o.label}: ${o.phoneNumber}`))
+          .filter((line: string) => line && !text.includes(line));
+        if (extraLinks.length > 0) {
+          text = text ? `${text}\n\n${extraLinks.join('\n')}` : extraLinks.join('\n');
         }
 
         resolvedText = text;
@@ -331,57 +455,97 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   }
 
-  if (interactive) {
-    // ── SENDING AS INTERACTIVE MESSAGE (Buttons, Menus, Flows) ───────────────
-    if (!isWindowOpen) {
-      throw new Error('Cannot send interactive message: 24-hour customer window is closed. Outbound message requires an approved Meta Template.');
-    }
-
-    payload.type = 'interactive';
-    const interPayload: any = {
-      type: interactive.type,
-      body: { text: interactive.bodyText }
+  // Persist numbered menu context whenever options exist (supports both open-window "1/2/3" & template Quick Replies)
+  const persistPendingNumericMenuIfNeeded = async () => {
+    if (menuOptions.length === 0) return;
+    customer.pendingNumericMenu = {
+      templateName: templateName || options.menuContext?.workflowKey,
+      workflowKey: options.menuContext?.workflowKey || templateDoc?.workflowKey,
+      appointmentId: options.menuContext?.appointmentId,
+      vertical: options.menuContext?.vertical || templateDoc?.vertical,
+      options: menuOptions,
+      createdAt: new Date(),
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     };
-    if (interactive.headerText) {
-      interPayload.header = { type: 'text', text: interactive.headerText };
-    }
-    if (interactive.footerText) {
-      interPayload.footer = { text: interactive.footerText };
-    }
+  };
 
-    if (interactive.type === 'button') {
-      interPayload.action = {
-        buttons: (interactive.action.buttons || []).slice(0, 3).map(btn => ({
-          type: 'reply',
-          reply: { id: btn.id, title: btn.title.slice(0, 20) }
-        }))
+  if (interactive) {
+    // ── INTERACTIVE PAYLOAD HANDLING ─────────────────────────────────────────
+    if (!isWindowOpen) {
+      if (!templateName) {
+        throw new Error('Cannot send interactive message: 24-hour customer window is closed. Provide an approved Meta Template.');
+      }
+      // Window closed + template provided: fall back below to approved Meta template
+    } else if (interactive.type === 'button' && !options.forceNativeInteractive) {
+      // Meta Open-Window Policy: Convert native interactive buttons -> plain-text numbered menu ("Press 1 for ...")
+      convertButtonToPlainMenu = true;
+      const baseWithHeaderFooter = [
+        interactive.headerText ? `*${interactive.headerText.trim()}*` : '',
+        interactive.bodyText?.trim() || '',
+        interactive.footerText?.trim() || '',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      const numbered = formatNumberedPlainTextMenu(baseWithHeaderFooter, menuOptions);
+      payload.type = 'text';
+      payload.text = { body: numbered };
+      finalContent = numbered;
+      await persistPendingNumericMenuIfNeeded();
+      console.log(`[Smart Interceptor] 24h window OPEN! Converted ${menuOptions.length} interactive button(s) to plain-text numeric menu for ${cleanPhone} (Cost: ₹0)`);
+    } else {
+      payload.type = 'interactive';
+      const interPayload: any = {
+        type: interactive.type,
+        body: { text: interactive.bodyText }
       };
-      finalContent = `[Buttons] ${interactive.bodyText}`;
-    } else if (interactive.type === 'list') {
-      interPayload.action = {
-        button: (interactive.action.buttonTitle || 'Select Option').slice(0, 20),
-        sections: interactive.action.sections || []
-      };
-      finalContent = `[Menu] ${interactive.bodyText}`;
-    } else if (interactive.type === 'flow') {
-      interPayload.action = {
-        name: 'flow',
-        parameters: {
-          flow_message_version: '3',
-          flow_token: interactive.action.flowToken || `flow_${Date.now()}`,
-          flow_id: interactive.action.flowId,
-          flow_cta: (interactive.action.flowCta || 'View Details').slice(0, 20),
-          flow_action: 'navigate',
-          flow_action_payload: interactive.action.flowActionPayload || { screen: 'INIT' }
-        }
-      };
-      finalContent = `[Flow] ${interactive.bodyText}`;
-    }
+      if (interactive.headerText) {
+        interPayload.header = { type: 'text', text: interactive.headerText };
+      }
+      if (interactive.footerText) {
+        interPayload.footer = { text: interactive.footerText };
+      }
 
-    payload.interactive = interPayload;
-    console.log(`[Smart Interceptor] Dispatched interactive ${interactive.type} to ${cleanPhone} (Cost: ₹0)`);
-  } else if (sendAsFreeForm) {
-    // ── SENDING AS FREE-FORM (₹0 META COST) ──────────────────────────────────
+      if (interactive.type === 'button') {
+        interPayload.action = {
+          buttons: (interactive.action.buttons || []).slice(0, 3).map(btn => ({
+            type: 'reply',
+            reply: { id: btn.id, title: btn.title.slice(0, 20) }
+          }))
+        };
+        finalContent = `[Buttons] ${interactive.bodyText}`;
+      } else if (interactive.type === 'list') {
+        interPayload.action = {
+          button: (interactive.action.buttonTitle || 'Select Option').slice(0, 20),
+          sections: interactive.action.sections || []
+        };
+        finalContent = `[Menu] ${interactive.bodyText}`;
+      } else if (interactive.type === 'flow') {
+        interPayload.action = {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_token: interactive.action.flowToken || `flow_${Date.now()}`,
+            flow_id: interactive.action.flowId,
+            flow_cta: (interactive.action.flowCta || 'View Details').slice(0, 20),
+            flow_action: 'navigate',
+            flow_action_payload: interactive.action.flowActionPayload || { screen: 'INIT' }
+          }
+        };
+        finalContent = `[Flow] ${interactive.bodyText}`;
+      }
+
+      payload.interactive = interPayload;
+      console.log(`[Smart Interceptor] Dispatched interactive ${interactive.type} to ${cleanPhone} (Cost: ₹0)`);
+    }
+  }
+
+  if (!payload.type && sendAsFreeForm && (resolvedText || mediaUrl)) {
+    // ── SENDING AS FREE-FORM PLAIN TEXT IN OPEN 24H WINDOW (₹0 META COST) ───
+    const textWithMenu =
+      menuOptions.length > 0 && resolvedText
+        ? formatNumberedPlainTextMenu(resolvedText, menuOptions)
+        : resolvedText || '';
+
     const isPublicMediaUrl = Boolean(
       mediaUrl && /^https:\/\/(?!(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$))/i.test(mediaUrl)
     );
@@ -389,39 +553,32 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       payload.type = mediaType;
       payload[mediaType] = {
         link: mediaUrl,
-        caption: resolvedText || undefined
+        caption: textWithMenu || undefined
       };
-      finalContent = resolvedText ? `[${mediaType.toUpperCase()}] ${resolvedText}` : `[${mediaType.toUpperCase()}]`;
+      finalContent = textWithMenu ? `[${mediaType.toUpperCase()}] ${textWithMenu}` : `[${mediaType.toUpperCase()}]`;
     } else {
       const bodyWithFallbackLink =
-        mediaUrl && resolvedText && !resolvedText.includes(mediaUrl)
-          ? `${resolvedText}\n\nDocument link: ${mediaUrl}`
-          : resolvedText || (mediaUrl ? `Document link: ${mediaUrl}` : 'Hello from our team!');
+        mediaUrl && textWithMenu && !textWithMenu.includes(mediaUrl)
+          ? `${textWithMenu}\n\nDocument link: ${mediaUrl}`
+          : textWithMenu || (mediaUrl ? `Document link: ${mediaUrl}` : 'Hello from our team!');
       payload.type = 'text';
       payload.text = { body: bodyWithFallbackLink };
       finalContent = payload.text.body;
     }
 
+    await persistPendingNumericMenuIfNeeded();
+
     if (templateName) {
-      console.log(`[Smart Interceptor] 24h window OPEN! Converted template "${templateName}" to FREE-FORM text for ${cleanPhone}. (Cost: ₹0.00, Saved: ₹0.85)`);
-    } else if (isWindowOpen) {
-      console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${cleanPhone} (Cost: ₹0)`);
+      console.log(`[Smart Interceptor] 24h window OPEN! Converted template "${templateName}" to FREE plain text${menuOptions.length ? ' + numbered menu' : ''} for ${cleanPhone}. (Cost: ₹0.00)`);
     } else {
-      console.log(`[Smart Interceptor] Dispatched outbound text to ${cleanPhone} (24h window closed — free-form delivery requires prior customer reply)`);
+      console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${cleanPhone} (Cost: ₹0)`);
     }
-  } else if (templateName) {
-    // ── SENDING AS PAID META TEMPLATE ───────────────────────────────────────
-    // Pre-flight check: Verify tenant wallet balance has at least ₹0.85 to prevent provider liability
+  } else if (!payload.type && templateName) {
+    // ── SENDING AS PAID META TEMPLATE (24H WINDOW CLOSED) ───────────────────
     const ESTIMATED_TEMPLATE_COST = 0.85;
     if (tenant.wallet.balance < ESTIMATED_TEMPLATE_COST) {
       throw new Error(`Insufficient Meta credits. Wallet balance is ₹${tenant.wallet.balance.toFixed(2)}, required ₹${ESTIMATED_TEMPLATE_COST}. Please recharge.`);
     }
-
-    // High-Scale Pre-flight Guard: Verify template quality & variable consistency before hitting Meta
-    const templateDoc = await MetaTemplate.findOne({
-      tenantId: tenant._id,
-      name: templateName
-    });
 
     if (templateDoc) {
       if (templateDoc.status === 'PAUSED') {
@@ -433,7 +590,6 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       if (templateDoc.status === 'PENDING' || templateDoc.status === 'DISABLED') {
         throw new Error(`Template "${templateName}" is currently ${templateDoc.status} on Meta and cannot be sent until approved.`);
       }
-      // Auto-pad missing params to prevent Meta 132015 parameter count mismatch error
       const requiredVars = templateDoc.bodyVariableCount || 0;
       while (templateParams.length < requiredVars) {
         templateParams.push('-');
@@ -454,10 +610,13 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       });
     }
 
-    finalContent = `[Template: ${templateName}] ${templateParams.join(' | ')}`;
-    console.log(`[Smart Interceptor] 24h window CLOSED. Sending paid template "${templateName}" to ${cleanPhone}`);
-  } else {
-    throw new Error('Cannot send message: 24-hour window closed and no approved Meta template provided.');
+    await persistPendingNumericMenuIfNeeded();
+    finalContent = resolvedText
+      ? `[Template: ${templateName}] ${resolvedText}`
+      : `[Template: ${templateName}] ${templateParams.join(' | ')}`;
+    console.log(`[Smart Interceptor] 24h window CLOSED. Sending approved template "${templateName}" to ${cleanPhone}`);
+  } else if (!payload.type) {
+    throw new Error('Cannot send message: 24-hour customer service window is closed and no approved Meta template provided.');
   }
 
   // 4. Dispatch to Meta Graph API
@@ -468,7 +627,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   } else {
     try {
       // Leaky bucket traffic shaper: smooths outgoing calls to match channel tier ceiling (e.g. 80 msg/sec)
-      await leakyBucketPacer.acquireToken(channel.phoneNumberId, tenant.planTier || 'TIER_10K');
+      await leakyBucketPacer.acquireToken(channel.phoneNumberId, channel.messagingLimitTier || 'TIER_10K');
 
       const url = `${GRAPH_URL}/${channel.phoneNumberId}/messages`;
       const response = await executeWithMetaBackoff(() =>
@@ -543,8 +702,18 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     channelLabel: channel.label,
     senderType: options.senderRole === 'ai' ? 'ai' : 'agent',
     direction: 'outbound',
-    messageType: interactive ? 'interactive' : (sendAsFreeForm ? (mediaUrl ? mediaType : 'text') : 'template'),
-    interactiveData: interactive ? { rawPayload: interactive } : undefined,
+    messageType: interactive && !convertButtonToPlainMenu
+      ? 'interactive'
+      : sendAsFreeForm
+      ? mediaUrl && payload.type !== 'text'
+        ? mediaType
+        : 'text'
+      : 'template',
+    interactiveData: interactive && !convertButtonToPlainMenu
+      ? { rawPayload: interactive }
+      : menuOptions.length > 0
+      ? { menuOptions }
+      : undefined,
     status: 'sent',
     content: finalContent,
     mediaUrl,

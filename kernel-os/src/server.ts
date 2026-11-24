@@ -18,9 +18,18 @@ import {
   getTenantTemplatesList,
   getTemplateDetail,
   syncTenantTemplates,
-  seedDefaultTemplatesIfEmpty
+  seedDefaultTemplatesIfEmpty,
+  submitTemplateToMeta,
+  fetchMetaTemplateLibrary,
+  installLibraryTemplates,
+  ensureAndSubmitSalonFixedTemplates,
+  scheduleSalonTemplatesAutoSubmissionForConnectedTenants
 } from './core/templates/templateSyncService';
-import MetaTemplate from './core/templates/MetaTemplate';
+import MetaTemplate, { TemplateCategory } from './core/templates/MetaTemplate';
+import {
+  buildDualFormatTemplate,
+  classifyTemplateCategoryIntent
+} from './core/templates/templateCategoryClassifier';
 
 // Auth & Security
 import authRouter from './core/auth/authRouter';
@@ -40,6 +49,7 @@ import workflowRouter from './core/automation/workflowRouter';
 import pipoRouter from './core/pipo/pipoRouter';
 import dentalRouter from './core/dental/dentalRouter';
 import salonRouter from './core/salon/salonRouter';
+import { getOrCreateSalonSettings, normalizeHolidaysInput } from './core/salon/salonHelpers';
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
 
@@ -324,6 +334,25 @@ app.get('/api/tenants/:slug/templates', requireAuth, async (req, res) => {
   }
 });
 
+// Meta & Salon curated Template Library lookup (must precede /:id route)
+app.get('/api/tenants/:slug/templates/library', requireAuth, async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const library = await fetchMetaTemplateLibrary(tenant._id.toString(), {
+      pack: req.query.pack as string,
+      category: req.query.category as string,
+      search: req.query.search as string
+    });
+    return res.status(200).json(library);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/api/tenants/:slug/templates/:id', requireAuth, async (req, res) => {
   try {
     const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
@@ -369,7 +398,11 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       headerText,
       bodyText,
       footerText,
-      buttons
+      buttons,
+      autoClassifyCategory = false,
+      submitToMeta = true,
+      libraryTemplateName,
+      libraryPack
     } = req.body;
 
     if (!name || !bodyText) {
@@ -377,6 +410,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
     }
 
     const cleanName = name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    const requestedCat = category.toUpperCase() as TemplateCategory;
 
     // Build components structure
     const components: any[] = [];
@@ -389,13 +423,16 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       });
     }
 
-    // Extract body variables count {{1}}, {{2}}...
     const matches = bodyText.match(/\{\{\d+\}\}/g);
     const bodyVariableCount = matches ? matches.length : 0;
+    const sampleRow = bodyVariableCount > 0
+      ? Array.from({ length: bodyVariableCount }, (_, idx) => `Sample Value ${idx + 1}`)
+      : undefined;
 
     components.push({
       type: 'BODY',
-      text: bodyText.trim()
+      text: bodyText.trim(),
+      ...(sampleRow ? { example: { body_text: [sampleRow] } } : {})
     });
 
     if (footerText && footerText.trim()) {
@@ -417,6 +454,22 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       });
     }
 
+    // Dual-format open-window generation + Utility/Marketing intent analysis
+    const dual = buildDualFormatTemplate(components);
+    const intentResult = classifyTemplateCategoryIntent({
+      name: cleanName,
+      headerText,
+      bodyText: bodyText.trim(),
+      footerText,
+      buttons: Array.isArray(buttons) ? buttons : [],
+      requestedCategory: requestedCat
+    });
+
+    const effectiveCategory: TemplateCategory =
+      autoClassifyCategory && intentResult.willLikelyReclassifyToMarketing
+        ? intentResult.recommendedCategory
+        : requestedCat;
+
     const wabaId = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
 
     const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
@@ -425,7 +478,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         ? rawVert.trim().toLowerCase()
         : undefined;
 
-    const template = await MetaTemplate.findOneAndUpdate(
+    let template = await MetaTemplate.findOneAndUpdate(
       { tenantId: tenant._id, name: cleanName, language },
       {
         $set: {
@@ -436,19 +489,39 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
           name: cleanName,
           displayName: displayName ? displayName.trim() : cleanName,
           language,
-          category: category.toUpperCase(),
-          status: 'APPROVED', // Auto-approved in dev/test sandbox environment
+          category: effectiveCategory,
+          requestedCategory: requestedCat,
+          detectedIntentCategory: intentResult.recommendedCategory,
+          categoryAutoAdjusted: effectiveCategory !== requestedCat,
+          categoryWarning: intentResult.warningMessage || undefined,
+          status: 'PENDING',
           components,
           bodyVariableCount,
           headerType: headerType !== 'NONE' ? headerType : undefined,
           hasButtons: Array.isArray(buttons) && buttons.length > 0,
+          plainTextBody: dual.plainTextBody,
+          plainTextMenuPreview: dual.plainTextMenuPreview,
+          interactiveOptions: dual.interactiveOptions,
+          ...(libraryTemplateName ? { libraryTemplateName } : {}),
+          ...(libraryPack ? { libraryPack } : {}),
+          metaSubmissionStatus: 'scheduled',
           syncedAt: new Date()
         }
       },
       { upsert: true, new: true }
     );
 
-    // Simultaneously create a verified copy as a quick Snippet for 1-tap composer lookup & free-form reuse
+    let submissionResult: any = null;
+    if (submitToMeta && template) {
+      submissionResult = await submitTemplateToMeta(tenant, template, {
+        allowLibrarySubmission: Boolean(libraryTemplateName),
+        allowSandboxAutoApprove: true
+      });
+      const refreshed = await MetaTemplate.findById(template._id);
+      if (refreshed) template = refreshed;
+    }
+
+    // Simultaneously create a verified dual-format copy as a quick Snippet for open-window 1-tap composer reuse
     await Snippet.findOneAndUpdate(
       { tenantId: tenant._id, code: cleanName },
       {
@@ -456,14 +529,99 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
           tenantId: tenant._id,
           code: cleanName,
           title: displayName ? displayName.trim() : cleanName,
-          content: bodyText.trim(),
-          category: category.toUpperCase()
+          content: dual.plainTextMenuPreview || dual.plainTextBody || bodyText.trim(),
+          category: template?.category || effectiveCategory
         }
       },
       { upsert: true, new: true }
     );
 
-    return res.status(201).json({ message: 'Template saved, verified, and quick-copy snippet created.', template });
+    return res.status(201).json({
+      message:
+        submissionResult?.categoryWarning ||
+        intentResult.warningMessage ||
+        'Template saved with dual plain-text menu and scheduled/submitted for Meta approval.',
+      template,
+      detectedIntent: intentResult,
+      submission: submissionResult,
+      categoryWarning: submissionResult?.categoryWarning || intentResult.warningMessage || null,
+      categoryAutoAdjusted: Boolean(template?.categoryAutoAdjusted)
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Pre-flight Utility vs Marketing intent analyzer + dual-format preview
+app.post('/api/tenants/:slug/templates/analyze-category', requireAuth, async (req, res) => {
+  try {
+    const { name, headerType = 'TEXT', headerText, bodyText = '', footerText, buttons = [], category = 'UTILITY' } = req.body;
+    const components: any[] = [];
+    if (headerType !== 'NONE' && headerText) {
+      components.push({ type: 'HEADER', format: headerType, text: headerText });
+    }
+    components.push({ type: 'BODY', text: bodyText });
+    if (footerText) {
+      components.push({ type: 'FOOTER', text: footerText });
+    }
+    if (Array.isArray(buttons) && buttons.length > 0) {
+      components.push({ type: 'BUTTONS', buttons });
+    }
+    const intent = classifyTemplateCategoryIntent({
+      name,
+      headerText,
+      bodyText,
+      footerText,
+      buttons,
+      requestedCategory: String(category).toUpperCase() as TemplateCategory
+    });
+    const dual = buildDualFormatTemplate(components);
+    return res.status(200).json({ intent, dual });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Install a single library template or pack (`salon_core`, `meta_utility_library`, `salon_engagement`)
+app.post('/api/tenants/:slug/templates/library/install', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const { templateName, pack = 'salon_core', submitToMeta = true } = req.body || {};
+    const result = await installLibraryTemplates({
+      tenantId: tenant._id.toString(),
+      templateName,
+      pack,
+      submitToMeta
+    });
+    return res.status(200).json({
+      message: `Installed ${result.installedCount} library template(s) with dual open-window copy.`,
+      ...result
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// Trigger fixed Salon workflow templates provisioning & automated Meta submission
+app.post('/api/tenants/:slug/templates/auto-submit-salon', requireAuth, requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req, res) => {
+  try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+    const result = await ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
+      trigger: 'manual_endpoint',
+      submitToMeta: true
+    });
+    return res.status(200).json({
+      message: 'Fixed Salon WhatsApp templates synchronized and submitted for Meta approval.',
+      ...result
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }
@@ -512,6 +670,18 @@ app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_A
         : 'dental';
 
     await seedDefaultTemplatesIfEmpty(tenant._id.toString(), 'waba_mock_001', vertical);
+    if (vertical === 'salon') {
+      await ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
+        trigger: 'templates_sync',
+        submitToMeta: true
+      });
+    }
+    const hasLiveChannel = tenant.channels?.some(
+      (c) => c.wabaId && !c.wabaId.startsWith('waba_mock') && c.accessToken && !c.accessToken.startsWith('mock_') && !c.accessToken.includes('Demo')
+    );
+    if (hasLiveChannel) {
+      await syncTenantTemplates(tenant._id.toString()).catch(() => {});
+    }
     const countQuery: any = { tenantId: tenant._id };
     if (vertical === 'dental') {
       countQuery.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
@@ -864,9 +1034,7 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           .filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6);
       }
       if (Array.isArray(settings.holidays)) {
-        tenant.settings.holidays = settings.holidays
-          .filter((h: any) => h && h.date && h.name)
-          .map((h: any) => ({ date: String(h.date).slice(0, 10), name: String(h.name).trim().slice(0, 80) }));
+        tenant.settings.holidays = normalizeHolidaysInput(settings.holidays);
       }
       if (settings.defaultSlotDurationMinutes !== undefined) {
         tenant.settings.defaultSlotDurationMinutes = Math.max(10, Math.min(240, Number(settings.defaultSlotDurationMinutes) || 30));
@@ -958,7 +1126,6 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     const tenantIdStr = tenant._id.toString();
     try {
       const { default: DentalBranch } = await import('./models/dental/DentalBranch');
-      const { default: SalonSettings } = await import('./models/salon/SalonSettings');
 
       if (branchId && (invoicing || paymentGateways?.upiDirect || settings)) {
         const branchUpdate: Record<string, any> = {};
@@ -974,16 +1141,19 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         }
       }
 
-      if (invoicing?.gstin !== undefined || settings?.weeklyOffDays || settings?.holidays) {
-        const salonUpdate: Record<string, any> = {};
-        if (invoicing?.gstin !== undefined) salonUpdate.gstin = invoicing.gstin;
-        if (Array.isArray(settings?.weeklyOffDays)) salonUpdate.weeklyOffDays = settings.weeklyOffDays;
-        if (Array.isArray(settings?.holidays)) salonUpdate.holidays = settings.holidays;
-        if (Object.keys(salonUpdate).length > 0) {
-          await SalonSettings.updateOne(
-            { tenantId: { $in: [tenantIdStr, 'tharo-demo'] }, branchId: branchId || 'main' },
-            { $set: salonUpdate }
-          );
+      if (invoicing?.gstin !== undefined || settings?.weeklyOffDays !== undefined || settings?.holidays !== undefined) {
+        const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : String(branchId);
+        const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
+        for (const tid of targetIds) {
+          const salonSettingsDoc = await getOrCreateSalonSettings(tid, effectiveSalonBranch);
+          if (invoicing?.gstin !== undefined) salonSettingsDoc.gstin = invoicing.gstin;
+          if (Array.isArray(settings?.weeklyOffDays)) {
+            salonSettingsDoc.weeklyOffDays = tenant.settings.weeklyOffDays || [];
+          }
+          if (Array.isArray(settings?.holidays)) {
+            salonSettingsDoc.holidays = tenant.settings.holidays || [];
+          }
+          await salonSettingsDoc.save();
         }
       }
     } catch {
@@ -1237,9 +1407,11 @@ async function bootstrap() {
       console.log(` [Meta Sandbox] Attached ${testDisplay} (${testPhoneId}) to tenant "${targetTenant.slug}".`);
     }
 
-    // Daily template sync (runs 10s after startup, then every 24h)
+    // Daily template sync + auto-submit fixed Salon templates on connected channels
     const runTemplateSyncDaily = () => {
-      syncAllTenantsTemplates().catch(err => console.error('[Template Sync Error]', err.message));
+      syncAllTenantsTemplates()
+        .then(() => scheduleSalonTemplatesAutoSubmissionForConnectedTenants('server_boot_sync'))
+        .catch(err => console.error('[Template Sync Error]', err.message));
     };
     setTimeout(runTemplateSyncDaily, 10000);
     setInterval(runTemplateSyncDaily, 24 * 60 * 60 * 1000);

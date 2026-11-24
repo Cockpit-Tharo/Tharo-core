@@ -22,6 +22,8 @@ export interface IScheduledMessage extends Document {
     interactive?: any;
     workflowRunId?: string;
     nextNodeId?: string;
+    appointmentId?: string;
+    menuContext?: any;
   };
 
   lockedAt?: Date;       // Timestamp when a ticker node claims the job
@@ -68,7 +70,9 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     mediaUrl: { type: String },
     interactive: { type: Schema.Types.Mixed },
     workflowRunId: { type: String },
-    nextNodeId: { type: String }
+    nextNodeId: { type: String },
+    appointmentId: { type: String },
+    menuContext: { type: Schema.Types.Mixed }
   },
 
   lockedAt: { type: Date },
@@ -80,6 +84,7 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
 
 // CRITICAL INDEX: Used by the 1-minute ticker to query and lock due jobs atomically in < 1ms
 ScheduledMessageSchema.index({ status: 1, priority: 1, scheduledAt: 1 });
+ScheduledMessageSchema.index({ 'payload.appointmentId': 1, jobType: 1, status: 1 });
 
 // Automated TTL index: Completed/Cancelled jobs are purged after 30 days to keep DB under 512MB
 ScheduledMessageSchema.index({ executedAt: 1 }, { expireAfterSeconds: 30 * 24 * 60 * 60 });

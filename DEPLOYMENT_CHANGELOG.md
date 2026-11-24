@@ -3377,6 +3377,39 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 128. Salon Scheduling & Holiday Timing Polish, Fixed Meta WhatsApp Workflows, Smart 24h Numeric-Menu Interceptor & Template Library / Category Reclassification
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 24 November 2026
+* **What was added / modified**:
+  * **Salon Scheduling UI, Dynamic Slot Availability & Half-Day / Full-Day Holiday Controls (`SalonTimePicker.tsx`, `SalonSelect.tsx`, `SalonDatePicker.tsx`, `SalonSplitInspector.tsx`, `SalonPagedForm.tsx`, `CalendarGridPrimitives.tsx`, `salonHolidays.ts`, `UserProfileModal.tsx`, `SalonScheduleView.tsx`, `SalonPublicBookingPage.tsx`, `SalonHubView.tsx`, `SalonInventoryView.tsx`, `SalonToolbarPrimitives.tsx`, `ToolbarCompactContext.tsx`, `Tenant.ts`, `SalonSettings.ts`, `salonHelpers.ts`, `salonRouter.ts`, `server.ts`)**:
+    * Added Tahoe Liquid Glass `<SalonTimePicker />` (`SalonTimePicker.tsx`) replacing native time inputs, widened `<SalonSelect />` menus (`w-max` / `min-w-full` clamped to viewport) to match Tahoe glass styling without clipping option labels, and fixed bottom rounded corners on `<SalonSplitInspector />` / `<SalonPagedForm />`.
+    * Added `isFullDay`, `closedFrom`, and `closedTo` holiday timing support in `Tenant.ts`, `SalonSettings.ts`, `salonHolidays.ts`, `UserProfileModal.tsx`, `SalonScheduleView.tsx`, and `SalonPublicBookingPage.tsx`, plus grayed-out holiday/off-day cells in `SalonDatePicker.tsx` and `CalendarGridPrimitives.tsx`.
+    * Enforced past-date and past-time disabling in `SalonDatePicker.tsx`, `SalonScheduleView.tsx`, and `/book/[slug]` (`SalonPublicBookingPage.tsx`), alongside dynamic stylist/chair slot availability checking across internal and public self-booking flows.
+  * **Salon Fixed Appointment & Completion Workflows + 2-Hour / Strict 5-Hour Reminder Rule (`salonMessagingWorkflows.ts`, `SalonAppointment.ts`, `salonRouter.ts`, `dispatchEngine.ts`, `ScheduledMessage.ts`)**:
+    * Added immediate confirmation dispatch on Salon booking and stylist assignment (`Hello [XYZ], this is from [XYZ]. Your booking for [XYZ] is fixed on [XYZ]. Please reply YES to confirm.`).
+    * Implemented `evaluateTwoHourReminderWindow` and `syncTwoHourAppointmentReminder` to schedule the 2-hour pre-appointment reminder ending with a `YES` prompt while enforcing the strict `<= 5 hours` booking window exception (`reminderSkippedReason: 'booked_within_5h_window'`).
+    * Expanded post-appointment completion to all 6 selectable workflows (`complete_only`, `thank_you_only`, `review_and_thank_you`, `schedule_followup`, `followup_and_review`, `complete_all_three`) in `SalonAppointment.ts`, `salonMessagingWorkflows.ts`, `salonRouter.ts`, and `SalonScheduleView.tsx`.
+  * **Smart 24h Service Window Interceptor, Dual-Format Numbered Menus & Inbound Reply Parser (`smartInterceptor.ts`, `Customer.ts`, `numericMenuHandler.ts`, `webhookRouter.ts`)**:
+    * Checked the 24-hour customer service window before outbound dispatch: routes free plain text when open and falls back to approved Meta templates when closed.
+    * Converted interactive quick-reply buttons into numbered plain-text menus (`Press 1 for ...`) during open windows (`pendingNumericMenu` on `Customer`), and added `handleInboundNumericMenuOrSalonReply` (`numericMenuHandler.ts`) wired into `webhookRouter.ts` to parse numeric replies (`1`, `2`, `3`, `Press 1`), `YES` confirmations, and Meta Quick Reply button taps into Salon appointment actions.
+  * **Meta Template Library, Webhook Auto-Submission & Utility/Marketing Reclassification (`salonTemplateLibrary.ts`, `templateCategoryClassifier.ts`, `MetaTemplate.ts`, `templateSyncService.ts`, `adminRouter.ts`, `webhookRouter.ts`, `server.ts`, `web/src/types/index.ts`, `CreateTemplateModal.tsx`, `TemplatesView.tsx`, `testMetaSalonWorkflows.ts`)**:
+    * Added pre-created fixed Salon templates plus a curated Meta fast-approval utility library and live Meta Graph API library endpoints (`/api/tenants/:slug/templates/library`, `/install`, `/analyze-category`), alongside a **Template Library** browser and **Open Window** vs **Closed Window** preview modes in `TemplatesView.tsx` and `CreateTemplateModal.tsx`.
+    * Added automatic scheduling/submission of fixed Salon templates once Meta webhooks/channels connect (`scheduleSalonTemplatesAutoSubmissionForConnectedTenants` in `templateSyncService.ts`, `webhookRouter.ts`, `adminRouter.ts`).
+    * Added pre-flight Utility vs. Marketing intent classification (`classifyTemplateCategoryIntent`) and Meta response/webhook reclassification tracking (`requestedCategory`, `previousCategory`, `categoryAutoAdjusted`, `categoryWarning`).
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npm run build` → **exited `0`**.
+  * `cd web && npx tsc --noEmit && npm run build` (`Next.js 16.4.6` Turbopack, `10/10` routes) → **exited `0`**.
+  * `cd kernel-os && npx ts-node src/scripts/testMetaSalonWorkflows.ts` → **`ALL_META_SALON_TESTS_PASSED`** (exit `0`).
+  * `npx tsc --noEmit --noUnusedLocals --noUnusedParameters` (`kernel-os` diff audit) → `IN_DIFF_UNUSED_COUNT: 0`; `npx eslint` (`web` diff audit across changed lines & clean shared/public files) → `0` errors / `0` warnings.
+  * `curl -sS --max-time 2 http://localhost:5000/health` → `"status":"online"`, `"database":"connected"`.
+* **Why it was added**:
+  * Gives salons accurate half-day/full-day closure and dynamic slot blocking across staff and public booking flows, enforces Meta WhatsApp template compliance with automated submission and Utility/Marketing reclassification visibility, and eliminates unnecessary paid template spend inside open 24-hour customer service windows while preserving interactive menu actions via numeric replies.
+* **Decision Rationale**:
+  * Consolidating Salon confirmation, 2-hour/5-hour reminder scheduling, and 6-mode completion copy into `salonMessagingWorkflows.ts` alongside shared `buildDualFormatTemplate` / `classifyTemplateCategoryIntent` helpers keeps open-window plain text and closed-window Meta templates synchronized from a single definition.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

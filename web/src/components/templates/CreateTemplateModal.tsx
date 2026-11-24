@@ -17,7 +17,48 @@ interface CreateTemplateModalProps {
   tenantSlug: string;
   templateToClone?: MetaTemplate | null;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (result?: { categoryWarning?: string | null; categoryAutoAdjusted?: boolean }) => void;
+}
+
+function classifyTemplateClientPreview(input: {
+  headerText?: string;
+  bodyText: string;
+  footerText?: string;
+  buttons: Array<{ type: string; text: string }>;
+  requestedCategory: 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
+}) {
+  const combined = [input.headerText, input.bodyText, input.footerText, ...input.buttons.map((b) => b.text)]
+    .filter(Boolean)
+    .join('\n');
+
+  const isAuth =
+    input.buttons.some((b) => b.type === 'COPY_CODE') ||
+    /\b(?:otp|one[- ]time\s*passcode|verification\s*code|passcode)\b/i.test(combined);
+  if (isAuth) {
+    return {
+      recommendedCategory: 'AUTHENTICATION' as const,
+      willReclassify: false,
+      triggers: [] as string[],
+      warning: null as string | null,
+    };
+  }
+
+  const marketingRules: Array<[RegExp, string]> = [
+    [/\b(?:\d+%\s*off|discount|coupon|promo|voucher)\b/i, 'discount/coupon phrasing'],
+    [/\b(?:special\s+offer|exclusive\s+offer|limited\s+time|deal|courtesy\s+savings)\b/i, 'commercial offer copy'],
+    [/\b(?:shop\s+now|buy\s+now|claim\s+(?:now|your|offer|package)|book\s+now)\b/i, 'promotional CTA'],
+    [/\b(?:google\s*review|leave\s+a\s+review|quick\s+review|rate\s+us|rate\s+your|review\s+here|g\.page\/r\/)\b/i, 'review/rating CTA'],
+    [/\b(?:feedback|survey|share\s+your\s+experience|how\s+was\s+your)\b/i, 'feedback/survey prompt'],
+  ];
+
+  const triggers = marketingRules.filter(([rx]) => rx.test(combined)).map(([, label]) => label);
+  const recommendedCategory: 'UTILITY' | 'MARKETING' = triggers.length > 0 ? 'MARKETING' : 'UTILITY';
+  const willReclassify = input.requestedCategory === 'UTILITY' && recommendedCategory === 'MARKETING';
+  const warning = willReclassify
+    ? `Meta Category Reclassification Alert: Detected ${triggers.join(', ')}. Meta will likely reclassify a UTILITY request to MARKETING.`
+    : null;
+
+  return { recommendedCategory, willReclassify, triggers, warning };
 }
 
 export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
@@ -35,13 +76,16 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   const [headerType, setHeaderType] = useState<'NONE' | 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | 'LOCATION'>('TEXT');
   const [headerText, setHeaderText] = useState('Appointment Confirmation');
   const [bodyText, setBodyText] = useState(
-    'Hello {{1}}, your appointment with {{2}} is confirmed on {{3}} at {{4}}.'
+    'Hello {{1}}, this is from {{2}}. Your booking for {{3}} is fixed on {{4}}. Please reply YES to confirm.'
   );
-  const [footerText, setFooterText] = useState('Tharo Healthcare Desk');
+  const [footerText, setFooterText] = useState('Reply YES or pick an option');
   const [btn1Type, setBtn1Type] = useState<'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE'>('QUICK_REPLY');
-  const [btn1Text, setBtn1Text] = useState('Confirm Booking');
+  const [btn1Text, setBtn1Text] = useState('YES - Confirm');
   const [btn2Type, setBtn2Type] = useState<'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE'>('QUICK_REPLY');
-  const [btn2Text, setBtn2Text] = useState('Reschedule Visit');
+  const [btn2Text, setBtn2Text] = useState('Reschedule');
+  const [btn3Type, setBtn3Type] = useState<'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE'>('QUICK_REPLY');
+  const [btn3Text, setBtn3Text] = useState('Cancel Booking');
+  const [previewMode, setPreviewMode] = useState<'template' | 'open_window'>('template');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
@@ -76,6 +120,10 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       if (buttons[1]) {
         setBtn2Type(buttons[1].type as any);
         setBtn2Text(buttons[1].text);
+      }
+      if (buttons[2]) {
+        setBtn3Type(buttons[2].type);
+        setBtn3Text(buttons[2].text);
       }
     }
   }, [templateToClone]);
@@ -119,6 +167,41 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     return warnings;
   }, [bodyText, headerText, footerText]);
 
+  const activeButtons = React.useMemo(
+    () => [
+      ...(btn1Text.trim() ? [{ type: btn1Type, text: btn1Text.trim() }] : []),
+      ...(btn2Text.trim() ? [{ type: btn2Type, text: btn2Text.trim() }] : []),
+      ...(btn3Text.trim() ? [{ type: btn3Type, text: btn3Text.trim() }] : []),
+    ],
+    [btn1Type, btn1Text, btn2Type, btn2Text, btn3Type, btn3Text]
+  );
+
+  const intentPreview = React.useMemo(
+    () =>
+      classifyTemplateClientPreview({
+        headerText: headerType === 'TEXT' ? headerText : undefined,
+        bodyText,
+        footerText,
+        buttons: activeButtons,
+        requestedCategory: category,
+      }),
+    [headerType, headerText, bodyText, footerText, activeButtons, category]
+  );
+
+  const openWindowPlainMenu = React.useMemo(() => {
+    const sections = [
+      headerType === 'TEXT' && headerText.trim() ? `*${headerText.trim()}*` : '',
+      bodyText.trim(),
+      footerText.trim(),
+    ].filter(Boolean);
+    let idx = 1;
+    const menuLines = activeButtons
+      .filter((b) => b.type === 'QUICK_REPLY')
+      .map((b) => `Press ${idx++} for ${b.text}`);
+    if (menuLines.length > 0) sections.push(menuLines.join('\n'));
+    return sections.join('\n\n');
+  }, [headerType, headerText, bodyText, footerText, activeButtons]);
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !bodyText.trim()) {
@@ -126,19 +209,13 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
       return;
     }
 
-    const buttons = [];
-    if (btn1Text.trim()) {
-      buttons.push({ type: btn1Type, text: btn1Text.trim() });
-    }
-    if (btn2Text.trim()) {
-      buttons.push({ type: btn2Type, text: btn2Text.trim() });
-    }
+    const buttons = activeButtons;
 
     setIsSubmitting(true);
     setErrorMsg('');
 
     try {
-      await apiClient(`/api/tenants/${tenantSlug}/templates`, {
+      const res = await apiClient(`/api/tenants/${tenantSlug}/templates`, {
         method: 'POST',
         body: JSON.stringify({
           name: name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
@@ -149,10 +226,14 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
           headerText: headerType === 'TEXT' ? headerText.trim() : undefined,
           bodyText: bodyText.trim(),
           footerText: footerText.trim() || undefined,
-          buttons
+          buttons,
+          submitToMeta: true
         })
       });
-      onSuccess();
+      onSuccess({
+        categoryWarning: res?.categoryWarning,
+        categoryAutoAdjusted: res?.categoryAutoAdjusted,
+      });
     } catch (err: any) {
       setErrorMsg(err.message || 'Failed to submit template to Meta.');
     } finally {
@@ -204,7 +285,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
               </div>
             )}
 
-            {/* Meta Policy Linter Warnings */}
+            {/* Meta Policy Linter & Utility vs Marketing Classifier */}
             {linterWarnings.length > 0 && (
               <div className="p-3 bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-200 rounded-xl text-xs space-y-1">
                 <span className="font-semibold block flex items-center gap-1.5">
@@ -216,6 +297,22 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                     <li key={i}>{w}</li>
                   ))}
                 </ul>
+              </div>
+            )}
+
+            {intentPreview.warning && (
+              <div className="p-3 bg-amber-500/10 border border-amber-500/25 text-amber-900 dark:text-amber-200 rounded-xl text-xs flex items-center justify-between gap-2">
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span className="text-[11px] leading-relaxed">{intentPreview.warning}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCategory('MARKETING')}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer hover:bg-amber-700 transition"
+                >
+                  Switch to Marketing
+                </button>
               </div>
             )}
 
@@ -378,7 +475,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-[130px_1fr] gap-2">
+              <div className="grid grid-cols-[130px_1fr] gap-2 mb-2">
                 <select
                   value={btn2Type}
                   onChange={(e) => setBtn2Type(e.target.value as any)}
@@ -398,39 +495,91 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
                   className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl text-xs"
                 />
               </div>
+
+              <div className="grid grid-cols-[130px_1fr] gap-2">
+                <select
+                  value={btn3Type}
+                  onChange={(e) => setBtn3Type(e.target.value as 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE')}
+                  className="px-2.5 py-1.5 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white text-xs cursor-pointer"
+                >
+                  <option value="QUICK_REPLY">Quick Reply</option>
+                  <option value="URL">Website Link</option>
+                  <option value="PHONE_NUMBER">Phone Call</option>
+                  <option value="COPY_CODE">Copy Code</option>
+                </select>
+                <input
+                  type="text"
+                  maxLength={25}
+                  value={btn3Text}
+                  onChange={(e) => setBtn3Text(e.target.value)}
+                  placeholder="Button 3 Label (Optional)"
+                  className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl text-xs"
+                />
+              </div>
             </div>
           </form>
 
-          {/* Right: Live Side-by-Side Unified Tahoe WhatsApp Preview */}
-          <div className="flex flex-col min-h-[380px] overflow-hidden">
+          {/* Right: Dual Preview (Closed-Window Meta Template vs Open-Window Plain-Text Menu) */}
+          <div className="flex flex-col min-h-[380px] overflow-hidden space-y-2">
+            <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+              <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('template')}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                    previewMode === 'template'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Closed Window (Template)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewMode('open_window')}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
+                    previewMode === 'open_window'
+                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
+                      : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  Open Window (Free Text)
+                </button>
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                Detected: {intentPreview.recommendedCategory}
+              </span>
+            </div>
+
             <WhatsAppThreadPreview
               businessName={verticalProfile.defaultOrgFallback}
-              subtitle="Live Template Preview"
-              headerFormat={headerType}
-              headerText={headerText}
+              subtitle={previewMode === 'open_window' ? '24h Open Window Plain Text' : 'Closed-Window Meta Template'}
+              headerFormat={previewMode === 'open_window' ? 'NONE' : headerType}
+              headerText={previewMode === 'open_window' ? undefined : headerText}
               bodyContent={
-                !bodyText
-                  ? 'Enter template message text to preview...'
-                  : bodyText.split(/(\{\{\d+\}\})/g).map((part, idx) =>
-                      /^\{\{\d+\}\}$/.test(part) ? (
-                        <span
-                          key={idx}
-                          className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/20 text-[#008069] dark:text-emerald-300 font-semibold tabular-nums text-[11px]"
-                        >
-                          {part}
-                        </span>
-                      ) : (
-                        part
-                      )
+                previewMode === 'open_window' ? (
+                  <span className="whitespace-pre-wrap">{openWindowPlainMenu}</span>
+                ) : !bodyText ? (
+                  'Enter template message text to preview...'
+                ) : (
+                  bodyText.split(/(\{\{\d+\}\})/g).map((part, idx) =>
+                    /^\{\{\d+\}\}$/.test(part) ? (
+                      <span
+                        key={idx}
+                        className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/20 text-[#008069] dark:text-emerald-300 font-semibold tabular-nums text-[11px]"
+                      >
+                        {part}
+                      </span>
+                    ) : (
+                      part
                     )
+                  )
+                )
               }
-              footerText={footerText || undefined}
-              buttons={[
-                ...(btn1Text.trim() ? [{ type: btn1Type, text: btn1Text.trim() }] : []),
-                ...(btn2Text.trim() ? [{ type: btn2Type, text: btn2Text.trim() }] : [])
-              ]}
+              footerText={previewMode === 'open_window' ? undefined : footerText || undefined}
+              buttons={previewMode === 'open_window' ? [] : activeButtons}
               showComposerPreview={true}
-              className="flex-1 h-full min-h-[380px]"
+              className="flex-1 h-full min-h-[340px]"
             />
           </div>
         </div>

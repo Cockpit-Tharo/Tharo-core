@@ -10,8 +10,11 @@ import {
 } from '../auth/rolesRouter';
 import { hashPassword } from '../auth/authService';
 import User from '../auth/User';
-import Tenant from '../tenant/Tenant';
-import { syncTenantTemplates } from '../templates/templateSyncService';
+import Tenant, { invalidateTenantCache } from '../tenant/Tenant';
+import {
+  syncTenantTemplates,
+  ensureAndSubmitSalonFixedTemplates,
+} from '../templates/templateSyncService';
 import WalletTransaction from '../wallet/WalletTransaction';
 import { creditTenantWallet } from '../wallet/walletService';
 import WebhookDeadLetter from '../webhook/WebhookDeadLetter';
@@ -369,6 +372,7 @@ router.post('/tenants/:tenantId/channels', requireSuperAdmin, async (req: Reques
     });
 
     await tenant.save();
+    await invalidateTenantCache(tenant);
 
     systemLogService.logMajorEvent({
       level: 'INFO',
@@ -390,10 +394,17 @@ router.post('/tenants/:tenantId/channels', requireSuperAdmin, async (req: Reques
       }
     });
 
-    // Trigger immediate template sync for this tenant's new WABA
-    syncTenantTemplates(tenant._id.toString()).catch(err => {
-      console.warn(`[Admin] Template sync failed for new channel: ${err.message}`);
-    });
+    // Trigger immediate template sync & auto-submit fixed Salon workflow templates for Meta approval
+    syncTenantTemplates(tenant._id.toString())
+      .then(() =>
+        ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
+          trigger: 'channel_added',
+          submitToMeta: true,
+        })
+      )
+      .catch(err => {
+        console.warn(`[Admin] Template sync/submit notice for new channel: ${err.message}`);
+      });
 
     return res.status(201).json({ 
       message: 'WhatsApp channel added successfully.',
@@ -490,6 +501,7 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
     });
 
     await tenant.save();
+    await invalidateTenantCache(tenant);
 
     systemLogService.logMajorEvent({
       level: 'INFO',
@@ -511,8 +523,15 @@ router.post('/tenants/:tenantId/channels/embedded-signup', requireSuperAdmin, as
       }
     });
 
-    // Trigger immediate template sync
-    syncTenantTemplates(tenant._id.toString()).catch(console.error);
+    // Trigger immediate template sync & auto-submit fixed Salon workflow templates for Meta approval
+    syncTenantTemplates(tenant._id.toString())
+      .then(() =>
+        ensureAndSubmitSalonFixedTemplates(tenant._id.toString(), {
+          trigger: 'embedded_signup',
+          submitToMeta: true,
+        })
+      )
+      .catch(console.error);
 
     return res.status(201).json({
       message: 'WhatsApp number onboarded via Embedded Signup successfully.',

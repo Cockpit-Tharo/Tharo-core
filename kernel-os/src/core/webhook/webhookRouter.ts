@@ -18,6 +18,9 @@ import WalletTransaction from '../wallet/WalletTransaction';
 import { creditTenantWallet } from '../wallet/walletService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { triggerWorkflowsForEvent, resumeWaitingWorkflows } from '../automation/workflowEngine';
+import { handleInboundNumericMenuOrSalonReply } from '../messaging/numericMenuHandler';
+import { scheduleSalonTemplatesAutoSubmissionForConnectedTenants } from '../templates/templateSyncService';
+import { systemLogService } from '../logging';
 
 const META_APP_SECRET = process.env.META_APP_SECRET || '';
 const META_WEBHOOK_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token';
@@ -32,6 +35,7 @@ export const verifyWebhook = (req: Request, res: Response) => {
 
   if (mode === 'subscribe' && token === META_WEBHOOK_VERIFY_TOKEN) {
     console.log('[Meta Webhook] Successfully verified webhook challenge.');
+    scheduleSalonTemplatesAutoSubmissionForConnectedTenants('webhook_challenge_verified');
     return res.status(200).send(challenge);
   }
 
@@ -109,15 +113,95 @@ export async function processWebhookPayload(payload: any) {
       if (change.field === 'message_template_status_update') {
         const val = change.value;
         if (val && val.message_template_id) {
-          await MetaTemplate.findOneAndUpdate(
-            { metaTemplateId: val.message_template_id },
+          const eventStatus = String(val.event || '').toUpperCase();
+          const submissionStatus =
+            eventStatus === 'APPROVED'
+              ? 'approved'
+              : eventStatus === 'REJECTED'
+              ? 'rejected'
+              : undefined;
+          const updatedTpl = await MetaTemplate.findOneAndUpdate(
             {
-              status: val.event,
+              $or: [
+                { metaTemplateId: String(val.message_template_id) },
+                ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
+              ]
+            },
+            {
+              status: eventStatus,
               rejectionReason: val.reason,
+              ...(submissionStatus ? { metaSubmissionStatus: submissionStatus } : {}),
               syncedAt: new Date()
+            },
+            { new: true }
+          );
+          if (updatedTpl?.tenantId) {
+            await broadcastRealtimeEvent(updatedTpl.tenantId.toString(), 'template:status_updated', {
+              templateName: updatedTpl.name,
+              status: eventStatus,
+              reason: val.reason
+            });
+          }
+          console.log(`[Meta Template Guard] Template ${val.message_template_name} updated to ${val.event}`);
+        }
+        continue;
+      }
+
+      // ── TEMPLATE CATEGORY RECLASSIFICATION WEBHOOK ─────────────────────────
+      if (change.field === 'template_category_update') {
+        const val = change.value;
+        if (val) {
+          const targetCategory = String(val.new_category || val.correct_category || 'MARKETING').toUpperCase();
+          const prevCategory = val.previous_category ? String(val.previous_category).toUpperCase() : 'UTILITY';
+          const notice = val.new_category
+            ? `Meta Category Reclassification: Template "${val.message_template_name || val.message_template_id}" was automatically changed from ${prevCategory} to ${targetCategory} by Meta.`
+            : `Meta Upcoming Category Change: Meta flagged "${val.message_template_name || val.message_template_id}" to move from ${prevCategory} to ${targetCategory}.`;
+
+          const updatedTpl = await MetaTemplate.findOneAndUpdate(
+            {
+              $or: [
+                ...(val.message_template_id ? [{ metaTemplateId: String(val.message_template_id) }] : []),
+                ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
+              ]
+            },
+            {
+              $set: {
+                category: targetCategory,
+                previousCategory: prevCategory,
+                categoryAutoAdjusted: true,
+                categoryWarning: notice,
+                metaSubmissionStatus: 'reclassified',
+                syncedAt: new Date()
+              }
+            },
+            { new: true }
+          );
+
+          systemLogService.logWarn(
+            'CHANNELS',
+            'META_TEMPLATE_CATEGORY_RECLASSIFIED',
+            notice,
+            {
+              tenantId: updatedTpl?.tenantId || null,
+              details: {
+                messageTemplateId: val.message_template_id,
+                messageTemplateName: val.message_template_name,
+                previousCategory: prevCategory,
+                newCategory: val.new_category,
+                correctCategory: val.correct_category
+              }
             }
           );
-          console.log(`[Meta Template Guard] Template ${val.message_template_name} updated to ${val.event}`);
+
+          if (updatedTpl?.tenantId) {
+            await broadcastRealtimeEvent(updatedTpl.tenantId.toString(), 'template:category_updated', {
+              templateName: updatedTpl.name,
+              previousCategory: prevCategory,
+              newCategory: targetCategory,
+              notice
+            });
+          }
+          console.warn(`[Meta Template Category Update] ${notice}`);
         }
         continue;
       }
@@ -394,6 +478,13 @@ export async function processWebhookPayload(payload: any) {
           } else {
             content = '[Interactive Selection]';
           }
+        } else if (messageObj.type === 'button') {
+          content = messageObj.button?.text || messageObj.button?.payload || '[Button Reply]';
+          interactiveData = {
+            actionId: messageObj.button?.payload || messageObj.button?.text,
+            actionTitle: messageObj.button?.text,
+            rawPayload: messageObj.button
+          };
         }
 
         // Check for STOP opt-out
@@ -477,10 +568,32 @@ export async function processWebhookPayload(payload: any) {
 
         console.log(`[Router] Successfully processed message ${messageObj.id} for Tenant: ${tenant.slug}`);
 
-        // 6B. CUSTOM WORKFLOW ENGINE ORCHESTRATION
+        // 6A. NUMERIC MENU & SALON QUICK-REPLY INTERCEPTOR ("1", "2", "3", "YES", Template Buttons)
         const isBotMuted = customer.botMutedUntil && new Date(customer.botMutedUntil) > now;
-        let workflowHandledReply = false;
-        if (!isBotMuted && (content || interactiveData?.actionId || messageObj.referral)) {
+        let numericMenuHandled = false;
+        if (!isBotMuted && (content || interactiveData?.actionId)) {
+          try {
+            const menuResult = await handleInboundNumericMenuOrSalonReply({
+              tenant,
+              customer,
+              content,
+              interactiveData,
+              messageDoc: savedMsg
+            });
+            if (menuResult.resolvedInteractiveData) {
+              interactiveData = { ...(interactiveData || {}), ...menuResult.resolvedInteractiveData };
+            }
+            if (menuResult.handled) {
+              numericMenuHandled = true;
+            }
+          } catch (menuErr: any) {
+            console.warn('[Numeric Menu Handler Warning]', menuErr.message);
+          }
+        }
+
+        // 6B. CUSTOM WORKFLOW ENGINE ORCHESTRATION
+        let workflowHandledReply = numericMenuHandled;
+        if (!isBotMuted && !numericMenuHandled && (content || interactiveData?.actionId || messageObj.referral)) {
           try {
             const resumed = await resumeWaitingWorkflows(
               tenant._id.toString(),

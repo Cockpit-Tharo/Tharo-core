@@ -2,6 +2,22 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export type TemplateStatus = 'APPROVED' | 'PENDING' | 'REJECTED' | 'PAUSED' | 'DISABLED';
 export type TemplateCategory = 'MARKETING' | 'UTILITY' | 'AUTHENTICATION';
+export type MetaSubmissionStatus =
+  | 'not_submitted'
+  | 'scheduled'
+  | 'submitted'
+  | 'approved'
+  | 'rejected'
+  | 'reclassified';
+
+export interface ITemplateInteractiveOption {
+  index: number;
+  type: 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
+  label: string;
+  actionId: string;
+  url?: string;
+  phoneNumber?: string;
+}
 
 export interface ITemplateComponent {
   type: 'HEADER' | 'BODY' | 'FOOTER' | 'BUTTONS';
@@ -31,6 +47,29 @@ export interface IMetaTemplate extends Document {
   bodyVariableCount: number;  // Number of {{N}} placeholders in BODY component
   headerType?: string;        // 'TEXT' | 'IMAGE' | 'VIDEO' | 'DOCUMENT'
   hasButtons: boolean;
+
+  // Dual-Format Open-Window Copy & Numbered Menu Mapping
+  plainTextBody?: string;
+  plainTextMenuPreview?: string;
+  interactiveOptions?: ITemplateInteractiveOption[];
+
+  // Library & Workflow Binding
+  libraryTemplateName?: string;
+  libraryPack?: string;
+  workflowKey?: string;
+  isFixedSystemTemplate?: boolean;
+
+  // Category Intent Classification & Meta Reclassification Diagnostics
+  requestedCategory?: TemplateCategory;
+  previousCategory?: TemplateCategory;
+  detectedIntentCategory?: TemplateCategory;
+  categoryAutoAdjusted?: boolean;
+  categoryWarning?: string;
+
+  // Meta Approval & Auto-Submission Tracking
+  metaSubmissionStatus?: MetaSubmissionStatus;
+  metaSubmissionError?: string;
+  metaSubmittedAt?: Date;
   
   // Sync tracking
   syncedAt: Date;
@@ -66,6 +105,29 @@ const MetaTemplateSchema = new Schema<IMetaTemplate>({
   bodyVariableCount: { type: Number, default: 0 },
   headerType: { type: String },
   hasButtons: { type: Boolean, default: false },
+
+  plainTextBody: { type: String },
+  plainTextMenuPreview: { type: String },
+  interactiveOptions: [{ type: Schema.Types.Mixed }],
+
+  libraryTemplateName: { type: String, trim: true },
+  libraryPack: { type: String, trim: true },
+  workflowKey: { type: String, trim: true },
+  isFixedSystemTemplate: { type: Boolean, default: false },
+
+  requestedCategory: { type: String, enum: ['MARKETING', 'UTILITY', 'AUTHENTICATION'] },
+  previousCategory: { type: String, enum: ['MARKETING', 'UTILITY', 'AUTHENTICATION'] },
+  detectedIntentCategory: { type: String, enum: ['MARKETING', 'UTILITY', 'AUTHENTICATION'] },
+  categoryAutoAdjusted: { type: Boolean, default: false },
+  categoryWarning: { type: String },
+
+  metaSubmissionStatus: {
+    type: String,
+    enum: ['not_submitted', 'scheduled', 'submitted', 'approved', 'rejected', 'reclassified'],
+    default: 'not_submitted'
+  },
+  metaSubmissionError: { type: String },
+  metaSubmittedAt: { type: Date },
   
   syncedAt: { type: Date, default: Date.now },
   rejectionReason: { type: String }
@@ -74,5 +136,6 @@ const MetaTemplateSchema = new Schema<IMetaTemplate>({
 // Unique: one record per (tenant, name, language) combination
 MetaTemplateSchema.index({ tenantId: 1, name: 1, language: 1 }, { unique: true });
 MetaTemplateSchema.index({ tenantId: 1, status: 1, category: 1 });
+MetaTemplateSchema.index({ tenantId: 1, workflowKey: 1 });
 
 export default mongoose.model<IMetaTemplate>('MetaTemplate', MetaTemplateSchema);

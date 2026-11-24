@@ -245,7 +245,7 @@ export function CalendarProportionalColumn<T>({
 
       {/* Optional Closed/Holiday Overlay */}
       {isClosedOverlay && (
-        <div className="absolute inset-0 z-[6] flex flex-col items-center justify-start pt-10 px-3 bg-slate-50/75 dark:bg-[#121216]/75">
+        <div className="absolute inset-0 z-[6] flex flex-col items-center justify-start pt-10 px-3 bg-slate-100/82 dark:bg-[#121216]/82 backdrop-blur-[1.5px]">
           {isClosedOverlay}
         </div>
       )}
@@ -415,7 +415,7 @@ export function CalendarMonthGrid<T>({
               onClick={() => onSelectDay(day)}
               className={`relative min-h-[116px] h-full p-2 flex flex-col justify-between overflow-hidden transition-colors cursor-pointer group select-none ${
                 day.holidayLabel
-                  ? 'bg-slate-50/80 dark:bg-[#141418]'
+                  ? 'bg-slate-100/95 dark:bg-white/[0.045] text-slate-400 dark:text-slate-500'
                   : !day.isCurrentMonth
                   ? 'bg-slate-50/50 dark:bg-[#18181D]/60 text-slate-400 dark:text-slate-600'
                   : 'bg-white dark:bg-[#121216]'
@@ -425,7 +425,7 @@ export function CalendarMonthGrid<T>({
                   : day.isSelected
                   ? 'ring-1 ring-inset ring-slate-400/50 dark:ring-white/25'
                   : ''
-              } hover:bg-slate-50/80 dark:hover:bg-white/[0.04]`}
+              } hover:bg-slate-100/80 dark:hover:bg-white/[0.05]`}
             >
               {/* Header row inside cell */}
               <div className="flex items-center justify-between gap-1 shrink-0 min-w-0">
@@ -433,6 +433,8 @@ export function CalendarMonthGrid<T>({
                   className={`w-6 h-6 rounded-md flex items-center justify-center text-xs tabular-nums shrink-0 ${
                     day.isToday
                       ? 'bg-teal-600 text-white font-bold shadow-2xs'
+                      : day.holidayLabel
+                      ? 'font-medium text-slate-400 dark:text-slate-500'
                       : day.isCurrentMonth
                       ? 'font-semibold text-slate-800 dark:text-slate-200'
                       : 'font-medium text-slate-400 dark:text-slate-600'

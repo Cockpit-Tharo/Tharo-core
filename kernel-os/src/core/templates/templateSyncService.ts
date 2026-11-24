@@ -1,10 +1,26 @@
 import axios from 'axios';
 import mongoose from 'mongoose';
-import MetaTemplate from './MetaTemplate';
-import Tenant, { isSmallSeedMode, DemoOsVertical } from '../tenant/Tenant';
+import MetaTemplate, { IMetaTemplate, ITemplateComponent, TemplateCategory } from './MetaTemplate';
+import Tenant, { ITenant, isSmallSeedMode, DemoOsVertical } from '../tenant/Tenant';
 import Snippet from '../messaging/Snippet';
+import {
+  buildDualFormatTemplate,
+  classifyTemplateCategoryIntent,
+  extractMetaCategoryErrorNotice,
+} from './templateCategoryClassifier';
+import {
+  SALON_FIXED_TEMPLATES,
+  SALON_TEMPLATE_LIBRARY,
+  ISalonTemplateLibraryEntry,
+  SalonLibraryPack,
+} from './salonTemplateLibrary';
+import { executeWithMetaBackoff } from '../resilience/circuitBreaker';
+import { acquireLock, releaseLock, cacheGet, cacheSet } from '../resilience/redisClient';
+import { broadcastRealtimeEvent } from '../events/pusherService';
+import { systemLogService } from '../logging';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const META_LIBRARY_MEMORY_CACHE = new Map<string, { expiresAt: number; data: any[] }>();
 
 /**
  * Extracts the number of {{N}} variables in a template body text.
@@ -12,6 +28,80 @@ const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 function countBodyVariables(text: string): number {
   const matches = text.match(/\{\{\d+\}\}/g);
   return matches ? matches.length : 0;
+}
+
+function isLiveMetaChannel(channel?: { wabaId?: string; accessToken?: string }): boolean {
+  if (!channel?.wabaId || !channel?.accessToken) return false;
+  if (channel.wabaId.startsWith('waba_mock')) return false;
+  if (channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_')) return false;
+  return true;
+}
+
+function ensureTemplateExamples(components: ITemplateComponent[] = []): ITemplateComponent[] {
+  return components.map((comp) => {
+    if (comp.type !== 'BODY' || !comp.text) return comp;
+    const varCount = countBodyVariables(comp.text);
+    if (varCount === 0 || comp.example?.body_text?.length) return comp;
+    const sampleRow = Array.from({ length: varCount }, (_, idx) => `Sample Value ${idx + 1}`);
+    return {
+      ...comp,
+      example: { body_text: [sampleRow] },
+    };
+  });
+}
+
+function computeTemplateDerivedFields(
+  components: ITemplateComponent[] = [],
+  requestedCategory?: TemplateCategory
+) {
+  const normalizedComponents = ensureTemplateExamples(components);
+  const bodyComponent = normalizedComponents.find((c) => c.type === 'BODY');
+  const headerComponent = normalizedComponents.find((c) => c.type === 'HEADER');
+  const footerComponent = normalizedComponents.find((c) => c.type === 'FOOTER');
+  const buttonsComponent = normalizedComponents.find((c) => c.type === 'BUTTONS');
+
+  const dual = buildDualFormatTemplate(normalizedComponents);
+  const intentAnalysis = classifyTemplateCategoryIntent({
+    headerText: headerComponent?.text,
+    bodyText: bodyComponent?.text || '',
+    footerText: footerComponent?.text,
+    buttons: buttonsComponent?.buttons || [],
+    requestedCategory,
+  });
+
+  return {
+    components: normalizedComponents,
+    bodyVariableCount: bodyComponent?.text ? countBodyVariables(bodyComponent.text) : 0,
+    headerType: headerComponent?.format,
+    hasButtons: Boolean(buttonsComponent?.buttons?.length),
+    plainTextBody: dual.plainTextBody,
+    plainTextMenuPreview: dual.plainTextMenuPreview,
+    interactiveOptions: dual.interactiveOptions,
+    intentAnalysis,
+  };
+}
+
+async function upsertDualSnippetFromTemplate(params: {
+  tenantId: string | mongoose.Types.ObjectId;
+  name: string;
+  title: string;
+  content: string;
+  category: string;
+}) {
+  if (!params.content.trim()) return;
+  await Snippet.findOneAndUpdate(
+    { tenantId: params.tenantId, code: params.name },
+    {
+      $set: {
+        tenantId: params.tenantId,
+        code: params.name,
+        title: params.title,
+        content: params.content,
+        category: params.category || 'General',
+      },
+    },
+    { upsert: true }
+  );
 }
 
 /**
@@ -45,13 +135,10 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
 
       for (const tpl of templates) {
         try {
-          const bodyComponent = tpl.components?.find((c: any) => c.type === 'BODY');
-          const headerComponent = tpl.components?.find((c: any) => c.type === 'HEADER');
-          const buttonsComponent = tpl.components?.find((c: any) => c.type === 'BUTTONS');
-
-          const bodyVariableCount = bodyComponent?.text 
-            ? countBodyVariables(bodyComponent.text) 
-            : 0;
+          const derived = computeTemplateDerivedFields(
+            tpl.components || [],
+            tpl.category as TemplateCategory
+          );
 
           await MetaTemplate.findOneAndUpdate(
             { tenantId, name: tpl.name, language: tpl.language },
@@ -63,11 +150,23 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
                 name: tpl.name,
                 language: tpl.language,
                 category: tpl.category,
+                ...(tpl.previous_category ? { previousCategory: tpl.previous_category } : {}),
+                ...(tpl.library_template_name ? { libraryTemplateName: tpl.library_template_name } : {}),
                 status: tpl.status,
-                components: tpl.components || [],
-                bodyVariableCount,
-                headerType: headerComponent?.format,
-                hasButtons: !!(buttonsComponent?.buttons?.length),
+                components: derived.components,
+                bodyVariableCount: derived.bodyVariableCount,
+                headerType: derived.headerType,
+                hasButtons: derived.hasButtons,
+                plainTextBody: derived.plainTextBody,
+                plainTextMenuPreview: derived.plainTextMenuPreview,
+                interactiveOptions: derived.interactiveOptions,
+                detectedIntentCategory: derived.intentAnalysis.recommendedCategory,
+                metaSubmissionStatus:
+                  tpl.status === 'APPROVED'
+                    ? 'approved'
+                    : tpl.status === 'REJECTED'
+                    ? 'rejected'
+                    : 'submitted',
                 rejectionReason: tpl.rejected_reason,
                 syncedAt: new Date()
               }
@@ -77,21 +176,14 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
 
           totalSynced++;
 
-          // Also keep a verified quick copy in Snippet collection for instant free-form reuse
-          if (tpl.status === 'APPROVED' && bodyComponent?.text) {
-            await Snippet.findOneAndUpdate(
-              { tenantId, code: tpl.name },
-              {
-                $set: {
-                  tenantId,
-                  code: tpl.name,
-                  title: tpl.name.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
-                  content: bodyComponent.text,
-                  category: tpl.category || 'General'
-                }
-              },
-              { upsert: true }
-            );
+          if (tpl.status === 'APPROVED' && (derived.plainTextMenuPreview || derived.plainTextBody)) {
+            await upsertDualSnippetFromTemplate({
+              tenantId,
+              name: tpl.name,
+              title: tpl.name.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
+              content: derived.plainTextMenuPreview || derived.plainTextBody,
+              category: tpl.category || 'General'
+            });
           }
         } catch (templateErr: any) {
           console.error(`[Template Sync] Error saving template "${tpl.name}":`, templateErr.message);
@@ -113,9 +205,10 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
 
         const nextTemplates = nextPage.data?.data || [];
         for (const tpl of nextTemplates) {
-          const bodyComponent = tpl.components?.find((c: any) => c.type === 'BODY');
-          const headerComponent = tpl.components?.find((c: any) => c.type === 'HEADER');
-          const buttonsComponent = tpl.components?.find((c: any) => c.type === 'BUTTONS');
+          const derived = computeTemplateDerivedFields(
+            tpl.components || [],
+            tpl.category as TemplateCategory
+          );
 
           await MetaTemplate.findOneAndUpdate(
             { tenantId, name: tpl.name, language: tpl.language },
@@ -127,11 +220,16 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
                 name: tpl.name,
                 language: tpl.language,
                 category: tpl.category,
+                ...(tpl.previous_category ? { previousCategory: tpl.previous_category } : {}),
                 status: tpl.status,
-                components: tpl.components || [],
-                bodyVariableCount: bodyComponent?.text ? countBodyVariables(bodyComponent.text) : 0,
-                headerType: headerComponent?.format,
-                hasButtons: !!(buttonsComponent?.buttons?.length),
+                components: derived.components,
+                bodyVariableCount: derived.bodyVariableCount,
+                headerType: derived.headerType,
+                hasButtons: derived.hasButtons,
+                plainTextBody: derived.plainTextBody,
+                plainTextMenuPreview: derived.plainTextMenuPreview,
+                interactiveOptions: derived.interactiveOptions,
+                detectedIntentCategory: derived.intentAnalysis.recommendedCategory,
                 rejectionReason: tpl.rejected_reason,
                 syncedAt: new Date()
               }
@@ -210,6 +308,9 @@ export async function seedDefaultTemplatesIfEmpty(
   wabaId = 'waba_mock_001',
   vertical: DemoOsVertical = 'dental'
 ): Promise<number> {
+  if (vertical === 'salon') {
+    return ensureSalonFixedTemplatesSeeded(tenantId, wabaId);
+  }
   if (await isSmallSeedMode(tenantId, vertical)) return 0;
   const count = await MetaTemplate.countDocuments({
     tenantId,
@@ -219,7 +320,7 @@ export async function seedDefaultTemplatesIfEmpty(
   });
   if (count > 0) return count;
 
-  const defaults = [
+  const rawDefaults = [
     {
       tenantId,
       wabaId,
@@ -401,29 +502,626 @@ export async function seedDefaultTemplatesIfEmpty(
     }
   ];
 
+  const defaults = rawDefaults.map((def) => {
+    const derived = computeTemplateDerivedFields(def.components as ITemplateComponent[], def.category);
+    return {
+      ...def,
+      components: derived.components,
+      plainTextBody: derived.plainTextBody,
+      plainTextMenuPreview: derived.plainTextMenuPreview,
+      interactiveOptions: derived.interactiveOptions,
+      detectedIntentCategory: derived.intentAnalysis.recommendedCategory,
+      requestedCategory: def.category,
+      metaSubmissionStatus: def.status === 'APPROVED' ? 'approved' : 'submitted',
+    };
+  });
+
   await MetaTemplate.insertMany(defaults);
 
   // Seed matching verified snippets so composers have immediate 1-tap shortcuts
   for (const def of defaults) {
-    const bodyComp = def.components?.find((c: any) => c.type === 'BODY');
-    if (bodyComp?.text) {
-      await Snippet.findOneAndUpdate(
-        { tenantId, code: def.name },
-        {
-          $set: {
-            tenantId,
-            code: def.name,
-            title: def.displayName || def.name,
-            content: bodyComp.text,
-            category: def.category
-          }
-        },
-        { upsert: true }
-      );
+    if (def.plainTextMenuPreview || def.plainTextBody) {
+      await upsertDualSnippetFromTemplate({
+        tenantId,
+        name: def.name,
+        title: def.displayName || def.name,
+        content: def.plainTextMenuPreview || def.plainTextBody,
+        category: def.category,
+      });
     }
   }
 
   return defaults.length;
+}
+
+/**
+ * Upserts a library or fixed-system template with dual-format open-window plain text & numbered menu.
+ */
+export async function upsertDualFormatTemplateEntry(params: {
+  tenantId: string;
+  entry: ISalonTemplateLibraryEntry;
+  wabaId?: string;
+  vertical?: DemoOsVertical;
+  defaultStatus?: 'APPROVED' | 'PENDING';
+}): Promise<IMetaTemplate> {
+  const { tenantId, entry, wabaId = 'waba_mock_001', vertical = 'salon', defaultStatus = 'APPROVED' } = params;
+  const derived = computeTemplateDerivedFields(entry.components, entry.category);
+
+  const existing = await MetaTemplate.findOne({
+    tenantId,
+    name: entry.name,
+    language: entry.language || 'en',
+  });
+
+  if (existing) {
+    existing.displayName = entry.displayName;
+    existing.vertical = vertical;
+    existing.components = derived.components;
+    existing.bodyVariableCount = derived.bodyVariableCount;
+    existing.headerType = derived.headerType;
+    existing.hasButtons = derived.hasButtons;
+    existing.plainTextBody = derived.plainTextBody;
+    existing.plainTextMenuPreview = derived.plainTextMenuPreview;
+    existing.interactiveOptions = derived.interactiveOptions;
+    existing.detectedIntentCategory = derived.intentAnalysis.recommendedCategory;
+    existing.workflowKey = entry.workflowKey;
+    existing.libraryTemplateName = entry.libraryTemplateName;
+    existing.libraryPack = entry.pack;
+    existing.isFixedSystemTemplate = Boolean(entry.isFixedSystemTemplate);
+    if (!existing.requestedCategory) existing.requestedCategory = entry.category;
+    await existing.save();
+
+    await upsertDualSnippetFromTemplate({
+      tenantId,
+      name: existing.name,
+      title: entry.displayName,
+      content: derived.plainTextMenuPreview || derived.plainTextBody,
+      category: existing.category,
+    });
+    return existing;
+  }
+
+  const created = await MetaTemplate.create({
+    tenantId,
+    vertical,
+    wabaId,
+    metaTemplateId: `meta_lib_${entry.name}_${Date.now()}`,
+    name: entry.name,
+    displayName: entry.displayName,
+    language: entry.language || 'en',
+    category: entry.category,
+    requestedCategory: entry.category,
+    detectedIntentCategory: derived.intentAnalysis.recommendedCategory,
+    categoryAutoAdjusted: derived.intentAnalysis.willLikelyReclassifyToMarketing,
+    categoryWarning: derived.intentAnalysis.warningMessage || undefined,
+    status: defaultStatus,
+    components: derived.components,
+    bodyVariableCount: derived.bodyVariableCount,
+    headerType: derived.headerType,
+    hasButtons: derived.hasButtons,
+    plainTextBody: derived.plainTextBody,
+    plainTextMenuPreview: derived.plainTextMenuPreview,
+    interactiveOptions: derived.interactiveOptions,
+    workflowKey: entry.workflowKey,
+    libraryTemplateName: entry.libraryTemplateName,
+    libraryPack: entry.pack,
+    isFixedSystemTemplate: Boolean(entry.isFixedSystemTemplate),
+    metaSubmissionStatus: defaultStatus === 'APPROVED' ? 'approved' : 'scheduled',
+    syncedAt: new Date(),
+  });
+
+  await upsertDualSnippetFromTemplate({
+    tenantId,
+    name: created.name,
+    title: entry.displayName,
+    content: derived.plainTextMenuPreview || derived.plainTextBody,
+    category: created.category,
+  });
+
+  return created;
+}
+
+/**
+ * Seeds all 7 fixed Salon workflow templates idempotently (even if a single test template already existed).
+ */
+export async function ensureSalonFixedTemplatesSeeded(
+  tenantId: string,
+  wabaId = 'waba_mock_001'
+): Promise<number> {
+  if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) return 0;
+  let count = 0;
+  for (const entry of SALON_FIXED_TEMPLATES) {
+    await upsertDualFormatTemplateEntry({
+      tenantId,
+      entry,
+      wabaId,
+      vertical: 'salon',
+      defaultStatus: 'APPROVED',
+    });
+    count++;
+  }
+  return count;
+}
+
+/**
+ * Submits a template to Meta Graph API for approval (using Meta Template Library slug when configured),
+ * and accurately captures & repeats any Meta Utility -> Marketing reclassification error or adjustment.
+ */
+export async function submitTemplateToMeta(
+  tenant: ITenant,
+  templateDoc: IMetaTemplate,
+  options?: { allowLibrarySubmission?: boolean; allowSandboxAutoApprove?: boolean }
+): Promise<{
+  submitted: boolean;
+  liveMetaSubmitted: boolean;
+  status: string;
+  category: TemplateCategory;
+  categoryAutoAdjusted: boolean;
+  categoryWarning?: string;
+  metaTemplateId?: string;
+  metaError?: string;
+}> {
+  const requestedCategory = (templateDoc.requestedCategory || templateDoc.category) as TemplateCategory;
+  const derived = computeTemplateDerivedFields(templateDoc.components || [], requestedCategory);
+  templateDoc.components = derived.components;
+  templateDoc.plainTextBody = derived.plainTextBody;
+  templateDoc.plainTextMenuPreview = derived.plainTextMenuPreview;
+  templateDoc.interactiveOptions = derived.interactiveOptions;
+  templateDoc.detectedIntentCategory = derived.intentAnalysis.recommendedCategory;
+  templateDoc.requestedCategory = requestedCategory;
+
+  const liveChannel = tenant.channels?.find((c) => isLiveMetaChannel(c));
+
+  if (!liveChannel) {
+    // Sandbox / Dev simulation path: faithfully run Meta policy & reclassification rules
+    const reclassified = derived.intentAnalysis.willLikelyReclassifyToMarketing;
+    if (reclassified) {
+      templateDoc.previousCategory = requestedCategory;
+      templateDoc.category = 'MARKETING';
+      templateDoc.categoryAutoAdjusted = true;
+      templateDoc.categoryWarning =
+        derived.intentAnalysis.warningMessage ||
+        `Meta Sandbox Check: Template "${templateDoc.name}" shifted from ${requestedCategory} to MARKETING due to promotional or review-link content.`;
+      templateDoc.metaSubmissionStatus = 'reclassified';
+    } else {
+      templateDoc.categoryWarning = derived.intentAnalysis.warningMessage || undefined;
+      templateDoc.metaSubmissionStatus =
+        options?.allowSandboxAutoApprove === false ? 'submitted' : 'approved';
+    }
+    if (options?.allowSandboxAutoApprove !== false) {
+      templateDoc.status = 'APPROVED';
+    }
+    templateDoc.metaSubmittedAt = new Date();
+    templateDoc.syncedAt = new Date();
+    await templateDoc.save();
+
+    return {
+      submitted: true,
+      liveMetaSubmitted: false,
+      status: templateDoc.status,
+      category: templateDoc.category,
+      categoryAutoAdjusted: Boolean(templateDoc.categoryAutoAdjusted),
+      categoryWarning: templateDoc.categoryWarning,
+      metaTemplateId: templateDoc.metaTemplateId,
+    };
+  }
+
+  const endpoint = `${GRAPH_URL}/${liveChannel.wabaId}/message_templates`;
+  const headers = {
+    Authorization: `Bearer ${liveChannel.accessToken}`,
+    'Content-Type': 'application/json',
+  };
+
+  const buildStandardPayload = () => ({
+    name: templateDoc.name,
+    language: templateDoc.language || 'en',
+    category: templateDoc.category,
+    allow_category_change: true,
+    components: derived.components,
+  });
+
+  const shouldTryLibraryFirst = Boolean(options?.allowLibrarySubmission && templateDoc.libraryTemplateName);
+
+  try {
+    let response: any;
+    if (shouldTryLibraryFirst) {
+      try {
+        response = await executeWithMetaBackoff(() =>
+          axios.post(
+            endpoint,
+            {
+              name: templateDoc.name,
+              language: templateDoc.language === 'en' ? 'en_US' : templateDoc.language || 'en',
+              category: templateDoc.category,
+              library_template_name: templateDoc.libraryTemplateName,
+            },
+            { headers, timeout: 12000 }
+          )
+        );
+      } catch {
+        // Fallback to full structured components if library slug is unavailable for this WABA/locale
+        response = await executeWithMetaBackoff(() =>
+          axios.post(endpoint, buildStandardPayload(), { headers, timeout: 12000 })
+        );
+      }
+    } else {
+      response = await executeWithMetaBackoff(() =>
+        axios.post(endpoint, buildStandardPayload(), { headers, timeout: 12000 })
+      );
+    }
+
+    const respData = response?.data || {};
+    const metaCheck = extractMetaCategoryErrorNotice(respData, requestedCategory);
+    const resolvedCategory = (respData.category || templateDoc.category) as TemplateCategory;
+    const resolvedStatus = (respData.status || 'PENDING') as IMetaTemplate['status'];
+
+    templateDoc.wabaId = liveChannel.wabaId;
+    templateDoc.metaTemplateId = respData.id || templateDoc.metaTemplateId;
+    templateDoc.status = resolvedStatus;
+    templateDoc.category = resolvedCategory;
+    templateDoc.metaSubmittedAt = new Date();
+    templateDoc.metaSubmissionError = undefined;
+    templateDoc.syncedAt = new Date();
+
+    if (metaCheck.reclassified) {
+      templateDoc.previousCategory = requestedCategory;
+      templateDoc.categoryAutoAdjusted = true;
+      templateDoc.categoryWarning = metaCheck.notice;
+      templateDoc.metaSubmissionStatus = 'reclassified';
+
+      await broadcastRealtimeEvent(tenant._id.toString(), 'template:category_updated', {
+        templateName: templateDoc.name,
+        previousCategory: requestedCategory,
+        newCategory: resolvedCategory,
+        notice: metaCheck.notice,
+      });
+    } else {
+      templateDoc.categoryWarning = derived.intentAnalysis.warningMessage || undefined;
+      templateDoc.metaSubmissionStatus = resolvedStatus === 'APPROVED' ? 'approved' : 'submitted';
+    }
+
+    await templateDoc.save();
+
+    return {
+      submitted: true,
+      liveMetaSubmitted: true,
+      status: templateDoc.status,
+      category: templateDoc.category,
+      categoryAutoAdjusted: Boolean(templateDoc.categoryAutoAdjusted),
+      categoryWarning: templateDoc.categoryWarning,
+      metaTemplateId: templateDoc.metaTemplateId,
+    };
+  } catch (err: any) {
+    const errData = err?.response?.data?.error;
+    const subcode = errData?.error_subcode;
+    const metaCheck = extractMetaCategoryErrorNotice(err, requestedCategory);
+    const metaMessage =
+      metaCheck.notice || errData?.error_user_msg || errData?.message || err.message || 'Meta template submission error';
+
+    // Already exists on Meta WABA (subcode 2388024): pull latest status & category cleanly
+    if (subcode === 2388024) {
+      try {
+        await syncTenantTemplates(tenant._id.toString());
+        const refreshed = await MetaTemplate.findOne({
+          tenantId: tenant._id,
+          name: templateDoc.name,
+          language: templateDoc.language,
+        });
+        if (refreshed) {
+          return {
+            submitted: true,
+            liveMetaSubmitted: true,
+            status: refreshed.status,
+            category: refreshed.category,
+            categoryAutoAdjusted: Boolean(refreshed.categoryAutoAdjusted),
+            categoryWarning: refreshed.categoryWarning,
+            metaTemplateId: refreshed.metaTemplateId,
+          };
+        }
+      } catch {
+        // Ignore sync error and fall through
+      }
+    }
+
+    templateDoc.metaSubmissionStatus = metaCheck.reclassified ? 'reclassified' : 'rejected';
+    templateDoc.metaSubmissionError = metaMessage;
+    if (metaCheck.reclassified && metaCheck.finalCategory) {
+      templateDoc.previousCategory = requestedCategory;
+      templateDoc.category = metaCheck.finalCategory;
+      templateDoc.categoryAutoAdjusted = true;
+    }
+    if (metaCheck.reclassified || metaMessage) {
+      templateDoc.categoryWarning = metaMessage;
+    }
+    templateDoc.syncedAt = new Date();
+    await templateDoc.save();
+
+    systemLogService.logWarn(
+      'CHANNELS',
+      'META_TEMPLATE_SUBMISSION_NOTICE',
+      `Meta submission response for "${templateDoc.name}": ${metaMessage}`,
+      {
+        tenantId: tenant._id,
+        tenantSlug: tenant.slug,
+        details: { templateName: templateDoc.name, requestedCategory, code: errData?.code, subcode },
+      }
+    );
+
+    return {
+      submitted: false,
+      liveMetaSubmitted: true,
+      status: templateDoc.status,
+      category: templateDoc.category,
+      categoryAutoAdjusted: Boolean(templateDoc.categoryAutoAdjusted),
+      categoryWarning: templateDoc.categoryWarning,
+      metaError: metaMessage,
+    };
+  }
+}
+
+/**
+ * Ensures all 7 fixed Salon templates exist and schedules/submits them to Meta when webhooks & channel are connected.
+ */
+export async function ensureAndSubmitSalonFixedTemplates(
+  tenantId: string,
+  options: { trigger?: string; submitToMeta?: boolean } = {}
+): Promise<{ ensured: number; results: any[] }> {
+  if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+    return { ensured: 0, results: [] };
+  }
+
+  const lockKey = `lock:salon_tpl_autosubmit:${tenantId}`;
+  const lockToken = await acquireLock(lockKey, 45);
+  if (!lockToken) {
+    return { ensured: 0, results: [] };
+  }
+
+  try {
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return { ensured: 0, results: [] };
+
+    const primaryWaba = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
+    const hasLiveChannel = Boolean(tenant.channels?.some((c) => isLiveMetaChannel(c)));
+    const ensured = await ensureSalonFixedTemplatesSeeded(tenantId, primaryWaba);
+
+    const results: any[] = [];
+    if (hasLiveChannel || options.submitToMeta) {
+      const fixedDocs = await MetaTemplate.find({
+        tenantId: tenant._id,
+        name: { $in: SALON_FIXED_TEMPLATES.map((t) => t.name) },
+      });
+
+      for (const doc of fixedDocs) {
+        // Submit automatically if never submitted cleanly or still in mock/scheduled state on a live channel
+        const needsSubmit =
+          hasLiveChannel
+            ? doc.metaTemplateId.startsWith('meta_lib_') ||
+              doc.metaSubmissionStatus === 'not_submitted' ||
+              doc.metaSubmissionStatus === 'scheduled'
+            : options.submitToMeta && doc.metaSubmissionStatus === 'not_submitted';
+
+        if (!needsSubmit) {
+          results.push({
+            name: doc.name,
+            status: doc.status,
+            category: doc.category,
+            skipped: true,
+            categoryWarning: doc.categoryWarning,
+          });
+          continue;
+        }
+
+        const submitRes = await submitTemplateToMeta(tenant, doc, {
+          allowLibrarySubmission: Boolean(doc.libraryTemplateName),
+          allowSandboxAutoApprove: !hasLiveChannel,
+        });
+        results.push({ name: doc.name, ...submitRes });
+
+        if (hasLiveChannel) {
+          await new Promise((resolve) => setTimeout(resolve, 350));
+        }
+      }
+
+      systemLogService.logInfo(
+        'CHANNELS',
+        'SALON_FIXED_TEMPLATES_SUBMITTED',
+        `Scheduled & processed ${results.length} fixed Salon Meta templates (trigger: ${options.trigger || 'manual'}).`,
+        {
+          tenantId: tenant._id,
+          tenantSlug: tenant.slug,
+          details: { trigger: options.trigger, results },
+        }
+      );
+    }
+
+    return { ensured, results };
+  } finally {
+    await releaseLock(lockKey, lockToken);
+  }
+}
+
+/**
+ * Invoked asynchronously once Meta webhook verification succeeds (`GET /api/webhook`) or on boot,
+ * queuing automatic Salon fixed template approval submission for connected tenants.
+ */
+export function scheduleSalonTemplatesAutoSubmissionForConnectedTenants(trigger = 'webhook_ready'): void {
+  setTimeout(async () => {
+    try {
+      const tenants = await Tenant.find({
+        active: true,
+        'channels.0': { $exists: true },
+      })
+        .select('_id slug vertical')
+        .lean();
+
+      for (const t of tenants) {
+        await ensureAndSubmitSalonFixedTemplates(t._id.toString(), {
+          trigger,
+          submitToMeta: true,
+        }).catch((err) => {
+          console.warn(`[Salon Template Auto-Submit] Tenant ${t.slug} notice:`, err.message);
+        });
+      }
+    } catch (err: any) {
+      console.warn('[Salon Template Auto-Submit] Sweep warning:', err.message);
+    }
+  }, 1500);
+}
+
+/**
+ * Returns the curated Meta-compliant Salon Template Library alongside live Meta Graph Template Library entries (cached).
+ */
+export async function fetchMetaTemplateLibrary(
+  tenantId: string,
+  filters: { pack?: string; category?: string; search?: string } = {}
+) {
+  const existing = await MetaTemplate.find({ tenantId })
+    .select('name status category metaSubmissionStatus categoryWarning plainTextMenuPreview')
+    .lean();
+  const existingMap = new Map<string, any>(existing.map((t: any) => [t.name, t]));
+
+  const curatedCatalog = SALON_TEMPLATE_LIBRARY.filter((item) => {
+    if (filters.pack && filters.pack !== 'ALL' && item.pack !== filters.pack) return false;
+    if (filters.category && filters.category !== 'ALL' && item.category !== filters.category.toUpperCase()) {
+      return false;
+    }
+    if (filters.search?.trim()) {
+      const q = filters.search.trim().toLowerCase();
+      const bodyTxt = item.components.find((c) => c.type === 'BODY')?.text || '';
+      if (
+        !item.name.toLowerCase().includes(q) &&
+        !item.displayName.toLowerCase().includes(q) &&
+        !item.description.toLowerCase().includes(q) &&
+        !bodyTxt.toLowerCase().includes(q)
+      ) {
+        return false;
+      }
+    }
+    return true;
+  }).map((item) => {
+    const derived = computeTemplateDerivedFields(item.components, item.category);
+    const installedDoc = existingMap.get(item.name);
+    return {
+      ...item,
+      plainTextBody: derived.plainTextBody,
+      plainTextMenuPreview: derived.plainTextMenuPreview,
+      interactiveOptions: derived.interactiveOptions,
+      intentAnalysis: derived.intentAnalysis,
+      installed: Boolean(installedDoc),
+      installedStatus: installedDoc?.status || null,
+      installedCategory: installedDoc?.category || null,
+      categoryWarning: installedDoc?.categoryWarning || derived.intentAnalysis.warningMessage,
+    };
+  });
+
+  // Query live Meta Graph API Message Template Library if tenant has a live channel (15-min Redis + memory cache)
+  let metaLibraryTemplates: any[] = [];
+  const tenant = await Tenant.findById(tenantId);
+  const liveChannel = tenant?.channels?.find((c) => isLiveMetaChannel(c));
+
+  if (liveChannel) {
+    const cacheKey = `cache:meta_tpl_library:${liveChannel.wabaId}`;
+    const cachedRedis = await cacheGet<any[]>(cacheKey);
+    const memCached = META_LIBRARY_MEMORY_CACHE.get(cacheKey);
+    if (cachedRedis) {
+      metaLibraryTemplates = cachedRedis;
+    } else if (memCached && memCached.expiresAt > Date.now()) {
+      metaLibraryTemplates = memCached.data;
+    } else {
+      try {
+        const res = await axios.get(`${GRAPH_URL}/message_template_library`, {
+          headers: { Authorization: `Bearer ${liveChannel.accessToken}` },
+          params: {
+            topic: 'APPOINTMENT_UPDATE,ACCOUNT_UPDATE,PAYMENT_UPDATE',
+            language: 'en_US',
+          },
+          timeout: 8000,
+        });
+        const items = Array.isArray(res.data?.data) ? res.data.data : [];
+        metaLibraryTemplates = items.slice(0, 25);
+        await cacheSet(cacheKey, metaLibraryTemplates, 900);
+        META_LIBRARY_MEMORY_CACHE.set(cacheKey, {
+          expiresAt: Date.now() + 900 * 1000,
+          data: metaLibraryTemplates,
+        });
+      } catch {
+        // Fail gracefully when Meta endpoint is inaccessible in local sandbox
+        metaLibraryTemplates = [];
+      }
+    }
+  }
+
+  return {
+    curatedCatalog,
+    metaLibraryTemplates,
+    installedNames: Array.from(existingMap.keys()),
+  };
+}
+
+/**
+ * Installs one library template or an entire pack (`salon_core`, `meta_utility_library`, `salon_engagement`)
+ * and submits them to Meta if requested.
+ */
+export async function installLibraryTemplates(params: {
+  tenantId: string;
+  templateName?: string;
+  pack?: SalonLibraryPack | 'all';
+  submitToMeta?: boolean;
+}) {
+  const tenant = await Tenant.findById(params.tenantId);
+  if (!tenant) throw new Error('Tenant not found.');
+
+  let entries: ISalonTemplateLibraryEntry[] = [];
+  if (params.templateName) {
+    const match = SALON_TEMPLATE_LIBRARY.find((t) => t.name === params.templateName);
+    if (!match) throw new Error(`Library template "${params.templateName}" not found.`);
+    entries = [match];
+  } else if (params.pack === 'all') {
+    entries = SALON_TEMPLATE_LIBRARY;
+  } else if (params.pack) {
+    entries = SALON_TEMPLATE_LIBRARY.filter((t) => t.pack === params.pack);
+  } else {
+    entries = SALON_FIXED_TEMPLATES;
+  }
+
+  const wabaId = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
+  const hasLiveChannel = Boolean(tenant.channels?.some((c) => isLiveMetaChannel(c)));
+  const installedResults: any[] = [];
+
+  for (const entry of entries) {
+    const doc = await upsertDualFormatTemplateEntry({
+      tenantId: tenant._id.toString(),
+      entry,
+      wabaId,
+      vertical: 'salon',
+      defaultStatus: hasLiveChannel && params.submitToMeta ? 'PENDING' : 'APPROVED',
+    });
+
+    if (params.submitToMeta !== false) {
+      const submitRes = await submitTemplateToMeta(tenant, doc, {
+        allowLibrarySubmission: Boolean(entry.libraryTemplateName),
+        allowSandboxAutoApprove: !hasLiveChannel,
+      });
+      installedResults.push({
+        name: doc.name,
+        displayName: doc.displayName,
+        ...submitRes,
+      });
+    } else {
+      installedResults.push({
+        name: doc.name,
+        displayName: doc.displayName,
+        status: doc.status,
+        category: doc.category,
+        categoryWarning: doc.categoryWarning,
+      });
+    }
+  }
+
+  return {
+    installedCount: installedResults.length,
+    templates: installedResults,
+  };
 }
 
 /**

@@ -14,6 +14,8 @@ import {
   generateSalonCode,
   getPublicAppBaseUrl,
   getOrCreateSalonSettings,
+  normalizeHolidaysInput,
+  checkSalonDateClosure,
   dispatchSalonWhatsApp,
 } from './salonHelpers';
 import systemLogService from '../logging/systemLogService';
@@ -36,10 +38,12 @@ import { seedSalonDataset } from '../seed/salonSeed';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import {
   sendWhatsAppSmartMessage,
-  resolveAppointmentConfirmationTemplate,
-  buildCompletionWhatsAppCopy,
   BookingCompletionAction
 } from '../messaging/smartInterceptor';
+import {
+  dispatchSalonBookingConfirmationAndReminder,
+  dispatchSalonCompletionWorkflow,
+} from './salonMessagingWorkflows';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
 
@@ -428,28 +432,46 @@ router.get('/public/info', async (req: Request, res: Response) => {
       await seedStaffIfEmpty(tenantId);
     }
 
-    const [services, stylists, settings] = await Promise.all([
+    const [services, stylists, settings, tenantMeta] = await Promise.all([
       SalonService.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } })).sort({ category: 1, name: 1 }).lean(),
       SalonStaff.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } })).sort({ name: 1 }).lean(),
       getOrCreateSalonSettings(tenantId, branchId),
+      (mongoose.Types.ObjectId.isValid(tenantId)
+        ? Tenant.findById(tenantId).select('settings.businessHours settings.defaultSlotDurationMinutes settings.holidays settings.weeklyOffDays').lean()
+        : Tenant.findOne({ slug: tenantId }).select('settings.businessHours settings.defaultSlotDurationMinutes settings.holidays settings.weeklyOffDays').lean()),
     ]);
 
-    const dayStart = new Date(`${dateStr}T00:00:00.000Z`);
-    const dayEnd = new Date(`${dateStr}T23:59:59.999Z`);
+    const dayStart = new Date(`${dateStr}T00:00:00`);
+    const dayEnd = new Date(`${dateStr}T23:59:59.999`);
     const bookedSlots = await SalonAppointment.find({
       tenantId: tenantScope,
       scheduledTime: { $gte: dayStart, $lte: dayEnd },
       status: { $nin: ['cancelled', 'no_show'] },
     })
-      .select('stylistId stylistName scheduledTime endTime durationMinutes chairNumber')
+      .select('stylistId stylistName scheduledTime endTime durationMinutes chairNumber status')
       .lean();
 
-    const parsedDate = new Date(`${dateStr}T12:00:00Z`);
-    const weekday = Number.isNaN(parsedDate.getTime()) ? -1 : parsedDate.getUTCDay();
+    const mergedHolidays = (settings.holidays && settings.holidays.length > 0)
+      ? settings.holidays
+      : normalizeHolidaysInput((tenantMeta as any)?.settings?.holidays || []);
+    const mergedWeeklyOffs = (settings.weeklyOffDays && settings.weeklyOffDays.length > 0)
+      ? settings.weeklyOffDays
+      : Array.isArray((tenantMeta as any)?.settings?.weeklyOffDays)
+        ? (tenantMeta as any).settings.weeklyOffDays
+        : [];
+    const parsedDate = new Date(`${dateStr}T12:00:00`);
+    const weekday = Number.isNaN(parsedDate.getTime()) ? -1 : parsedDate.getDay();
     const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
-    const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
-    const isWeeklyOff = (settings.weeklyOffDays || []).includes(weekday);
-    const isClosedDate = !isOverrideOpen && (Boolean(holidayMatch) || isWeeklyOff);
+    const holidayMatch: any = mergedHolidays.find((h: any) => h.date === dateStr);
+    const isWeeklyOff = mergedWeeklyOffs.includes(weekday);
+    const isFullHoliday = Boolean(holidayMatch && holidayMatch.isFullDay !== false);
+    const isHalfHoliday = Boolean(holidayMatch && holidayMatch.isFullDay === false && holidayMatch.closedFrom && holidayMatch.closedTo);
+    const isClosedDate = !isOverrideOpen && (isFullHoliday || isWeeklyOff);
+    const businessHours = (tenantMeta as any)?.settings?.businessHours || {
+      start: '09:00',
+      end: '20:00',
+      timezone: 'Asia/Kolkata',
+    };
 
     return res.status(200).json({
       success: true,
@@ -458,11 +480,17 @@ router.get('/public/info', async (req: Request, res: Response) => {
         name: settings.branchName || tenantDoc?.name || 'Tharo Salon & Spa',
         slug: tenantDoc?.slug || slug || 'tharo-salon',
         address: settings.address || '',
-        holidays: settings.holidays || [],
-        weeklyOffDays: settings.weeklyOffDays || [],
+        businessHours,
+        workingHours: `${businessHours.start || '09:00'} - ${businessHours.end || '20:00'} (${businessHours.timezone || 'Asia/Kolkata'})`,
+        defaultSlotDurationMinutes: (tenantMeta as any)?.settings?.defaultSlotDurationMinutes || 30,
+        holidays: mergedHolidays,
+        weeklyOffDays: mergedWeeklyOffs,
         holidayWorkOverrides: settings.holidayWorkOverrides || [],
         isClosedDate,
-        closedReason: holidayMatch ? holidayMatch.name : isWeeklyOff ? 'Weekly Off' : null,
+        closedReason: isFullHoliday ? holidayMatch.name : isWeeklyOff ? 'Weekly Off' : null,
+        closedWindow: !isOverrideOpen && isHalfHoliday
+          ? { name: holidayMatch.name, closedFrom: holidayMatch.closedFrom, closedTo: holidayMatch.closedTo }
+          : null,
       },
       services,
       stylists,
@@ -521,26 +549,30 @@ router.post('/public/book', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Valid appointment date and time are required.' });
     }
 
-    const dateStr = apptDateTime.toISOString().slice(0, 10);
-    const settings = await getOrCreateSalonSettings(resolvedTenantId, branchId);
-    const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
-    const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
-    const weekday = apptDateTime.getUTCDay();
-    if (!isOverrideOpen && (holidayMatch || (settings.weeklyOffDays || []).includes(weekday))) {
-      return res.status(409).json({
-        success: false,
-        error: holidayMatch
-          ? `Salon is closed on ${dateStr} (${holidayMatch.name}).`
-          : `Salon is closed for weekly off on ${dateStr}.`,
-      });
-    }
-
     const serviceDoc: any =
       serviceId && mongoose.Types.ObjectId.isValid(serviceId)
         ? await SalonService.findOne({ _id: serviceId, tenantId: tenantScope }).lean()
         : serviceName
           ? await SalonService.findOne({ tenantId: tenantScope, name: serviceName }).lean()
           : null;
+
+    const durationMinutes = Number(serviceDoc?.durationMinutes || 45);
+    const endTime = new Date(apptDateTime.getTime() + durationMinutes * 60000);
+
+    const settings = await getOrCreateSalonSettings(resolvedTenantId, branchId);
+    const closure = checkSalonDateClosure({
+      holidays: settings.holidays,
+      weeklyOffDays: settings.weeklyOffDays,
+      holidayWorkOverrides: settings.holidayWorkOverrides,
+      startDt: apptDateTime,
+      endDt: endTime,
+    });
+    if (closure.closed) {
+      return res.status(409).json({
+        success: false,
+        error: closure.error || 'Salon is closed during the selected date or hours.',
+      });
+    }
 
     const staffDoc: any =
       stylistId && mongoose.Types.ObjectId.isValid(stylistId)
@@ -556,8 +588,6 @@ router.post('/public/book', async (req: Request, res: Response) => {
       });
     }
 
-    const durationMinutes = Number(serviceDoc?.durationMinutes || 45);
-    const endTime = new Date(apptDateTime.getTime() + durationMinutes * 60000);
     const finalStylistName = staffDoc?.name || stylistName || 'Any Senior Stylist';
 
     if (staffDoc) {
@@ -616,7 +646,23 @@ router.post('/public/book', async (req: Request, res: Response) => {
       source: 'public_link',
     });
 
-    return res.status(201).json({ success: true, appointment, client });
+    let whatsappConfirmation: any = { dispatched: false };
+    try {
+      const wfRes = await dispatchSalonBookingConfirmationAndReminder({
+        tenantId: resolvedTenantId,
+        appointment,
+      });
+      whatsappConfirmation = {
+        ...wfRes.whatsappConfirmation,
+        reminderScheduled: wfRes.reminderResult.scheduled,
+        reminderScheduledAt: wfRes.reminderResult.reminderScheduledAt,
+        reminderSkippedReason: wfRes.reminderResult.skippedReason,
+      };
+    } catch (msgErr: any) {
+      console.warn('[SalonRouter] Public booking confirmation notice:', msgErr.message);
+    }
+
+    return res.status(201).json({ success: true, appointment, client, whatsappConfirmation });
   } catch (err: any) {
     console.error('[SalonRouter] POST /public/book error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -2995,6 +3041,20 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const settings = await getOrCreateSalonSettings(tenantId, branchId);
+    const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+    const tenantDoc: any = mongoTenantId
+      ? await Tenant.findById(mongoTenantId).select('settings.holidays settings.weeklyOffDays settings.businessHours').lean()
+      : null;
+    const holidays =
+      settings.holidays && settings.holidays.length > 0
+        ? settings.holidays
+        : normalizeHolidaysInput(tenantDoc?.settings?.holidays || []);
+    const weeklyOffDays =
+      settings.weeklyOffDays && settings.weeklyOffDays.length > 0
+        ? settings.weeklyOffDays
+        : Array.isArray(tenantDoc?.settings?.weeklyOffDays)
+          ? tenantDoc.settings.weeklyOffDays
+          : [];
     return res.status(200).json({
       success: true,
       settings: {
@@ -3002,9 +3062,10 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
         branchName: settings.branchName,
         gstin: settings.gstin,
         address: settings.address,
-        holidays: settings.holidays || [],
-        weeklyOffDays: settings.weeklyOffDays || [],
+        holidays,
+        weeklyOffDays,
         holidayWorkOverrides: settings.holidayWorkOverrides || [],
+        businessHours: tenantDoc?.settings?.businessHours || { start: '09:00', end: '20:00', timezone: 'Asia/Kolkata' },
       },
     });
   } catch (err: any) {
@@ -3024,9 +3085,7 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
     const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address } = req.body;
 
     if (Array.isArray(holidays)) {
-      settings.holidays = holidays
-        .filter((h: any) => h && h.date && h.name)
-        .map((h: any) => ({ date: String(h.date).slice(0, 10), name: String(h.name).trim() }));
+      settings.holidays = normalizeHolidaysInput(holidays);
     }
     if (Array.isArray(weeklyOffDays)) {
       settings.weeklyOffDays = Array.from(
@@ -3043,6 +3102,16 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
     if (address !== undefined) settings.address = String(address).trim();
 
     await settings.save();
+
+    // Sync holidays & weekly off days back to Tenant.settings so Settings modal stays in lockstep
+    const { mongoTenantId } = await resolveMongoTenantId(tenantId);
+    if (mongoTenantId && (Array.isArray(holidays) || Array.isArray(weeklyOffDays))) {
+      const tenantSet: Record<string, any> = {};
+      if (Array.isArray(holidays)) tenantSet['settings.holidays'] = settings.holidays;
+      if (Array.isArray(weeklyOffDays)) tenantSet['settings.weeklyOffDays'] = settings.weeklyOffDays;
+      await Tenant.updateOne({ _id: mongoTenantId }, { $set: tenantSet });
+    }
+
     return res.status(200).json({ success: true, settings });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -3171,15 +3240,17 @@ router.post('/appointments', async (req: Request, res: Response) => {
     // Check holiday / weekly off closures unless overridden
     if (!allowHolidayOverride) {
       const settings = await getOrCreateSalonSettings(tenantId, branchId);
-      const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
-      const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
-      const isWeeklyOff = (settings.weeklyOffDays || []).includes(startDt.getDay());
-      if (!isOverrideOpen && (holidayMatch || isWeeklyOff)) {
+      const closure = checkSalonDateClosure({
+        holidays: settings.holidays,
+        weeklyOffDays: settings.weeklyOffDays,
+        holidayWorkOverrides: settings.holidayWorkOverrides,
+        startDt,
+        endDt,
+      });
+      if (closure.closed) {
         return res.status(409).json({
           success: false,
-          error: holidayMatch
-            ? `${dateStr} is marked closed (${holidayMatch.name}). Enable holiday work override to book.`
-            : `${dateStr} falls on a configured weekly off day.`
+          error: `${closure.error || `${dateStr} is marked closed.`} Enable holiday work override to book.`,
         });
       }
     }
@@ -3247,78 +3318,18 @@ router.post('/appointments', async (req: Request, res: Response) => {
       source: source || 'manual'
     });
 
-    const apptDateFormatted = startDt.toLocaleDateString('en-IN', {
-      weekday: 'short',
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'Asia/Kolkata'
-    });
-    const apptTimeFormatted = startDt.toLocaleTimeString('en-IN', {
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: 'Asia/Kolkata'
-    });
-
     let whatsappConfirmation: any = { dispatched: false, mode: 'crm_queue' };
     try {
-      const { mongoTenantId, tenantName } = await resolveMongoTenantId(tenantId);
-      const salonName = tenantName || 'Tharo Salon';
-      const confirmationText = `Hello ${String(clientName).trim()}, your ${String(serviceName).trim()} appointment with ${appointment.stylistName} (${appointment.chairNumber}) is confirmed for ${apptDateFormatted} at ${apptTimeFormatted} at ${salonName}. Please arrive 5 minutes early. Reply to this chat if you need to reschedule!`;
-      const templateOptions = mongoTenantId
-        ? await resolveAppointmentConfirmationTemplate({
-            tenantId: mongoTenantId,
-            customerName: String(clientName).trim(),
-            serviceName: String(serviceName).trim(),
-            providerName: appointment.stylistName,
-            dateTimeLabel: `${apptDateFormatted} at ${apptTimeFormatted}`,
-            businessName: salonName
-          })
-        : {};
-
-      whatsappConfirmation = await dispatchSalonWhatsApp({
+      const wfRes = await dispatchSalonBookingConfirmationAndReminder({
         tenantId,
-        clientName: String(clientName).trim(),
-        clientPhone: cleanPhone,
-        text: confirmationText,
-        ...templateOptions,
-        sourceTag: 'Appointment Confirmation'
+        appointment,
       });
-
-      if (
-        mongoTenantId &&
-        mongoose.Types.ObjectId.isValid(mongoTenantId) &&
-        whatsappConfirmation.customerId &&
-        mongoose.Types.ObjectId.isValid(whatsappConfirmation.customerId)
-      ) {
-        const twoHoursBefore = new Date(startDt.getTime() - 2 * 60 * 60 * 1000);
-        const reminderTargetTime =
-          twoHoursBefore.getTime() > Date.now()
-            ? twoHoursBefore
-            : new Date(Date.now() + 2 * 60 * 1000);
-
-        const reminderText = `Hello ${String(clientName).trim()}, this is a gentle reminder that your ${String(serviceName).trim()} appointment with ${appointment.stylistName} at ${salonName} is coming up at ${apptTimeFormatted} (${appointment.chairNumber}). See you soon!`;
-
-        await ScheduledMessage.create({
-          tenantId: new mongoose.Types.ObjectId(mongoTenantId),
-          customerId: new mongoose.Types.ObjectId(whatsappConfirmation.customerId),
-          recipientPhone: cleanPhone,
-          jobType: 'appointment_reminder',
-          priority: 1,
-          scheduledAt: reminderTargetTime,
-          status: 'pending',
-          payload: {
-            templateName: 'appointment_reminder',
-            templateLanguage: 'en',
-            customText: reminderText,
-            components: [
-              String(clientName).trim(),
-              appointment.stylistName,
-              apptDateFormatted,
-              apptTimeFormatted
-            ]
-          }
-        });
-      }
+      whatsappConfirmation = {
+        ...wfRes.whatsappConfirmation,
+        reminderScheduled: wfRes.reminderResult.scheduled,
+        reminderScheduledAt: wfRes.reminderResult.reminderScheduledAt,
+        reminderSkippedReason: wfRes.reminderResult.skippedReason,
+      };
     } catch (msgErr: any) {
       console.warn('[SalonRouter] Warning auto-dispatching booking message/reminder:', msgErr.message);
     }
@@ -3412,15 +3423,17 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
         const dateStr = `${nextStart.getFullYear()}-${String(nextStart.getMonth() + 1).padStart(2, '0')}-${String(nextStart.getDate()).padStart(2, '0')}`;
         if (hasTimeChange && !allowHolidayOverride) {
           const settings = await getOrCreateSalonSettings(tenantId, existingAppt.branchId || branchId);
-          const isOverrideOpen = (settings.holidayWorkOverrides || []).includes(dateStr);
-          const holidayMatch = (settings.holidays || []).find((h: any) => h.date === dateStr);
-          const isWeeklyOff = (settings.weeklyOffDays || []).includes(nextStart.getDay());
-          if (!isOverrideOpen && (holidayMatch || isWeeklyOff)) {
+          const closure = checkSalonDateClosure({
+            holidays: settings.holidays,
+            weeklyOffDays: settings.weeklyOffDays,
+            holidayWorkOverrides: settings.holidayWorkOverrides,
+            startDt: nextStart,
+            endDt: nextEnd,
+          });
+          if (closure.closed) {
             return res.status(409).json({
               success: false,
-              error: holidayMatch
-                ? `${dateStr} is marked closed (${holidayMatch.name}). Enable holiday work override to book.`
-                : `${dateStr} falls on a configured weekly off day.`
+              error: `${closure.error || `${dateStr} is marked closed.`} Enable holiday work override to book.`,
             });
           }
         }
@@ -3491,50 +3504,40 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
 
     if (appointment) {
       const cleanPhone = normalizeIndianPhone(appointment.clientPhone) || appointment.clientPhone;
+      const wasStylistAssigned = Boolean(stylistName && stylistName !== existingAppt.stylistName);
+      const shouldSendBookingConfirmation =
+        !isCancellingOrInactive &&
+        nextStatus !== 'completed' &&
+        (wasStylistAssigned || hasTimeChange || (status === 'confirmed' && prevStatus !== 'confirmed'));
 
-      // Booking confirmation WhatsApp when moving from pending/booked -> confirmed
-      if (status === 'confirmed' && prevStatus !== 'confirmed') {
+      if (shouldSendBookingConfirmation) {
         try {
-          const apptDate = new Date(appointment.scheduledTime).toLocaleDateString('en-IN', {
-            weekday: 'short',
-            month: 'short',
-            day: 'numeric',
-            timeZone: 'Asia/Kolkata'
-          });
-          const apptTime = new Date(appointment.scheduledTime).toLocaleTimeString('en-IN', {
-            hour: '2-digit',
-            minute: '2-digit',
-            timeZone: 'Asia/Kolkata'
-          });
-          const templateOptions = mongoTenantId
-            ? await resolveAppointmentConfirmationTemplate({
-                tenantId: mongoTenantId,
-                customerName: appointment.clientName,
-                serviceName: appointment.serviceName,
-                providerName: appointment.stylistName,
-                dateTimeLabel: `${apptDate} at ${apptTime}`,
-                businessName: salonName
-              })
-            : {};
-
-          whatsappDispatch = await dispatchSalonWhatsApp({
+          const wfRes = await dispatchSalonBookingConfirmationAndReminder({
             tenantId,
-            clientName: appointment.clientName,
-            clientPhone: cleanPhone,
-            text:
-              customMessage ||
-              `Hello ${appointment.clientName}, your ${appointment.serviceName} appointment with ${appointment.stylistName} (${appointment.chairNumber}) is confirmed for ${apptDate} at ${apptTime} at ${salonName}. Reply anytime if you need to reschedule.`,
-            ...templateOptions,
-            sourceTag: 'Appointment Confirmed'
+            appointment,
+            customMessage,
           });
+          whatsappDispatch = {
+            ...wfRes.whatsappConfirmation,
+            reminderScheduled: wfRes.reminderResult.scheduled,
+            reminderSkippedReason: wfRes.reminderResult.skippedReason,
+          };
         } catch (err: any) {
-          console.warn('[SalonRouter] Confirmation WhatsApp notice:', err.message);
+          console.warn('[SalonRouter] Confirmation/assignment WhatsApp notice:', err.message);
         }
       }
 
       // Cancel scheduled reminders on cancelled/completed & notify client on cancellation
       if (status === 'cancelled' || status === 'completed') {
         try {
+          await ScheduledMessage.updateMany(
+            {
+              'payload.appointmentId': appointment._id.toString(),
+              jobType: 'appointment_reminder',
+              status: 'pending'
+            },
+            { $set: { status: 'cancelled' } }
+          );
           if (mongoTenantId && mongoose.Types.ObjectId.isValid(mongoTenantId)) {
             const custDoc = await Customer.findOne({ tenantId: mongoTenantId, phone: cleanPhone }).select('_id');
             if (custDoc) {
@@ -3596,7 +3599,10 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
           console.warn('[SalonRouter] Client history sync warning:', logErr);
         }
 
-        if (normalizedAction === 'schedule_followup' && followUpBooking?.date) {
+        const createsFollowUp = ['schedule_followup', 'followup_and_review', 'complete_all_three'].includes(
+          normalizedAction
+        );
+        if (createsFollowUp && followUpBooking?.date) {
           try {
             const followUpTimeStr = followUpBooking.time || '15:00';
             const followUpStart = new Date(`${followUpBooking.date}T${followUpTimeStr}:00+05:30`);
@@ -3629,36 +3635,13 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
 
         if (normalizedAction !== 'complete_only') {
           try {
-            const settings = await getOrCreateSalonSettings(tenantId, appointment.branchId || 'main');
-            const followUpDateLabel = followUpBooking?.date
-              ? new Date(`${followUpBooking.date}T00:00:00`).toLocaleDateString('en-IN', {
-                  weekday: 'short',
-                  day: 'numeric',
-                  month: 'short',
-                  year: 'numeric'
-                })
-              : undefined;
-            const autoCopy = buildCompletionWhatsAppCopy({
-              vertical: 'salon',
+            whatsappDispatch = await dispatchSalonCompletionWorkflow({
+              tenantId,
+              appointment,
               action: normalizedAction,
-              customerName: appointment.clientName,
-              businessName: salonName,
-              providerName: appointment.stylistName,
-              reviewUrl: settings?.googleProfile?.reviewUrl || undefined,
-              followUpDateLabel,
-              followUpTimeLabel: followUpBooking?.time,
-              followUpSubject: followUpBooking?.serviceName || appointment.serviceName
+              customMessage,
+              followUpAppointment,
             });
-            const textToSend = customMessage || autoCopy;
-            if (textToSend) {
-              whatsappDispatch = await dispatchSalonWhatsApp({
-                tenantId,
-                clientName: appointment.clientName,
-                clientPhone: cleanPhone,
-                text: textToSend,
-                sourceTag: 'Appointment Completed'
-              });
-            }
           } catch (msgErr: any) {
             console.warn('[SalonRouter] Completion WhatsApp notice:', msgErr.message);
           }

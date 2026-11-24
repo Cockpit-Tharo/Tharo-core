@@ -18,6 +18,17 @@ import {
   AlertCircle,
   RefreshCw
 } from 'lucide-react';
+import {
+  QUARTER_OFFSETS,
+  formatMinutesToHHMM,
+  formatTimeRangeFromMinutes,
+  parseHHMMToMinutes,
+} from '@/lib/scheduleGrid';
+import {
+  SalonHoliday,
+  evaluateSalonHolidayOnDate,
+  isIntervalBlockedByHoliday,
+} from '@/lib/salonHolidays';
 
 interface PublicSalonService {
   _id?: string;
@@ -45,7 +56,7 @@ interface BookedSlot {
   status: string;
 }
 
-const OPERATING_HOURS = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20];
+const DEFAULT_OPERATING_HOURS = [9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
 
 const toLocalIsoDate = (d: Date) => {
   const y = d.getFullYear();
@@ -60,13 +71,36 @@ interface SalonPublicBookingPageProps {
 
 export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: SalonPublicBookingPageProps) {
   const [salonName, setSalonName] = useState('Tharo Salon & Spa');
-  const [workingHours, setWorkingHours] = useState('Mon - Sun: 08:00 AM - 08:00 PM');
+  const [workingHours, setWorkingHours] = useState('09:00 - 20:00 (Asia/Kolkata)');
+  const [businessHours, setBusinessHours] = useState<{ start: string; end: string; timezone?: string }>({
+    start: '09:00',
+    end: '20:00',
+    timezone: 'Asia/Kolkata',
+  });
+  const [holidays, setHolidays] = useState<SalonHoliday[]>([]);
+  const [weeklyOffDays, setWeeklyOffDays] = useState<number[]>([]);
+  const [holidayWorkOverrides, setHolidayWorkOverrides] = useState<string[]>([]);
   const [services, setServices] = useState<PublicSalonService[]>([]);
   const [stylists, setStylists] = useState<PublicSalonStylist[]>([]);
   const [bookedSlots, setBookedSlots] = useState<BookedSlot[]>([]);
   const [loading, setLoading] = useState(true);
 
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNowTick(Date.now()), 60000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const nowDate = useMemo(() => new Date(nowTick), [nowTick]);
+  const todayIso = useMemo(() => toLocalIsoDate(nowDate), [nowDate]);
+  const tomorrowIso = useMemo(() => {
+    const next = new Date(nowDate);
+    next.setDate(next.getDate() + 1);
+    return toLocalIsoDate(next);
+  }, [nowDate]);
+  const nowMinutes = nowDate.getHours() * 60 + nowDate.getMinutes();
   const [selectedDate, setSelectedDate] = useState(() => toLocalIsoDate(new Date()));
+  const didAutoAdvanceDateRef = useRef(false);
   const [selectedServiceId, setSelectedServiceId] = useState('');
   const [selectedStylist, setSelectedStylist] = useState('');
   const [selectedTimeStr, setSelectedTimeStr] = useState('10:00');
@@ -78,6 +112,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isClosedDate, setIsClosedDate] = useState(false);
   const [closedReason, setClosedReason] = useState<string | null>(null);
+  const [closedWindow, setClosedWindow] = useState<{ name: string; closedFrom: string; closedTo: string } | null>(null);
   const [validationIssue, setValidationIssue] = useState<SalonValidationError | null>(null);
   const bookingFormRef = useRef<HTMLFormElement | null>(null);
   const [confirmedAppt, setConfirmedAppt] = useState<{
@@ -115,12 +150,88 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
         if (!active) return;
         if (data?.success && data.salon) {
           setSalonName(data.salon.name || 'Salon & Spa');
-          setWorkingHours(data.salon.workingHours || 'Mon - Sun: 08:00 AM - 08:00 PM');
+          const loadedHours = data.salon.businessHours || {
+            start: '09:00',
+            end: '20:00',
+            timezone: 'Asia/Kolkata',
+          };
+          if (data.salon.businessHours) {
+            setBusinessHours(data.salon.businessHours);
+          }
+          setWorkingHours(data.salon.workingHours || '09:00 - 20:00 (Asia/Kolkata)');
+          const loadedHolidays: SalonHoliday[] = Array.isArray(data.salon.holidays) ? data.salon.holidays : [];
+          const loadedWeeklyOffs: number[] = Array.isArray(data.salon.weeklyOffDays) ? data.salon.weeklyOffDays : [];
+          const loadedOverrides: string[] = Array.isArray(data.salon.holidayWorkOverrides) ? data.salon.holidayWorkOverrides : [];
+          setHolidays(loadedHolidays);
+          setWeeklyOffDays(loadedWeeklyOffs);
+          setHolidayWorkOverrides(loadedOverrides);
           const closedFlag = Boolean(
             data.salon.isClosedDate ?? data.salon.isClosedToday ?? data.salon.isClosed
           );
           setIsClosedDate(closedFlag);
           setClosedReason(closedFlag ? (data.salon.closedReason || 'Scheduled Salon Holiday / Weekly Off') : null);
+          setClosedWindow(data.salon.closedWindow || null);
+
+          if (!didAutoAdvanceDateRef.current) {
+            didAutoAdvanceDateRef.current = true;
+            const now = new Date();
+            const currentTodayIso = toLocalIsoDate(now);
+            const currentNowMin = now.getHours() * 60 + now.getMinutes();
+            const endMin = parseHHMMToMinutes(loadedHours.end || '20:00');
+            const startMin = parseHHMMToMinutes(loadedHours.start || '09:00');
+            const startH = Math.max(0, Math.min(23, Math.floor(startMin / 60)));
+            const lastH = Math.max(startH, Math.min(23, Math.ceil(endMin / 60) - 1));
+            const todayClosure = evaluateSalonHolidayOnDate(
+              currentTodayIso,
+              loadedHolidays,
+              loadedWeeklyOffs,
+              loadedOverrides
+            );
+            let todayOpen = !todayClosure?.isFullDay;
+            if (todayOpen) {
+              todayOpen = false;
+              for (let h = startH; h <= lastH && !todayOpen; h++) {
+                for (const q of QUARTER_OFFSETS) {
+                  const m = h * 60 + q;
+                  if (
+                    m >= currentNowMin &&
+                    m + 15 <= endMin &&
+                    !isIntervalBlockedByHoliday(m, 15, todayClosure)
+                  ) {
+                    todayOpen = true;
+                    break;
+                  }
+                }
+              }
+            }
+            const nextDay = new Date(now);
+            nextDay.setDate(nextDay.getDate() + 1);
+            const minAllowed = todayOpen ? currentTodayIso : toLocalIsoDate(nextDay);
+            const currentClosure = evaluateSalonHolidayOnDate(
+              selectedDate,
+              loadedHolidays,
+              loadedWeeklyOffs,
+              loadedOverrides
+            );
+            if (selectedDate < minAllowed || Boolean(currentClosure?.isFullDay || closedFlag)) {
+              const startIso = selectedDate >= minAllowed ? selectedDate : minAllowed;
+              const [y, mo, da] = startIso.split('-').map(Number);
+              const cursor = new Date(y, mo - 1, da);
+              let resolved = startIso;
+              for (let i = 0; i < 60; i++) {
+                const iso = toLocalIsoDate(cursor);
+                const cl = evaluateSalonHolidayOnDate(iso, loadedHolidays, loadedWeeklyOffs, loadedOverrides);
+                if (!cl?.isFullDay) {
+                  resolved = iso;
+                  break;
+                }
+                cursor.setDate(cursor.getDate() + 1);
+              }
+              if (resolved !== selectedDate) {
+                setSelectedDate(resolved);
+              }
+            }
+          }
           const loadedServices: PublicSalonService[] =
             (Array.isArray(data.services) ? data.services : data.salon.services) || [];
           const loadedStylists: PublicSalonStylist[] =
@@ -172,17 +283,98 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
 
   const isSelectedStylistAbsent = activeStylistObj?.status === 'off_duty';
 
-  const checkHourBusy = (hour: number) => {
+  const activeDateClosure = useMemo(
+    () => evaluateSalonHolidayOnDate(selectedDate, holidays, weeklyOffDays, holidayWorkOverrides),
+    [selectedDate, holidays, weeklyOffDays, holidayWorkOverrides]
+  );
+
+  const operatingHours = useMemo(() => {
+    const startMin = parseHHMMToMinutes(businessHours.start || '09:00');
+    const endMin = parseHHMMToMinutes(businessHours.end || '20:00');
+    const startHour = Math.max(0, Math.min(23, Math.floor(startMin / 60)));
+    const lastStartHour = Math.max(startHour, Math.min(23, Math.ceil(endMin / 60) - 1));
+    const list: number[] = [];
+    for (let h = startHour; h <= lastStartHour; h++) {
+      list.push(h);
+    }
+    return list.length > 0 ? list : DEFAULT_OPERATING_HOURS;
+  }, [businessHours]);
+
+  const closingMinutes = useMemo(
+    () => parseHHMMToMinutes(businessHours.end || '20:00'),
+    [businessHours.end]
+  );
+
+  const activeDuration = Math.max(10, Number(activeService?.durationMinutes) || 30);
+
+  const hasAnyOpenSlotToday = useMemo(() => {
+    const todayClosure = evaluateSalonHolidayOnDate(
+      todayIso,
+      holidays,
+      weeklyOffDays,
+      holidayWorkOverrides
+    );
+    if (todayClosure?.isFullDay) return false;
+    for (const h of operatingHours) {
+      for (const q of QUARTER_OFFSETS) {
+        const startMin = h * 60 + q;
+        if (
+          startMin >= nowMinutes &&
+          startMin + 15 <= closingMinutes &&
+          !isIntervalBlockedByHoliday(startMin, 15, todayClosure)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }, [todayIso, holidays, weeklyOffDays, holidayWorkOverrides, operatingHours, nowMinutes, closingMinutes]);
+
+  const minBookingDate = hasAnyOpenSlotToday ? todayIso : tomorrowIso;
+
+  const isPublicIntervalBlocked = (startMin: number, durationMin: number = activeDuration) => {
+    if (isClosedDate) return true;
+    if (selectedDate < todayIso) return true;
+    if (selectedDate === todayIso && startMin < nowMinutes) return true;
+    const endMin = startMin + durationMin;
+    if (endMin > closingMinutes) return true;
+    if (isIntervalBlockedByHoliday(startMin, durationMin, activeDateClosure)) return true;
+    if (closedWindow) {
+      const wStart = parseHHMMToMinutes(closedWindow.closedFrom);
+      const wEnd = parseHHMMToMinutes(closedWindow.closedTo);
+      if (wEnd > wStart && startMin < wEnd && endMin > wStart) return true;
+    }
     if (!selectedStylist) return false;
-    const slotStartMin = hour * 60;
-    const slotEndMin = (hour + 1) * 60;
     return bookedSlots.some(b => {
       if (b.stylistName !== selectedStylist || b.status === 'cancelled') return false;
       const d = new Date(b.scheduledTime);
       const bStart = d.getHours() * 60 + d.getMinutes();
-      const bEnd = bStart + (b.durationMinutes || 45);
-      return slotStartMin < bEnd && slotEndMin > bStart;
+      const bEnd = bStart + (Number(b.durationMinutes) || 45);
+      return startMin < bEnd && endMin > bStart;
     });
+  };
+
+  const checkHourBusy = (hour: number) =>
+    QUARTER_OFFSETS.every(q => isPublicIntervalBlocked(hour * 60 + q, activeDuration));
+
+  const getFirstOpenQuarterInHour = (hour: number): string | null => {
+    for (const q of QUARTER_OFFSETS) {
+      const m = hour * 60 + q;
+      if (!isPublicIntervalBlocked(m, activeDuration)) {
+        return formatMinutesToHHMM(m);
+      }
+    }
+    return null;
+  };
+
+  const getPublicPickerDateStatus = (dateIso: string) => {
+    if (!dateIso || dateIso < todayIso) return null;
+    const h = evaluateSalonHolidayOnDate(dateIso, holidays, weeklyOffDays, holidayWorkOverrides);
+    if (!h) return null;
+    if (!h.isFullDay) {
+      return { isHalfDay: true, label: `${h.name} (Closed ${h.closedFrom}–${h.closedTo})` };
+    }
+    return { isClosed: true, label: h.name };
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -194,6 +386,14 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
       : null;
     if (issue) {
       setValidationIssue(issue);
+      return;
+    }
+    if (selectedDate < todayIso) {
+      setErrorMsg('Please select today or a future date to book.');
+      return;
+    }
+    if (selectedDate === todayIso && parseHHMMToMinutes(selectedTimeStr) < nowMinutes) {
+      setErrorMsg('That time slot has already passed. Please choose an upcoming time.');
       return;
     }
     if (isClosedDate) {
@@ -308,6 +508,14 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 </span>
               </div>
             )}
+            {!isClosedDate && closedWindow && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>
+                  Half Day on {selectedDate}: {closedWindow.name} (Closed {closedWindow.closedFrom}–{closedWindow.closedTo}). Remaining hours are open.
+                </span>
+              </div>
+            )}
             {errorMsg && (
               <div className="p-3 rounded-xl bg-slate-100 border border-slate-300 text-slate-800 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-slate-700 shrink-0" />
@@ -389,8 +597,11 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   <Calendar className="w-3 h-3 inline mr-1" />Preferred Date *
                 </label>
                 <SalonDatePicker
+                  min={minBookingDate}
+                  disableClosedDates
                   value={selectedDate}
                   onChange={e => setSelectedDate(e.target.value)}
+                  getDateStatus={getPublicPickerDateStatus}
                   align="right"
                   className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs tabular-nums focus:outline-none cursor-pointer"
                 />
@@ -402,7 +613,7 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                 <label className="text-[11px] font-semibold text-slate-700">
                   <Clock className="w-3 h-3 inline mr-1" />Available Time Slots *
                 </label>
-                <span className="text-[10px] text-slate-400">Crossed slots are already booked</span>
+                <span className="text-[10px] text-slate-400">Crossed slots are full or closed</span>
               </div>
               {isClosedDate ? (
                 <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-xs text-amber-800 text-center">
@@ -413,36 +624,83 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                   {selectedStylist} is marked Absent today. Please choose another stylist.
                 </div>
               ) : (
-                <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
-                  {OPERATING_HOURS.map(hour => {
-                    const timeStr = `${String(hour).padStart(2, '0')}:00`;
-                    const busy = checkHourBusy(hour);
-                    const isSelected = selectedTimeStr === timeStr;
-                    if (busy) {
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+                    {operatingHours.map(hour => {
+                      const defaultStr = `${String(hour).padStart(2, '0')}:00`;
+                      const busy = checkHourBusy(hour);
+                      const firstOpen = getFirstOpenQuarterInHour(hour);
+                      const hasSomeBooking = QUARTER_OFFSETS.some(q => isPublicIntervalBlocked(hour * 60 + q, 15));
+                      const activeHour = Math.floor(parseHHMMToMinutes(selectedTimeStr) / 60);
+                      const isSelected = activeHour === hour && !busy;
+                      if (busy) {
+                        return (
+                          <div
+                            key={hour}
+                            className="py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums bg-slate-100 text-slate-400 line-through select-none cursor-not-allowed border border-slate-200/60"
+                          >
+                            {defaultStr}
+                          </div>
+                        );
+                      }
                       return (
-                        <div
+                        <button
                           key={hour}
-                          className="py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums bg-slate-100 text-slate-400 line-through select-none cursor-not-allowed border border-slate-200/60"
+                          type="button"
+                          onClick={() => setSelectedTimeStr(firstOpen || defaultStr)}
+                          className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums font-semibold border cursor-pointer transition ${
+                            isSelected
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : hasSomeBooking
+                              ? 'bg-teal-50/70 text-teal-800 border-teal-300/80 hover:border-teal-500'
+                              : 'bg-white text-slate-800 border-slate-200 hover:border-slate-400'
+                          }`}
                         >
-                          {timeStr}
-                        </div>
+                          {defaultStr}
+                        </button>
                       );
-                    }
+                    })}
+                  </div>
+
+                  {(() => {
+                    const startMin = parseHHMMToMinutes(selectedTimeStr);
+                    const activeHour = Math.floor(startMin / 60);
                     return (
-                      <button
-                        key={hour}
-                        type="button"
-                        onClick={() => setSelectedTimeStr(timeStr)}
-                        className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums font-semibold border cursor-pointer transition ${
-                          isSelected
-                            ? 'bg-slate-900 text-white border-slate-900'
-                            : 'bg-white text-slate-800 border-slate-200 hover:border-slate-400'
-                        }`}
-                      >
-                        {timeStr}
-                      </button>
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-slate-600">Select Start Interval</span>
+                          <span className="font-semibold text-teal-700 tabular-nums">
+                            {formatTimeRangeFromMinutes(startMin, activeDuration)} ({activeDuration}m)
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {QUARTER_OFFSETS.map(qMin => {
+                            const candMin = activeHour * 60 + qMin;
+                            const candStr = formatMinutesToHHMM(candMin);
+                            const qBlocked = isPublicIntervalBlocked(candMin, activeDuration);
+                            const qSelected = selectedTimeStr === candStr && !qBlocked;
+                            return (
+                              <button
+                                key={qMin}
+                                type="button"
+                                disabled={qBlocked}
+                                onClick={() => setSelectedTimeStr(candStr)}
+                                className={`h-8 rounded-lg text-[11px] font-semibold tabular-nums border transition ${
+                                  qBlocked
+                                    ? 'bg-slate-100 border-slate-200/60 text-slate-400 line-through cursor-not-allowed'
+                                    : qSelected
+                                    ? 'bg-teal-600 text-white border-teal-600 cursor-pointer'
+                                    : 'bg-white border-slate-200 text-slate-800 hover:border-teal-500 cursor-pointer'
+                                }`}
+                              >
+                                {candStr}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
                     );
-                  })}
+                  })()}
                 </div>
               )}
             </div>
@@ -467,7 +725,13 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
               </div>
               <button
                 type="submit"
-                disabled={submitting || isClosedDate || isSelectedStylistAbsent || !activeService}
+                disabled={
+                  submitting ||
+                  isClosedDate ||
+                  isSelectedStylistAbsent ||
+                  !activeService ||
+                  isPublicIntervalBlocked(parseHHMMToMinutes(selectedTimeStr), activeDuration)
+                }
                 className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-black text-white font-bold text-xs transition cursor-pointer disabled:opacity-50"
               >
                 {submitting ? 'Booking...' : 'Confirm Appointment'}

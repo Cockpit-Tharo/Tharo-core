@@ -137,7 +137,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
                 templateParams: lockedJob.payload.components,
                 customText: lockedJob.payload.customText,
                 mediaUrl: lockedJob.payload.mediaUrl,
-                interactive: lockedJob.payload.interactive
+                interactive: lockedJob.payload.interactive,
+                menuContext: lockedJob.payload.menuContext
               });
             }
 

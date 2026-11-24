@@ -118,10 +118,10 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: 12 }}
                 transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className={`hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 ml-3 shrink-0 overflow-hidden z-30 ${resolvedWidthClass}`}
+                className={`hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 ml-3 shrink-0 rounded-2xl overflow-hidden z-30 ${resolvedWidthClass}`}
               >
                 <div
-                  className={`w-full min-w-0 h-fit ${heightClassName} flex flex-col flex-initial rounded-2xl bg-white/92 dark:bg-[#14151a]/92 backdrop-blur-xl border border-slate-200/90 dark:border-white/15 shadow-[0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42)] overflow-hidden`}
+                  className={`w-full min-w-0 h-fit ${heightClassName} flex flex-col flex-initial rounded-2xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 shadow-2xs overflow-hidden`}
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div

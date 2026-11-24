@@ -40,6 +40,21 @@ export interface ICustomer extends Document {
   optOut: boolean;                   // Triggered if customer says 'STOP'
   isDeleted: boolean;
   deletedAt?: Date;
+
+  pendingNumericMenu?: {
+    templateName?: string;
+    workflowKey?: string;
+    appointmentId?: string;
+    vertical?: string;
+    options: Array<{
+      index: number;
+      label: string;
+      actionId: string;
+      payload?: Record<string, any>;
+    }>;
+    createdAt: Date;
+    expiresAt: Date;
+  };
   
   createdAt: Date;
   updatedAt: Date;
@@ -81,7 +96,25 @@ const CustomerSchema = new Schema<ICustomer>({
   slaBreached: { type: Boolean, default: false, index: true },
   optOut: { type: Boolean, default: false },
   isDeleted: { type: Boolean, default: false, index: true },
-  deletedAt: { type: Date }
+  deletedAt: { type: Date },
+
+  pendingNumericMenu: {
+    templateName: { type: String },
+    workflowKey: { type: String },
+    appointmentId: { type: String },
+    vertical: { type: String },
+    options: [
+      {
+        index: { type: Number, required: true },
+        label: { type: String, required: true },
+        actionId: { type: String, required: true },
+        payload: { type: Schema.Types.Mixed },
+        _id: false
+      }
+    ],
+    createdAt: { type: Date },
+    expiresAt: { type: Date }
+  }
 }, { timestamps: true });
 
 // Compound index guaranteeing phone uniqueness per tenant

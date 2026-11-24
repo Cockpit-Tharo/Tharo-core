@@ -11,6 +11,9 @@ import {
   isDoctorDutyActive
 } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
+import { SalonHoliday, formatHolidayTimingBadge } from '@/lib/salonHolidays';
 import {
   X,
   User,
@@ -2798,7 +2801,7 @@ interface TenantOperationalSettingsPayload {
     afterHoursAutoReplyEnabled: boolean;
     afterHoursMessage: string;
     weeklyOffDays: number[];
-    holidays: Array<{ date: string; name: string }>;
+    holidays: SalonHoliday[];
     defaultSlotDurationMinutes: number;
     defaultCapacityCount: number;
     businessHours: {
@@ -2925,6 +2928,9 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
         method: 'PUT',
         body: JSON.stringify({ ...patch, branchId: selectedBranchId })
       });
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('salon-data-updated'));
+      }
       setFeedback({ type: 'success', text: successMessage });
       setTimeout(() => setFeedback(null), 4000);
     } catch (err: any) {
@@ -3450,6 +3456,9 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
   const [newHolidayDate, setNewHolidayDate] = useState('');
   const [newHolidayName, setNewHolidayName] = useState('');
+  const [newHolidayFullDay, setNewHolidayFullDay] = useState(true);
+  const [newHolidayFrom, setNewHolidayFrom] = useState('09:00');
+  const [newHolidayTo, setNewHolidayTo] = useState('14:00');
 
   const DAYS = [
     { idx: 0, label: 'Sun' },
@@ -3473,15 +3482,25 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
 
   const handleAddHoliday = () => {
     if (!newHolidayDate || !newHolidayName.trim()) return;
+    const entry: SalonHoliday = newHolidayFullDay
+      ? { date: newHolidayDate, name: newHolidayName.trim(), isFullDay: true }
+      : {
+          date: newHolidayDate,
+          name: newHolidayName.trim(),
+          isFullDay: false,
+          closedFrom: newHolidayFrom || '09:00',
+          closedTo: newHolidayTo && newHolidayTo > (newHolidayFrom || '09:00') ? newHolidayTo : '14:00',
+        };
     setData((prev) => ({
       ...prev,
       settings: {
         ...prev.settings,
-        holidays: [...prev.settings.holidays, { date: newHolidayDate, name: newHolidayName.trim() }]
+        holidays: [...prev.settings.holidays.filter((h) => h.date !== entry.date), entry]
       }
     }));
     setNewHolidayDate('');
     setNewHolidayName('');
+    setNewHolidayFullDay(true);
   };
 
   const handleRemoveHoliday = (date: string) => {
@@ -3539,9 +3558,9 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               Opening Time
             </label>
-            <input
-              type="time"
+            <SalonTimePicker
               disabled={loading}
+              step={900}
               value={data.settings.businessHours.start}
               onChange={(e) =>
                 setData((prev) => ({
@@ -3557,9 +3576,9 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               Closing Time
             </label>
-            <input
-              type="time"
+            <SalonTimePicker
               disabled={loading}
+              step={900}
               value={data.settings.businessHours.end}
               onChange={(e) =>
                 setData((prev) => ({
@@ -3668,27 +3687,99 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
           })}
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2 text-xs">
-          <input
-            type="date"
-            value={newHolidayDate}
-            onChange={(e) => setNewHolidayDate(e.target.value)}
-            className={`${SETTINGS_FIELD_CLASS} sm:w-44`}
-          />
-          <input
-            type="text"
-            value={newHolidayName}
-            onChange={(e) => setNewHolidayName(e.target.value)}
-            placeholder="Holiday name (e.g. Diwali Closure)"
-            className={SETTINGS_FIELD_CLASS}
-          />
-          <button
-            type="button"
-            onClick={handleAddHoliday}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/5 shrink-0 cursor-pointer"
-          >
-            Add Holiday
-          </button>
+        <div className="space-y-2.5 text-xs">
+          <div className="flex flex-col sm:flex-row gap-2">
+            <SalonDatePicker
+              min={new Date().toLocaleDateString('en-CA')}
+              value={newHolidayDate}
+              onChange={(e) => setNewHolidayDate(e.target.value)}
+              className={`${SETTINGS_FIELD_CLASS} sm:w-44`}
+            />
+            <input
+              type="text"
+              value={newHolidayName}
+              onChange={(e) => setNewHolidayName(e.target.value)}
+              placeholder="Holiday name (e.g. Diwali Closure)"
+              className={SETTINGS_FIELD_CLASS}
+            />
+            <button
+              type="button"
+              onClick={handleAddHoliday}
+              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/5 shrink-0 cursor-pointer"
+            >
+              Add Holiday
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-[#18181D] border border-slate-200/80 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => setNewHolidayFullDay(true)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  newHolidayFullDay
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800'
+                }`}
+              >
+                Full Day
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewHolidayFullDay(false)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                  !newHolidayFullDay
+                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800'
+                }`}
+              >
+                Half Day / Custom Hours
+              </button>
+            </div>
+
+            {!newHolidayFullDay && (
+              <>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">From</span>
+                  <SalonTimePicker
+                    step={900}
+                    value={newHolidayFrom}
+                    onChange={(e) => setNewHolidayFrom(e.target.value)}
+                    className={`${SETTINGS_FIELD_CLASS} w-28`}
+                  />
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400">To</span>
+                  <SalonTimePicker
+                    step={900}
+                    value={newHolidayTo}
+                    onChange={(e) => setNewHolidayTo(e.target.value)}
+                    className={`${SETTINGS_FIELD_CLASS} w-28`}
+                  />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewHolidayFrom('09:00');
+                      setNewHolidayTo('14:00');
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+                  >
+                    Morning Off
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewHolidayFrom('14:00');
+                      setNewHolidayTo('20:00');
+                    }}
+                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+                  >
+                    Afternoon Off
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
         </div>
 
         {data.settings.holidays.length > 0 && (
@@ -3698,9 +3789,12 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
                 key={`${h.date}-${h.name}`}
                 className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#18181D]"
               >
-                <div>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                   <span className="font-semibold text-slate-900 dark:text-white">{h.name}</span>
-                  <span className="text-slate-500 dark:text-zinc-400 ml-2">{h.date}</span>
+                  <span className="text-slate-500 dark:text-zinc-400 tabular-nums">{h.date}</span>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                    {formatHolidayTimingBadge(h)}
+                  </span>
                 </div>
                 <button
                   type="button"

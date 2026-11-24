@@ -333,7 +333,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       {/* Pinned Footer */}
       <div
         data-paged-form-footer="true"
-        className={`px-4 py-3 border-t border-slate-200/80 dark:border-white/10 bg-slate-50/90 dark:bg-slate-900/80 flex items-center justify-between gap-2 shrink-0 ${footerClassName}`}
+        className={`px-4 py-3 rounded-b-2xl border-t border-slate-200/80 dark:border-white/10 bg-white/60 dark:bg-transparent flex items-center justify-between gap-2 shrink-0 ${footerClassName}`}
       >
         <div className="min-w-0">
           {totalPages > 1 && (

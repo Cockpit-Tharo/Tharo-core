@@ -74,7 +74,13 @@ export interface ITenant extends Document {
     afterHoursAutoReplyEnabled?: boolean;
     afterHoursMessage?: string;
     weeklyOffDays?: number[]; // 0=Sun..6=Sat
-    holidays?: Array<{ date: string; name: string }>;
+    holidays?: Array<{
+      date: string;
+      name: string;
+      isFullDay?: boolean;
+      closedFrom?: string;
+      closedTo?: string;
+    }>;
     defaultSlotDurationMinutes?: number;
     defaultCapacityCount?: number;
     businessHours: {
@@ -223,6 +229,9 @@ const TenantSchema = new Schema<ITenant>({
       {
         date: { type: String, required: true },
         name: { type: String, required: true, trim: true },
+        isFullDay: { type: Boolean, default: true },
+        closedFrom: { type: String, trim: true },
+        closedTo: { type: String, trim: true },
         _id: false
       }
     ],

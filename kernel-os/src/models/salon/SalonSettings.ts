@@ -3,6 +3,9 @@ import mongoose, { Schema, Document } from 'mongoose';
 export interface ISalonHoliday {
   date: string; // YYYY-MM-DD
   name: string;
+  isFullDay?: boolean;
+  closedFrom?: string; // "HH:mm"
+  closedTo?: string;   // "HH:mm"
 }
 
 export interface ISalonCoupon {
@@ -70,6 +73,9 @@ const SalonSettingsSchema = new Schema<ISalonSettings>(
       {
         date: { type: String, required: true },
         name: { type: String, required: true, trim: true },
+        isFullDay: { type: Boolean, default: true },
+        closedFrom: { type: String, trim: true },
+        closedTo: { type: String, trim: true },
         _id: false,
       },
     ],

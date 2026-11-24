@@ -10,6 +10,7 @@ import React, {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown } from 'lucide-react';
+import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 
 export interface SalonSelectOption {
   value: string;
@@ -109,7 +110,7 @@ function normalizeTriggerClass(cls?: string, isOpen = false): string {
   const focusClasses = isOpen
     ? 'ring-1 ring-slate-400 dark:ring-slate-500'
     : 'focus:outline-none focus:ring-1 focus:ring-slate-400 dark:focus:ring-slate-500';
-  return `${needsFlex ? 'inline-flex ' : ''}items-center justify-between gap-2 text-left select-none ${base} ${focusClasses}`.trim();
+  return `${needsFlex ? 'inline-flex ' : ''}flex-nowrap items-center justify-between gap-2 overflow-hidden text-left select-none ${base} ${focusClasses}`.trim();
 }
 
 export const SalonSelect: React.FC<SalonSelectProps> = ({
@@ -138,7 +139,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     top?: number;
     bottom?: number;
     left: number;
-    width: number;
+    minWidth: number;
+    maxWidth: number;
     maxHeight: number;
     openUp: boolean;
   } | null>(null);
@@ -161,45 +163,95 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
 
   const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : undefined;
 
+  const computeAlignedLeft = useCallback((rect: DOMRect, menuWidth: number) => {
+    const margin = 12;
+    const vw = window.innerWidth;
+    if (rect.left + menuWidth <= vw - margin) {
+      return Math.max(margin, rect.left);
+    }
+    const rightAligned = rect.right - menuWidth;
+    if (rightAligned >= margin) {
+      return Math.min(rightAligned, vw - menuWidth - margin);
+    }
+    return Math.max(margin, vw - menuWidth - margin);
+  }, []);
+
   const updateMenuPosition = useCallback(() => {
     const btn = triggerRef.current;
     if (!btn || typeof window === 'undefined') return;
     const rect = btn.getBoundingClientRect();
 
     const groupCount = new Set(options.map((o) => o.group).filter(Boolean)).size;
-    const estHeight = Math.min(310, options.length * 32 + groupCount * 28 + 16);
+    const estHeight = Math.min(340, options.length * 34 + groupCount * 28 + 16);
     const spaceBelow = window.innerHeight - rect.bottom - 12;
     const spaceAbove = rect.top - 12;
     const openUp = spaceBelow < estHeight && spaceAbove > spaceBelow;
-    const maxHeight = Math.max(160, Math.min(320, openUp ? spaceAbove : spaceBelow));
+    const maxHeight = Math.max(160, Math.min(340, openUp ? spaceAbove : spaceBelow));
 
-    // Match the trigger box width directly so the menu opens flush right below it;
-    // only expand ultra-compact triggers (< 180px) to a readable minimum width.
-    const menuWidth =
-      rect.width >= 180
-        ? rect.width
-        : Math.min(window.innerWidth - 24, Math.max(rect.width, 190));
+    // Allow the menu to expand wider than narrow triggers so option labels fit cleanly;
+    // cap generously (460px or trigger width) and wrap paragraph-length options neatly.
+    const viewportMax = Math.max(220, window.innerWidth - 24);
+    const minWidth = Math.min(viewportMax, Math.max(rect.width, 190));
+    const maxWidth = Math.min(viewportMax, Math.max(460, rect.width));
 
-    const left = Math.min(
-      Math.max(12, rect.left),
-      Math.max(12, window.innerWidth - menuWidth - 12)
+    const longestChars = options.reduce(
+      (max, o) => Math.max(max, o.label.length, o.group?.length || 0),
+      0
     );
+    const measuredWidth = menuRef.current?.getBoundingClientRect().width;
+    const targetWidth =
+      measuredWidth && measuredWidth > 0
+        ? Math.min(maxWidth, Math.max(minWidth, measuredWidth))
+        : Math.min(maxWidth, Math.max(minWidth, Math.ceil(longestChars * 7.2 + 56)));
+
+    const left = computeAlignedLeft(rect, targetWidth);
 
     setMenuPosition({
       ...(openUp
         ? { bottom: window.innerHeight - rect.top + 4 }
         : { top: rect.bottom + 4 }),
       left,
-      width: menuWidth,
+      minWidth,
+      maxWidth,
       maxHeight,
       openUp,
     });
-  }, [options]);
+  }, [options, computeAlignedLeft]);
 
   useLayoutEffect(() => {
     if (!isOpen) return;
     updateMenuPosition();
   }, [isOpen, updateMenuPosition]);
+
+  useLayoutEffect(() => {
+    if (!isOpen || !menuPosition || !menuRef.current || !triggerRef.current) return;
+    const triggerRect = triggerRef.current.getBoundingClientRect();
+    const menuRect = menuRef.current.getBoundingClientRect();
+    const nextLeft = computeAlignedLeft(triggerRect, menuRect.width);
+    const spaceBelow = window.innerHeight - triggerRect.bottom - 12;
+    const spaceAbove = triggerRect.top - 12;
+    const shouldOpenUp = spaceBelow < menuRect.height && spaceAbove > spaceBelow;
+    const nextMaxHeight = Math.max(160, Math.min(340, shouldOpenUp ? spaceAbove : spaceBelow));
+
+    if (
+      Math.abs(nextLeft - menuPosition.left) >= 1 ||
+      shouldOpenUp !== menuPosition.openUp ||
+      Math.abs(nextMaxHeight - menuPosition.maxHeight) >= 1
+    ) {
+      setMenuPosition((prev) =>
+        prev
+          ? {
+              ...prev,
+              top: shouldOpenUp ? undefined : triggerRect.bottom + 4,
+              bottom: shouldOpenUp ? window.innerHeight - triggerRect.top + 4 : undefined,
+              left: nextLeft,
+              maxHeight: nextMaxHeight,
+              openUp: shouldOpenUp,
+            }
+          : prev
+      );
+    }
+  }, [isOpen, menuPosition, computeAlignedLeft]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -437,18 +489,19 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
               ? { bottom: `${menuPosition.bottom}px` }
               : {}),
             left: `${menuPosition.left}px`,
-            width: `${menuPosition.width}px`,
-            maxWidth: 'calc(100vw - 24px)',
+            width: 'max-content',
+            minWidth: `${menuPosition.minWidth}px`,
+            maxWidth: `${menuPosition.maxWidth}px`,
             maxHeight: `${menuPosition.maxHeight}px`,
           }}
-          className={`z-[220] rounded-2xl p-1.5 overflow-y-auto overscroll-contain salon-liquid-glass select-none space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}
+          className={`z-[220] rounded-2xl p-1.5 overflow-y-auto overscroll-contain ${TAHOE_GLASS_MENU_SURFACE} select-none space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}
         >
           {renderedEntries.map((entry) => {
             if (entry.kind === 'group') {
               return (
                 <div
                   key={entry.key}
-                  className={`px-2.5 pb-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500 select-none ${
+                  className={`px-2.5 pb-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500 select-none leading-snug ${
                     entry.isFirst
                       ? 'pt-1'
                       : 'mt-1 pt-2 border-t border-slate-200/70 dark:border-white/10'
@@ -476,7 +529,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                   if (!option.disabled) setHighlightedIdx(index);
                 }}
                 onClick={() => commitSelection(option)}
-                className={`w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs text-left transition-colors select-none ${
+                className={`w-full flex items-start justify-between gap-3 px-2.5 py-2 rounded-xl text-xs leading-snug text-left transition-colors select-none ${
                   option.disabled
                     ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
                     : isSelected
@@ -486,9 +539,9 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                     : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] font-medium cursor-pointer'
                 }`}
               >
-                <span className="truncate flex-1">{option.label}</span>
+                <span className="flex-1 min-w-0 whitespace-normal break-words">{option.label}</span>
                 {isSelected && (
-                  <Check className="w-3.5 h-3.5 text-slate-900 dark:text-white shrink-0" />
+                  <Check className="w-3.5 h-3.5 mt-[1px] text-slate-900 dark:text-white shrink-0" />
                 )}
               </button>
             );

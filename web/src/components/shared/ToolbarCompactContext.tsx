@@ -4,6 +4,9 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { createPortal } from 'react-dom';
 import { Check, Layers } from 'lucide-react';
 
+export const TAHOE_GLASS_MENU_SURFACE =
+  'scrollbar-none bg-white/75 dark:bg-[#1C1C22]/75 backdrop-blur-2xl backdrop-saturate-180 border border-slate-200/80 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.16),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.62)]';
+
 interface ToolbarCompactContextValue {
   isCompact: boolean;
 }
@@ -167,7 +170,7 @@ export function CompactSegmentedLayersButton<T extends string>({
                 top: `${coords.top}px`,
                 zIndex: 260,
               }}
-              className="min-w-[184px] max-w-[260px] rounded-2xl p-1.5 bg-white/95 dark:bg-[#1C1C22]/96 backdrop-blur-2xl border border-slate-200/90 dark:border-white/14 shadow-[0_14px_38px_rgba(15,23,42,0.16)] dark:shadow-[0_18px_44px_rgba(0,0,0,0.58)] text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-120"
+              className={`min-w-[184px] max-w-[260px] rounded-2xl p-1.5 ${TAHOE_GLASS_MENU_SURFACE} text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-120`}
             >
               {options.map((opt) => {
                 const isSelected = opt.value === value;

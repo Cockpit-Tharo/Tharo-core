@@ -42,6 +42,27 @@ interface TemplatesViewProps {
   onSelectForBroadcast: (templateName: string) => void;
 }
 
+interface TemplateLibraryCatalogItem {
+  name: string;
+  displayName: string;
+  category: string;
+  pack: string;
+  description: string;
+  libraryTemplateName?: string;
+  plainTextBody?: string;
+  plainTextMenuPreview?: string;
+  installed?: boolean;
+  installedStatus?: string | null;
+  categoryWarning?: string | null;
+}
+
+interface MetaGraphLibraryItem {
+  name?: string;
+  category?: string;
+  language?: string;
+  body?: string;
+}
+
 type CategoryTab = 'ALL' | 'UTILITY' | 'MARKETING' | 'AUTHENTICATION';
 
 const CATEGORY_TABS: Array<{ id: CategoryTab; label: string }> = [
@@ -209,10 +230,17 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
   const [mobileView, setMobileView] = useState<'list' | 'preview'>('list');
   const [isDarkMode, setIsDarkMode] = useState<boolean>(false);
 
-  // Simulator Mode: 'preview' (Chat Bubble Focus) vs 'parameters' (Dedicated Variable Test Bench)
-  const [simulatorTab, setSimulatorTab] = useState<'preview' | 'parameters'>('preview');
+  // Simulator Mode: 'preview' (Chat Bubble Focus) vs 'open_window' (Free Plain Text Menu) vs 'parameters' (Dedicated Variable Test Bench)
+  const [simulatorTab, setSimulatorTab] = useState<'preview' | 'open_window' | 'parameters'>('preview');
   // Collapsible Parameter Drawer inside the preview canvas
   const [isDrawerOpen, setIsDrawerOpen] = useState<boolean>(false);
+  // Template Library modal state
+  const [isLibraryModalOpen, setIsLibraryModalOpen] = useState<boolean>(false);
+  const [libraryItems, setLibraryItems] = useState<TemplateLibraryCatalogItem[]>([]);
+  const [metaGraphLibraryItems, setMetaGraphLibraryItems] = useState<MetaGraphLibraryItem[]>([]);
+  const [isLoadingLibrary, setIsLoadingLibrary] = useState<boolean>(false);
+  const [installingLibraryKey, setInstallingLibraryKey] = useState<string | null>(null);
+  const [libraryPackFilter, setLibraryPackFilter] = useState<string>('ALL');
 
   // Dynamic variable playground values
   const [variableValues, setVariableValues] = useState<Record<string, string>>({});
@@ -382,6 +410,52 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     }
   };
 
+  const openLibraryModal = async () => {
+    if (!tenant) return;
+    setIsLibraryModalOpen(true);
+    setIsLoadingLibrary(true);
+    try {
+      const res = await apiClient(`/api/tenants/${tenant.slug}/templates/library`);
+      setLibraryItems(Array.isArray(res?.curatedCatalog) ? res.curatedCatalog : []);
+      setMetaGraphLibraryItems(Array.isArray(res?.metaLibraryTemplates) ? res.metaLibraryTemplates : []);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not load template library.';
+      setTemplateNotice(msg);
+    } finally {
+      setIsLoadingLibrary(false);
+    }
+  };
+
+  const handleInstallLibraryItem = async (opts: { templateName?: string; pack?: string }) => {
+    if (!tenant) return;
+    const key = opts.templateName || opts.pack || 'pack';
+    setInstallingLibraryKey(key);
+    try {
+      const res = (await apiClient(`/api/tenants/${tenant.slug}/templates/library/install`, {
+        method: 'POST',
+        body: JSON.stringify({ ...opts, submitToMeta: true }),
+      })) as {
+        message?: string;
+        templates?: Array<{ categoryWarning?: string }>;
+      };
+      await fetchTemplates();
+      await openLibraryModal();
+      const warnings = (res?.templates || [])
+        .map((t) => t.categoryWarning)
+        .filter((w): w is string => Boolean(w));
+      setTemplateNotice(
+        warnings[0] ||
+          res?.message ||
+          'Installed and submitted library template(s) for Meta approval.'
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to install library template.';
+      setTemplateNotice(msg);
+    } finally {
+      setInstallingLibraryKey(null);
+    }
+  };
+
   const handleConfirmDelete = async (templateId: string, e: React.MouseEvent) => {
     e.stopPropagation();
     if (!tenant) return;
@@ -441,6 +515,24 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
     if (!activeTemplate) return 'Select a template from the library to preview its layout and test dynamic parameters';
     const bodyComp = (activeTemplate.components || []).find((c) => c.type === 'BODY');
     let text = bodyComp?.text || '';
+    for (const [key, val] of Object.entries(variableValues)) {
+      text = text.replaceAll(key, val || key);
+    }
+    return text;
+  };
+
+  const renderOpenWindowPlainPreview = () => {
+    if (!activeTemplate) return '';
+    let text = activeTemplate.plainTextMenuPreview || activeTemplate.plainTextBody || '';
+    if (!text) {
+      const bodyComp = (activeTemplate.components || []).find((c) => c.type === 'BODY');
+      text = bodyComp?.text || '';
+      const btns = (activeTemplate.components || []).find((c) => c.type === 'BUTTONS')?.buttons || [];
+      const quickLines = btns
+        .filter((b) => b.type === 'QUICK_REPLY')
+        .map((b, i) => `Press ${i + 1} for ${b.text}`);
+      if (quickLines.length > 0) text = `${text}\n\n${quickLines.join('\n')}`;
+    }
     for (const [key, val] of Object.entries(variableValues)) {
       text = text.replaceAll(key, val || key);
     }
@@ -603,6 +695,19 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
           <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
             <button
+              onClick={openLibraryModal}
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer ${
+                isDarkMode ? styles.specularGlassDark : styles.specularGlassLight
+              }`}
+              title="Browse Meta pre-approved & fixed Salon templates"
+            >
+              <FileText className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+              <span>Template Library</span>
+            </button>
+          </RoleGuard>
+
+          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+            <button
               onClick={handleSyncFromMeta}
               disabled={isSyncing}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50 ${
@@ -752,6 +857,19 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                     </div>
                   )}
 
+                  {/* Meta Category Reclassification Warning */}
+                  {tpl.categoryWarning && (
+                    <div className="mb-2.5 p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-200 text-xs flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <span className="font-semibold block">
+                          {tpl.categoryAutoAdjusted ? 'Meta Category Reclassification' : 'Category Advisory'}
+                        </span>
+                        <p className="text-[11px] leading-relaxed mt-0.5 opacity-90">{tpl.categoryWarning}</p>
+                      </div>
+                    </div>
+                  )}
+
                   {/* Body Preview with Highlighted Variables */}
                   <div className="text-xs text-slate-700 dark:text-slate-300 bg-black/5 dark:bg-black/30 p-2.5 sm:p-3 rounded-xl leading-relaxed font-sans line-clamp-2">
                     {renderFormattedCardBody(body?.text || '')}
@@ -835,40 +953,57 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             mobileView === 'preview' ? 'flex' : 'hidden'
           } lg:flex flex-col relative z-10 bg-white/80 dark:bg-[#18181c]/80 backdrop-blur-2xl rounded-[24px] border border-slate-200/80 dark:border-white/10 shadow-lg overflow-hidden h-full min-h-0`}
         >
-          {/* MAIN SIMULATOR AREA: TAB 1 (Shared Tahoe WhatsApp Frame) OR TAB 2 (Parameters Focus) */}
-          {simulatorTab === 'preview' ? (
+          {/* MAIN SIMULATOR AREA: TAB 1 (Meta Template) OR TAB 2 (Open-Window Free Text) OR TAB 3 (Parameters Focus) */}
+          {simulatorTab !== 'parameters' ? (
             <WhatsAppThreadPreview
               isDarkMode={isDarkMode}
               businessName={tenant?.name || verticalProfile.defaultOrgFallback}
-              subtitle="Official Business Account"
+              subtitle={simulatorTab === 'open_window' ? 'Open 24h Window · Plain Text Menu' : 'Official Business Account'}
               onMobileBack={() => setMobileView('list')}
               headerRightSlot={
                 <div className={`flex items-center p-0.5 rounded-full text-[11px] font-medium ${isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight}`}>
                   <button
                     type="button"
                     onClick={() => setSimulatorTab('preview')}
-                    className={`px-2.5 py-0.5 rounded-full transition-colors cursor-pointer ${
+                    className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
                       simulatorTab === 'preview'
                         ? 'bg-white dark:bg-white/15 text-[#008069] dark:text-white font-semibold shadow-xs'
                         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                     }`}
                   >
-                    Preview
+                    Template
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSimulatorTab('open_window')}
+                    className={`px-2 py-0.5 rounded-full transition-colors cursor-pointer ${
+                      simulatorTab === 'open_window'
+                        ? 'bg-white dark:bg-white/15 text-[#008069] dark:text-white font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+                    }`}
+                  >
+                    Open Window
                   </button>
                   <button
                     type="button"
                     onClick={() => setSimulatorTab('parameters')}
-                    className="px-2.5 py-0.5 rounded-full transition-colors cursor-pointer text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white tabular-nums"
+                    className="px-2 py-0.5 rounded-full transition-colors cursor-pointer text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white tabular-nums"
                   >
-                    Parameters ({Object.keys(variableValues).length})
+                    Params ({Object.keys(variableValues).length})
                   </button>
                 </div>
               }
-              headerFormat={headerComp?.format}
-              headerText={headerComp?.text}
-              bodyContent={renderBubbleBody()}
-              footerText={footerComp?.text}
-              buttons={buttonsComp?.buttons}
+              headerFormat={simulatorTab === 'open_window' ? 'NONE' : headerComp?.format}
+              headerText={simulatorTab === 'open_window' ? undefined : headerComp?.text}
+              bodyContent={
+                simulatorTab === 'open_window' ? (
+                  <span className="whitespace-pre-wrap">{renderOpenWindowPlainPreview()}</span>
+                ) : (
+                  renderBubbleBody()
+                )
+              }
+              footerText={simulatorTab === 'open_window' ? undefined : footerComp?.text}
+              buttons={simulatorTab === 'open_window' ? [] : buttonsComp?.buttons}
               onButtonClick={(btn) => {
                 if (btn.type === 'COPY_CODE') {
                   handleCopyCodeAction(variableValues['{{1}}'] || '849201');
@@ -892,6 +1027,10 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
                   <div className="p-2 rounded-xl bg-slate-900 text-white text-[11px] text-center font-medium shadow-md flex items-center justify-center gap-1.5">
                     <Check className="w-3.5 h-3.5 text-emerald-400" />
                     <span>{copiedCodeNotice}</span>
+                  </div>
+                ) : activeTemplate?.categoryWarning ? (
+                  <div className="p-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60 text-amber-900 dark:text-amber-100 text-[11px] font-medium">
+                    {activeTemplate.categoryWarning}
                   </div>
                 ) : undefined
               }
@@ -1123,14 +1262,160 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
             setIsCreateModalOpen(false);
             setTemplateToClone(null);
           }}
-          onSuccess={async () => {
+          onSuccess={async (result) => {
             setIsCreateModalOpen(false);
             setTemplateToClone(null);
             await fetchTemplates();
+            if (result?.categoryWarning) {
+              setTemplateNotice(result.categoryWarning);
+            }
             emitWorkspaceAction('template_created');
             window.dispatchEvent(new CustomEvent('tharo:metadata_updated'));
           }}
         />
+      )}
+
+      {isLibraryModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/30 backdrop-blur-xs select-none"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsLibraryModalOpen(false);
+          }}
+        >
+          <div className="relative w-full max-w-[920px] max-h-[calc(100dvh-2rem)] flex flex-col rounded-[24px] bg-white dark:bg-[#18181c] border border-slate-200/90 dark:border-white/10 shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
+              <div>
+                <h3 className="font-semibold text-base text-slate-900 dark:text-white leading-tight">
+                  Meta & Salon Template Library
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Pre-built Meta-compliant workflows with dual plain-text numbered menus
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={installingLibraryKey !== null}
+                  onClick={() => handleInstallLibraryItem({ pack: 'salon_core' })}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                >
+                  {installingLibraryKey === 'salon_core' ? 'Submitting...' : 'Install & Submit Salon Core'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsLibraryModalOpen(false)}
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="px-6 py-2.5 border-b border-slate-200/70 dark:border-white/10 flex items-center gap-2 overflow-x-auto shrink-0 text-xs">
+              {[
+                { id: 'ALL', label: 'All Packs' },
+                { id: 'salon_core', label: 'Salon Fixed Workflows' },
+                { id: 'meta_utility_library', label: 'Meta Fast-Approval Utility' },
+                { id: 'salon_engagement', label: 'Engagement & Review' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setLibraryPackFilter(tab.id)}
+                  className={`px-3 py-1.5 rounded-xl font-medium transition cursor-pointer whitespace-nowrap ${
+                    libraryPackFilter === tab.id
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex-1 p-5 overflow-y-auto space-y-3 text-xs min-h-0">
+              {isLoadingLibrary ? (
+                <div className="py-12 text-center text-slate-500 dark:text-slate-400">
+                  Loading curated & Meta library templates...
+                </div>
+              ) : (
+                <>
+                  {libraryItems
+                    .filter((item) => libraryPackFilter === 'ALL' || item.pack === libraryPackFilter)
+                    .map((item) => (
+                      <div
+                        key={item.name}
+                        className="p-4 rounded-2xl border border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="font-semibold text-sm text-slate-900 dark:text-white">
+                              {item.displayName}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                              {item.name} · {item.category}
+                              {item.libraryTemplateName ? ` · Meta Library: ${item.libraryTemplateName}` : ''}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={installingLibraryKey !== null}
+                            onClick={() => handleInstallLibraryItem({ templateName: item.name })}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-semibold shrink-0 transition cursor-pointer disabled:opacity-50 ${
+                              item.installed
+                                ? 'bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-300 dark:hover:bg-white/20'
+                                : 'bg-[#008069] text-white hover:bg-[#00725c]'
+                            }`}
+                          >
+                            {installingLibraryKey === item.name
+                              ? 'Submitting...'
+                              : item.installed
+                              ? `Synced (${item.installedStatus || 'READY'})`
+                              : 'Add & Submit'}
+                          </button>
+                        </div>
+
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                          {item.description}
+                        </p>
+
+                        <div className="p-2.5 rounded-xl bg-white dark:bg-black/30 border border-slate-200/70 dark:border-white/5 text-[11px] text-slate-700 dark:text-slate-300 whitespace-pre-wrap leading-relaxed">
+                          {item.plainTextMenuPreview || item.plainTextBody}
+                        </div>
+
+                        {item.categoryWarning && (
+                          <div className="text-[11px] text-amber-800 dark:text-amber-300">
+                            {item.categoryWarning}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+
+                  {metaGraphLibraryItems.length > 0 && (
+                    <div className="pt-3 space-y-2">
+                      <div className="font-semibold text-slate-900 dark:text-white">
+                        Live Meta Graph API Template Library ({metaGraphLibraryItems.length})
+                      </div>
+                      {metaGraphLibraryItems.map((m, idx) => (
+                        <div
+                          key={m.name || idx}
+                          className="p-3 rounded-xl border border-slate-200/70 dark:border-white/10 bg-white dark:bg-white/[0.02] text-[11px] space-y-1"
+                        >
+                          <div className="font-semibold text-slate-900 dark:text-white">
+                            {m.name} · {m.category} ({m.language})
+                          </div>
+                          <div className="text-slate-600 dark:text-slate-300 whitespace-pre-wrap">
+                            {m.body}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
       )}
 
       {isDispatchModalOpen && (

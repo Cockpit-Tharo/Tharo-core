@@ -5,7 +5,7 @@ import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { broadcastRealtimeEvent } from '../events/pusherService';
-import SalonSettings from '../../models/salon/SalonSettings';
+import SalonSettings, { ISalonHoliday } from '../../models/salon/SalonSettings';
 
 const demoTenantIdCache = new Set<string>(['tharo-demo']);
 
@@ -121,28 +121,112 @@ export function generateSalonCode(prefix: string): string {
   return `${prefix}-${timeSuffix}${randSuffix}`;
 }
 
-export function getPublicAppBaseUrl(req: Request): string {
+export function getPublicAppBaseUrl(req?: Request): string {
   return (
     process.env.PUBLIC_APP_URL ||
     process.env.APP_URL ||
-    (typeof req.headers.origin === 'string' ? req.headers.origin : '') ||
+    (req && typeof req.headers?.origin === 'string' ? req.headers.origin : '') ||
     'http://localhost:3000'
   ).replace(/\/+$/, '');
+}
+
+const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+export function parseHHMMToMinutes(hhmm?: string): number | null {
+  if (!hhmm || typeof hhmm !== 'string') return null;
+  const m = hhmm.trim().match(HHMM_RE);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+export function normalizeHolidaysInput(holidays: any[]): ISalonHoliday[] {
+  if (!Array.isArray(holidays)) return [];
+  return holidays
+    .filter((h: any) => h && h.date && h.name)
+    .map((h: any) => {
+      const date = String(h.date).slice(0, 10);
+      const name = String(h.name).trim().slice(0, 80);
+      const fromMin = parseHHMMToMinutes(h.closedFrom);
+      const toMin = parseHHMMToMinutes(h.closedTo);
+      const hasValidPartial =
+        h.isFullDay === false &&
+        fromMin !== null &&
+        toMin !== null &&
+        toMin > fromMin;
+      if (hasValidPartial) {
+        return {
+          date,
+          name,
+          isFullDay: false,
+          closedFrom: String(h.closedFrom).trim(),
+          closedTo: String(h.closedTo).trim(),
+        };
+      }
+      return { date, name, isFullDay: true };
+    });
+}
+
+export function checkSalonDateClosure(params: {
+  holidays?: ISalonHoliday[];
+  weeklyOffDays?: number[];
+  holidayWorkOverrides?: string[];
+  startDt: Date;
+  endDt: Date;
+}): { closed: boolean; error?: string } {
+  const { holidays = [], weeklyOffDays = [], holidayWorkOverrides = [], startDt, endDt } = params;
+  const dateStr = `${startDt.getFullYear()}-${String(startDt.getMonth() + 1).padStart(2, '0')}-${String(startDt.getDate()).padStart(2, '0')}`;
+  const isOverrideOpen = holidayWorkOverrides.includes(dateStr);
+  if (isOverrideOpen) return { closed: false };
+
+  const holidayMatch = holidays.find((h) => h.date === dateStr);
+  if (holidayMatch) {
+    if (holidayMatch.isFullDay === false && holidayMatch.closedFrom && holidayMatch.closedTo) {
+      const closedStart = parseHHMMToMinutes(holidayMatch.closedFrom);
+      const closedEnd = parseHHMMToMinutes(holidayMatch.closedTo);
+      if (closedStart !== null && closedEnd !== null && closedEnd > closedStart) {
+        const apptStartMin = startDt.getHours() * 60 + startDt.getMinutes();
+        const apptEndMin = Math.max(apptStartMin + 1, endDt.getHours() * 60 + endDt.getMinutes());
+        if (apptStartMin < closedEnd && apptEndMin > closedStart) {
+          return {
+            closed: true,
+            error: `Salon is closed ${holidayMatch.closedFrom}–${holidayMatch.closedTo} on ${dateStr} (${holidayMatch.name}).`,
+          };
+        }
+        return { closed: false };
+      }
+    }
+    return {
+      closed: true,
+      error: `${dateStr} is marked closed (${holidayMatch.name}).`,
+    };
+  }
+
+  if (weeklyOffDays.includes(startDt.getDay())) {
+    return {
+      closed: true,
+      error: `${dateStr} falls on a configured weekly off day.`,
+    };
+  }
+
+  return { closed: false };
 }
 
 export async function getOrCreateSalonSettings(tenantId: string, branchId: string = 'main') {
   const effectiveBranch = branchId === 'all' || !branchId ? 'main' : branchId;
   let settings = await SalonSettings.findOne({ tenantId, branchId: effectiveBranch });
   if (!settings) {
-    const { tenantName } = await resolveMongoTenantId(tenantId);
+    const { mongoTenantId, tenantName } = await resolveMongoTenantId(tenantId);
+    const tenantDoc: any = mongoTenantId
+      ? await Tenant.findById(mongoTenantId).select('settings.holidays settings.weeklyOffDays').lean()
+      : null;
     settings = await SalonSettings.create({
       tenantId,
       branchId: effectiveBranch,
       branchName: effectiveBranch === 'main' ? tenantName : `${tenantName} (${effectiveBranch})`,
       gstin: '',
       address: '',
-      holidays: [],
-      weeklyOffDays: [],
+      holidays: normalizeHolidaysInput(tenantDoc?.settings?.holidays || []),
+      weeklyOffDays: Array.isArray(tenantDoc?.settings?.weeklyOffDays) ? tenantDoc.settings.weeklyOffDays : [],
       holidayWorkOverrides: [],
       coupons: [
         { code: 'WELCOME10', type: 'percentage', value: 10, minSubtotal: 0, active: true },
@@ -162,6 +246,12 @@ export async function dispatchSalonWhatsApp(params: {
   templateName?: string;
   templateLanguage?: string;
   templateParams?: string[];
+  menuContext?: {
+    appointmentId?: string;
+    workflowKey?: string;
+    vertical?: string;
+    options?: Array<{ index: number; label: string; actionId: string; payload?: Record<string, any> }>;
+  };
   sourceTag?: string;
 }): Promise<{
   dispatched: boolean;
@@ -169,6 +259,7 @@ export async function dispatchSalonWhatsApp(params: {
   customerId?: string;
   messageId?: string;
   wamid?: string;
+  isFreeForm?: boolean;
   mode: 'whatsapp_api' | 'crm_queue';
 }> {
   const cleanPhone = normalizeIndianPhone(params.clientPhone);
@@ -195,6 +286,7 @@ export async function dispatchSalonWhatsApp(params: {
   }
 
   let sentViaApi = false;
+  let isFreeForm: boolean | undefined;
   let messageId: string | undefined;
   let wamid: string | undefined;
 
@@ -210,10 +302,12 @@ export async function dispatchSalonWhatsApp(params: {
             templateParams: params.templateParams
           }
         : {}),
+      ...(params.menuContext ? { menuContext: params.menuContext } : {}),
       senderRole: 'agent',
     });
     if (apiRes && !apiRes.error) {
       sentViaApi = true;
+      isFreeForm = apiRes.isFreeForm;
       messageId = apiRes.messageId || apiRes._id?.toString();
       wamid = apiRes.wamid;
     }
@@ -253,6 +347,7 @@ export async function dispatchSalonWhatsApp(params: {
     customerId: customer._id.toString(),
     messageId,
     wamid,
+    isFreeForm,
     mode: sentViaApi ? 'whatsapp_api' : 'crm_queue',
   };
 }
