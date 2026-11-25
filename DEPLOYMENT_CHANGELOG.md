@@ -3410,6 +3410,35 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 129. Salon Schedule Half-Day Visuals, Conflict-Aware Time Picker, Configurable Google Review Link, Toast/Mutation Rollback Consistency & Calibration Standard
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 25 November 2026
+* **What was added / modified**:
+  * **Configurable Google Review URL Across Dashboard, Schedule Completion & Backend (`SalonHubView.tsx`, `SalonScheduleView.tsx`, `salonRouter.ts`, `salonMessagingWorkflows.ts`)**:
+    * Added an editable **Direct Google Review Link** (`reviewUrl`) input inside the **Connect Google Business Profile** drawer in `SalonHubView.tsx`, populated from `/api/salon/reputation` and `/api/salon/reputation/resolve-link`, saved via `PUT /api/salon/reputation`, and preferred in `handleCopyReviewLink`.
+    * Added `reviewUrl` and `googleProfile` to `GET/PUT /api/salon/schedule/settings` (`salonRouter.ts`) and updated `dispatchSalonCompletionWorkflow` (`salonMessagingWorkflows.ts`) to fall back to `googleProfile.mapsUrl` before the default placeholder.
+    * Wired `savedReviewUrl` and an inline editable **Google Review Link** + **Save as default** action inside `SalonScheduleView.tsx`'s **Complete Salon Visit** inspector whenever a review-sending completion option (`review_and_thank_you`, `followup_and_review`, `complete_all_three`) is selected.
+  * **Half-Day Holiday Visibility Across Calendar Scales & Conflict-Aware `SalonTimePicker` (`CalendarGridPrimitives.tsx`, `SalonTimePicker.tsx`, `SalonScheduleView.tsx`)**:
+    * Added `closedTimeWindow` (`{ fromMin, toMin, label }`) to `CalendarProportionalColumn` (`CalendarGridPrimitives.tsx`) to render frosted closure bands strictly across half-day closed hours and disable quarter-hour quick-add bands within `[fromMin, toMin)`.
+    * Added `halfDayLabel` support to `CalendarMonthGrid` (`CalendarGridPrimitives.tsx`) and surfaced half-day closures across Desktop Day View (banner + shaded hours), Desktop Week View (header range badge + column band), Desktop Month View, and Mobile Day/Week/Month views (`SalonScheduleView.tsx`).
+    * Added `isTimeDisabled` (`line-through opacity-55 cursor-not-allowed`) to `SalonTimePicker.tsx` across Hours, Minutes, and AM/PM columns, wired into **Book Appointment** and **Reschedule** time pickers (`SalonScheduleView.tsx`).
+  * **Full-Width Booking Selectors, Notice Toast Alignment, Mutation Rollbacks & UI Rule Fixes (`SalonScheduleView.tsx`, `SalonDatePicker.tsx`, `.agents/rules/salon-schedule-ui-calibration.md`)**:
+    * Stacked **Services \*** and **Stylist \*** full-width in the booking drawer (`booking-service-stylist`) so long option labels no longer clip at ~150px before opening.
+    * Replaced the ad-hoc dark `toastMessage` box with `<SalonNoticeToast>` (`tone: 'success' | 'error' | 'info'`), validated slot conflicts in `handleSaveBooking` before optimistic drawer dismissal, and added API rollback + error toasts in `handleUpdateStylistStatus`, `handleReassignStylist`, and `handleUpdateStatus`.
+    * Removed remaining `tracking-tight` (`SalonScheduleView.tsx`, `SalonDatePicker.tsx`), `uppercase` mobile weekday labels, em dashes (`—` $\rightarrow$ `·`), and native `title="..."` tooltips on table/delete icon buttons (`data-tahoe-tooltip`).
+    * Added `.agents/rules/salon-schedule-ui-calibration.md` codifying spatial geometry, 3-mode drawer choreography, surface opacities/blurs, spring/ease timings, 4-stage toolbar compaction, custom pickers, and optimistic mutation patterns as the reference standard for all Salon OS views.
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npx ts-node src/scripts/testMetaSalonWorkflows.ts && npm run build` → **exited `0`** (`ALL_META_SALON_TESTS_PASSED`).
+  * `cd web && npx tsc --noEmit && npx eslint src/components/salon/shared/SalonTimePicker.tsx src/components/salon/shared/SalonDatePicker.tsx src/components/shared/calendar/CalendarGridPrimitives.tsx && npm run build` (`Next.js 16.4.6` Turbopack, `10/10` routes) → **exited `0`**.
+  * Diff-scoped ESLint across changed lines in `web/` → `WEB_DIFF_ESLINT_HITS: 0`.
+* **Why it was added**:
+  * Gives salon staff a dedicated place to configure and persist their Google Review URL instead of relying on a hardcoded fallback, makes half-day closures and occupied times visually unmistakable across calendars and time pickers, eliminates narrow-trigger text truncation and silent error masking, and establishes an actionable calibration spec for upgrading remaining Salon OS views.
+* **Decision Rationale**:
+  * Extending shared `CalendarProportionalColumn`, `CalendarMonthGrid`, and `SalonTimePicker` with optional `closedTimeWindow`, `halfDayLabel`, and `isTimeDisabled` props preserves backwards compatibility across existing views while keeping half-day shading and picker validation consistent everywhere.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

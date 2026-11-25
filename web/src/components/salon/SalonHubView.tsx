@@ -432,6 +432,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     return () => window.removeEventListener('tharo:widget-drilldown', handleWidgetDrilldown);
   }, [onSubTabChange]);
   const [googleMapsUrl, setGoogleMapsUrl] = useState('');
+  const [googleReviewUrl, setGoogleReviewUrl] = useState('');
   const [googleBusinessName, setGoogleBusinessName] = useState(tenant?.name || 'Salon Branch');
   const [googleRating, setGoogleRating] = useState('0.0');
   const [googleReviewCount, setGoogleReviewCount] = useState('0');
@@ -660,6 +661,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       reputation?: {
         mapsUrl?: string;
         googleMapsUrl?: string;
+        reviewUrl?: string;
         businessName?: string;
         rating?: number;
         reviewCount?: number;
@@ -669,6 +671,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       googleProfile?: {
         mapsUrl?: string;
         googleMapsUrl?: string;
+        reviewUrl?: string;
         businessName?: string;
         rating?: number;
         reviewCount?: number;
@@ -681,6 +684,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         if (!active || !gp) return;
         const resolvedUrl = gp.mapsUrl || gp.googleMapsUrl;
         if (resolvedUrl) setGoogleMapsUrl(resolvedUrl);
+        if (gp.reviewUrl) setGoogleReviewUrl(gp.reviewUrl);
         setGoogleBusinessName(gp.businessName || tenant?.name || 'Salon Branch');
         setGoogleRating(String(gp.rating ?? 0));
         setGoogleReviewCount(String(gp.reviewCount ?? 0));
@@ -715,6 +719,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         reviewCount?: number;
         directCount?: number;
         googleMapsUrl?: string;
+        reviewUrl?: string;
       }>('/api/salon/reputation/resolve-link', {
         method: 'POST',
         body: JSON.stringify({ url: targetUrl })
@@ -726,6 +731,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         if (data.rating !== undefined) setGoogleRating(String(data.rating));
         if (data.reviewCount !== undefined) setGoogleReviewCount(String(data.reviewCount));
         if (data.directCount !== undefined) setDirectReviewsCount(String(data.directCount));
+        if (data.reviewUrl) setGoogleReviewUrl(data.reviewUrl);
         setFetchedPlaceInfo({
           placeId: data.placeId,
           businessName: resolvedName,
@@ -744,11 +750,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   const handleSaveGoogleProfile = async () => {
     setIsSyncing(true);
     try {
+      const trimmedMaps = googleMapsUrl.trim();
+      const trimmedReview = googleReviewUrl.trim() || trimmedMaps;
       await apiClient('/api/salon/reputation', {
         method: 'PUT',
         body: JSON.stringify({
-          mapsUrl: googleMapsUrl.trim(),
-          googleMapsUrl: googleMapsUrl.trim(),
+          mapsUrl: trimmedMaps,
+          googleMapsUrl: trimmedMaps,
+          reviewUrl: trimmedReview,
           businessName: googleBusinessName.trim() || tenant?.name || 'Salon Branch',
           rating: Number(googleRating) || 0,
           reviewCount: Number(googleReviewCount) || 0,
@@ -756,6 +765,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           placeId: fetchedPlaceInfo?.placeId,
         }),
       });
+      if (trimmedReview) setGoogleReviewUrl(trimmedReview);
       setSyncSuccessMsg('Google Business Profile saved and synced');
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
       setTimeout(() => {
@@ -772,7 +782,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   const handleCopyReviewLink = () => {
     const slug = tenant?.slug || tenant?.id || 'salon';
     const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    const linkToCopy = googleMapsUrl.trim() || `${origin}/book/${encodeURIComponent(slug)}`;
+    const linkToCopy = googleReviewUrl.trim() || googleMapsUrl.trim() || `${origin}/book/${encodeURIComponent(slug)}`;
     navigator.clipboard?.writeText(linkToCopy);
     setCopiedReviewLink(true);
     setTimeout(() => setCopiedReviewLink(false), 2500);
@@ -1255,6 +1265,23 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                       </div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         Supports <code>maps.app.goo.gl</code>, <code>g.page/r/...</code>, or <code>share.google</code> links.
+                      </p>
+                    </div>
+
+                    {/* Direct Customer Review Link (used in post-visit WhatsApp messages) */}
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                        Direct Google Review Link
+                      </label>
+                      <input
+                        type="url"
+                        value={googleReviewUrl}
+                        onChange={(e) => setGoogleReviewUrl(e.target.value)}
+                        placeholder="https://g.page/r/your-salon/review or https://search.google.com/local/writereview?placeid=..."
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+                      />
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Automatically included in completed-visit Thank You &amp; Review WhatsApp messages.
                       </p>
                     </div>
 

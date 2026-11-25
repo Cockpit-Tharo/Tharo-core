@@ -18,6 +18,7 @@ export interface SalonTimePickerProps {
   onChange?: (e: { target: { value: string } }) => void;
   onValueChange?: (value: string) => void;
   step?: number;
+  isTimeDisabled?: (time24: string) => boolean;
   className?: string;
   popoverClassName?: string;
   placeholder?: string;
@@ -83,6 +84,7 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
   onChange,
   onValueChange,
   step = 300,
+  isTimeDisabled,
   className = '',
   popoverClassName = '',
   placeholder = '--:-- --',
@@ -247,11 +249,13 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
   const displayText = formatDisplayTime(activeValue, placeholder);
   const isEmpty = !activeValue || !/^\d{1,2}:\d{2}$/.test(activeValue.trim());
 
-  const optionBtnClass = (selected: boolean) =>
-    `w-full py-1.5 rounded-xl text-xs text-center tabular-nums transition-colors select-none cursor-pointer ${
-      selected
-        ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white font-semibold'
-        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] font-medium'
+  const optionBtnClass = (selected: boolean, itemDisabled = false) =>
+    `w-full py-1.5 rounded-xl text-xs text-center tabular-nums transition-colors select-none ${
+      itemDisabled
+        ? 'text-slate-300 dark:text-zinc-600 line-through opacity-55 cursor-not-allowed'
+        : selected
+        ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] text-slate-950 dark:text-white font-semibold cursor-pointer'
+        : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] font-medium cursor-pointer'
     }`;
 
   const triggerButton = (
@@ -304,13 +308,24 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
             >
               {HOURS_12.map((h) => {
                 const selected = parsed.hour12 === h;
+                const hourDisabled = Boolean(
+                  isTimeDisabled && minuteOptions.every((m) => isTimeDisabled(toTime24(h, m, parsed.period)))
+                );
                 return (
                   <button
                     key={h}
                     type="button"
+                    disabled={hourDisabled}
                     data-selected-hour={selected || undefined}
-                    onClick={() => commitTime(h, parsed.minute, parsed.period)}
-                    className={optionBtnClass(selected)}
+                    onClick={() => {
+                      if (hourDisabled) return;
+                      const chosenMin =
+                        isTimeDisabled && isTimeDisabled(toTime24(h, parsed.minute, parsed.period))
+                          ? minuteOptions.find((m) => !isTimeDisabled(toTime24(h, m, parsed.period))) ?? parsed.minute
+                          : parsed.minute;
+                      commitTime(h, chosenMin, parsed.period);
+                    }}
+                    className={optionBtnClass(selected, hourDisabled)}
                   >
                     {String(h).padStart(2, '0')}
                   </button>
@@ -325,13 +340,15 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
             >
               {minuteOptions.map((m) => {
                 const selected = parsed.minute === m;
+                const minDisabled = Boolean(isTimeDisabled?.(toTime24(parsed.hour12, m, parsed.period)));
                 return (
                   <button
                     key={m}
                     type="button"
+                    disabled={minDisabled}
                     data-selected-min={selected || undefined}
-                    onClick={() => commitTime(parsed.hour12, m, parsed.period)}
-                    className={optionBtnClass(selected)}
+                    onClick={() => !minDisabled && commitTime(parsed.hour12, m, parsed.period)}
+                    className={optionBtnClass(selected, minDisabled)}
                   >
                     {String(m).padStart(2, '0')}
                   </button>
@@ -342,15 +359,33 @@ export const SalonTimePicker: React.FC<SalonTimePickerProps> = ({
             <div aria-label="AM or PM" className="space-y-0.5">
               {(['AM', 'PM'] as const).map((p) => {
                 const selected = parsed.period === p;
+                const periodDisabled = Boolean(
+                  isTimeDisabled &&
+                    HOURS_12.every((h) => minuteOptions.every((m) => isTimeDisabled(toTime24(h, m, p))))
+                );
                 return (
                   <button
                     key={p}
                     type="button"
+                    disabled={periodDisabled}
                     onClick={() => {
-                      commitTime(parsed.hour12, parsed.minute, p);
+                      if (periodDisabled) return;
+                      let nextHour = parsed.hour12;
+                      let nextMin = parsed.minute;
+                      if (isTimeDisabled?.(toTime24(nextHour, nextMin, p))) {
+                        const firstHour = HOURS_12.find((h) =>
+                          minuteOptions.some((m) => !isTimeDisabled(toTime24(h, m, p)))
+                        );
+                        if (firstHour !== undefined) {
+                          nextHour = firstHour;
+                          nextMin =
+                            minuteOptions.find((m) => !isTimeDisabled(toTime24(firstHour, m, p))) ?? nextMin;
+                        }
+                      }
+                      commitTime(nextHour, nextMin, p);
                       setIsOpen(false);
                     }}
-                    className={optionBtnClass(selected)}
+                    className={optionBtnClass(selected, periodDisabled)}
                   >
                     {p}
                   </button>

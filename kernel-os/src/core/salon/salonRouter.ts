@@ -3065,6 +3065,8 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
         holidays,
         weeklyOffDays,
         holidayWorkOverrides: settings.holidayWorkOverrides || [],
+        reviewUrl: settings.googleProfile?.reviewUrl || '',
+        googleProfile: settings.googleProfile || {},
         businessHours: tenantDoc?.settings?.businessHours || { start: '09:00', end: '20:00', timezone: 'Asia/Kolkata' },
       },
     });
@@ -3082,7 +3084,7 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const settings = await getOrCreateSalonSettings(tenantId, branchId);
-    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address } = req.body;
+    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address, reviewUrl, mapsUrl } = req.body;
 
     if (Array.isArray(holidays)) {
       settings.holidays = normalizeHolidaysInput(holidays);
@@ -3100,6 +3102,18 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
     if (branchName !== undefined) settings.branchName = String(branchName).trim();
     if (gstin !== undefined) settings.gstin = String(gstin).trim();
     if (address !== undefined) settings.address = String(address).trim();
+    if (reviewUrl !== undefined || mapsUrl !== undefined) {
+      settings.googleProfile = {
+        businessName: settings.googleProfile?.businessName || settings.branchName || 'Tharo Salon & Spa',
+        placeId: settings.googleProfile?.placeId || '',
+        rating: settings.googleProfile?.rating ?? 4.8,
+        reviewCount: settings.googleProfile?.reviewCount ?? 0,
+        directCount: settings.googleProfile?.directCount ?? 0,
+        mapsUrl: mapsUrl !== undefined ? String(mapsUrl).trim() : (settings.googleProfile?.mapsUrl || ''),
+        reviewUrl: reviewUrl !== undefined ? String(reviewUrl).trim() : (settings.googleProfile?.reviewUrl || ''),
+        lastSyncedAt: new Date(),
+      };
+    }
 
     await settings.save();
 

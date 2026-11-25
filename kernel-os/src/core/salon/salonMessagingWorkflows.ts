@@ -221,7 +221,10 @@ export async function dispatchSalonCompletionWorkflow(params: {
   }
 
   const settings = await getOrCreateSalonSettings(tenantId, appointment.branchId || 'main');
-  const reviewUrl = settings?.googleProfile?.reviewUrl || 'https://g.page/r/tharo-salon-review';
+  const reviewUrl =
+    settings?.googleProfile?.reviewUrl ||
+    settings?.googleProfile?.mapsUrl ||
+    'https://g.page/r/tharo-salon-review';
 
   const followUpDt = followUpAppointment ? new Date(followUpAppointment.scheduledTime) : null;
   const followUpLabels = followUpDt ? formatSalonDateTimeLabels(followUpDt) : null;

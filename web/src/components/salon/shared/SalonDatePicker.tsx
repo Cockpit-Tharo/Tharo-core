@@ -381,7 +381,7 @@ export const SalonDatePicker: React.FC<SalonDatePickerProps> = ({
             <button
               type="button"
               onClick={() => setViewMode((m) => (m === 'days' ? 'months' : 'days'))}
-              className="inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-xl text-[13.5px] font-semibold tracking-tight text-slate-900 dark:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 py-1 min-h-[28px] rounded-xl text-[13.5px] font-semibold text-slate-900 dark:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/12 transition cursor-pointer"
             >
               <span>
                 {viewMode === 'days'

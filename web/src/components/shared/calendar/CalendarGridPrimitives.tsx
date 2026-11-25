@@ -83,6 +83,7 @@ interface CalendarProportionalColumnProps<T> {
   renderEvent: (layout: TimedEventLayout<T>) => React.ReactNode;
   isToday?: boolean;
   isClosedOverlay?: React.ReactNode;
+  closedTimeWindow?: { fromMin: number; toMin: number; label?: string };
   compactLabels?: boolean;
   className?: string;
 }
@@ -103,6 +104,7 @@ export function CalendarProportionalColumn<T>({
   renderEvent,
   isToday = false,
   isClosedOverlay,
+  closedTimeWindow,
   compactLabels = false,
   className = ''
 }: CalendarProportionalColumnProps<T>) {
@@ -144,6 +146,19 @@ export function CalendarProportionalColumn<T>({
   const gridEndMin = (endHour + 1) * 60;
   const showNowNeedle = isToday && nowMinutes >= gridStartMin && nowMinutes <= gridEndMin;
   const nowTopPx = ((nowMinutes - gridStartMin) / 60) * hourHeightPx;
+  const clampedClosedWindow = useMemo(() => {
+    if (!closedTimeWindow) return null;
+    const fromMin = Math.max(gridStartMin, closedTimeWindow.fromMin);
+    const toMin = Math.min(gridEndMin, closedTimeWindow.toMin);
+    if (toMin <= fromMin) return null;
+    return {
+      fromMin,
+      toMin,
+      topPx: ((fromMin - gridStartMin) / 60) * hourHeightPx,
+      heightPx: ((toMin - fromMin) / 60) * hourHeightPx,
+      label: closedTimeWindow.label || 'Half-Day Closed',
+    };
+  }, [closedTimeWindow, gridStartMin, gridEndMin, hourHeightPx]);
 
   return (
     <div
@@ -181,8 +196,14 @@ export function CalendarProportionalColumn<T>({
             <div className="flex flex-col h-full">
               {QUARTER_OFFSETS.map((minuteOffset, idx) => {
                 const timeStr = `${hourStr}:${String(minuteOffset).padStart(2, '0')}`;
+                const slotMin = hour * 60 + minuteOffset;
+                const slotInClosedWindow = Boolean(
+                  clampedClosedWindow &&
+                    slotMin >= clampedClosedWindow.fromMin &&
+                    slotMin < clampedClosedWindow.toMin
+                );
                 const slotState = getQuarterSlotState?.(hour, minuteOffset) ?? {};
-                const disabled = Boolean(slotState.disabled || isClosedOverlay);
+                const disabled = Boolean(slotState.disabled || isClosedOverlay || slotInClosedWindow);
                 const dividerClass =
                   idx === 1
                     ? 'border-b border-dashed border-slate-200/75 dark:border-white/[0.08]'
@@ -243,6 +264,22 @@ export function CalendarProportionalColumn<T>({
         </div>
       )}
 
+      {/* Optional Half-Day Closed Window Band */}
+      {!isClosedOverlay && clampedClosedWindow && (
+        <div
+          aria-hidden="true"
+          style={{
+            top: `${clampedClosedWindow.topPx}px`,
+            height: `${clampedClosedWindow.heightPx}px`,
+          }}
+          className="pointer-events-none absolute left-0 right-0 z-[4] flex flex-col items-center justify-center px-2 text-center bg-slate-100/85 dark:bg-[#121216]/85 backdrop-blur-[1.5px] border-y border-slate-200/80 dark:border-white/10"
+        >
+          <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-full">
+            {clampedClosedWindow.label} · Closed
+          </span>
+        </div>
+      )}
+
       {/* Optional Closed/Holiday Overlay */}
       {isClosedOverlay && (
         <div className="absolute inset-0 z-[6] flex flex-col items-center justify-start pt-10 px-3 bg-slate-100/82 dark:bg-[#121216]/82 backdrop-blur-[1.5px]">
@@ -284,6 +321,7 @@ export interface MonthCalendarDayItem<T> {
   isToday: boolean;
   isSelected?: boolean;
   holidayLabel?: string;
+  halfDayLabel?: string;
   events: T[];
 }
 
@@ -447,6 +485,10 @@ export function CalendarMonthGrid<T>({
                   {day.holidayLabel ? (
                     <span className="text-[10.5px] font-medium text-slate-500 dark:text-slate-400 truncate max-w-[84px]">
                       {day.holidayLabel}
+                    </span>
+                  ) : day.halfDayLabel ? (
+                    <span className="text-[10px] font-medium text-amber-700 dark:text-amber-300 truncate max-w-[90px]">
+                      {day.halfDayLabel}
                     </span>
                   ) : (
                     <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-100 shrink-0">
