@@ -6,6 +6,7 @@ import { Customer, Message, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
 import styles from './ChatsView.module.css';
@@ -144,7 +145,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isDeleteContactOpen, setIsDeleteContactOpen] = useState(false);
   const [isDeleteChatOpen, setIsDeleteChatOpen] = useState(false);
   const [isBlockModalOpen, setIsBlockModalOpen] = useState(false);
+  const [isBulkDeleteMsgsOpen, setIsBulkDeleteMsgsOpen] = useState(false);
   const [isActionLoading, setIsActionLoading] = useState(false);
+  const [bubbleMenuTriggerEl, setBubbleMenuTriggerEl] = useState<HTMLElement | null>(null);
+  const moreActionsBtnRef = useRef<HTMLButtonElement>(null);
+  const bulkDeleteBtnRef = useRef<HTMLButtonElement>(null);
   const [toastNotice, setToastNotice] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   const showToast = (message: string, type: 'success' | 'error' = 'success') => {
@@ -357,7 +362,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
   const handleDeleteSelectedMessages = async () => {
     if (selectedMessageIds.length === 0 || !activeCustomer || !tenant) return;
-    if (!confirm(`Delete ${selectedMessageIds.length} selected message(s)?`)) return;
+    setIsActionLoading(true);
 
     try {
       for (const msgId of selectedMessageIds) {
@@ -370,8 +375,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       showToast(`${selectedMessageIds.length} message(s) deleted.`);
       setIsSelectionMode(false);
       setSelectedMessageIds([]);
+      setIsBulkDeleteMsgsOpen(false);
     } catch (err: any) {
       showToast(err.message || 'Failed to delete messages.', 'error');
+    } finally {
+      setIsActionLoading(false);
     }
   };
 
@@ -1191,6 +1199,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
               {/* 3-Dot Options Dropdown */}
               <div className="relative">
                 <button
+                  ref={moreActionsBtnRef}
                   type="button"
                   onClick={() => setIsActionMenuOpen(!isActionMenuOpen)}
                   className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
@@ -1202,94 +1211,87 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   <MoreVertical className="w-4 h-4" />
                 </button>
 
-                <AnimatePresence>
-                  {isActionMenuOpen && (
-                    <>
-                      <div
-                        className="fixed inset-0 z-40"
-                        onClick={() => setIsActionMenuOpen(false)}
-                      />
-                      <motion.div
-                        initial={{ opacity: 0, scale: 0.96, y: -4 }}
-                        animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.96, y: -4 }}
-                        transition={{ duration: 0.14 }}
-                        className={`absolute right-0 top-full mt-2 w-52 rounded-2xl py-1.5 z-50 overflow-hidden ${
-                          isDark ? styles.modalGlassDark : styles.modalGlassLight
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsActionMenuOpen(false);
-                            setIsDrawerOpen((prev) => !prev);
-                          }}
-                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
-                        >
-                          <Info className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                          <span>Contact info</span>
-                        </button>
+                <TahoeAnchoredPopover
+                  open={isActionMenuOpen}
+                  onClose={() => setIsActionMenuOpen(false)}
+                  anchorEl={moreActionsBtnRef.current}
+                  preferredPlacement="bottom-end"
+                  width={208}
+                  mobileMode="sheet"
+                  showArrow={false}
+                  role="menu"
+                  ariaLabel="Conversation options"
+                  className="py-1.5 overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionMenuOpen(false);
+                      setIsDrawerOpen((prev) => !prev);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  >
+                    <Info className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    <span>Contact info</span>
+                  </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsActionMenuOpen(false);
-                            setIsEditProfileOpen(true);
-                          }}
-                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
-                        >
-                          <Pencil className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                          <span>Edit profile</span>
-                        </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionMenuOpen(false);
+                      setIsEditProfileOpen(true);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  >
+                    <Pencil className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    <span>Edit profile</span>
+                  </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsActionMenuOpen(false);
-                            setIsDeleteChatOpen(true);
-                          }}
-                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
-                        >
-                          <Trash2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                          <span>Delete chat</span>
-                        </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionMenuOpen(false);
+                      setIsDeleteChatOpen(true);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  >
+                    <Trash2 className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                    <span>Delete chat</span>
+                  </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsActionMenuOpen(false);
-                            setIsBlockModalOpen(true);
-                          }}
-                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
-                        >
-                          {activeCustomer.optOut ? (
-                            <>
-                              <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                              <span>Unblock</span>
-                            </>
-                          ) : (
-                            <>
-                              <Ban className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
-                              <span>Block</span>
-                            </>
-                          )}
-                        </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionMenuOpen(false);
+                      setIsBlockModalOpen(true);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-slate-800 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors text-left cursor-pointer"
+                  >
+                    {activeCustomer.optOut ? (
+                      <>
+                        <ShieldCheck className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                        <span>Unblock</span>
+                      </>
+                    ) : (
+                      <>
+                        <Ban className="w-4 h-4 text-slate-500 dark:text-slate-400 shrink-0" />
+                        <span>Block</span>
+                      </>
+                    )}
+                  </button>
 
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsActionMenuOpen(false);
-                            setIsDeleteContactOpen(true);
-                          }}
-                          className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors text-left cursor-pointer border-t border-slate-200/60 dark:border-white/10 mt-1 pt-2"
-                        >
-                          <UserX className="w-4 h-4 shrink-0" />
-                          <span>Delete contact</span>
-                        </button>
-                      </motion.div>
-                    </>
-                  )}
-                </AnimatePresence>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsActionMenuOpen(false);
+                      setIsDeleteContactOpen(true);
+                    }}
+                    className="w-full flex items-center gap-3 px-4 py-2 text-[12.5px] font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors text-left cursor-pointer border-t border-slate-200/60 dark:border-white/10 mt-1 pt-2"
+                  >
+                    <UserX className="w-4 h-4 shrink-0" />
+                    <span>Delete contact</span>
+                  </button>
+                </TahoeAnchoredPopover>
               </div>
             </div>
           </div>
@@ -1525,7 +1527,13 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setReactionPickerMessageId(null);
-                                setBubbleMenuMessageId(bubbleMenuMessageId === m._id ? null : m._id);
+                                if (bubbleMenuMessageId === m._id) {
+                                  setBubbleMenuMessageId(null);
+                                  setBubbleMenuTriggerEl(null);
+                                } else {
+                                  setBubbleMenuTriggerEl(e.currentTarget);
+                                  setBubbleMenuMessageId(m._id);
+                                }
                               }}
                               className={`message-menu-trigger absolute top-1.5 right-1.5 w-5 h-5 rounded-full flex items-center justify-center cursor-pointer z-20 ${
                                 styles.stationaryAction
@@ -1542,93 +1550,100 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                           )}
 
                           {/* Tahoe Glass Message Dropdown Menu */}
-                          <AnimatePresence>
-                            {bubbleMenuMessageId === m._id && (
-                              <motion.div
-                                initial={{ opacity: 0, scale: 0.96, y: -4 }}
-                                animate={{ opacity: 1, scale: 1, y: 0 }}
-                                exit={{ opacity: 0, scale: 0.96, y: -4 }}
-                                transition={{ duration: 0.12 }}
-                                className={`message-bubble-menu absolute right-1 top-7 w-44 rounded-2xl py-1 z-40 text-xs overflow-hidden ${
-                                  isDark ? styles.modalGlassDark : styles.modalGlassLight
-                                }`}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBubbleMenuMessageId(null);
-                                    handleSetReply(m);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
-                                >
-                                  <CornerUpLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                                  <span>Reply</span>
-                                </button>
+                          <TahoeAnchoredPopover
+                            open={bubbleMenuMessageId === m._id}
+                            onClose={() => {
+                              setBubbleMenuMessageId(null);
+                              setBubbleMenuTriggerEl(null);
+                            }}
+                            anchorEl={bubbleMenuTriggerEl}
+                            preferredPlacement="bottom-end"
+                            width={180}
+                            mobileMode="sheet"
+                            showArrow={false}
+                            role="menu"
+                            ariaLabel="Message options"
+                            className="message-bubble-menu py-1 text-xs overflow-hidden"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBubbleMenuMessageId(null);
+                                setBubbleMenuTriggerEl(null);
+                                handleSetReply(m);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                            >
+                              <CornerUpLeft className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>Reply</span>
+                            </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBubbleMenuMessageId(null);
-                                    setReactionPickerMessageId(m._id);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
-                                >
-                                  <Smile className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                                  <span>React to message</span>
-                                </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBubbleMenuMessageId(null);
+                                setBubbleMenuTriggerEl(null);
+                                setReactionPickerMessageId(m._id);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                            >
+                              <Smile className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>React to message</span>
+                            </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBubbleMenuMessageId(null);
-                                    setForwardingMessages([m]);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
-                                >
-                                  <Forward className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                                  <span>Forward</span>
-                                </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBubbleMenuMessageId(null);
+                                setBubbleMenuTriggerEl(null);
+                                setForwardingMessages([m]);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                            >
+                              <Forward className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>Forward</span>
+                            </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBubbleMenuMessageId(null);
-                                    handleCopyMessage(m.content);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
-                                >
-                                  <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                                  <span>Copy</span>
-                                </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBubbleMenuMessageId(null);
+                                setBubbleMenuTriggerEl(null);
+                                handleCopyMessage(m.content);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                            >
+                              <Copy className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>Copy</span>
+                            </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBubbleMenuMessageId(null);
-                                    setIsSelectionMode(true);
-                                    setSelectedMessageIds([m._id]);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
-                                >
-                                  <CheckSquare className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                                  <span>Select message</span>
-                                </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBubbleMenuMessageId(null);
+                                setBubbleMenuTriggerEl(null);
+                                setIsSelectionMode(true);
+                                setSelectedMessageIds([m._id]);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-700 dark:text-slate-100 hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer text-left"
+                            >
+                              <CheckSquare className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                              <span>Select message</span>
+                            </button>
 
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setBubbleMenuMessageId(null);
-                                    handleDeleteSingleMessage(m._id);
-                                  }}
-                                  className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer text-left border-t border-slate-200/60 dark:border-white/10"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Delete</span>
-                                </button>
-                              </motion.div>
-                            )}
-                          </AnimatePresence>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBubbleMenuMessageId(null);
+                                setBubbleMenuTriggerEl(null);
+                                handleDeleteSingleMessage(m._id);
+                              }}
+                              className="w-full flex items-center gap-2.5 px-3 py-2 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer text-left border-t border-slate-200/60 dark:border-white/10"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete</span>
+                            </button>
+                          </TahoeAnchoredPopover>
 
                           {!isOutbound && m.senderType && m.senderType !== 'customer' && (
                             <div className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 mb-1">
@@ -2129,6 +2144,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           confirmVariant="danger"
           icon={<UserX className="w-5 h-5" />}
           isLoading={isActionLoading}
+          anchorEl={moreActionsBtnRef.current}
           onClose={() => setIsDeleteContactOpen(false)}
           onConfirm={handleDeleteContact}
           description={
@@ -2153,6 +2169,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           confirmVariant="warning"
           icon={<Trash2 className="w-5 h-5" />}
           isLoading={isActionLoading}
+          anchorEl={moreActionsBtnRef.current}
           onClose={() => setIsDeleteChatOpen(false)}
           onConfirm={handleDeleteChat}
           description={
@@ -2177,6 +2194,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           confirmVariant={activeCustomer.optOut ? "success" : "danger"}
           icon={activeCustomer.optOut ? <ShieldCheck className="w-5 h-5" /> : <Ban className="w-5 h-5" />}
           isLoading={isActionLoading}
+          anchorEl={moreActionsBtnRef.current}
           onClose={() => setIsBlockModalOpen(false)}
           onConfirm={handleToggleBlock}
           description={
@@ -2260,9 +2278,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             </button>
 
             <button
+              ref={bulkDeleteBtnRef}
               type="button"
               disabled={selectedMessageIds.length === 0}
-              onClick={handleDeleteSelectedMessages}
+              onClick={() => setIsBulkDeleteMsgsOpen(true)}
               className="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white disabled:opacity-40 transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold"
               title="Delete selected"
             >
@@ -2271,6 +2290,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             </button>
           </div>
         </div>
+      )}
+
+      {activeCustomer && (
+        <ConfirmActionModal
+          isOpen={isBulkDeleteMsgsOpen}
+          title={`Delete Selected Messages (${selectedMessageIds.length})`}
+          confirmLabel="Delete Messages"
+          confirmVariant="danger"
+          icon={<Trash2 className="w-5 h-5" />}
+          isLoading={isActionLoading}
+          anchorEl={bulkDeleteBtnRef.current}
+          onClose={() => setIsBulkDeleteMsgsOpen(false)}
+          onConfirm={handleDeleteSelectedMessages}
+          description={`Permanently delete ${selectedMessageIds.length} selected message(s) from this conversation?`}
+        />
       )}
 
       {/* ── Forward Message Modal ── */}

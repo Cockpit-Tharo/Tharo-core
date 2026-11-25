@@ -419,8 +419,11 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const [pendingConfirmAction, setPendingConfirmAction] = useState<{
     type: 'cancel' | 'delete';
     appt: DentalAppointment;
+    anchorEl?: HTMLElement | null;
+    anchorRect?: DOMRect | null;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
+  const [batchDeleteAnchorEl, setBatchDeleteAnchorEl] = useState<HTMLElement | null>(null);
 
   const loadRecalls = useCallback(async () => {
     setRecallsLoading(true);
@@ -574,6 +577,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   // Single Unified Right-Side Inspector States
   const [selectedAppointment, setSelectedAppointment] = useState<DentalAppointment | null>(null);
   const [isNewBookingOpen, setIsNewBookingOpen] = useState(false);
+  const [bookingSubmitError, setBookingSubmitError] = useState<string | null>(null);
   const [editingAppointment, setEditingAppointment] = useState<DentalAppointment | null>(null);
   const [assigningSlotAppointment, setAssigningSlotAppointment] =
     useState<DentalAppointment | null>(null);
@@ -594,6 +598,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   const closeAllInspectors = useCallback(() => {
     setSelectedAppointment(null);
     setIsNewBookingOpen(false);
+    setBookingSubmitError(null);
     setEditingAppointment(null);
     setAssigningSlotAppointment(null);
     setCompletingAppointment(null);
@@ -867,14 +872,24 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   };
 
   // Cancel / Delete Confirmation
-  const handleCancelAppointment = (appt: DentalAppointment) => {
+  const handleCancelAppointment = (
+    appt: DentalAppointment,
+    e?: React.MouseEvent<HTMLElement>
+  ) => {
+    const clicked = e?.currentTarget ?? null;
+    const anchorRect = clicked ? clicked.getBoundingClientRect() : null;
     closeAllInspectors();
-    setPendingConfirmAction({ type: 'cancel', appt });
+    setPendingConfirmAction({ type: 'cancel', appt, anchorEl: clicked, anchorRect });
   };
 
-  const handleDeleteAppointment = (appt: DentalAppointment) => {
+  const handleDeleteAppointment = (
+    appt: DentalAppointment,
+    e?: React.MouseEvent<HTMLElement>
+  ) => {
+    const clicked = e?.currentTarget ?? null;
+    const anchorRect = clicked ? clicked.getBoundingClientRect() : null;
     closeAllInspectors();
-    setPendingConfirmAction({ type: 'delete', appt });
+    setPendingConfirmAction({ type: 'delete', appt, anchorEl: clicked, anchorRect });
   };
 
   const executePendingConfirmAction = async () => {
@@ -1219,45 +1234,6 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
   }, [viewMode, selectedDateFilter, selectedDayIso, configuredHolidays, branchWeeklyOffs]);
 
   useEffect(() => {
-    if (!bookingPrefill) return;
-    const rafId = window.requestAnimationFrame(() => {
-      const defaultDate = selectedDayIso || toLocalIsoDate(new Date());
-      const matchedDoc = liveDoctors.find(d => d.name === bookingPrefill.doctorName) || defaultDoctor;
-      const activeChair =
-        dayGridChairs.find(c => c.status !== 'maintenance') || dayGridChairs[0];
-      closeAllInspectors();
-      setBookingForm({
-        patientName: bookingPrefill.patientName || '',
-        patientPhone: bookingPrefill.patientPhone || '+91 ',
-        patientAge: 28,
-        patientGender: 'female',
-        service: bookingPrefill.serviceName || 'Teeth Cleaning',
-        doctorName: matchedDoc.name,
-        doctorId: matchedDoc.id,
-        chairId: activeChair?.id || 'chair_1',
-        date: defaultDate,
-        time: '11:00',
-        durationMinutes: 45,
-        notes:
-          bookingPrefill.toothNumbers && bookingPrefill.toothNumbers.length > 0
-            ? `Scheduled from Treatment Plan (Tooth ${bookingPrefill.toothNumbers.join(', ')})`
-            : 'Scheduled from Treatment Plan'
-      });
-      setIsNewBookingOpen(true);
-      onClearBookingPrefill?.();
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [
-    bookingPrefill,
-    selectedDayIso,
-    liveDoctors,
-    defaultDoctor,
-    dayGridChairs,
-    onClearBookingPrefill,
-    closeAllInspectors
-  ]);
-
-  useEffect(() => {
     const rafId = window.requestAnimationFrame(() => {
       setMobileWeekSelectedDate(selectedDayIso);
       setMobileMonthSelectedDate(selectedDayIso);
@@ -1359,6 +1335,67 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
     },
     [dayGridChairs, isKnownChair, uniqueAppointments]
   );
+
+  const getFirstOpenDentalSlot = useCallback(
+    (dateStr: string, durationMinutes: number = 30, preferredDoctorId?: string) => {
+      for (let mins = 9 * 60; mins <= 19 * 60; mins += 30) {
+        const hh = String(Math.floor(mins / 60)).padStart(2, '0');
+        const mm = String(mins % 60).padStart(2, '0');
+        const candidateTime = `${hh}:${mm}`;
+        const openRooms = getAvailableRoomsForSlot(dateStr, candidateTime, durationMinutes);
+        if (openRooms.length > 0) {
+          const matchingRoom =
+            (preferredDoctorId && openRooms.find(r => r.doctorId === preferredDoctorId)) || openRooms[0];
+          return { time: candidateTime, room: matchingRoom };
+        }
+      }
+      return null;
+    },
+    [getAvailableRoomsForSlot]
+  );
+
+  useEffect(() => {
+    if (!bookingPrefill) return;
+    const rafId = window.requestAnimationFrame(() => {
+      const defaultDate = selectedDayIso || toLocalIsoDate(new Date());
+      const matchedDoc = liveDoctors.find(d => d.name === bookingPrefill.doctorName) || defaultDoctor;
+      const openSlot = getFirstOpenDentalSlot(defaultDate, 45, matchedDoc.id);
+      const fallbackChair =
+        dayGridChairs.find(c => c.status !== 'maintenance') || dayGridChairs[0];
+      const activeChair = openSlot?.room || fallbackChair;
+      closeAllInspectors();
+      setBookingForm({
+        patientName: bookingPrefill.patientName || '',
+        patientPhone: bookingPrefill.patientPhone || '+91 ',
+        patientAge: 28,
+        patientGender: 'female',
+        service: bookingPrefill.serviceName || 'Teeth Cleaning',
+        doctorName: activeChair?.doctor || matchedDoc.name,
+        doctorId: activeChair?.doctorId || matchedDoc.id,
+        chairId: activeChair?.id || 'chair_1',
+        date: defaultDate,
+        time: openSlot?.time || '11:00',
+        durationMinutes: 45,
+        notes:
+          bookingPrefill.toothNumbers && bookingPrefill.toothNumbers.length > 0
+            ? `Scheduled from Treatment Plan (Tooth ${bookingPrefill.toothNumbers.join(', ')})`
+            : 'Scheduled from Treatment Plan'
+      });
+      setBookingSubmitError(null);
+      setIsNewBookingOpen(true);
+      onClearBookingPrefill?.();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    bookingPrefill,
+    selectedDayIso,
+    liveDoctors,
+    defaultDoctor,
+    dayGridChairs,
+    getFirstOpenDentalSlot,
+    onClearBookingPrefill,
+    closeAllInspectors
+  ]);
 
   const availableOperatoryRooms = useMemo(() => {
     return getAvailableRoomsForSlot(
@@ -2009,12 +2046,16 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
   const openNewBookingInspector = (prefill?: Partial<typeof bookingForm>) => {
     const defaultDate = prefill?.date || selectedDayIso || toLocalIsoDate(new Date());
-    const defaultTime = prefill?.time || '11:00';
     const defaultDuration = prefill?.durationMinutes ?? 30;
+    const autoSlot = prefill?.time
+      ? null
+      : getFirstOpenDentalSlot(defaultDate, defaultDuration, prefill?.doctorId);
+    const defaultTime = prefill?.time || autoSlot?.time || '11:00';
     const available = getAvailableRoomsForSlot(defaultDate, defaultTime, defaultDuration);
-    const initialRoom = available.length > 0 ? available[0] : dayGridChairs[0];
+    const initialRoom = autoSlot?.room || (available.length > 0 ? available[0] : dayGridChairs[0]);
 
     closeAllInspectors();
+    setBookingSubmitError(null);
     setBookingForm({
       patientName: prefill?.patientName || '',
       patientPhone: prefill?.patientPhone || '+91 ',
@@ -2034,9 +2075,11 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
 
   const handleCreateBooking = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingBooking) return;
     if (!bookingForm.patientName.trim() || !bookingForm.patientPhone.trim()) return;
 
     setIsSubmittingBooking(true);
+    setBookingSubmitError(null);
     try {
       const scheduledDateTime = new Date(`${bookingForm.date}T${bookingForm.time}:00`);
 
@@ -2062,6 +2105,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       });
 
       setIsNewBookingOpen(false);
+      setBookingSubmitError(null);
       showToast(
         `Appointment confirmed and WhatsApp notification dispatched to ${bookingForm.patientName}`
       );
@@ -2081,7 +2125,9 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       });
       onRefresh();
     } catch (err: unknown) {
-      showToast(`Could not book appointment: ${getErrorMessage(err, 'Request failed')}`);
+      const msg = getErrorMessage(err, 'Request failed');
+      setBookingSubmitError(msg);
+      showToast(`Could not book appointment: ${msg}`);
     } finally {
       setIsSubmittingBooking(false);
     }
@@ -2193,6 +2239,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
       if (isEdit) {
         setEditForm(prev => ({ ...prev, ...patch }));
       } else {
+        setBookingSubmitError(null);
         setBookingForm(prev => ({ ...prev, ...patch }));
       }
     };
@@ -2498,6 +2545,13 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         isSubmitting={isEdit ? isSubmittingEdit : isSubmittingBooking}
         submitDisabled={availableRooms.length === 0}
         submitIcon={isEdit ? <Edit2 className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+        topBanner={
+          !isEdit && bookingSubmitError ? (
+            <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs leading-snug">
+              {bookingSubmitError}
+            </div>
+          ) : undefined
+        }
       />
     );
   };
@@ -3020,7 +3074,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
         headerActions: (
           <button
             type="button"
-            onClick={() => handleDeleteAppointment(editingAppointment)}
+            onClick={(e) => handleDeleteAppointment(editingAppointment, e)}
             className="px-2.5 py-1 rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -3070,7 +3124,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               {!isCompleted && !isCancelled && (
                 <button
                   type="button"
-                  onClick={() => handleCancelAppointment(appt)}
+                  onClick={(e) => handleCancelAppointment(appt, e)}
                   className="px-2.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-500/10 text-xs font-semibold transition cursor-pointer"
                 >
                   Cancel
@@ -3078,7 +3132,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
               )}
               <button
                 type="button"
-                onClick={() => handleDeleteAppointment(appt)}
+                onClick={(e) => handleDeleteAppointment(appt, e)}
                 className="px-2.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-500/10 text-xs font-semibold transition cursor-pointer flex items-center gap-1"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -3721,12 +3775,20 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                           )}
                           <button
                             type="button"
-                            onClick={filterController.toggleFilters}
+                            onClick={
+                              filterController.mode === 'docked'
+                                ? filterController.toggleFilters
+                                : filterController.closeOverlay
+                            }
                             title="Close Filters Sidebar"
                             aria-label="Close Filters Sidebar"
                             className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                           >
-                            <PanelLeftClose className="w-3.5 h-3.5" />
+                            {filterController.mode === 'docked' ? (
+                              <PanelLeftClose className="w-3.5 h-3.5" />
+                            ) : (
+                              <X className="w-3.5 h-3.5" />
+                            )}
                           </button>
                         </div>
                       </div>
@@ -3879,14 +3941,16 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3">
                   <DentalToolbarBar compact={activeInspectorMode !== null ? true : undefined} className="shrink-0">
                     <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <DentalFiltersToggleButton
-                        isOpen={filterController.isFilterVisible}
-                        compact={filterController.isToolbarCompact}
-                        onClick={filterController.toggleFilters}
-                        activeCount={activeTableFilterCount}
-                      />
-
                       {!filterController.isInlineDocked && (
+                        <DentalFiltersToggleButton
+                          isOpen={filterController.isFilterVisible}
+                          compact={filterController.isToolbarCompact}
+                          onClick={filterController.toggleFilters}
+                          activeCount={activeTableFilterCount}
+                        />
+                      )}
+
+                      {!filterController.isFilterVisible && (
                         <DentalToolbarSearch
                           value={searchTerm}
                           onChange={val => {
@@ -3985,7 +4049,10 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setIsBatchDeleteModalOpen(true)}
+                          onClick={(e) => {
+                            setBatchDeleteAnchorEl(e.currentTarget);
+                            setIsBatchDeleteModalOpen(true);
+                          }}
                           className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -5207,6 +5274,7 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           }
           tone="danger"
           isBusy={isSubmittingBatchDelete}
+          anchorEl={batchDeleteAnchorEl}
           onConfirm={handleBatchDeleteSubmit}
           onCancel={() => setIsBatchDeleteModalOpen(false)}
         >
@@ -5257,6 +5325,8 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
           cancelLabel="Keep Appointment"
           tone="danger"
           isBusy={confirmBusy}
+          anchorEl={pendingConfirmAction?.anchorEl ?? null}
+          anchorRect={pendingConfirmAction?.anchorRect ?? null}
           onConfirm={executePendingConfirmAction}
           onCancel={() => setPendingConfirmAction(null)}
         />

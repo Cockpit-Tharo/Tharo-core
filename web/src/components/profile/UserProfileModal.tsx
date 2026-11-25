@@ -14,6 +14,8 @@ import { apiClient } from '@/lib/api';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { SalonHoliday, formatHolidayTimingBadge } from '@/lib/salonHolidays';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   X,
   User,
@@ -379,6 +381,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <div className="relative" ref={presenceMenuRef}>
               <button
+                ref={presenceMenuRef as any}
                 type="button"
                 onClick={() => setPresenceMenuOpen((prev) => !prev)}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/5 dark:bg-white/8 hover:bg-slate-900/8 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200 text-xs font-medium transition cursor-pointer"
@@ -387,31 +390,41 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <span className="hidden sm:inline">{currentPresence.label}</span>
               </button>
 
-              {presenceMenuOpen && (
-                <div className="absolute right-0 mt-2 w-40 bg-white dark:bg-[#1c1c21] rounded-2xl border border-slate-200/80 dark:border-white/10 shadow-xl p-1.5 z-50">
-                  <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
-                    Availability
-                  </div>
-                  {availablePresenceStatuses.map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => {
-                        void setPresenceStatus(st);
-                        setPresenceMenuOpen(false);
-                      }}
-                      className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
-                        normalizedPresenceStatus === st
-                          ? 'bg-slate-900/7 dark:bg-white/10 text-slate-900 dark:text-white'
-                          : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-900/4 dark:hover:bg-white/6'
-                      }`}
-                    >
-                      <span>{presenceLabels[st].label}</span>
-                      {normalizedPresenceStatus === st && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />}
-                    </button>
-                  ))}
+              <TahoeAnchoredPopover
+                open={presenceMenuOpen}
+                onClose={() => setPresenceMenuOpen(false)}
+                anchorEl={presenceMenuRef.current}
+                preferredPlacement="bottom-end"
+                width={168}
+                mobileMode="popover"
+                showArrow={false}
+                zIndex={240}
+                role="menu"
+                ariaLabel="Availability"
+                className="p-1.5"
+              >
+                <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
+                  Availability
                 </div>
-              )}
+                {availablePresenceStatuses.map((st) => (
+                  <button
+                    key={st}
+                    type="button"
+                    onClick={() => {
+                      void setPresenceStatus(st);
+                      setPresenceMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                      normalizedPresenceStatus === st
+                        ? 'bg-slate-900/7 dark:bg-white/10 text-slate-900 dark:text-white'
+                        : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-900/4 dark:hover:bg-white/6'
+                    }`}
+                  >
+                    <span>{presenceLabels[st].label}</span>
+                    {normalizedPresenceStatus === st && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />}
+                  </button>
+                ))}
+              </TahoeAnchoredPopover>
             </div>
 
             <button
@@ -1074,6 +1087,13 @@ function SectionRolesPermissions() {
   const [isRoleEditorModalOpen, setIsRoleEditorModalOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<DentalRole | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [teamConfirm, setTeamConfirm] = useState<{
+    kind: 'staff' | 'role';
+    id: string;
+    name: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [isConfirmBusy, setIsConfirmBusy] = useState(false);
 
   // Invite Staff Form State
   const [inviteName, setInviteName] = useState('');
@@ -1430,11 +1450,13 @@ function SectionRolesPermissions() {
 
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (confirm(`Remove access for ${member.name}?`)) {
-                          await deleteStaff(member.staffId || member.id);
-                          setFeedbackMsg(`Staff access removed.`);
-                        }
+                      onClick={(e) => {
+                        setTeamConfirm({
+                          kind: 'staff',
+                          id: member.staffId || member.id,
+                          name: member.name,
+                          anchorEl: e.currentTarget
+                        });
                       }}
                       className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                       title="Remove Access"
@@ -1521,13 +1543,15 @@ function SectionRolesPermissions() {
                   {!r.isSystemDefault && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (confirm(`Delete role "${r.name}"?`)) {
-                          await deleteRole(r.roleId || r.id);
-                          setFeedbackMsg(`Role deleted.`);
-                        }
+                      onClick={(e) => {
+                        setTeamConfirm({
+                          kind: 'role',
+                          id: r.roleId || r.id,
+                          name: r.name,
+                          anchorEl: e.currentTarget
+                        });
                       }}
-                      className="text-rose-500 hover:text-rose-700 p-1"
+                      className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
                       title="Delete Role"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1542,7 +1566,7 @@ function SectionRolesPermissions() {
 
       {/* ── MODAL: INVITE STAFF / ADMINISTRATOR (Section 7A & 8C) ── */}
       {isInviteStaffModalOpen && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 bg-black/60 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in">
           <div className="w-full max-w-lg bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
               <div className="flex items-center gap-2">
@@ -1682,7 +1706,7 @@ function SectionRolesPermissions() {
 
       {/* ── MODAL: FULL ROLE & 16-MODULE PERMISSION EDITOR (Section 8E & 8F) ── */}
       {isRoleEditorModalOpen && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in">
+        <div className="fixed inset-0 z-70 flex items-center justify-center p-2 sm:p-4 bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in">
           <div className="w-full max-w-4xl bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
             {/* Header */}
             <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
@@ -1866,6 +1890,38 @@ function SectionRolesPermissions() {
           </div>
         </div>
       )}
+
+      <TahoeConfirmPopover
+        open={Boolean(teamConfirm)}
+        title={teamConfirm?.kind === 'staff' ? 'Remove Staff Access' : 'Delete Role'}
+        description={
+          teamConfirm?.kind === 'staff'
+            ? `Remove access for ${teamConfirm.name}?`
+            : `Delete role "${teamConfirm?.name ?? ''}"?`
+        }
+        confirmLabel={teamConfirm?.kind === 'staff' ? 'Remove Access' : 'Delete Role'}
+        tone="danger"
+        accentTheme="emerald"
+        isBusy={isConfirmBusy}
+        anchorEl={teamConfirm?.anchorEl ?? null}
+        onConfirm={async () => {
+          if (!teamConfirm) return;
+          setIsConfirmBusy(true);
+          try {
+            if (teamConfirm.kind === 'staff') {
+              await deleteStaff(teamConfirm.id);
+              setFeedbackMsg('Staff access removed.');
+            } else {
+              await deleteRole(teamConfirm.id);
+              setFeedbackMsg('Role deleted.');
+            }
+            setTeamConfirm(null);
+          } finally {
+            setIsConfirmBusy(false);
+          }
+        }}
+        onCancel={() => setTeamConfirm(null)}
+      />
     </div>
   );
 }
@@ -1893,6 +1949,12 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
   // Wizard state: false (list view) or step number 1 to 7
   const [wizardStep, setWizardStep] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [branchToDeactivate, setBranchToDeactivate] = useState<{
+    id: string;
+    name: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [isDeactivatingBranch, setIsDeactivatingBranch] = useState(false);
 
   // 7-Step Branch Form State
   // Step 1: Identity
@@ -2402,13 +2464,14 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
                   {!b.isPrimary && (
                     <button
                       type="button"
-                      onClick={async () => {
-                        if (confirm(`Deactivate branch "${b.name}"?`)) {
-                          await deleteBranch(b.id || b.branchId || '');
-                          setFeedback(`Branch deactivated.`);
-                        }
+                      onClick={(e) => {
+                        setBranchToDeactivate({
+                          id: b.id || b.branchId || '',
+                          name: b.name,
+                          anchorEl: e.currentTarget
+                        });
                       }}
-                      className="text-rose-500 hover:text-rose-700 font-semibold"
+                      className="text-rose-500 hover:text-rose-700 font-semibold cursor-pointer"
                     >
                       Deactivate
                     </button>
@@ -2419,6 +2482,29 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
           </div>
         </div>
       )}
+
+      <TahoeConfirmPopover
+        open={Boolean(branchToDeactivate)}
+        title="Deactivate Branch"
+        description={`Deactivate branch "${branchToDeactivate?.name ?? ''}"?`}
+        confirmLabel="Deactivate Branch"
+        tone="danger"
+        accentTheme="emerald"
+        isBusy={isDeactivatingBranch}
+        anchorEl={branchToDeactivate?.anchorEl ?? null}
+        onConfirm={async () => {
+          if (!branchToDeactivate) return;
+          setIsDeactivatingBranch(true);
+          try {
+            await deleteBranch(branchToDeactivate.id);
+            setFeedback('Branch deactivated.');
+            setBranchToDeactivate(null);
+          } finally {
+            setIsDeactivatingBranch(false);
+          }
+        }}
+        onCancel={() => setBranchToDeactivate(null)}
+      />
     </div>
   );
 }

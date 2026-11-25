@@ -2301,7 +2301,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
                 onClick={() => setIsMobileInspectorOpen(false)}
-                className="@[680px]:hidden fixed inset-0 z-50 bg-black/25 backdrop-blur-xs flex items-end justify-center"
+                className="@[680px]:hidden fixed inset-0 z-50 bg-black/[0.08] flex items-end justify-center"
               >
                 <motion.div
                   initial={{ y: '100%' }}
@@ -2883,7 +2883,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
               onClick={() => setIsZoomModalOpen(false)}
-              className="fixed inset-0 z-50 bg-black/25 backdrop-blur-xs flex items-center justify-center p-4"
+              className="fixed inset-0 z-50 bg-black/[0.08] flex items-center justify-center p-4"
             >
               <motion.div
                 initial={{ opacity: 0, scale: 0.96, y: 10 }}
@@ -3024,7 +3024,7 @@ export const FdiOdontogramInteractive: React.FC<FdiOdontogramInteractiveProps> =
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
-              className="fixed inset-0 z-[60] bg-black/25 backdrop-blur-xs flex items-center justify-center p-4"
+              className="fixed inset-0 z-[60] bg-black/45 flex items-center justify-center p-4"
               onClick={() => setLightboxMedia(null)}
             >
               <motion.div

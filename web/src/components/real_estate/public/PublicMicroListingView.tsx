@@ -1433,7 +1433,7 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
-              className="fixed inset-0 z-50 bg-black/92 flex flex-col p-4 backdrop-blur-sm"
+              className="fixed inset-0 z-50 bg-black/92 flex flex-col p-4"
             >
               <div className="flex flex-wrap items-center justify-between gap-3 text-white mb-2">
                 <div>
@@ -1515,7 +1515,7 @@ export const PublicMicroListingView: React.FC<PublicMicroListingViewProps> = ({
               onClick={(e) => {
                 if (e.target === e.currentTarget) setIsShareModalOpen(false);
               }}
-              className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4 backdrop-blur-xs"
+              className="fixed inset-0 z-50 bg-black/[0.18] flex items-center justify-center p-4"
             >
               <motion.div
                 initial={{ opacity: 0, scale: 0.96, y: 6 }}

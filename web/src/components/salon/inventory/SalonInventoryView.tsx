@@ -76,6 +76,7 @@ import {
   validateSalonFormContainer,
 } from '../shared/SalonValidationPopover';
 import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import {
   notifyFloatingInspectorOpened,
   useAdaptiveWorkspaceLayout,
@@ -381,7 +382,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onClose}
-            className="fixed inset-0 z-[100] lg:hidden bg-black/25 backdrop-blur-[2px] flex items-end justify-center p-0"
+            className="fixed inset-0 z-[100] lg:hidden bg-black/[0.08] flex items-end justify-center p-0"
           >
             <motion.div
               data-paged-form-root="true"
@@ -782,7 +783,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const [isHeaderMenuOpen, setIsHeaderMenuOpen] = useState<boolean>(false);
   const [openRowMenuId, setOpenRowMenuId] = useState<string | null>(null);
   const [rowMenuPos, setRowMenuPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
-  const alertPopoverRef = useRef<HTMLDivElement>(null);
+  const alertsBtnRef = useRef<HTMLButtonElement>(null);
   const headerMenuRef = useRef<HTMLDivElement>(null);
 
   // Standard Plus Jakarta Sans typography (Font switcher backed up in code-backups/salon/)
@@ -848,7 +849,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const [bulkRestockInterval, setBulkRestockInterval] = useState<'none' | 'weekly' | 'biweekly' | 'monthly'>('none');
   const [bulkDateAction, setBulkDateAction] = useState<'keep' | 'set' | 'clear'>('keep');
   const [isBatchMoreOpen, setIsBatchMoreOpen] = useState<boolean>(false);
-  const batchMoreMenuRef = useRef<HTMLDivElement>(null);
+  const batchMoreBtnRef = useRef<HTMLButtonElement>(null);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState<boolean>(false);
   const [selectedProductIds, setSelectedProductIds] = useState<string[]>([]);
   const [bulkSearchQuery, setBulkSearchQuery] = useState<string>('');
@@ -1006,7 +1007,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   };
 
   const [channelValidationError, setChannelValidationError] = useState<SalonValidationError | null>(null);
-  const [deleteTargetProduct, setDeleteTargetProduct] = useState<SalonProduct | null>(null);
+  const [deleteTargetProduct, setDeleteTargetProduct] = useState<{
+    product: SalonProduct;
+    anchorEl: HTMLElement | null;
+    anchorRect: DOMRect | null;
+  } | null>(null);
   const [isDeletingProduct, setIsDeletingProduct] = useState<boolean>(false);
 
   // Form States - Product Add/Edit
@@ -1291,22 +1296,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       }
 
       if (
-        alertPopoverRef.current &&
-        !alertPopoverRef.current.contains(el)
-      ) {
-        setIsAlertsOpen(false);
-      }
-      if (
         headerMenuRef.current &&
         !headerMenuRef.current.contains(el)
       ) {
         setIsHeaderMenuOpen(false);
-      }
-      if (
-        batchMoreMenuRef.current &&
-        !batchMoreMenuRef.current.contains(el)
-      ) {
-        setIsBatchMoreOpen(false);
       }
       if (!el.closest?.('[data-row-menu]')) {
         setOpenRowMenuId(null);
@@ -2051,15 +2044,20 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   };
 
   // Delete / Deactivate Product (inline Tahoe confirmation)
-  const handleDeleteProduct = (product: SalonProduct, e?: React.MouseEvent) => {
+  const handleDeleteProduct = (product: SalonProduct, e?: React.MouseEvent<HTMLElement>) => {
     e?.stopPropagation();
+    const clicked = e?.currentTarget ?? null;
+    const persistentTrigger =
+      (clicked?.closest?.('[data-row-menu]')?.querySelector('button[aria-haspopup="menu"]') as HTMLElement | null) ||
+      clicked;
+    const anchorRect = persistentTrigger ? persistentTrigger.getBoundingClientRect() : null;
     setOpenRowMenuId(null);
-    setDeleteTargetProduct(product);
+    setDeleteTargetProduct({ product, anchorEl: persistentTrigger, anchorRect });
   };
 
   const confirmDeleteProduct = async () => {
     if (!deleteTargetProduct) return;
-    const product = deleteTargetProduct;
+    const product = deleteTargetProduct.product;
     setIsDeletingProduct(true);
     setActionLoading(true);
     try {
@@ -2172,9 +2170,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       <SalonConfirmDialog
         open={Boolean(deleteTargetProduct)}
         title="Remove Inventory Item"
-        description={`Deactivate "${deleteTargetProduct?.name || 'this item'}" from active salon inventory?`}
+        description={`Deactivate "${deleteTargetProduct?.product.name || 'this item'}" from active salon inventory?`}
         confirmLabel="Remove"
         isBusy={isDeletingProduct}
+        anchorEl={deleteTargetProduct?.anchorEl ?? null}
+        anchorRect={deleteTargetProduct?.anchorRect ?? null}
         onConfirm={confirmDeleteProduct}
         onCancel={() => setDeleteTargetProduct(null)}
       />
@@ -2331,7 +2331,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     aria-label="Close Filters Panel"
                     className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -2656,18 +2660,20 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar compact={isAnyModalActive ? true : undefined} className="shrink-0">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-              <SalonFiltersToggleButton
-                isOpen={filterController.isFilterVisible}
-                onClick={() => {
-                  filterController.toggleFilters();
-                  playInventorySound('toggle', isSoundEnabled);
-                }}
-                activeCount={activeFilterCount + (selectedCategory !== 'all' ? 1 : 0)}
-                compact={filterController.isToolbarCompact}
-              />
-
-              {/* Inline Search when Left Rail is collapsed, in overlay, or on mobile */}
               {!filterController.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={() => {
+                    filterController.toggleFilters();
+                    playInventorySound('toggle', isSoundEnabled);
+                  }}
+                  activeCount={activeFilterCount + (selectedCategory !== 'all' ? 1 : 0)}
+                  compact={filterController.isToolbarCompact}
+                />
+              )}
+
+              {/* Inline Search when Filter drawer is closed */}
+              {!filterController.isFilterVisible && (
                 filterController.isToolbarCompact && !isInlineSearchExpanded && !searchQuery ? (
                   <button
                     type="button"
@@ -2682,7 +2688,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     <Search className="w-4 h-4 shrink-0" />
                   </button>
                 ) : (
-                  <div className="relative w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink">
+                  <div className="relative w-32 @[520px]:w-44 @[760px]:w-52 min-w-0 max-w-full shrink">
                     <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                     <input
                       ref={!filterController.isFilterVisible || filterController.mode === 'mobile' ? searchInputRef : undefined}
@@ -2741,8 +2747,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             <div className="flex items-center gap-1.5 shrink-0 ml-auto">
 
               {/* Alerts Watchlist Popover / Sheet Trigger */}
-              <div className="relative" ref={alertPopoverRef}>
+              <div className="relative shrink-0">
                 <button
+                  ref={alertsBtnRef}
                   type="button"
                   data-alerts-trigger="true"
                   onClick={() => {
@@ -2752,8 +2759,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       return !prev;
                     });
                   }}
-                  aria-label="Quick Action"
-                  title="Quick Action"
+                  aria-label="Reorder Watchlist"
+                  aria-expanded={isAlertsOpen}
+                  title="Reorder Watchlist"
                   className={`h-8 min-w-[32px] px-2 rounded-lg inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer ${
                     isAlertsOpen
                       ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
@@ -2770,185 +2778,194 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </span>
                 </button>
 
-                {isAlertsOpen && (
-                  <div
-                    onClick={(e) => e.stopPropagation()}
-                    className="block absolute right-0 top-full mt-2 z-[160] w-[420px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-150"
-                  >
-                    <div className="px-4 py-3 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0">
-                          <Bell className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                            <span>Reorder Watchlist</span>
-                            {criticalItems.length > 0 && (
-                              <span className="min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] tabular-nums font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center justify-center">
-                                {criticalItems.length}
-                              </span>
-                            )}
-                          </h4>
-                          <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                            {criticalItems.length > 0
-                              ? `${criticalItems.length} items need replenishment`
-                              : 'All stocks are currently healthy'}
-                          </p>
-                        </div>
+                <TahoeAnchoredPopover
+                  open={isAlertsOpen}
+                  onClose={() => {
+                    setIsAlertsOpen(false);
+                    playInventorySound('close', isSoundEnabled);
+                  }}
+                  anchorEl={alertsBtnRef.current}
+                  preferredPlacement="bottom-end"
+                  width={400}
+                  maxHeight={460}
+                  mobileMode="sheet"
+                  zIndex={265}
+                  ariaLabel="Reorder Watchlist"
+                >
+                  <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/12 flex items-center justify-center text-slate-700 dark:text-zinc-200 shrink-0">
+                        <Bell className="w-3.5 h-3.5" />
                       </div>
-
-                      <div className="flex items-center gap-1.5">
-                        {criticalItems.length > 0 && (
-                          <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={handleRestockAllWatchlist}
-                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 active:scale-95 transition flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50"
-                            title="Restock all items by their configured batch"
-                          >
-                            {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
-                            <span>Restock All</span>
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsAlertsOpen(false);
-                            playInventorySound('close', isSoundEnabled);
-                          }}
-                          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                        >
-                          <X className="w-4 h-4" />
-                        </button>
+                      <div className="min-w-0">
+                        <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <span className="truncate">Reorder Watchlist</span>
+                          {criticalItems.length > 0 && (
+                            <span className="text-[10.5px] tabular-nums font-semibold text-rose-600 dark:text-rose-400 shrink-0">
+                              {criticalItems.length}
+                            </span>
+                          )}
+                        </h4>
+                        <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                          {criticalItems.length > 0
+                            ? `${criticalItems.length} items need replenishment`
+                            : 'All stocks are currently healthy'}
+                        </p>
                       </div>
                     </div>
 
-                    <div className="max-h-80 overflow-y-auto overscroll-contain scrollbar-none divide-y divide-slate-100 dark:divide-slate-800/70 p-1.5 space-y-0.5">
-                      {criticalItems.length === 0 ? (
-                        <div className="py-8 text-center px-4">
-                          <CheckCircle2 className="w-8 h-8 text-teal-600 dark:text-teal-400 mx-auto mb-2" />
-                          <p className="text-xs font-bold text-teal-700 dark:text-teal-300">
-                            All stocks healthy
-                          </p>
-                          <p className="text-[11px] text-slate-400 mt-0.5">No products require reordering.</p>
-                        </div>
-                      ) : (
-                        criticalItems.map((item) => {
-                          const itemStock = getStockVisualState(item.stockLevel, item.lowStockThreshold);
-                          return (
-                            <div
-                              key={item._id}
-                              onClick={() => {
-                                setIsAlertsOpen(false);
-                                handleOpenAdjustModal(item);
-                              }}
-                              title={`Click to open Stock Adjustment for ${item.name}`}
-                              className="p-2.5 rounded-xl hover:bg-slate-50 dark:hover:bg-slate-800/60 transition flex items-center justify-between gap-3 cursor-pointer group"
-                            >
-                              <div className="min-w-0 flex-1 space-y-1">
-                                <div className="flex items-center gap-1.5">
-                                  <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
-                                    {item.name}
-                                  </h5>
-                                  {item.autoRestockEnabled && (
-                                    <span
-                                      title="Auto-restock enabled"
-                                      className="inline-flex items-center gap-0.5 text-[9px] font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-1.5 py-0.2 rounded-full border border-teal-200/80 dark:border-teal-800/60 shrink-0"
-                                    >
-                                      <Zap className="w-2.5 h-2.5" />
-                                      <span className="salon-active-shimmer-teal">Auto</span>
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
-                                  <span className="tabular-nums text-slate-500">{item.sku}</span>
-                                  <span>•</span>
-                                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                    {itemStock.tier === 'out'
-                                      ? 'Out of stock (0)'
-                                      : `${item.stockLevel} left (Min ${item.lowStockThreshold})`}
-                                  </span>
-                                  {item.autoRestockDate && (
-                                    <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md border border-indigo-200/80 dark:border-indigo-800/60 shrink-0">
-                                      <Calendar className="w-2.5 h-2.5" />
-                                      <span>{new Date(item.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div
-                                className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleInlineStockAdjust(item, item.autoRestockQuantity || 5, e)}
-                                  className="flex-1 h-full text-xs font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1"
-                                  title={`Click to add configured set batch (+${item.autoRestockQuantity || 5} units)`}
-                                >
-                                  <Plus className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
-                                  <span>{item.autoRestockQuantity || 5}</span>
-                                </button>
-                                <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    setIsAlertsOpen(false);
-                                    handleOpenBatchModal(item, e);
-                                  }}
-                                  className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
-                                  title="Adjust set restock limit or schedule date"
-                                  aria-label="Adjust restock batch limit"
-                                >
-                                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {criticalItems.length > 0 && (
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={handleRestockAllWatchlist}
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200/90 dark:border-white/12 bg-white/90 dark:bg-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 active:scale-95 transition flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50"
+                          title="Restock all items by their configured batch"
+                        >
+                          {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
+                          <span>Restock All</span>
+                        </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsAlertsOpen(false);
+                          playInventorySound('close', isSoundEnabled);
+                        }}
+                        aria-label="Close watchlist"
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
                     </div>
+                  </div>
 
-                    {criticalItems.length > 0 && (
-                      <div className="p-2.5 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedStockFilter('critical');
-                            setIsAlertsOpen(false);
-                          }}
-                          className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                        >
-                          Filter in list ({criticalItems.length}) →
-                        </button>
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={actionLoading}
-                            onClick={handleRestockAllWatchlist}
-                            className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 active:scale-95 shadow-2xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                          >
-                            {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
-                            <span>Restock All ({criticalItems.length})</span>
-                          </button>
-                          <button
-                            type="button"
+                  <div className="max-h-72 overflow-y-auto overscroll-contain scrollbar-none divide-y divide-slate-100/80 dark:divide-white/[0.08] p-1.5 space-y-0.5">
+                    {criticalItems.length === 0 ? (
+                      <div className="py-8 text-center px-4">
+                        <CheckCircle2 className="w-8 h-8 text-teal-600 dark:text-teal-400 mx-auto mb-2" />
+                        <p className="text-xs font-bold text-teal-700 dark:text-teal-300">
+                          All stocks healthy
+                        </p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">No products require reordering.</p>
+                      </div>
+                    ) : (
+                      criticalItems.map((item) => {
+                        const itemStock = getStockVisualState(item.stockLevel, item.lowStockThreshold);
+                        return (
+                          <div
+                            key={item._id}
                             onClick={() => {
                               setIsAlertsOpen(false);
-                              handleOpenAdjustModal(criticalItems[0]);
+                              handleOpenAdjustModal(item);
                             }}
-                            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer flex items-center gap-1.5"
+                            title={`Click to open Stock Adjustment for ${item.name}`}
+                            className="p-2.5 rounded-xl hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.07] transition flex items-center justify-between gap-3 cursor-pointer group"
                           >
-                            <RotateCcw className="w-3 h-3 text-slate-500" />
-                            <span>Stock Adjustment</span>
-                          </button>
-                        </div>
-                      </div>
+                            <div className="min-w-0 flex-1 space-y-1">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
+                                  {item.name}
+                                </h5>
+                                {item.autoRestockEnabled && (
+                                  <span
+                                    title="Auto-restock enabled"
+                                    className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-teal-700 dark:text-teal-300 shrink-0"
+                                  >
+                                    <Zap className="w-2.5 h-2.5" />
+                                    <span className="salon-active-shimmer-teal">Auto</span>
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-zinc-400 flex-wrap">
+                                <span className="tabular-nums text-slate-500 dark:text-zinc-400">{item.sku}</span>
+                                <span>•</span>
+                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100/90 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10">
+                                  {itemStock.tier === 'out'
+                                    ? 'Out of stock (0)'
+                                    : `${item.stockLevel} left (Min ${item.lowStockThreshold})`}
+                                </span>
+                                {item.autoRestockDate && (
+                                  <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md border border-indigo-200/80 dark:border-indigo-800/60 shrink-0">
+                                    <Calendar className="w-2.5 h-2.5" />
+                                    <span>{new Date(item.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+
+                            <div
+                              className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-200/90 dark:border-white/14 bg-white dark:bg-[#24242B] shadow-2xs hover:border-slate-400 dark:hover:border-white/25 transition overflow-hidden shrink-0"
+                              onClick={(e) => e.stopPropagation()}
+                            >
+                              <button
+                                type="button"
+                                onClick={(e) => handleInlineStockAdjust(item, item.autoRestockQuantity || 5, e)}
+                                className="flex-1 h-full text-xs font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1"
+                                title={`Click to add configured set batch (+${item.autoRestockQuantity || 5} units)`}
+                              >
+                                <Plus className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
+                                <span>{item.autoRestockQuantity || 5}</span>
+                              </button>
+                              <div className="h-4 w-px bg-slate-200 dark:bg-white/12 shrink-0" />
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  setIsAlertsOpen(false);
+                                  handleOpenBatchModal(item, e);
+                                }}
+                                className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer transition flex items-center justify-center shrink-0"
+                                title="Adjust set restock limit or schedule date"
+                                aria-label="Adjust restock batch limit"
+                              >
+                                <SlidersHorizontal className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
                     )}
                   </div>
-                )}
+
+                  {criticalItems.length > 0 && (
+                    <div className="p-2.5 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedStockFilter('critical');
+                          setIsAlertsOpen(false);
+                        }}
+                        className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      >
+                        Filter list ({criticalItems.length}) →
+                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={actionLoading}
+                          onClick={handleRestockAllWatchlist}
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200/90 dark:border-white/12 bg-white dark:bg-white/[0.08] hover:bg-slate-50 dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 active:scale-95 shadow-2xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                        >
+                          {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
+                          <span>Restock All</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAlertsOpen(false);
+                            handleOpenAdjustModal(criticalItems[0]);
+                          }}
+                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/12 transition cursor-pointer flex items-center gap-1.5"
+                        >
+                          <RotateCcw className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
+                          <span>Stock Adjustment</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </TahoeAnchoredPopover>
               </div>
 
               {/* Consolidated Tools Menu (folds into Overflow `...` when compact) */}
@@ -3434,29 +3451,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Unboxed Minimal Stepper & Adjustable Restock Button (No Container / Box) */}
+                    {/* Adjustable Restock Button (No Container / Box) */}
                     <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={(e) => handleInlineStockAdjust(p, -1, e)}
-                        disabled={p.stockLevel <= 0}
-                        className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white active:scale-90 active:bg-slate-100 dark:active:bg-slate-800 disabled:opacity-25 cursor-pointer transition-transform duration-75"
-                        aria-label="Decrease stock"
-                      >
-                        <MinusCircle className="w-5 h-5" />
-                      </button>
-                      <span className={`px-1 text-sm font-extrabold tabular-nums min-w-[24px] text-center ${stockState.textCls}`}>
-                        {p.stockLevel}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={(e) => handleInlineStockAdjust(p, 1, e)}
-                        className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white active:scale-90 active:bg-slate-100 dark:active:bg-slate-800 cursor-pointer transition-transform duration-75"
-                        aria-label="Increase stock"
-                      >
-                        <PlusCircle className="w-5 h-5" />
-                      </button>
-
                       {/* Neutral / Uncolored Container Button with Split Adjust - Fixed Uniform Width */}
                       <div className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
                         <button
@@ -3523,7 +3519,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <th className={`hidden @[900px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Channel</th>
                       <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Stock Level</th>
                       <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Price / Cost</th>
-                      <th className={`py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-2.5 @[960px]:px-3'} text-center`}>Adjust</th>
                       <th className={`py-2.5 ${isAnyModalActive ? 'px-2 w-10' : 'pl-2 pr-3 @[960px]:px-4 w-12'} text-right`} />
                     </tr>
                   </thead>
@@ -3673,34 +3668,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 </span>
                               </div>
                             )}
-                          </td>
-
-                          <td
-                            className={`py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-2.5 @[960px]:px-3'} text-center`}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="inline-flex flex-wrap items-center justify-center gap-0.5 sm:gap-1">
-                              <button
-                                type="button"
-                                onClick={(e) => handleInlineStockAdjust(p, -1, e)}
-                                disabled={p.stockLevel <= 0}
-                                className="p-1 rounded text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white disabled:opacity-25 cursor-pointer active:scale-90 transition-transform duration-75"
-                                title="Deduct 1 unit"
-                              >
-                                <MinusCircle className="w-4 h-4" />
-                              </button>
-                              <span className={`px-1 text-xs font-extrabold tabular-nums text-center ${stockState.textCls}`}>
-                                {p.stockLevel}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={(e) => handleInlineStockAdjust(p, 1, e)}
-                                className="p-1 rounded text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer active:scale-90 transition-transform duration-75"
-                                title="Add 1 unit"
-                              >
-                                <PlusCircle className="w-4 h-4" />
-                              </button>
-                            </div>
                           </td>
 
                           {/* Single Action Menu Trigger per Row */}
@@ -3972,31 +3939,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                       <div
                         onClick={(e) => e.stopPropagation()}
-                        className="pt-1 flex items-center justify-between gap-1.5"
+                        className="pt-1 flex items-center justify-end gap-1.5"
                       >
-                        <div className="inline-flex items-center gap-0.5">
-                          <button
-                            type="button"
-                            onClick={(e) => handleInlineStockAdjust(p, -1, e)}
-                            disabled={p.stockLevel <= 0}
-                            className="p-1 rounded text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white disabled:opacity-25 cursor-pointer active:scale-90 transition-transform duration-75"
-                            aria-label="Decrease stock"
-                          >
-                            <MinusCircle className="w-4 h-4" />
-                          </button>
-                          <span className={`px-1 text-xs font-extrabold tabular-nums min-w-[20px] text-center ${stockState.textCls}`}>
-                            {p.stockLevel}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={(e) => handleInlineStockAdjust(p, 1, e)}
-                            className="p-1 rounded text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white cursor-pointer active:scale-90 transition-transform duration-75"
-                            aria-label="Increase stock"
-                          >
-                            <PlusCircle className="w-4 h-4" />
-                          </button>
-                        </div>
-
                         <div className="flex items-center gap-1">
                           <div className="inline-flex items-center w-[72px] h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
                             <button
@@ -4041,202 +3985,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       {/* Close Main Catalog Column (Column B) */}
       </div>
 
-      {/* ── MOBILE / TABLET BOTTOM SHEET: Reorder Watchlist (Alerts) ── */}
-      {isAlertsOpen && renderPortal(
-        <div
-          data-alerts-sheet="true"
-          onClick={() => {
-            setIsAlertsOpen(false);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="lg:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[85vh] rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden flex flex-col animate-in slide-in-from-bottom duration-200 pb-[env(safe-area-inset-bottom)]"
-          >
-            <div className="flex justify-center pt-2.5 pb-1 bg-slate-50 dark:bg-slate-900">
-              <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
-            </div>
-            <div className="px-4 py-3 bg-slate-50 dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0">
-                  <Bell className="w-3.5 h-3.5" />
-                </div>
-                <div>
-                  <h4 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                    Reorder Watchlist
-                    {criticalItems.length > 0 && (
-                      <span className="min-w-[18px] h-[18px] px-1.5 rounded-full text-[10px] tabular-nums font-bold bg-slate-200 dark:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-600 flex items-center justify-center">
-                        {criticalItems.length}
-                      </span>
-                    )}
-                  </h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {criticalItems.length > 0
-                      ? `${criticalItems.length} items need replenishment`
-                      : 'All stocks are healthy'}
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-1.5">
-                {criticalItems.length > 0 && (
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={handleRestockAllWatchlist}
-                    className="px-2.5 py-1 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 active:scale-95 transition flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50"
-                  >
-                    {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
-                    <span>Restock All</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAlertsOpen(false);
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-
-            <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800/70 p-2 space-y-1">
-              {criticalItems.length === 0 ? (
-                <div className="py-10 text-center px-4">
-                  <CheckCircle2 className="w-8 h-8 text-teal-600 dark:text-teal-400 mx-auto mb-2" />
-                  <p className="text-xs font-bold text-teal-700 dark:text-teal-300">
-                    All stocks healthy! No low items.
-                  </p>
-                </div>
-              ) : (
-                criticalItems.map((item) => {
-                  const itemStock = getStockVisualState(item.stockLevel, item.lowStockThreshold);
-                  return (
-                    <div
-                      key={item._id}
-                      onClick={() => {
-                        setIsAlertsOpen(false);
-                        handleOpenAdjustModal(item);
-                      }}
-                      title={`Click to open Stock Adjustment for ${item.name}`}
-                      className="p-3 rounded-2xl hover:bg-slate-50 dark:hover:bg-slate-800/50 transition flex items-center justify-between gap-3 cursor-pointer group"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center gap-1.5">
-                          <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
-                            {item.name}
-                          </h5>
-                          {item.autoRestockEnabled && (
-                            <span
-                              title="Auto-restock enabled"
-                              className="inline-flex items-center gap-0.5 text-[9px] font-bold text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-950/60 px-1.5 py-0.2 rounded-full border border-teal-200/80 dark:border-teal-800/60 shrink-0"
-                            >
-                              <Zap className="w-2.5 h-2.5" />
-                              <span>Auto</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 flex-wrap">
-                          <span className="tabular-nums text-slate-500">{item.sku}</span>
-                          <span>•</span>
-                          {itemStock.tier === 'out' ? (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                              Out of stock (0)
-                            </span>
-                          ) : (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                              {item.stockLevel} left (Min {item.lowStockThreshold})
-                            </span>
-                          )}
-                          {item.autoRestockDate && (
-                            <span className="inline-flex items-center gap-0.5 text-[9px] font-bold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 px-1.5 py-0.2 rounded-full border border-indigo-200/80 dark:border-indigo-800/60 shrink-0">
-                              <Calendar className="w-2.5 h-2.5" />
-                              <span>{new Date(item.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Clean Segmented Uncolored Button Container - Fixed Uniform Width for Perfect Vertical Alignment */}
-                      <div
-                        className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          onClick={(e) => handleInlineStockAdjust(item, item.autoRestockQuantity || 5, e)}
-                          className="flex-1 h-full text-xs font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1"
-                          title={`Click to add configured set batch (+${item.autoRestockQuantity || 5} units)`}
-                        >
-                          <Plus className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span>{item.autoRestockQuantity || 5}</span>
-                        </button>
-                        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            setIsAlertsOpen(false);
-                            handleOpenBatchModal(item, e);
-                          }}
-                          className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
-                          title="Adjust set restock limit or schedule date"
-                          aria-label="Adjust restock batch limit"
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {criticalItems.length > 0 && (
-              <div className="p-3 bg-slate-50 dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSelectedStockFilter('critical');
-                    setIsAlertsOpen(false);
-                  }}
-                  className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                >
-                  Filter list ({criticalItems.length}) →
-                </button>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={handleRestockAllWatchlist}
-                    className="px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 active:scale-95 shadow-2xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                  >
-                    {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
-                    <span>Restock All</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsAlertsOpen(false);
-                      handleOpenAdjustModal(criticalItems[0]);
-                    }}
-                    className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition cursor-pointer flex items-center gap-1.5"
-                  >
-                    <RotateCcw className="w-3 h-3 text-slate-500" />
-                    <span>Stock Adjustment</span>
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
       {/* ── MOBILE / TABLET BOTTOM SHEET: Inventory Tools & Links (3-Dots Menu) ── */}
       {isHeaderMenuOpen && renderPortal(
         <div
@@ -4245,7 +3993,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             setIsHeaderMenuOpen(false);
             playInventorySound('close', isSoundEnabled);
           }}
-          className="lg:hidden fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end animate-in fade-in duration-200"
+          className="lg:hidden fixed inset-0 z-[100] bg-black/[0.08] flex items-end animate-in fade-in duration-200"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -6141,8 +5889,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     </div>
 
                     {/* Right: Three-Dot Popover (Apply Target Scope & Auto Restock Trigger) */}
-                    <div className="relative shrink-0 ml-auto" ref={batchMoreMenuRef}>
+                    <div className="relative shrink-0 ml-auto">
                       <button
+                        ref={batchMoreBtnRef}
                         type="button"
                         onClick={() => {
                           setIsBatchMoreOpen((prev) => {
@@ -6164,15 +5913,24 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         <MoreHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                       </button>
 
-                      {/* Dropdown Popover */}
-                      {isBatchMoreOpen && (
-                        <div
-                          onClick={(e) => e.stopPropagation()}
-                          className="absolute right-0 top-full mt-1.5 z-50 w-64 p-3 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl space-y-3 animate-in fade-in zoom-in-95 duration-100"
-                        >
+                      <TahoeAnchoredPopover
+                        open={isBatchMoreOpen}
+                        onClose={() => {
+                          setIsBatchMoreOpen(false);
+                          playInventorySound('close', isSoundEnabled);
+                        }}
+                        anchorEl={batchMoreBtnRef.current}
+                        preferredPlacement="bottom-end"
+                        width={264}
+                        maxHeight={380}
+                        mobileMode="popover"
+                        zIndex={275}
+                        ariaLabel="Restock Options"
+                      >
+                        <div className="p-3 space-y-3">
                           {/* Header */}
-                          <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5">
-                            <span className="text-[11px] font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider">
+                          <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 pb-1.5">
+                            <span className="text-[11.5px] font-bold text-slate-800 dark:text-slate-200">
                               Restock Options
                             </span>
                             <button
@@ -6190,7 +5948,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                           {/* 1. Apply To Target */}
                           <div>
-                            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">
+                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1.5">
                               Apply Target Scope
                             </span>
                             <div className="grid grid-cols-2 gap-1 text-xs font-semibold">
@@ -6203,7 +5961,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
                                   bulkThresholdScope === 'all'
                                     ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
                                 }`}
                               >
                                 All ({products.length})
@@ -6217,7 +5975,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
                                   bulkThresholdScope === 'retail'
                                     ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
                                 }`}
                               >
                                 Retail ({products.filter((p) => p.category === 'Retail').length})
@@ -6231,7 +5989,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
                                   bulkThresholdScope === 'backbar'
                                     ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
                                 }`}
                               >
                                 Backbar ({products.filter((p) => p.category !== 'Retail').length})
@@ -6245,7 +6003,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
                                   bulkThresholdScope === 'selected'
                                     ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700'
+                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
                                 }`}
                               >
                                 Selected ({selectedProductIds.length})
@@ -6255,10 +6013,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                           {/* 2. Auto Restock Mode */}
                           <div>
-                            <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider block mb-1.5">
+                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1.5">
                               Auto Restock Trigger
                             </span>
-                            <div className="inline-flex w-full p-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                            <div className="inline-flex w-full p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.08] text-xs font-semibold">
                               <button
                                 type="button"
                                 onClick={() => {
@@ -6267,8 +6025,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 }}
                                 className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${
                                   bulkAutoRestockToggle === 'keep'
-                                    ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                    : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                               >
                                 Keep
@@ -6281,8 +6039,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 }}
                                 className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${
                                   bulkAutoRestockToggle === 'enable'
-                                    ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                    : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                               >
                                 Auto
@@ -6295,8 +6053,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 }}
                                 className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${
                                   bulkAutoRestockToggle === 'disable'
-                                    ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                    : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                               >
                                 Manual
@@ -6305,7 +6063,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           </div>
 
                           {/* 3. Done Button to confirm both selections & close */}
-                          <div className="pt-1 border-t border-slate-100 dark:border-slate-800">
+                          <div className="pt-1 border-t border-slate-200/70 dark:border-white/10">
                             <button
                               type="button"
                               onClick={() => {
@@ -6318,7 +6076,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             </button>
                           </div>
                         </div>
-                      )}
+                      </TahoeAnchoredPopover>
                     </div>
                   </div>
                 </div>

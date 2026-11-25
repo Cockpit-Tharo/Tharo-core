@@ -69,7 +69,10 @@ export const RealEstateSiteVisitsView: React.FC = () => {
   const [followUpDate, setFollowUpDate] = useState('');
   const [followUpTime, setFollowUpTime] = useState('11:00');
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateSiteVisit | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateSiteVisit;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchData = useCallback(async (showSpinner = true) => {
@@ -272,10 +275,11 @@ export const RealEstateSiteVisitsView: React.FC = () => {
 
   const handleDeleteVisit = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/site-visits/${deleteTarget._id}`, { method: 'DELETE' });
-      setVisits((prev) => prev.filter((v) => v._id !== deleteTarget._id));
+      await apiClient(`/api/real-estate/site-visits/${target._id}`, { method: 'DELETE' });
+      setVisits((prev) => prev.filter((v) => v._id !== target._id));
       setDeleteTarget(null);
       showToast('Site visit record removed.');
     } catch (err) {
@@ -479,7 +483,7 @@ export const RealEstateSiteVisitsView: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setDeleteTarget(v)}
+                    onClick={(e) => setDeleteTarget({ item: v, anchorEl: e.currentTarget })}
                     aria-label={`Delete visit for ${v.clientName}`}
                     className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                   >
@@ -769,10 +773,11 @@ export const RealEstateSiteVisitsView: React.FC = () => {
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Site Visit"
-        description={`Remove scheduled tour for "${deleteTarget?.clientName}" at ${deleteTarget?.projectNameOrProperty}?`}
+        description={`Remove scheduled tour for "${deleteTarget?.item.clientName}" at ${deleteTarget?.item.projectNameOrProperty}?`}
         confirmLabel="Remove Tour"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteVisit}
         onCancel={() => setDeleteTarget(null)}
       />

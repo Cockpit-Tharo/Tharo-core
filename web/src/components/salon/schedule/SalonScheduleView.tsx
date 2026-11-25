@@ -83,8 +83,7 @@ import {
   Users,
   Trash2,
   Check,
-  PanelLeftClose,
-  Funnel
+  PanelLeftClose
 } from 'lucide-react';
 
 interface SalonScheduleViewProps {
@@ -459,11 +458,16 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     tone: 'info' | 'success' | 'error';
   } | null>(null);
   const [holidayValidationError, setHolidayValidationError] = useState<SalonValidationError | null>(null);
-  const [deleteTargetAppt, setDeleteTargetAppt] = useState<SalonAppointment | null>(null);
+  const [deleteTargetAppt, setDeleteTargetAppt] = useState<{
+    appt: SalonAppointment;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [isDeletingAppt, setIsDeletingAppt] = useState<boolean>(false);
 
   // Modals
   const [isBookingModalOpen, setIsBookingModalOpen] = useState<boolean>(false);
+  const [isSubmittingBooking, setIsSubmittingBooking] = useState<boolean>(false);
+  const [bookingSubmitError, setBookingSubmitError] = useState<string | null>(null);
   const [selectedAppointment, setSelectedAppointment] = useState<SalonAppointment | null>(null);
 
   // Booking Form State - Clear, Monochromatic, Zero Stations, Named Stylists
@@ -620,7 +624,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             (filterController.isInlineDocked ? 266 : 0) -
             (isAnyPanelOpen ? 360 : 0)
         );
-  // Keep 3-dots actions (Send Booking Link, Holidays, Refresh, Table/Calendar) visible inline whenever
+  // Keep 3-dots actions (Send Booking Link, Refresh, Table/Calendar) visible inline whenever
   // bar width >= 430px, keeping Layers & secondary text compact first when Booking drawer is open.
   const isOverflowMenuCompact = effectiveToolbarWidth < 430;
   const isScaleControlCompact =
@@ -660,6 +664,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   const closeAllPanels = () => {
     setIsBookingModalOpen(false);
+    setBookingSubmitError(null);
     setSelectedAppointment(null);
     setCompletingAppointment(null);
     setIsHolidayModalOpen(false);
@@ -1114,15 +1119,35 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     fetchAppointments();
   }, [selectedDayIso, calendarScale, currentMonthKey]);
 
+  const findFirstOpenBookingSlot = (
+    stylistName: string,
+    dateStr: string,
+    durationMin: number = 30
+  ): string | null => {
+    for (const hour of OPERATING_HOURS) {
+      const open = getFirstOpenQuarterInHour(hour, stylistName, dateStr, durationMin);
+      if (open) return open;
+    }
+    return null;
+  };
+
   useEffect(() => {
     if (!prefillClient) return;
-    const firstAvailable = stylists.find(s => s.status !== 'off_duty')?.name || stylists[0]?.name || 'Rahul M.';
+    const activeStylists = stylists.filter(s => s.status !== 'off_duty');
     const defaultSrv = liveServices[0] || ALL_SALON_SERVICES[0];
     const resolvedDate = getNextBookableDate(selectedDayIso);
-    const resolvedTime =
-      resolvedDate === todayIso && parseHHMMToMinutes('10:00') < nowMinutes
-        ? OPERATING_HOURS.map(h => getFirstOpenQuarterInHour(h, firstAvailable, resolvedDate, defaultSrv.durationMinutes)).find(Boolean) || '10:00'
-        : '10:00';
+    let chosenStylist = activeStylists[0]?.name || stylists[0]?.name || 'Rahul M.';
+    let chosenTime = findFirstOpenBookingSlot(chosenStylist, resolvedDate, defaultSrv.durationMinutes);
+    if (!chosenTime) {
+      for (const s of activeStylists) {
+        const candidateSlot = findFirstOpenBookingSlot(s.name, resolvedDate, defaultSrv.durationMinutes);
+        if (candidateSlot) {
+          chosenStylist = s.name;
+          chosenTime = candidateSlot;
+          break;
+        }
+      }
+    }
     setBookingForm({
       clientName: prefillClient.name || '',
       clientPhone: prefillClient.phone || '+91 ',
@@ -1130,12 +1155,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       serviceName: defaultSrv.name,
       price: defaultSrv.price,
       durationMinutes: defaultSrv.durationMinutes,
-      stylistName: firstAvailable,
+      stylistName: chosenStylist,
       date: resolvedDate,
-      timeStr: resolvedTime,
+      timeStr: chosenTime || '10:00',
       notes: ''
     });
     closeAllPanels();
+    setBookingSubmitError(null);
     setIsBookingModalOpen(true);
     onConsumePrefillClient?.();
   }, [prefillClient]);
@@ -1414,32 +1440,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return days;
   }, [currentCalendarDate, selectedDayIso, todayIso, filteredAppointments, holidays, weeklyOffDays, holidayExceptions]);
 
-  const monthSummary = useMemo(() => {
-    let booked = 0;
-    let holidaysCount = 0;
-    for (const cell of monthGridDays) {
-      if (!cell.isCurrentMonth) continue;
-      if (cell.iso >= todayIso && isDateHoliday(cell.iso)) {
-        holidaysCount += 1;
-      } else {
-        booked += cell.appointments.filter(a => a.status !== 'cancelled').length;
-      }
-    }
-    return { booked, holidaysCount };
-  }, [monthGridDays, todayIso, holidays, weeklyOffDays, holidayExceptions]);
-
-  const weekSummary = useMemo(() => {
-    let booked = 0;
-    for (const dayDate of weekDays) {
-      const iso = toLocalIsoDate(dayDate);
-      if (isDateHoliday(iso)) continue;
-      booked += filteredAppointments.filter(
-        a => a.status !== 'cancelled' && toLocalIsoDate(a.scheduledTime) === iso
-      ).length;
-    }
-    return { booked };
-  }, [weekDays, filteredAppointments, holidays, weeklyOffDays, holidayExceptions]);
-
   // Selected Day's appointments for Mobile Agenda & Week List (zero appointments on holidays)
   const dayAppointments = useMemo(() => {
     if (selectedDayHoliday) return [];
@@ -1550,42 +1550,51 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return null;
   };
 
-  // Open Booking Modal: Pre-fills stylist, exact time ("HH:MM" or hour), optional date, and duration
+  // Open Booking Modal: Pre-fills stylist, exact time ("HH:MM" or hour) or next open slot, date, and duration
   const handleOpenBooking = (
     targetStylistName?: string,
     hourOrTimeStr?: number | string,
     targetDateIso?: string,
     overrideDurationMinutes?: number
   ) => {
-    const firstAvailable = stylists.find(s => s.status !== 'off_duty')?.name || stylists[0]?.name || 'Rahul M.';
+    const activeStylists = stylists.filter(s => s.status !== 'off_duty');
+    const firstAvailable = activeStylists[0]?.name || stylists[0]?.name || 'Rahul M.';
     const requestedObj = targetStylistName ? stylists.find(s => s.name === targetStylistName) : undefined;
-    const targetStylist =
+    let targetStylist =
       targetStylistName && requestedObj?.status !== 'off_duty' ? targetStylistName : firstAvailable;
 
+    const resolvedDate = getNextBookableDate(targetDateIso || selectedDayIso);
     // Suggest first service matching stylist specialty
     const matchingService = liveServices.find(s => s.recommendedStylist === targetStylist) || liveServices[0] || ALL_SALON_SERVICES[0];
     const resolvedDuration =
       typeof overrideDurationMinutes === 'number' && overrideDurationMinutes >= 10
         ? overrideDurationMinutes
         : matchingService.durationMinutes;
-    const resolvedDate = getNextBookableDate(targetDateIso || selectedDayIso);
-    const requestedTimeStr =
-      typeof hourOrTimeStr === 'string' && /^\d{1,2}:\d{2}$/.test(hourOrTimeStr)
-        ? hourOrTimeStr.padStart(5, '0')
-        : typeof hourOrTimeStr === 'number'
-        ? `${String(hourOrTimeStr).padStart(2, '0')}:00`
-        : '10:00';
-    const isRequestedUnavailable = checkIntervalBusy(
-      parseHHMMToMinutes(requestedTimeStr),
-      resolvedDuration,
-      targetStylist,
-      resolvedDate
-    );
-    const resolvedTimeStr = isRequestedUnavailable
-      ? OPERATING_HOURS.map(h =>
-          getFirstOpenQuarterInHour(h, targetStylist, resolvedDate, resolvedDuration)
-        ).find(Boolean) || requestedTimeStr
-      : requestedTimeStr;
+
+    let resolvedTimeStr: string | null = null;
+    if (typeof hourOrTimeStr === 'string' && /^\d{1,2}:\d{2}$/.test(hourOrTimeStr)) {
+      const normalized = hourOrTimeStr.padStart(5, '0');
+      resolvedTimeStr = checkIntervalBusy(parseHHMMToMinutes(normalized), resolvedDuration, targetStylist, resolvedDate)
+        ? findFirstOpenBookingSlot(targetStylist, resolvedDate, resolvedDuration) || normalized
+        : normalized;
+    } else if (typeof hourOrTimeStr === 'number') {
+      resolvedTimeStr =
+        getFirstOpenQuarterInHour(hourOrTimeStr, targetStylist, resolvedDate, resolvedDuration) ||
+        findFirstOpenBookingSlot(targetStylist, resolvedDate, resolvedDuration) ||
+        `${String(hourOrTimeStr).padStart(2, '0')}:00`;
+    } else {
+      resolvedTimeStr = findFirstOpenBookingSlot(targetStylist, resolvedDate, resolvedDuration);
+      if (!resolvedTimeStr) {
+        for (const candidate of activeStylists) {
+          const openSlot = findFirstOpenBookingSlot(candidate.name, resolvedDate, resolvedDuration);
+          if (openSlot) {
+            targetStylist = candidate.name;
+            resolvedTimeStr = openSlot;
+            break;
+          }
+        }
+      }
+    }
 
     setBookingForm({
       clientName: '',
@@ -1596,67 +1605,73 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
       durationMinutes: resolvedDuration,
       stylistName: targetStylist,
       date: resolvedDate,
-      timeStr: resolvedTimeStr,
+      timeStr: resolvedTimeStr || '10:00',
       notes: ''
     });
 
     closeAllPanels();
+    setBookingSubmitError(null);
     setIsBookingModalOpen(true);
   };
 
-  // Save New Booking
+  // Save New Booking (validates past/holiday/overlap locally & awaits server response before closing)
   const handleSaveBooking = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingBooking) return;
     if (!bookingForm.clientName.trim() || !bookingForm.clientPhone.trim()) return;
+
+    const selectedStylistObj = stylists.find(s => s.name === bookingForm.stylistName);
+    if (selectedStylistObj?.status === 'off_duty') {
+      const msg = `${bookingForm.stylistName} is currently absent or off duty. Select an available stylist.`;
+      setBookingSubmitError(msg);
+      showToast(msg, 'error');
+      return;
+    }
 
     const [hours, minutes] = bookingForm.timeStr.split(':').map(Number);
     const startMin = hours * 60 + minutes;
+    const dur = Math.min(240, Math.max(10, Number(bookingForm.durationMinutes) || 30));
+
     if (bookingForm.date < todayIso) {
-      showToast('Past dates cannot be selected for new bookings.', 'error');
+      const msg = 'Past dates cannot be selected for new bookings.';
+      setBookingSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
     if (bookingForm.date === todayIso && startMin < nowMinutes) {
-      showToast('Please select an upcoming time slot.', 'error');
+      const msg = 'Please select an upcoming time slot.';
+      setBookingSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
     const bookingClosure = isDateHoliday(bookingForm.date);
     if (bookingClosure?.isFullDay) {
-      showToast(`Salon is closed on ${bookingForm.date} (${bookingClosure.name}). Choose another date.`, 'error');
+      const msg = `Salon is closed on ${bookingForm.date} (${bookingClosure.name}). Choose another date.`;
+      setBookingSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
-    if (bookingClosure && !bookingClosure.isFullDay && isIntervalBlockedByHoliday(startMin, bookingForm.durationMinutes, bookingClosure)) {
-      showToast(`Salon is closed ${bookingClosure.closedFrom}–${bookingClosure.closedTo} on ${bookingForm.date}.`, 'error');
+    if (bookingClosure && !bookingClosure.isFullDay && isIntervalBlockedByHoliday(startMin, dur, bookingClosure)) {
+      const msg = `Salon is closed ${bookingClosure.closedFrom}–${bookingClosure.closedTo} on ${bookingForm.date}.`;
+      setBookingSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
-    if (checkIntervalBusy(startMin, bookingForm.durationMinutes, bookingForm.stylistName, bookingForm.date)) {
-      showToast(`${bookingForm.stylistName} is already booked during ${formatTimeRangeFromMinutes(startMin, bookingForm.durationMinutes)}.`, 'error');
+    if (checkIntervalBusy(startMin, dur, bookingForm.stylistName, bookingForm.date)) {
+      const nextFree = findFirstOpenBookingSlot(bookingForm.stylistName, bookingForm.date, dur);
+      const msg = nextFree
+        ? `${bookingForm.stylistName} already has a booking overlapping ${formatTimeRangeFromMinutes(startMin, dur)}. Switch to ${nextFree} or choose another stylist.`
+        : `${bookingForm.stylistName} is already booked during ${formatTimeRangeFromMinutes(startMin, dur)}.`;
+      setBookingSubmitError(msg);
+      showToast(msg, 'error');
       return;
     }
 
     const scheduledDateTime = new Date(`${bookingForm.date}T00:00:00`);
-    scheduledDateTime.setHours(hours, minutes, 0, 0);
+    scheduledDateTime.setHours(hours || 0, minutes || 0, 0, 0);
 
-    const tempId = `appt_${Date.now()}`;
-    const newAppt: SalonAppointment = {
-      _id: tempId,
-      tenantId: tenant?.id || 'tharo-demo',
-      clientName: bookingForm.clientName,
-      clientPhone: bookingForm.clientPhone,
-      serviceId: bookingForm.serviceId,
-      serviceName: bookingForm.serviceName,
-      stylistId: `sty_${Date.now()}`,
-      stylistName: bookingForm.stylistName,
-      chairNumber: 'Floor Chair',
-      scheduledTime: scheduledDateTime.toISOString(),
-      durationMinutes: bookingForm.durationMinutes,
-      price: bookingForm.price,
-      status: 'confirmed',
-      notes: bookingForm.notes
-    };
-
-    setAppointments(prev => [...prev, newAppt]);
-    setIsBookingModalOpen(false);
-    showToast(`Booked ${newAppt.serviceName} for ${newAppt.clientName} with ${newAppt.stylistName}!`, 'success');
+    setIsSubmittingBooking(true);
+    setBookingSubmitError(null);
 
     try {
       const res = await apiClient<{ success?: boolean; appointment?: SalonAppointment; error?: string }>(
@@ -1664,19 +1679,42 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         {
           method: 'POST',
           body: JSON.stringify({
-            ...newAppt,
+            tenantId: tenant?.id || 'tharo-demo',
+            clientName: bookingForm.clientName.trim(),
+            clientPhone: bookingForm.clientPhone.trim(),
+            serviceId: bookingForm.serviceId,
+            serviceName: bookingForm.serviceName,
+            stylistId: selectedStylistObj?.id,
+            stylistName: bookingForm.stylistName,
+            chairNumber: 'Floor Chair',
+            scheduledTime: scheduledDateTime.toISOString(),
+            durationMinutes: dur,
+            price: bookingForm.price,
+            notes: bookingForm.notes,
             allowHolidayOverride: Boolean(isDateHoliday(bookingForm.date)),
           })
         }
       );
+
       if (res?.appointment?._id) {
         const persisted = res.appointment;
-        setAppointments(prev => prev.map(a => (a._id === tempId ? persisted : a)));
-        setSelectedAppointment(prev => (prev?._id === tempId ? persisted : prev));
+        setAppointments(prev => [...prev, persisted]);
+        setIsBookingModalOpen(false);
+        setBookingSubmitError(null);
+        showToast(`Booked ${persisted.serviceName} for ${persisted.clientName} with ${persisted.stylistName}!`, 'success');
+      } else {
+        await fetchAppointments();
+        setIsBookingModalOpen(false);
+        setBookingSubmitError(null);
+        showToast(`Booked ${bookingForm.serviceName} for ${bookingForm.clientName}!`, 'success');
       }
     } catch (err: any) {
-      setAppointments(prev => prev.filter(a => a._id !== tempId));
-      showToast(err?.message || 'Could not save appointment. Please check slot availability.', 'error');
+      const message = err?.message || 'Could not save appointment. Please check slot availability.';
+      setBookingSubmitError(message);
+      showToast(message, 'error');
+      await fetchAppointments();
+    } finally {
+      setIsSubmittingBooking(false);
     }
   };
 
@@ -1997,16 +2035,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   const handleConfirmDeleteAppt = async () => {
     if (!deleteTargetAppt) return;
+    const targetAppt = deleteTargetAppt.appt;
     setIsDeletingAppt(true);
     try {
-      await apiClient(`/api/salon/appointments/${deleteTargetAppt._id}`, {
+      await apiClient(`/api/salon/appointments/${targetAppt._id}`, {
         method: 'DELETE'
       });
-      setAppointments(prev => prev.filter(a => a._id !== deleteTargetAppt._id));
-      if (selectedAppointment?._id === deleteTargetAppt._id) {
+      setAppointments(prev => prev.filter(a => a._id !== targetAppt._id));
+      if (selectedAppointment?._id === targetAppt._id) {
         setSelectedAppointment(null);
       }
-      showToast(`Removed appointment for ${deleteTargetAppt.clientName}`);
+      showToast(`Removed appointment for ${targetAppt.clientName}`);
       setDeleteTargetAppt(null);
     } catch (err: any) {
       showToast(err?.message || 'Failed to delete appointment');
@@ -2363,6 +2402,45 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     }
 
     if (activeSidePanel === 'booking') {
+      const bookingStartMin = parseHHMMToMinutes(bookingForm.timeStr);
+      const bookingDur = Number(bookingForm.durationMinutes) || 30;
+      const isSelectedSlotBusy = checkIntervalBusy(
+        bookingStartMin,
+        bookingDur,
+        bookingForm.stylistName,
+        bookingForm.date
+      );
+      const isSelectedStylistOffDuty =
+        stylists.find(s => s.name === bookingForm.stylistName)?.status === 'off_duty';
+      const nextFreeBookingSlot = isSelectedSlotBusy
+        ? findFirstOpenBookingSlot(bookingForm.stylistName, bookingForm.date, bookingDur)
+        : null;
+      const isSelectedSlotPast =
+        bookingForm.date < todayIso ||
+        (bookingForm.date === todayIso && bookingStartMin < nowMinutes);
+      const isSelectedSlotHolidayBlocked = Boolean(
+        bookingDateHoliday?.isFullDay ||
+          (bookingDateHoliday &&
+            !bookingDateHoliday.isFullDay &&
+            isIntervalBlockedByHoliday(bookingStartMin, bookingDur, bookingDateHoliday))
+      );
+      const bookingBannerMessage =
+        bookingSubmitError ||
+        (isSelectedStylistOffDuty
+          ? `${bookingForm.stylistName} is currently absent or off duty.`
+          : isSelectedSlotPast
+          ? 'Selected date or time has already passed. Pick an upcoming slot.'
+          : bookingDateHoliday?.isFullDay
+          ? `Salon is closed on ${bookingForm.date} (${bookingDateHoliday.name}).`
+          : isSelectedSlotHolidayBlocked && bookingDateHoliday
+          ? `Salon is closed ${bookingDateHoliday.closedFrom}–${bookingDateHoliday.closedTo} (${bookingDateHoliday.name}).`
+          : isSelectedSlotBusy
+          ? `${bookingForm.stylistName} already has a booking overlapping ${formatTimeRangeFromMinutes(
+              bookingStartMin,
+              bookingDur
+            )}`
+          : null);
+
       const bookingFormBlocks = [
         {
           id: 'booking-client',
@@ -2428,13 +2506,38 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   onChange={e => {
                     const srv = liveServices.find(s => s.id === e.target.value) || ALL_SALON_SERVICES.find(s => s.id === e.target.value);
                     if (srv) {
+                      setBookingSubmitError(null);
+                      const recStylist = srv.recommendedStylist;
+                      const currentMinutes = parseHHMMToMinutes(bookingForm.timeStr);
+                      const recObj = recStylist ? stylists.find(s => s.name === recStylist) : undefined;
+                      const currentStylistBusyWithSrv = checkIntervalBusy(
+                        currentMinutes,
+                        srv.durationMinutes,
+                        bookingForm.stylistName,
+                        bookingForm.date
+                      );
+                      const recStylistFree =
+                        recStylist &&
+                        recObj?.status !== 'off_duty' &&
+                        !checkIntervalBusy(currentMinutes, srv.durationMinutes, recStylist, bookingForm.date);
+                      const nextStylist =
+                        !currentStylistBusyWithSrv
+                          ? bookingForm.stylistName
+                          : recStylistFree
+                          ? recStylist
+                          : bookingForm.stylistName;
+                      const nextFreeTime =
+                        checkIntervalBusy(currentMinutes, srv.durationMinutes, nextStylist, bookingForm.date)
+                          ? findFirstOpenBookingSlot(nextStylist, bookingForm.date, srv.durationMinutes) || bookingForm.timeStr
+                          : bookingForm.timeStr;
                       setBookingForm({
                         ...bookingForm,
                         serviceId: srv.id,
                         serviceName: srv.name,
                         price: srv.price,
                         durationMinutes: srv.durationMinutes,
-                        stylistName: srv.recommendedStylist || bookingForm.stylistName
+                        stylistName: nextStylist,
+                        timeStr: nextFreeTime
                       });
                     }
                   }}
@@ -2460,7 +2563,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 </div>
                 <SalonSelect
                   value={bookingForm.stylistName}
-                  onChange={e => setBookingForm({ ...bookingForm, stylistName: e.target.value })}
+                  onChange={e => {
+                    setBookingSubmitError(null);
+                    setBookingForm({ ...bookingForm, stylistName: e.target.value });
+                  }}
                   className={selectClass}
                 >
                   {stylists.map(s => (
@@ -2511,7 +2617,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     min={minBookingDate}
                     disableClosedDates
                     value={bookingForm.date}
-                    onChange={e => setBookingForm({ ...bookingForm, date: e.target.value })}
+                    onChange={e => {
+                      setBookingSubmitError(null);
+                      setBookingForm({ ...bookingForm, date: e.target.value });
+                    }}
                     getDateStatus={getPickerDateStatus}
                     className={`${fieldClass} tabular-nums`}
                   />
@@ -2533,7 +2642,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       )
                     }
                     value={bookingForm.timeStr}
-                    onChange={e => setBookingForm({ ...bookingForm, timeStr: e.target.value })}
+                    onChange={e => {
+                      setBookingSubmitError(null);
+                      setBookingForm({ ...bookingForm, timeStr: e.target.value });
+                    }}
                     align="right"
                     className={`${fieldClass} tabular-nums`}
                   />
@@ -2741,6 +2853,27 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             onCancel={closeAllPanels}
             submitLabel={`Confirm ₹${bookingForm.price}`}
             submittingLabel="Confirming..."
+            isSubmitting={isSubmittingBooking}
+            submitDisabled={isSelectedSlotBusy || isSelectedStylistOffDuty}
+            topBanner={
+              bookingBannerMessage ? (
+                <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
+                  <span className="min-w-0 leading-snug">{bookingBannerMessage}</span>
+                  {nextFreeBookingSlot && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBookingSubmitError(null);
+                        setBookingForm(prev => ({ ...prev, timeStr: nextFreeBookingSlot }));
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer tabular-nums"
+                    >
+                      Use {nextFreeBookingSlot}
+                    </button>
+                  )}
+                </div>
+              ) : undefined
+            }
           />
         </div>
       );
@@ -2955,7 +3088,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
               <button
                 type="button"
-                onClick={() => setDeleteTargetAppt(selectedAppointment)}
+                onClick={(e) => setDeleteTargetAppt({ appt: selectedAppointment, anchorEl: e.currentTarget })}
                 data-tahoe-tooltip="Delete appointment"
                 aria-label="Delete appointment"
                 className="min-h-[40px] md:min-h-0 flex items-center justify-center px-2.5 py-2 md:py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
@@ -3474,9 +3607,10 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         <SalonConfirmDialog
           open={Boolean(deleteTargetAppt)}
           title="Delete Appointment"
-          description={`Remove ${deleteTargetAppt?.clientName || 'this client'}'s booking for ${deleteTargetAppt?.serviceName || 'this service'}?`}
+          description={`Remove ${deleteTargetAppt?.appt.clientName || 'this client'}'s booking for ${deleteTargetAppt?.appt.serviceName || 'this service'}?`}
           confirmLabel="Delete"
           isBusy={isDeletingAppt}
+          anchorEl={deleteTargetAppt?.anchorEl ?? null}
           onConfirm={handleConfirmDeleteAppt}
           onCancel={() => setDeleteTargetAppt(null)}
         />
@@ -3588,17 +3722,19 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             Reset
                           </button>
                         )}
-                        {filterController.mode === 'docked' && (
-                          <button
-                            type="button"
-                            onClick={handleCloseScheduleDrawer}
-                            title="Close Filters Sidebar"
-                            aria-label="Close Filters Sidebar"
-                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                          >
+                        <button
+                          type="button"
+                          onClick={handleCloseScheduleDrawer}
+                          title="Close Filters Sidebar"
+                          aria-label="Close Filters Sidebar"
+                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                        >
+                          {filterController.mode === 'docked' ? (
                             <PanelLeftClose className="w-3.5 h-3.5" />
-                          </button>
-                        )}
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                       </div>
                     </div>
 
@@ -3777,13 +3913,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   <SalonFiltersToggleButton
                     isOpen={filterController.isFilterVisible}
                     compact={isFilterToggleCompact}
-                    icon={
-                      filterController.isFilterVisible ? (
-                        <X className="w-3.5 h-3.5 shrink-0 text-slate-700 dark:text-slate-200" />
-                      ) : (
-                        <Funnel className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-slate-300" />
-                      )
-                    }
                     onClick={filterController.toggleFilters}
                     activeCount={activeScheduleFilterCount}
                   />
@@ -3806,7 +3935,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   />
                 )}
 
-                {!filterController.isInlineDocked && (
+                {!filterController.isFilterVisible && (
                   <SalonToolbarSearch
                     value={searchTerm}
                     onChange={setSearchTerm}
@@ -3816,48 +3945,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     enableSlashShortcut={false}
                     className="w-28 @[560px]:w-40 @[780px]:w-52 min-w-[96px] max-w-full shrink"
                   />
-                )}
-
-                {effectiveToolbarWidth >= 860 && (
-                  <div className="hidden @[860px]:flex items-center gap-1.5 text-xs shrink-0">
-                    {viewMode === 'table' ? (
-                      <span className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                        {filteredAppointments.length}{' '}
-                        {filteredAppointments.length === 1 ? 'appointment' : 'appointments'}
-                      </span>
-                    ) : calendarScale === 'month' ? (
-                      <>
-                        <span className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                          {monthSummary.booked} booked in{' '}
-                          {currentCalendarDate.toLocaleDateString('en-US', { month: 'short' })}
-                        </span>
-                        {monthSummary.holidaysCount > 0 && (
-                          <span className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                            · {monthSummary.holidaysCount} off
-                          </span>
-                        )}
-                      </>
-                    ) : calendarScale === 'week' ? (
-                      <span className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                        {weekSummary.booked} booked this week
-                      </span>
-                    ) : selectedDayHoliday ? (
-                      <span className="text-slate-600 dark:text-slate-400 font-semibold">
-                        Holiday: {selectedDayHoliday.name}
-                      </span>
-                    ) : (
-                      <>
-                        <span className="text-slate-500 dark:text-slate-400 font-medium tabular-nums">
-                          {selectedDayPulse.total} Booked
-                        </span>
-                        {selectedDayPulse.inChair > 0 && (
-                          <span className="text-teal-700 dark:text-teal-300 font-bold">
-                            · <span className="salon-active-shimmer-teal">{selectedDayPulse.inChair} Active</span>
-                          </span>
-                        )}
-                      </>
-                    )}
-                  </div>
                 )}
 
                 {viewMode === 'calendar' && calendarScale === 'day' && selectedDayHoliday && (
@@ -3919,21 +4006,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       icon: <Send className="w-4 h-4 shrink-0" />,
                       onClick: openDispatchPanel,
                       isActive: activeSidePanel === 'dispatch',
-                    },
-                    {
-                      id: 'holidays-off-days',
-                      label:
-                        activeSidePanel === 'holidays'
-                          ? 'Close Holidays & Off-Days'
-                          : 'Holidays & Off-Days',
-                      title:
-                        activeSidePanel === 'holidays'
-                          ? 'Close Holidays & Off-Days'
-                          : 'Configure Salon Holidays & Off-Days',
-                      icon: <CalendarOff className="w-4 h-4 shrink-0" />,
-                      onClick: () => openHolidayPanel(selectedDayIso),
-                      isActive: activeSidePanel === 'holidays',
-                      hidden: viewMode !== 'calendar',
                     },
                     {
                       id: 'refresh-schedule',

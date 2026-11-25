@@ -65,7 +65,10 @@ export function RealEstateMarketingView() {
     utmSource: ''
   });
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateCampaign | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateCampaign;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchData = useCallback(async (showSpinner = true) => {
@@ -217,10 +220,11 @@ export function RealEstateMarketingView() {
 
   const handleDelete = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/campaigns/${deleteTarget._id}`, { method: 'DELETE' });
-      setCampaigns((prev) => prev.filter((c) => c._id !== deleteTarget._id));
+      await apiClient(`/api/real-estate/campaigns/${target._id}`, { method: 'DELETE' });
+      setCampaigns((prev) => prev.filter((c) => c._id !== target._id));
       setDeleteTarget(null);
       showToast('Campaign removed.');
     } catch (err) {
@@ -456,7 +460,7 @@ export function RealEstateMarketingView() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeleteTarget(c)}
+                      onClick={(e) => setDeleteTarget({ item: c, anchorEl: e.currentTarget })}
                       className="p-2 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                       aria-label={`Delete ${c.name}`}
                     >
@@ -629,10 +633,11 @@ export function RealEstateMarketingView() {
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Campaign"
-        description={`Delete "${deleteTarget?.name}"? Attribution history for existing leads remains intact.`}
+        description={`Delete "${deleteTarget?.item.name}"? Attribution history for existing leads remains intact.`}
         confirmLabel="Delete"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDelete}
         onCancel={() => setDeleteTarget(null)}
       />

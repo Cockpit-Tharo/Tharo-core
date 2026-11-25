@@ -450,25 +450,29 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     }
   };
 
-  const [deleteTargetExpense, setDeleteTargetExpense] = useState<SalonExpense | null>(null);
+  const [deleteTargetExpense, setDeleteTargetExpense] = useState<{
+    expense: SalonExpense;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [isDeletingExpense, setIsDeletingExpense] = useState<boolean>(false);
 
   // Delete Expense (inline Tahoe confirmation)
-  const handleDeleteExpense = (expense: SalonExpense) => {
-    setDeleteTargetExpense(expense);
+  const handleDeleteExpense = (expense: SalonExpense, e?: React.MouseEvent<HTMLElement>) => {
+    setDeleteTargetExpense({ expense, anchorEl: e?.currentTarget ?? null });
   };
 
   const confirmDeleteExpense = async () => {
     if (!deleteTargetExpense) return;
+    const targetExpense = deleteTargetExpense.expense;
     setIsDeletingExpense(true);
     try {
       const res = await apiClient<{ success: boolean; message: string }>(
-        `/api/salon/expenses/${deleteTargetExpense._id}`,
+        `/api/salon/expenses/${targetExpense._id}`,
         { method: 'DELETE' }
       );
       if (res && res.success) {
-        showToast(`Expense #${deleteTargetExpense.expenseId} removed.`);
-        setExpenses(prev => prev.filter(e => e._id !== deleteTargetExpense._id));
+        showToast(`Expense #${targetExpense.expenseId} removed.`);
+        setExpenses(prev => prev.filter(e => e._id !== targetExpense._id));
         setDeleteTargetExpense(null);
         fetchData();
       }
@@ -545,9 +549,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
       <SalonConfirmDialog
         open={Boolean(deleteTargetExpense)}
         title="Delete Expense Record"
-        description={`Are you sure you want to delete ${deleteTargetExpense?.expenseId || ''} ("${deleteTargetExpense?.title || ''}")?`}
+        description={`Are you sure you want to delete ${deleteTargetExpense?.expense.expenseId || ''} ("${deleteTargetExpense?.expense.title || ''}")?`}
         confirmLabel="Delete"
         isBusy={isDeletingExpense}
+        anchorEl={deleteTargetExpense?.anchorEl ?? null}
         onConfirm={confirmDeleteExpense}
         onCancel={() => setDeleteTargetExpense(null)}
       />
@@ -643,7 +648,11 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           aria-label="Close Filters Sidebar"
                           className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                         >
-                          <PanelLeftClose className="w-3.5 h-3.5" />
+                          {filterController.mode === 'docked' ? (
+                            <PanelLeftClose className="w-3.5 h-3.5" />
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -818,14 +827,16 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <SalonFiltersToggleButton
-                isOpen={filterController.isFilterVisible}
-                onClick={filterController.toggleFilters}
-                activeCount={activeExpenseFilterCount}
-                compact={filterController.isToolbarCompact}
-              />
-
               {!filterController.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeExpenseFilterCount}
+                  compact={filterController.isToolbarCompact}
+                />
+              )}
+
+              {!filterController.isFilterVisible && (
                 <SalonToolbarSearch
                   value={searchQuery}
                   onChange={setSearchQuery}
@@ -899,16 +910,6 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
       {/* ── EXPENSES DATA TABLE ── */}
       <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white">Expense Ledger Records</h3>
-            <span className="text-xs text-slate-500 dark:text-slate-400 font-semibold tabular-nums">
-              ({filteredExpenses.length})
-            </span>
-          </div>
-          <span className="text-[11px] text-slate-400">Tax & operational outgoings ledger</span>
-        </div>
-
         {isLoading ? (
           <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
             <RefreshCw className="w-5 h-5 animate-spin text-teal-600" />
@@ -1008,7 +1009,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleDeleteExpense(expense)}
+                        onClick={(e) => handleDeleteExpense(expense, e)}
                         className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                         title="Delete expense"
                       >
@@ -1146,7 +1147,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteExpense(expense)}
+                            onClick={(e) => handleDeleteExpense(expense, e)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                             title="Delete expense"
                           >
@@ -1259,7 +1260,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
 
                       <button
                         type="button"
-                        onClick={() => handleDeleteExpense(expense)}
+                        onClick={(e) => handleDeleteExpense(expense, e)}
                         className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                         title="Delete"
                       >

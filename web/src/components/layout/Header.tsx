@@ -96,18 +96,6 @@ export const Header: React.FC<HeaderProps> = ({
     setIsWhatsAppExpanded((prev) => !prev);
   };
 
-  // Close Command Search dropdown when clicking outside
-  useEffect(() => {
-    if (!isSearchOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      if (searchMenuRef.current && !searchMenuRef.current.contains(e.target as Node)) {
-        setIsSearchOpen(false);
-      }
-    };
-    window.addEventListener('mousedown', handleClickOutside);
-    return () => window.removeEventListener('mousedown', handleClickOutside);
-  }, [isSearchOpen]);
-
   // Global ⌘K / Ctrl+K keyboard shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -395,6 +383,7 @@ export const Header: React.FC<HeaderProps> = ({
             externalQuery={showExpandedSearchInput ? searchQuery : undefined}
             onExternalQueryChange={showExpandedSearchInput ? setSearchQuery : undefined}
             hideInternalInput={showExpandedSearchInput}
+            anchorEl={searchMenuRef.current}
           />
         </div>
 

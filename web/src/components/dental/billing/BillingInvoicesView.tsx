@@ -178,6 +178,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
   // Selection & Batch Delete
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState<string[]>([]);
   const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
+  const [batchDeleteAnchorEl, setBatchDeleteAnchorEl] = useState<HTMLElement | null>(null);
   const [isBatchDeleting, setIsBatchDeleting] = useState(false);
   const [, setShowTallyMenu] = useState(false);
   const [isExportingTally, setIsExportingTally] = useState(false);
@@ -1836,12 +1837,14 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeBillingFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeBillingFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 <DentalSegmentedControl<BillingSection>
                   layoutId="dental-billing-mode"
@@ -1853,8 +1856,8 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                     setCurrentPage(1);
                   }}
                   options={[
-                    { value: 'invoices', label: `Invoices (${invoices.length})` },
-                    { value: 'plans', label: `Treatment Plans (${treatmentPlans.length})` }
+                    { value: 'invoices', label: 'Invoices' },
+                    { value: 'plans', label: 'Treatment Plans' }
                   ]}
                 />
 
@@ -2022,7 +2025,10 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsBatchDeleteOpen(true)}
+                    onClick={(e) => {
+                      setBatchDeleteAnchorEl(e.currentTarget);
+                      setIsBatchDeleteOpen(true);
+                    }}
                     className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -2840,6 +2846,7 @@ export const BillingInvoicesView: React.FC<BillingInvoicesViewProps> = ({
         confirmLabel={`Confirm Delete (${selectedInvoiceIds.length})`}
         tone="danger"
         isBusy={isBatchDeleting}
+        anchorEl={batchDeleteAnchorEl}
         onConfirm={handleBatchDeleteInvoices}
         onCancel={() => !isBatchDeleting && setIsBatchDeleteOpen(false)}
       />

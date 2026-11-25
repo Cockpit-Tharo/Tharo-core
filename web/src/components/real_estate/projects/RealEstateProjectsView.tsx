@@ -93,7 +93,10 @@ export const RealEstateProjectsView: React.FC = () => {
     profitMarginPct: number;
   } | null>(null);
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateProject | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateProject;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [formFsi, setFormFsi] = useState(2.5);
   const [formBuildablePct, setFormBuildablePct] = useState(30);
@@ -298,12 +301,13 @@ export const RealEstateProjectsView: React.FC = () => {
 
   const handleDeleteProject = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/projects/${deleteTarget._id}`, { method: 'DELETE' });
-      setProjects((prev) => prev.filter((p) => p._id !== deleteTarget._id));
+      await apiClient(`/api/real-estate/projects/${target._id}`, { method: 'DELETE' });
+      setProjects((prev) => prev.filter((p) => p._id !== target._id));
       setDeleteTarget(null);
-      showToast(`Deleted project "${deleteTarget.name}".`);
+      showToast(`Deleted project "${target.name}".`);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to delete project.'), 'error');
     } finally {
@@ -491,7 +495,7 @@ export const RealEstateProjectsView: React.FC = () => {
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeleteTarget(p)}
+                            onClick={(e) => setDeleteTarget({ item: p, anchorEl: e.currentTarget })}
                             aria-label={`Delete ${p.name}`}
                             className="p-2 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                           >
@@ -956,10 +960,11 @@ export const RealEstateProjectsView: React.FC = () => {
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Project"
-        description={`Remove "${deleteTarget?.name}" (${deleteTarget?.projectCode}) from your RERA project directory?`}
+        description={`Remove "${deleteTarget?.item.name}" (${deleteTarget?.item.projectCode}) from your RERA project directory?`}
         confirmLabel="Delete Project"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteProject}
         onCancel={() => setDeleteTarget(null)}
       />

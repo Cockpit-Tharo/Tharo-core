@@ -91,7 +91,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   const [editingEntry, setEditingEntry] = useState<SalonWaitlistEntry | null>(null);
   const [isNotifyModalOpen, setIsNotifyModalOpen] = useState(false);
   const [selectedEntry, setSelectedEntry] = useState<SalonWaitlistEntry | null>(null);
-  const [entryToDelete, setEntryToDelete] = useState<SalonWaitlistEntry | null>(null);
+  const [entryToDelete, setEntryToDelete] = useState<{
+    entry: SalonWaitlistEntry;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [isDeletingEntry, setIsDeletingEntry] = useState(false);
   const [bookingEntryId, setBookingEntryId] = useState<string | null>(null);
   const [customNotifyMsg, setCustomNotifyMsg] = useState('');
@@ -317,10 +320,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
   const confirmRemoveWaitlistEntry = async () => {
     if (!entryToDelete) return;
+    const targetEntry = entryToDelete.entry;
     setIsDeletingEntry(true);
     try {
-      await apiClient(`/api/salon/waitlist/${entryToDelete._id}`, { method: 'DELETE' });
-      showNotice(`${entryToDelete.clientName} removed from waitlist`, 'info');
+      await apiClient(`/api/salon/waitlist/${targetEntry._id}`, { method: 'DELETE' });
+      showNotice(`${targetEntry.clientName} removed from waitlist`, 'info');
       setEntryToDelete(null);
       fetchWaitlist();
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
@@ -451,7 +455,11 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                           aria-label="Close Filters Sidebar"
                           className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                         >
-                          <PanelLeftClose className="w-3.5 h-3.5" />
+                          {filterController.mode === 'docked' ? (
+                            <PanelLeftClose className="w-3.5 h-3.5" />
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -533,14 +541,16 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           {/* Unified Responsive Toolbar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-              <SalonFiltersToggleButton
-                isOpen={filterController.isFilterVisible}
-                onClick={filterController.toggleFilters}
-                activeCount={activeWaitlistFilterCount}
-                compact={filterController.isToolbarCompact}
-              />
-
               {!filterController.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeWaitlistFilterCount}
+                  compact={filterController.isToolbarCompact}
+                />
+              )}
+
+              {!filterController.isFilterVisible && (
                 <SalonToolbarSearch
                   value={searchQuery}
                   onChange={setSearchQuery}
@@ -719,7 +729,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setEntryToDelete(entry)}
+                    onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
                     title="Remove from waitlist"
                     className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600 transition cursor-pointer"
                   >
@@ -862,7 +872,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
                         <button
                           type="button"
-                          onClick={() => setEntryToDelete(entry)}
+                          onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
                           title="Remove from queue"
                           className="p-1 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/50 text-slate-400 hover:text-rose-600 transition cursor-pointer"
                         >
@@ -969,7 +979,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => setEntryToDelete(entry)}
+                    onClick={(e) => setEntryToDelete({ entry, anchorEl: e.currentTarget })}
                     className="p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-400 hover:text-rose-600"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -1255,12 +1265,13 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         title="Remove From Standby Queue"
         description={
           entryToDelete
-            ? `Remove ${entryToDelete.clientName} (${entryToDelete.serviceName}) from the standby waitlist?`
+            ? `Remove ${entryToDelete.entry.clientName} (${entryToDelete.entry.serviceName}) from the standby waitlist?`
             : ''
         }
         confirmLabel="Remove"
         tone="danger"
         isBusy={isDeletingEntry}
+        anchorEl={entryToDelete?.anchorEl ?? null}
         onCancel={() => setEntryToDelete(null)}
         onConfirm={confirmRemoveWaitlistEntry}
       />

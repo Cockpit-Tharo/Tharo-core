@@ -217,6 +217,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     clientName?: string;
     templateId?: string;
     templateName?: string;
+    anchorEl?: HTMLElement | null;
   } | null>(null);
   const [isConfirmPending, setIsConfirmPending] = useState(false);
 
@@ -365,21 +366,32 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   };
 
   // Handle Redeem Session (via confirm dialog)
-  const handleRedeemSession = (clientId: string, packageId: string, clientName: string) => {
+  const handleRedeemSession = (
+    clientId: string,
+    packageId: string,
+    clientName: string,
+    anchorEl?: HTMLElement | null
+  ) => {
     setConfirmAction({
       kind: 'redeem',
       clientId,
       packageId,
       clientName,
+      anchorEl: anchorEl ?? null,
     });
   };
 
   // Handle Delete Template (via confirm dialog)
-  const handleDeleteTemplate = (templateId: string, templateName?: string) => {
+  const handleDeleteTemplate = (
+    templateId: string,
+    templateName?: string,
+    anchorEl?: HTMLElement | null
+  ) => {
     setConfirmAction({
       kind: 'delete-template',
       templateId,
       templateName,
+      anchorEl: anchorEl ?? null,
     });
   };
 
@@ -664,7 +676,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           aria-label="Close Filters Sidebar"
                           className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                         >
-                          <PanelLeftClose className="w-3.5 h-3.5" />
+                          {filterController.mode === 'docked' ? (
+                            <PanelLeftClose className="w-3.5 h-3.5" />
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -775,16 +791,18 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             {/* Unified Responsive Loyalty Toolbar */}
             <SalonToolbarBar className="shrink-0">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                <SalonFiltersToggleButton
-                  isOpen={!isTemplatesTab && filterController.isFilterVisible}
-                  disabled={isTemplatesTab}
-                  compact={filterController.isToolbarCompact}
-                  title={isTemplatesTab ? 'No filters available on Templates' : undefined}
-                  onClick={() => {
-                    if (!isTemplatesTab) filterController.toggleFilters();
-                  }}
-                  activeCount={activeLoyaltyFilterCount}
-                />
+                {(!filterController.isInlineDocked || isTemplatesTab) && (
+                  <SalonFiltersToggleButton
+                    isOpen={!isTemplatesTab && filterController.isFilterVisible}
+                    disabled={isTemplatesTab}
+                    compact={filterController.isToolbarCompact}
+                    title={isTemplatesTab ? 'No filters available on Templates' : undefined}
+                    onClick={() => {
+                      if (!isTemplatesTab) filterController.toggleFilters();
+                    }}
+                    activeCount={activeLoyaltyFilterCount}
+                  />
+                )}
 
                 <SalonSegmentedControl
                   layoutId="salon-loyalty-tabs"
@@ -801,7 +819,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   ]}
                 />
 
-                {(!filterController.isInlineDocked || isTemplatesTab) && (
+                {(!filterController.isFilterVisible || isTemplatesTab) && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
@@ -1197,7 +1215,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDeleteTemplate(tmpl._id, tmpl.name)}
+                            onClick={(e) => handleDeleteTemplate(tmpl._id, tmpl.name, e.currentTarget)}
                             className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                             title="Delete package template"
                           >
@@ -1235,7 +1253,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDeleteTemplate(tmpl._id, tmpl.name)}
+                      onClick={(e) => handleDeleteTemplate(tmpl._id, tmpl.name, e.currentTarget)}
                       className="p-1 text-slate-400 hover:text-rose-500 transition cursor-pointer"
                       title="Delete package template"
                     >
@@ -1355,7 +1373,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   {pkg.remainingSessions > 0 && (
                     <button
                       type="button"
-                      onClick={() => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName)}
+                      onClick={(e) => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName, e.currentTarget)}
                       className="w-full py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] transition cursor-pointer"
                     >
                       Redeem Session
@@ -1435,7 +1453,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         {pkg.remainingSessions > 0 ? (
                           <button
                             type="button"
-                            onClick={() => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName)}
+                            onClick={(e) => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName, e.currentTarget)}
                             className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-bold text-[11px] transition shadow-2xs cursor-pointer"
                           >
                             Redeem Session
@@ -1469,7 +1487,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   {pkg.remainingSessions > 0 && (
                     <button
                       type="button"
-                      onClick={() => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName)}
+                      onClick={(e) => handleRedeemSession(pkg.clientId, pkg.packageId, pkg.clientName, e.currentTarget)}
                       className="px-3 py-1 rounded-lg bg-teal-600 text-white font-bold text-xs"
                     >
                       Redeem 1 Session
@@ -1934,6 +1952,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         confirmLabel={confirmAction?.kind === 'redeem' ? 'Redeem Session' : 'Delete Template'}
         tone={confirmAction?.kind === 'delete-template' ? 'danger' : 'primary'}
         isBusy={isConfirmPending}
+        anchorEl={confirmAction?.anchorEl ?? null}
         onCancel={() => setConfirmAction(null)}
         onConfirm={handleExecuteConfirmAction}
       />

@@ -1277,7 +1277,7 @@ export const TemplatesView: React.FC<TemplatesViewProps> = ({
 
       {isLibraryModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/30 backdrop-blur-xs select-none"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/[0.08] dark:bg-black/[0.2] select-none"
           onClick={(e) => {
             if (e.target === e.currentTarget) setIsLibraryModalOpen(false);
           }}

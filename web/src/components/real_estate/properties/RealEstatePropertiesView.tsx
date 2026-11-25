@@ -20,10 +20,17 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { RealEstateProperty, CountryCode } from '@/types/realEstate';
+import { ReConfirmDialog } from '../shared/RealEstatePrimitives';
 
 export const RealEstatePropertiesView: React.FC = () => {
   const [properties, setProperties] = useState<RealEstateProperty[]>([]);
   const [loading, setLoading] = useState(true);
+  const [deletePropTarget, setDeletePropTarget] = useState<{
+    id: string;
+    title: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [isDeletingProp, setIsDeletingProp] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [countryFilter, setCountryFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
@@ -117,13 +124,28 @@ export const RealEstatePropertiesView: React.FC = () => {
     }
   };
 
-  const handleDeleteProperty = async (id: string) => {
-    if (!confirm('Are you sure you want to remove this property?')) return;
+  const handleDeleteProperty = (
+    prop: RealEstateProperty,
+    e?: React.MouseEvent<HTMLElement>
+  ) => {
+    setDeletePropTarget({
+      id: prop._id,
+      title: prop.title || 'this property',
+      anchorEl: e?.currentTarget ?? null
+    });
+  };
+
+  const confirmDeleteProperty = async () => {
+    if (!deletePropTarget) return;
+    setIsDeletingProp(true);
     try {
-      await apiClient(`/api/real-estate/properties/${id}`, { method: 'DELETE' });
+      await apiClient(`/api/real-estate/properties/${deletePropTarget.id}`, { method: 'DELETE' });
+      setDeletePropTarget(null);
       fetchProperties();
     } catch (err: any) {
       alert(`Error deleting property: ${err.message}`);
+    } finally {
+      setIsDeletingProp(false);
     }
   };
 
@@ -320,7 +342,7 @@ export const RealEstatePropertiesView: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => handleDeleteProperty(prop._id)}
+                      onClick={(e) => handleDeleteProperty(prop, e)}
                       className="p-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/60 hover:bg-rose-100 text-rose-600 dark:text-rose-400 transition cursor-pointer"
                       title="Remove"
                     >
@@ -344,7 +366,7 @@ export const RealEstatePropertiesView: React.FC = () => {
 
       {/* ── CREATE / EDIT PROPERTY MODAL ── */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4 animate-in fade-in duration-150">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-lg rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 space-y-4 max-h-[90vh] overflow-y-auto">
             <h3 className="font-bold text-base text-slate-900 dark:text-white">
               {editingProp ? 'Edit Property Listing' : 'Add Property to Catalog'}
@@ -506,6 +528,18 @@ export const RealEstatePropertiesView: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ReConfirmDialog
+        open={Boolean(deletePropTarget)}
+        title="Remove Property Listing"
+        description={`Remove "${deletePropTarget?.title || 'this property'}" from your active catalog?`}
+        confirmLabel="Remove Property"
+        destructive
+        loading={isDeletingProp}
+        anchorEl={deletePropTarget?.anchorEl ?? null}
+        onConfirm={confirmDeleteProperty}
+        onCancel={() => setDeletePropTarget(null)}
+      />
     </div>
   );
 };

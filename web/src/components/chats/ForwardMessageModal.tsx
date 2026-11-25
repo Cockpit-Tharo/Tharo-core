@@ -49,7 +49,7 @@ export const ForwardMessageModal: React.FC<ForwardMessageModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/30 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/[0.08] dark:bg-black/[0.2] flex items-center justify-center p-3 sm:p-4"
       onClick={(e) => {
         if (e.target === e.currentTarget && !isLoading) onClose();
       }}

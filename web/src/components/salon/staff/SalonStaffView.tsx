@@ -201,7 +201,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     fetchCommissions(selectedMonth);
   }, [selectedMonth]);
 
-  const [staffToDelete, setStaffToDelete] = useState<SalonStaff | null>(null);
+  const [staffToDelete, setStaffToDelete] = useState<{ staff: SalonStaff; anchorEl: HTMLElement | null } | null>(null);
   const [isDeletingStaff, setIsDeletingStaff] = useState(false);
 
   const showNotification = (msg: string) => {
@@ -211,19 +211,20 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   const handleDeleteStaff = async () => {
     if (!staffToDelete) return;
+    const target = staffToDelete.staff;
     setIsDeletingStaff(true);
     try {
       const res = await apiClient<{ success: boolean; message?: string }>(
-        `/api/salon/staff/${staffToDelete._id}`,
+        `/api/salon/staff/${target._id}`,
         { method: 'DELETE' }
       );
       if (res?.success) {
-        setStaffList(prev => prev.filter(s => s._id !== staffToDelete._id));
-        if (editingStaff?._id === staffToDelete._id) {
+        setStaffList(prev => prev.filter(s => s._id !== target._id));
+        if (editingStaff?._id === target._id) {
           setIsStaffModalOpen(false);
           setEditingStaff(null);
         }
-        showNotification(`${staffToDelete.name} removed from active roster`);
+        showNotification(`${target.name} removed from active roster`);
         window.dispatchEvent(new CustomEvent('salon-staff-updated'));
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
       }
@@ -639,7 +640,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           aria-label="Close Filters Sidebar"
                           className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                         >
-                          <PanelLeftClose className="w-3.5 h-3.5" />
+                          {filterController.mode === 'docked' ? (
+                            <PanelLeftClose className="w-3.5 h-3.5" />
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -751,12 +756,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             {/* Unified Responsive Staff Toolbar */}
             <SalonToolbarBar className="shrink-0">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                <SalonFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeStaffFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <SalonFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeStaffFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 <SalonSegmentedControl
                   layoutId="salon-staff-view-tabs"
@@ -773,7 +780,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   ]}
                 />
 
-                {!filterController.isInlineDocked && (
+                {!filterController.isFilterVisible && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
@@ -1024,7 +1031,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setStaffToDelete(st)}
+                                onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
                                 className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
                                 title="Delete stylist"
                               >
@@ -1183,7 +1190,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setStaffToDelete(st)}
+                          onClick={(e) => setStaffToDelete({ staff: st, anchorEl: e.currentTarget })}
                           className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer"
                           title="Delete stylist"
                         >
@@ -1663,12 +1670,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         title="Remove Stylist From Roster"
         description={
           staffToDelete
-            ? `Archive ${staffToDelete.name} (${staffToDelete.role}) from the active schedule and roster? Existing historical invoices stay intact.`
+            ? `Archive ${staffToDelete.staff.name} (${staffToDelete.staff.role}) from the active schedule and roster? Existing historical invoices stay intact.`
             : ''
         }
         confirmLabel="Remove Stylist"
         tone="danger"
         isBusy={isDeletingStaff}
+        anchorEl={staffToDelete?.anchorEl ?? null}
         onCancel={() => setStaffToDelete(null)}
         onConfirm={handleDeleteStaff}
       />

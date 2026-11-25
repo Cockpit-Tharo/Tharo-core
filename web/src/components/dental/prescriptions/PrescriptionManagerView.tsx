@@ -342,6 +342,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
   // Batch Multi-Select & Delete State
   const [selectedRxIds, setSelectedRxIds] = useState<string[]>([]);
   const [isBatchDeleteModalOpen, setIsBatchDeleteModalOpen] = useState(false);
+  const [batchDeleteAnchorEl, setBatchDeleteAnchorEl] = useState<HTMLElement | null>(null);
   const [isSubmittingBatchDelete, setIsSubmittingBatchDelete] = useState(false);
 
   // Selected Patient Details (never fall back silently to patients[0])
@@ -1453,12 +1454,14 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeRxFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeRxFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 {!filterController.isFilterVisible && (
                   <DentalToolbarSearch
@@ -1556,7 +1559,10 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsBatchDeleteModalOpen(true)}
+                    onClick={(e) => {
+                      setBatchDeleteAnchorEl(e.currentTarget);
+                      setIsBatchDeleteModalOpen(true);
+                    }}
                     className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -2116,6 +2122,7 @@ export const PrescriptionManagerView: React.FC<PrescriptionManagerViewProps> = (
           confirmLabel={`Confirm Delete (${selectedRxIds.length})`}
           tone="danger"
           isBusy={isSubmittingBatchDelete}
+          anchorEl={batchDeleteAnchorEl}
           onConfirm={handleBatchDeleteRx}
           onCancel={() => !isSubmittingBatchDelete && setIsBatchDeleteModalOpen(false)}
         />

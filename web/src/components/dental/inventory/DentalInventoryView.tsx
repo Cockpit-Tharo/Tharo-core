@@ -1734,12 +1734,14 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeInventoryFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeInventoryFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 <DentalSegmentedControl<'stock' | 'transfers'>
                   layoutId="dental-inventory-mode"
@@ -1751,8 +1753,8 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                     setCurrentPage(1);
                   }}
                   options={[
-                    { value: 'stock', label: `Stock (${items.length})` },
-                    { value: 'transfers', label: `Transfers (${transfers.length})` }
+                    { value: 'stock', label: 'Stock' },
+                    { value: 'transfers', label: 'Transfers' }
                   ]}
                 />
 

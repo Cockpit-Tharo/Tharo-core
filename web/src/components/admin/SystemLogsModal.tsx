@@ -341,7 +341,7 @@ export const SystemLogsModal: React.FC<SystemLogsModalProps> = ({
         }
         backdropMouseDownRef.current = false;
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in duration-200"
     >
       <div
         role="dialog"

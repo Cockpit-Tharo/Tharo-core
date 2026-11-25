@@ -1058,12 +1058,20 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
                     )}
                     <button
                       type="button"
-                      onClick={filterController.toggleFilters}
+                      onClick={
+                        filterController.mode === 'docked'
+                          ? filterController.toggleFilters
+                          : filterController.closeOverlay
+                      }
                       title="Close Filters Sidebar"
                       aria-label="Close Filters Sidebar"
                       className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                     >
-                      <PanelLeftClose className="w-3.5 h-3.5" />
+                      {filterController.mode === 'docked' ? (
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      ) : (
+                        <X className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -1213,14 +1221,16 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
             <DentalToolbarBar compact={isInspectorOpen ? true : undefined} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  compact={filterController.isToolbarCompact}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeFilterCount}
-                />
-
                 {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    compact={filterController.isToolbarCompact}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeFilterCount}
+                  />
+                )}
+
+                {!filterController.isFilterVisible && (
                   <DentalToolbarSearch
                     value={searchQuery}
                     onChange={val => {

@@ -205,6 +205,8 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
     title: string;
     description: string;
     confirmLabel: string;
+    anchorEl?: HTMLElement | null;
+    anchorRect?: DOMRect | null;
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
@@ -1003,8 +1005,31 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
     }
   };
 
+  const resolveDeleteAnchor = (
+    trigger?: React.MouseEvent<HTMLElement> | HTMLElement | DOMRect | null
+  ): { anchorEl: HTMLElement | null; anchorRect: DOMRect | null } => {
+    if (!trigger) return { anchorEl: null, anchorRect: null };
+    if (typeof DOMRect !== 'undefined' && trigger instanceof DOMRect) {
+      return { anchorEl: null, anchorRect: trigger };
+    }
+    if ('currentTarget' in trigger && trigger.currentTarget) {
+      return {
+        anchorEl: trigger.currentTarget,
+        anchorRect: trigger.currentTarget.getBoundingClientRect()
+      };
+    }
+    if (trigger instanceof HTMLElement) {
+      return { anchorEl: trigger, anchorRect: trigger.getBoundingClientRect() };
+    }
+    return { anchorEl: null, anchorRect: null };
+  };
+
   const requestDeleteFolder = useCallback(
-    (dir: RealEstateDirectory) => {
+    (
+      dir: RealEstateDirectory,
+      trigger?: React.MouseEvent<HTMLElement> | HTMLElement | DOMRect | null
+    ) => {
+      const anchor = resolveDeleteAnchor(trigger);
       if (dir.kind === 'project_root' && dir.projectId) {
         const proj = projectMap[dir.projectId] || projectMap[dir.projectCode || ''];
         if (proj) {
@@ -1013,6 +1038,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
             description:
               'This deletes the Master Project record and removes its root folder reference. Existing units are unfiled safely unless manually removed.',
             confirmLabel: 'Delete Project',
+            ...anchor,
             onConfirm: async () => {
               await apiClient(`/api/real-estate/projects/${proj._id}`, { method: 'DELETE' });
               if (currentFolderId === dir._id) navigateToFolder(null);
@@ -1029,6 +1055,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
         description:
           'Subfolders and items inside this folder will be moved up to the parent level cleanly without losing data.',
         confirmLabel: 'Delete Folder',
+        ...anchor,
         onConfirm: async () => {
           await apiClient(`/api/real-estate/directories/${dir._id}`, { method: 'DELETE' });
           if (currentFolderId === dir._id) navigateToFolder(dir.parentId || null);
@@ -1042,11 +1069,16 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
   );
 
   const requestDeleteUnit = useCallback(
-    (unit: RealEstateUnit) => {
+    (
+      unit: RealEstateUnit,
+      trigger?: React.MouseEvent<HTMLElement> | HTMLElement | DOMRect | null
+    ) => {
+      const anchor = resolveDeleteAnchor(trigger);
       setConfirmState({
         title: `Delete Unit "${unit.unitNumber}"`,
         description: `Remove unit ${unit.unitNumber} from ${unit.projectName}. This cannot be undone.`,
         confirmLabel: 'Delete Unit',
+        ...anchor,
         onConfirm: async () => {
           await apiClient(`/api/real-estate/inventory/${unit._id}`, { method: 'DELETE' });
           clearSelection();
@@ -1059,11 +1091,16 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
   );
 
   const requestDeleteProperty = useCallback(
-    (prop: RealEstateProperty) => {
+    (
+      prop: RealEstateProperty,
+      trigger?: React.MouseEvent<HTMLElement> | HTMLElement | DOMRect | null
+    ) => {
+      const anchor = resolveDeleteAnchor(trigger);
       setConfirmState({
         title: `Delete Property "${prop.title}"`,
         description: `Remove ${prop.title} (${prop.propertyCode}) from your inventory. This cannot be undone.`,
         confirmLabel: 'Delete Property',
+        ...anchor,
         onConfirm: async () => {
           await apiClient(`/api/real-estate/properties/${prop._id}`, { method: 'DELETE' });
           clearSelection();
@@ -1112,33 +1149,36 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
     [dirMap, projectMap, unitMap, propertyMap]
   );
 
-  const requestDeleteSelection = useCallback(() => {
-    if (selectedKeys.length === 0) return;
-    if (selectedKeys.length === 1) {
-      const only = selectedKeys[0];
-      if (only.startsWith('dir:')) {
-        const dir = dirMap[only.slice(4)];
-        if (dir) requestDeleteFolder(dir);
-      } else if (only.startsWith('unit:')) {
-        const unit = unitMap[only.slice(5)];
-        if (unit) requestDeleteUnit(unit);
-      } else if (only.startsWith('prop:')) {
-        const prop = propertyMap[only.slice(5)];
-        if (prop) requestDeleteProperty(prop);
+  const requestDeleteSelection = useCallback(
+    (trigger?: React.MouseEvent<HTMLElement>) => {
+      if (selectedKeys.length === 0) return;
+      const anchor = resolveDeleteAnchor(trigger);
+      if (selectedKeys.length === 1) {
+        const only = selectedKeys[0];
+        if (only.startsWith('dir:')) {
+          const dir = dirMap[only.slice(4)];
+          if (dir) requestDeleteFolder(dir, anchor.anchorEl);
+        } else if (only.startsWith('unit:')) {
+          const unit = unitMap[only.slice(5)];
+          if (unit) requestDeleteUnit(unit, anchor.anchorEl);
+        } else if (only.startsWith('prop:')) {
+          const prop = propertyMap[only.slice(5)];
+          if (prop) requestDeleteProperty(prop, anchor.anchorEl);
+        }
+        return;
       }
-      return;
-    }
 
-    const total = selectedKeys.length;
-    const folderIdsToDelete = selectedKeys.filter((k) => k.startsWith('dir:')).map((k) => k.slice(4));
-    const unitIdsToDelete = selectedKeys.filter((k) => k.startsWith('unit:')).map((k) => k.slice(5));
-    const propIdsToDelete = selectedKeys.filter((k) => k.startsWith('prop:')).map((k) => k.slice(5));
+      const total = selectedKeys.length;
+      const folderIdsToDelete = selectedKeys.filter((k) => k.startsWith('dir:')).map((k) => k.slice(4));
+      const unitIdsToDelete = selectedKeys.filter((k) => k.startsWith('unit:')).map((k) => k.slice(5));
+      const propIdsToDelete = selectedKeys.filter((k) => k.startsWith('prop:')).map((k) => k.slice(5));
 
-    setConfirmState({
-      title: `Delete ${total} Selected Items`,
-      description:
-        'Selected projects, shortlists, units, or properties will be deleted. Subfolders and units inside regular deleted folders move up one level safely.',
-      confirmLabel: `Delete ${total} Items`,
+      setConfirmState({
+        title: `Delete ${total} Selected Items`,
+        description:
+          'Selected projects, shortlists, units, or properties will be deleted. Subfolders and units inside regular deleted folders move up one level safely.',
+        confirmLabel: `Delete ${total} Items`,
+        ...anchor,
       onConfirm: async () => {
         for (const id of folderIdsToDelete) {
           const dir = dirMap[id];
@@ -1957,7 +1997,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => requestDeleteFolder(dir)}
+                                onClick={(e) => requestDeleteFolder(dir, e)}
                                 title="Delete Folder"
                                 className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                               >
@@ -2066,7 +2106,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => requestDeleteUnit(unit)}
+                                  onClick={(e) => requestDeleteUnit(unit, e)}
                                   title="Delete Unit"
                                   className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                                 >
@@ -2186,7 +2226,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => requestDeleteProperty(prop)}
+                                  onClick={(e) => requestDeleteProperty(prop, e)}
                                   title="Delete Property"
                                   className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                                 >
@@ -2298,7 +2338,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => requestDeleteFolder(dir)}
+                            onClick={(e) => requestDeleteFolder(dir, e)}
                             title={dir.kind === 'project_root' ? 'Delete Project' : 'Delete Folder'}
                             className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer"
                           >
@@ -2441,7 +2481,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                             </button>
                             <button
                               type="button"
-                              onClick={() => requestDeleteUnit(unit)}
+                              onClick={(e) => requestDeleteUnit(unit, e)}
                               title="Delete Unit"
                               className={`p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-opacity ${
                                 isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
@@ -2586,7 +2626,7 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => requestDeleteProperty(prop)}
+                                onClick={(e) => requestDeleteProperty(prop, e)}
                                 title="Delete Property"
                                 className={`p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 cursor-pointer transition-opacity ${
                                   isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
@@ -3189,6 +3229,8 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
         confirmLabel={confirmState?.confirmLabel || 'Confirm'}
         destructive
         loading={confirmLoading}
+        anchorEl={confirmState?.anchorEl ?? null}
+        anchorRect={confirmState?.anchorRect ?? null}
         onCancel={() => setConfirmState(null)}
         onConfirm={async () => {
           if (!confirmState) return;

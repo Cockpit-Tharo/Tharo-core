@@ -219,7 +219,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 onClick={onClose}
                 className={`${
                   isDark ? 'dark' : ''
-                } fixed inset-0 z-[100] lg:hidden bg-black/25 backdrop-blur-[2px] flex items-end justify-center p-0`}
+                } fixed inset-0 z-[100] lg:hidden bg-black/[0.08] flex items-end justify-center p-0`}
               >
                 <motion.div
                   data-paged-form-root="true"

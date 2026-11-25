@@ -118,7 +118,7 @@ export const UpgradePlanModal: React.FC<UpgradePlanModalProps> = ({
   ];
 
   return (
-    <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in duration-200">
       <div
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-4xl bg-white dark:bg-[#121215] rounded-3xl border border-slate-200/80 dark:border-white/10 shadow-2xl overflow-hidden flex flex-col max-h-[92vh] animate-in zoom-in-95 duration-200"

@@ -8,10 +8,9 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Funnel,
   LayoutGrid,
   MoreHorizontal,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Table as TableIcon,
   X,
@@ -215,9 +214,9 @@ export const DentalFiltersToggleButton: React.FC<DentalFiltersToggleButtonProps>
       } ${className}`}
     >
       {effectiveOpen ? (
-        <PanelLeftClose className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-slate-300" />
+        <X className="w-3.5 h-3.5 shrink-0 text-slate-700 dark:text-slate-200" />
       ) : (
-        <PanelLeftOpen
+        <Funnel
           className={`w-3.5 h-3.5 shrink-0 ${
             disabled ? 'text-slate-400 dark:text-zinc-500' : 'text-slate-600 dark:text-slate-300'
           }`}
@@ -346,7 +345,7 @@ export const DentalAdaptiveFilterDrawer: React.FC<DentalAdaptiveFilterDrawerProp
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16 }}
             onClick={onCloseOverlay}
-            className="dental-os-root fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end justify-center p-0"
+            className="dental-os-root fixed inset-0 z-[100] bg-black/[0.08] flex items-end justify-center p-0"
           >
             <motion.div
               ref={overlayRef}
@@ -522,7 +521,7 @@ export const DentalToolbarSearch: React.FC<DentalToolbarSearchProps> = ({
   return (
     <div
       className={`relative min-w-0 ${
-        isCompact ? 'w-32 @[540px]:w-40 shrink-0' : className
+        isCompact ? 'w-32 @[540px]:w-40 max-w-full shrink' : className
       }`}
     >
       <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />

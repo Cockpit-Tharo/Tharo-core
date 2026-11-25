@@ -641,7 +641,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── CONFIG MODAL 1: RAZORPAY ── */}
       {activeConfigModal === 'razorpay' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -782,7 +782,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── CONFIG MODAL 2: STRIPE ── */}
       {activeConfigModal === 'stripe' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -923,7 +923,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── CONFIG MODAL 3: META ADS & CAPI ── */}
       {activeConfigModal === 'capi' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -1083,7 +1083,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── CONFIG MODAL 4: TELEPHONY & TWILIO ── */}
       {activeConfigModal === 'telephony' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -1207,7 +1207,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── CONFIG MODAL 5: DIRECT NPCI UPI ── */}
       {activeConfigModal === 'upicall' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -1291,7 +1291,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── TEST MODAL 1: RAZORPAY PAYMENT LINK ── */}
       {activeTestModal === 'razorpay' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -1385,7 +1385,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── TEST MODAL 2: STRIPE TEST CHECKOUT ── */}
       {activeTestModal === 'stripe' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -1483,7 +1483,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── TEST MODAL 3: META CAPI TEST EVENT ── */}
       {activeTestModal === 'capi' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">
@@ -1586,7 +1586,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
       {/* ── TEST MODAL 4: TELEPHONY TEST SIMULATOR ── */}
       {activeTestModal === 'telephony' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-xs p-4">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
           <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
             <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
               <div className="flex items-center gap-2">

@@ -1804,12 +1804,14 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activePatientFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activePatientFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
                 {!filterController.isFilterVisible && (
                   <DentalToolbarSearch
                     compact={filterController.isToolbarCompact}
@@ -2415,7 +2417,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-[110] bg-black/25 backdrop-blur-xs flex items-center justify-center p-4"
+              className="fixed inset-0 z-[110] bg-black/45 flex items-center justify-center p-4"
               onClick={() => setLightboxMedia(null)}
             >
               <motion.div
@@ -2481,7 +2483,7 @@ export const PatientDirectoryView: React.FC<PatientDirectoryViewProps> = ({
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/25 backdrop-blur-xs"
+              className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/[0.08]"
               onClick={() => !isSubmittingDelete && setIsDeleteModalOpen(false)}
             >
               <motion.div

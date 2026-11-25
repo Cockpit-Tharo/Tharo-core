@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
 import styles from './ContactsView.module.css';
 
@@ -21,7 +22,9 @@ import {
   MessageSquare,
   ChevronLeft,
   ChevronRight,
-  SlidersHorizontal,
+  Funnel,
+  PanelLeftClose,
+  X,
   Tag,
   Ban,
   CheckSquare,
@@ -275,17 +278,14 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     }
   };
 
+  const bulkDeleteBtnRef = useRef<HTMLButtonElement>(null);
+  const [isBulkDeleteConfirmOpen, setIsBulkDeleteConfirmOpen] = useState(false);
+
   const runBulkAction = async (
     action: 'set_status' | 'set_opt_out' | 'delete',
     extra?: { chatStatus?: string; optOut?: boolean }
   ) => {
     if (!tenant || selectedIds.length === 0) return;
-    if (
-      action === 'delete' &&
-      !confirm(`Delete ${selectedIds.length} selected contact(s)? Conversations will be archived.`)
-    ) {
-      return;
-    }
 
     setIsBulkWorking(true);
     try {
@@ -400,14 +400,14 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
             type="button"
             onClick={() => setShowFilters((v) => !v)}
             title={showFilters ? 'Hide audience filters' : 'Show audience filters'}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium cursor-pointer ${styles.stationaryAction} ${
+            className={`${showFilters ? 'flex md:hidden' : 'flex'} items-center gap-1.5 px-3 py-2 rounded-full text-xs font-medium cursor-pointer ${styles.stationaryAction} ${
               showFilters
                 ? 'bg-[#008069]/12 dark:bg-emerald-500/15 text-[#008069] dark:text-emerald-300 border border-[#008069]/30'
                 : `${styles.specularPillLight} dark:${styles.specularPillDark} text-slate-700 dark:text-slate-200 hover:bg-white/95 dark:hover:bg-white/10`
             }`}
           >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>{showFilters ? 'Hide Filters' : 'Filters'}</span>
+            {showFilters ? <X className="w-3.5 h-3.5" /> : <Funnel className="w-3.5 h-3.5" />}
+            <span>Filters</span>
           </button>
 
           <button
@@ -596,9 +596,10 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
               <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
                 <button
+                  ref={bulkDeleteBtnRef}
                   type="button"
                   disabled={isBulkWorking}
-                  onClick={() => runBulkAction('delete')}
+                  onClick={() => setIsBulkDeleteConfirmOpen(true)}
                   className="px-2.5 py-1.5 text-xs font-medium rounded-lg text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -619,15 +620,26 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               <span className="text-[13px] font-semibold text-slate-900 dark:text-white">
                 Audience Filters
               </span>
-              <button
-                type="button"
-                onClick={resetFilters}
-                title="Reset all audience filters"
-                className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-              >
-                <RotateCcw className="w-3 h-3" />
-                <span>Reset</span>
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  title="Reset all audience filters"
+                  className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowFilters(false)}
+                  title="Close Filters Sidebar"
+                  aria-label="Close Filters Sidebar"
+                  className="hidden md:inline-flex w-7 h-7 rounded-xl items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition cursor-pointer"
+                >
+                  <PanelLeftClose className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
 
             {/* 24h Window */}
@@ -1076,6 +1088,22 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           }}
         />
       )}
+
+      <TahoeConfirmPopover
+        open={isBulkDeleteConfirmOpen}
+        title={`Delete Selected Contacts (${selectedIds.length})`}
+        description="Remove these contacts from your directory? Linked conversations will be archived."
+        confirmLabel="Delete Contacts"
+        tone="danger"
+        accentTheme="emerald"
+        isBusy={isBulkWorking}
+        anchorEl={bulkDeleteBtnRef.current}
+        onConfirm={async () => {
+          await runBulkAction('delete');
+          setIsBulkDeleteConfirmOpen(false);
+        }}
+        onCancel={() => setIsBulkDeleteConfirmOpen(false)}
+      />
     </div>
   );
 };

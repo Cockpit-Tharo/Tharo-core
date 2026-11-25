@@ -119,7 +119,7 @@ export const DirectoryShareModal: React.FC<DirectoryShareModalProps> = ({
       <AnimatePresence>
         {open && (
           <div className={isDark ? 'dark' : ''}>
-            <div className="fixed inset-0 z-[155] flex items-center justify-center p-4 bg-black/30 backdrop-blur-[2px]">
+            <div className="fixed inset-0 z-[155] flex items-center justify-center p-4 bg-black/[0.08]">
               <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
               <motion.div
                 initial={{ opacity: 0, scale: 0.97, y: 8 }}

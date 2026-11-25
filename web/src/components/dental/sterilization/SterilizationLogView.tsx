@@ -920,12 +920,14 @@ export const SterilizationLogView: React.FC<SterilizationLogViewProps> = ({
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0 print:hidden">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeSterilizationFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeSterilizationFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 {!filterController.isFilterVisible && (
                   <DentalToolbarSearch

@@ -84,7 +84,10 @@ export function RealEstateRedevelopmentView() {
     hasConsented: true
   });
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateSocietyRedev | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateSocietyRedev;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchSocieties = useCallback(async (showSpinner = true) => {
@@ -260,14 +263,15 @@ export function RealEstateRedevelopmentView() {
 
   const handleDeleteSociety = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/societies/${deleteTarget._id}`, { method: 'DELETE' });
-      const remaining = societies.filter((s) => s._id !== deleteTarget._id);
+      await apiClient(`/api/real-estate/societies/${target._id}`, { method: 'DELETE' });
+      const remaining = societies.filter((s) => s._id !== target._id);
       setSocieties(remaining);
       setSelectedId(remaining[0]?._id || '');
       setDeleteTarget(null);
-      showToast(`Deleted "${deleteTarget.societyName}".`);
+      showToast(`Deleted "${target.societyName}".`);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to remove society.'), 'error');
     } finally {
@@ -385,7 +389,7 @@ export function RealEstateRedevelopmentView() {
               </button>
               <button
                 type="button"
-                onClick={() => setDeleteTarget(activeSociety)}
+                onClick={(e) => setDeleteTarget({ item: activeSociety, anchorEl: e.currentTarget })}
                 className="p-2 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                 aria-label="Delete society"
               >
@@ -873,10 +877,11 @@ export function RealEstateRedevelopmentView() {
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Society Proposal"
-        description={`Remove "${deleteTarget?.societyName}" and its member roll? This action cannot be undone.`}
+        description={`Remove "${deleteTarget?.item.societyName}" and its member roll? This action cannot be undone.`}
         confirmLabel="Delete Society"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteSociety}
         onCancel={() => setDeleteTarget(null)}
       />

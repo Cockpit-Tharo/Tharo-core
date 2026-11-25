@@ -103,7 +103,10 @@ export const RealEstateDealsView: React.FC = () => {
   const [offeredBy, setOfferedBy] = useState<'Buyer' | 'Developer'>('Buyer');
   const [submittingAction, setSubmittingAction] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateDeal | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateDeal;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchDeals = useCallback(async (showSpinner = true) => {
@@ -419,13 +422,14 @@ export const RealEstateDealsView: React.FC = () => {
 
   const handleDeleteDeal = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/deals/${deleteTarget._id}`, { method: 'DELETE' });
-      setDeals((prev) => prev.filter((d) => d._id !== deleteTarget._id));
-      if (activeDeal?._id === deleteTarget._id) setActiveDeal(null);
+      await apiClient(`/api/real-estate/deals/${target._id}`, { method: 'DELETE' });
+      setDeals((prev) => prev.filter((d) => d._id !== target._id));
+      if (activeDeal?._id === target._id) setActiveDeal(null);
       setDeleteTarget(null);
-      showToast(`Deleted booking deal "${deleteTarget.dealNumber}".`);
+      showToast(`Deleted booking deal "${target.dealNumber}".`);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to delete deal.'), 'error');
     } finally {
@@ -729,7 +733,7 @@ export const RealEstateDealsView: React.FC = () => {
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDeleteTarget(d)}
+                          onClick={(e) => setDeleteTarget({ item: d, anchorEl: e.currentTarget })}
                           className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -946,7 +950,7 @@ export const RealEstateDealsView: React.FC = () => {
         footer={
           activeDeal && (
             <>
-              <button type="button" onClick={() => setDeleteTarget(activeDeal)} className="mr-auto text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
+              <button type="button" onClick={(e) => setDeleteTarget({ item: activeDeal, anchorEl: e.currentTarget })} className="mr-auto text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer">
                 Delete Deal
               </button>
               <button type="button" onClick={() => handlePrintAllotment(activeDeal)} className={RE_BTN_SECONDARY}>
@@ -1185,10 +1189,11 @@ export const RealEstateDealsView: React.FC = () => {
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Booking Deal"
-        description={`Remove booking "${deleteTarget?.dealNumber}" for ${deleteTarget?.clientName}? Any locked unit will return to Available unless already Sold.`}
+        description={`Remove booking "${deleteTarget?.item.dealNumber}" for ${deleteTarget?.item.clientName}? Any locked unit will return to Available unless already Sold.`}
         confirmLabel="Delete Deal"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteDeal}
         onCancel={() => setDeleteTarget(null)}
       />

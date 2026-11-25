@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Info, X, Loader2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 
 export const RE_SURFACE =
   'rounded-2xl bg-white border border-slate-200/80 shadow-sm dark:bg-[#121216]/90 dark:border-white/[0.08] dark:shadow-none';
@@ -133,13 +134,13 @@ export function ReModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/55 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/[0.08] dark:bg-black/[0.2] animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className={`w-full ${maxWidthClass} max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/[0.1] dark:bg-[#121216] text-slate-900 dark:text-zinc-100 overflow-hidden`}
+        className={`w-full ${maxWidthClass} max-h-[88dvh] sm:max-h-[90vh] flex flex-col rounded-t-[24px] sm:rounded-2xl salon-liquid-glass text-slate-900 dark:text-zinc-100 overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0`}
       >
         <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-200/80 dark:border-white/[0.08]">
           <div className="min-w-0">
@@ -175,6 +176,8 @@ export function ReConfirmDialog({
   confirmLabel = 'Confirm',
   destructive = false,
   loading = false,
+  anchorEl = null,
+  anchorRect = null,
   onConfirm,
   onCancel
 }: {
@@ -184,38 +187,25 @@ export function ReConfirmDialog({
   confirmLabel?: string;
   destructive?: boolean;
   loading?: boolean;
+  anchorEl?: HTMLElement | null;
+  anchorRect?: DOMRect | null;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   return (
-    <ReModal
+    <TahoeConfirmPopover
       open={open}
-      onClose={onCancel}
       title={title}
-      maxWidthClass="max-w-md"
-      footer={
-        <>
-          <button type="button" onClick={onCancel} className={RE_BTN_SECONDARY} disabled={loading}>
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            disabled={loading}
-            className={`inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white transition-all cursor-pointer disabled:opacity-50 ${
-              destructive
-                ? 'bg-rose-600 hover:bg-rose-500'
-                : 'bg-emerald-600 hover:bg-emerald-500'
-            }`}
-          >
-            {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            {confirmLabel}
-          </button>
-        </>
-      }
-    >
-      <p className="text-xs text-slate-600 dark:text-zinc-300 leading-relaxed">{description}</p>
-    </ReModal>
+      description={description}
+      confirmLabel={confirmLabel}
+      tone={destructive ? 'danger' : 'primary'}
+      accentTheme="emerald"
+      isBusy={loading}
+      anchorEl={anchorEl}
+      anchorRect={anchorRect}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }
 

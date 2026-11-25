@@ -886,7 +886,7 @@ export const BrokerInspectorContainer: React.FC = () => {
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={closeInspector}
-          className="fixed inset-0 z-[100] lg:hidden bg-black/25 backdrop-blur-[2px] flex items-end justify-center p-0"
+          className="fixed inset-0 z-[100] lg:hidden bg-black/[0.08] flex items-end justify-center p-0"
         >
           <motion.div
             initial={{ y: '100%' }}

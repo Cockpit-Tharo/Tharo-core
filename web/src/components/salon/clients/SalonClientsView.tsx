@@ -1547,7 +1547,11 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                       aria-label="Close Filters Sidebar"
                       className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                     >
-                      <PanelLeftClose className="w-3.5 h-3.5" />
+                      {filterController.mode === 'docked' ? (
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      ) : (
+                        <X className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -1649,14 +1653,16 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   </button>
                 )}
 
-                <SalonFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  compact={filterController.isToolbarCompact}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeClientFilterCount}
-                />
-
                 {!filterController.isInlineDocked && (
+                  <SalonFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    compact={filterController.isToolbarCompact}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeClientFilterCount}
+                  />
+                )}
+
+                {!filterController.isFilterVisible && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}

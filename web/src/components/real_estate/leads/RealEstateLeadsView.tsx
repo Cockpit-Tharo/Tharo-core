@@ -138,7 +138,10 @@ export const RealEstateLeadsView: React.FC<RealEstateLeadsViewProps> = ({
   const [convertPaid, setConvertPaid] = useState(1000000);
   const [converting, setConverting] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateLead | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateLead;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchData = useCallback(async (showSpinner = true) => {
@@ -452,12 +455,13 @@ export const RealEstateLeadsView: React.FC<RealEstateLeadsViewProps> = ({
 
   const handleDeleteLead = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/leads/${deleteTarget._id}`, { method: 'DELETE' });
-      setLeads((prev) => prev.filter((l) => l._id !== deleteTarget._id));
+      await apiClient(`/api/real-estate/leads/${target._id}`, { method: 'DELETE' });
+      setLeads((prev) => prev.filter((l) => l._id !== target._id));
       setDeleteTarget(null);
-      showToast(`Removed lead "${deleteTarget.name}".`);
+      showToast(`Removed lead "${target.name}".`);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to delete lead.'), 'error');
     } finally {
@@ -730,7 +734,7 @@ export const RealEstateLeadsView: React.FC<RealEstateLeadsViewProps> = ({
                           </button>
                           <button
                             type="button"
-                            onClick={() => setDeleteTarget(lead)}
+                            onClick={(e) => setDeleteTarget({ item: lead, anchorEl: e.currentTarget })}
                             title="Delete Lead"
                             className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                           >
@@ -1089,10 +1093,11 @@ export const RealEstateLeadsView: React.FC<RealEstateLeadsViewProps> = ({
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Buyer Lead"
-        description={`Permanently delete "${deleteTarget?.name}" (${deleteTarget?.phone})?`}
+        description={`Permanently delete "${deleteTarget?.item.name}" (${deleteTarget?.item.phone})?`}
         confirmLabel="Delete Lead"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteLead}
         onCancel={() => setDeleteTarget(null)}
       />

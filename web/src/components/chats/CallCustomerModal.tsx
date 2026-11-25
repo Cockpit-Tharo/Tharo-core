@@ -149,7 +149,7 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4"
     >
       <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl rounded-[24px] shadow-[0_24px_64px_rgba(0,0,0,0.22)] max-w-md w-full flex flex-col overflow-hidden border border-slate-200/80 dark:border-white/15 transition-colors">
         {/* Header */}

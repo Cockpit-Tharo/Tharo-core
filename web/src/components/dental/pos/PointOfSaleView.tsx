@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
 import {
   CreditCard,
@@ -155,6 +156,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
   const appointments = propAppointments.length > 0 ? propAppointments : fetchedAppointments;
 
   const lastAutoFilledKeyRef = useRef<string>('');
+  const posSearchBoxRef = useRef<HTMLDivElement>(null);
 
   // Patient & Doctor Selection (empty by default, no dummy patient)
   const [patientSearch, setPatientSearch] = useState('');
@@ -1519,7 +1521,10 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
 
             {/* Patient Autocomplete Search */}
             <div className="relative min-w-0">
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/90 dark:border-white/12 text-xs">
+              <div
+                ref={posSearchBoxRef}
+                className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/90 dark:border-white/12 text-xs"
+              >
                 <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 <input
                   type="text"
@@ -1530,8 +1535,19 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 />
               </div>
 
-              {patientSearch.trim().length > 0 && (
-                <div className="absolute top-full left-0 right-0 mt-1.5 salon-liquid-glass rounded-2xl p-1.5 z-30 max-h-52 overflow-y-auto overscroll-contain scrollbar-none space-y-0.5 text-xs">
+              <TahoeAnchoredPopover
+                open={patientSearch.trim().length > 0}
+                onClose={() => setPatientSearch('')}
+                anchorEl={posSearchBoxRef.current}
+                preferredPlacement="bottom-start"
+                width={posSearchBoxRef.current?.offsetWidth || 320}
+                maxHeight={216}
+                mobileMode="popover"
+                showArrow={false}
+                rootClassName="dental-os-root"
+                ariaLabel="Matching Registered Patients"
+              >
+                <div className="p-1.5 space-y-0.5 text-xs">
                   {filteredPatients.length === 0 ? (
                     <div className="p-3 text-slate-400 dark:text-zinc-500 text-center">
                       No registered patients match search
@@ -1555,7 +1571,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                     ))
                   )}
                 </div>
-              )}
+              </TahoeAnchoredPopover>
             </div>
 
             <div className="grid grid-cols-1 @[460px]:grid-cols-3 gap-2 text-xs">

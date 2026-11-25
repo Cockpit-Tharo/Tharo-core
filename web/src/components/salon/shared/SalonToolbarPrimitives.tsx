@@ -8,12 +8,10 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Funnel,
   LayoutGrid,
   MoreHorizontal,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
-  SlidersHorizontal,
   Table as TableIcon,
   X,
 } from 'lucide-react';
@@ -215,9 +213,9 @@ export const SalonFiltersToggleButton: React.FC<SalonFiltersToggleButtonProps> =
       {icon ? (
         icon
       ) : effectiveOpen ? (
-        <PanelLeftClose className="w-3.5 h-3.5 shrink-0 text-slate-600 dark:text-slate-300" />
+        <X className="w-3.5 h-3.5 shrink-0 text-slate-700 dark:text-slate-200" />
       ) : (
-        <PanelLeftOpen
+        <Funnel
           className={`w-3.5 h-3.5 shrink-0 ${
             disabled ? 'text-slate-400 dark:text-zinc-500' : 'text-slate-600 dark:text-slate-300'
           }`}
@@ -343,7 +341,7 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
           exit={{ opacity: 0 }}
           transition={{ duration: 0.16 }}
           onClick={onCloseOverlay}
-          className="fixed inset-0 z-[100] bg-black/25 backdrop-blur-[2px] flex items-end justify-center p-0"
+          className="fixed inset-0 z-[100] bg-black/[0.08] flex items-end justify-center p-0"
         >
           <motion.div
             ref={overlayRef}
@@ -933,7 +931,7 @@ export const SalonFilterPopover: React.FC<SalonFilterPopoverProps> = ({
             : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
         }`}
       >
-        <SlidersHorizontal className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300 shrink-0" />
+        <Funnel className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
         <span>{label}</span>
         {activeCount > 0 && (
           <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">

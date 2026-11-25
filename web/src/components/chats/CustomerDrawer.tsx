@@ -269,7 +269,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
     <>
       {/* Mobile/Tablet Backdrop */}
       <div
-        className="fixed inset-0 bg-black/25 z-40 xl:hidden backdrop-blur-xs transition-opacity"
+        className="fixed inset-0 bg-black/[0.08] dark:bg-black/[0.2] z-40 xl:hidden transition-opacity"
         onClick={onClose}
       />
 

@@ -39,6 +39,7 @@ import {
   Share2,
   Trash2,
   PanelLeftClose,
+  X,
   Table as TableIcon,
   LayoutGrid,
 } from 'lucide-react';
@@ -57,7 +58,7 @@ import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonSelect } from '../shared/SalonSelect';
-import { SalonNoticeToast } from '../shared/SalonConfirmPopover';
+import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 
 interface SalonFormsViewProps {
   tenant: Tenant | null;
@@ -88,6 +89,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   });
 
   const [loading, setLoading] = useState(true);
+  const [deleteTargetSub, setDeleteTargetSub] = useState<{
+    id: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [isDeletingSub, setIsDeletingSub] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'signed' | 'pending' | 'flagged'>('all');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
@@ -348,14 +354,23 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     showToast('Direct consultation form link dispatched on WhatsApp!');
   };
 
-  const handleDeleteSubmission = async (id: string, e: React.MouseEvent) => {
+  const handleDeleteSubmission = (id: string, e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
+    setDeleteTargetSub({ id, anchorEl: e.currentTarget });
+  };
+
+  const confirmDeleteSubmission = async () => {
+    if (!deleteTargetSub) return;
+    setIsDeletingSub(true);
     try {
-      await apiClient(`/api/salon/forms/submissions/${id}`, { method: 'DELETE' });
-      setSubmissions(prev => prev.filter(s => s._id !== id));
+      await apiClient(`/api/salon/forms/submissions/${deleteTargetSub.id}`, { method: 'DELETE' });
+      setSubmissions(prev => prev.filter(s => s._id !== deleteTargetSub.id));
+      setDeleteTargetSub(null);
       showToast('Submission deleted.');
     } catch (err: any) {
       showToast(err.message || 'Failed to delete submission');
+    } finally {
+      setIsDeletingSub(false);
     }
   };
 
@@ -514,7 +529,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       aria-label="Hide Filters"
                       className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                     >
-                      <PanelLeftClose className="w-3.5 h-3.5" />
+                      {filterController.mode === 'docked' ? (
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      ) : (
+                        <X className="w-3.5 h-3.5" />
+                      )}
                     </button>
                   </div>
                 </div>
@@ -523,6 +542,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       value={searchQuery}
                       onChange={setSearchQuery}
                       placeholder="Search client or form..."
+                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
                       className="w-full"
                     />
                   </div>
@@ -597,12 +617,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             {/* Unified Forms Top Command Bar */}
             <SalonToolbarBar className="shrink-0">
               <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                <SalonFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeFormsFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <SalonFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeFormsFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 <SalonSegmentedControl
                   layoutId="salon-forms-tabs"
@@ -623,7 +645,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   ]}
                 />
 
-                {!filterController.isInlineDocked && (
+                {!filterController.isFilterVisible && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
@@ -1493,6 +1515,17 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
       </SalonSplitInspector>
       </div>
       </MotionConfig>
+
+      <SalonConfirmDialog
+        open={Boolean(deleteTargetSub)}
+        title="Delete Form Submission"
+        description="Permanently remove this client consultation record?"
+        confirmLabel="Delete Record"
+        isBusy={isDeletingSub}
+        anchorEl={deleteTargetSub?.anchorEl ?? null}
+        onConfirm={confirmDeleteSubmission}
+        onCancel={() => setDeleteTargetSub(null)}
+      />
 
       {/* ── Toast Floating Notice ── */}
       <SalonNoticeToast

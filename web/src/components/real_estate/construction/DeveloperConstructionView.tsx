@@ -115,6 +115,7 @@ export function DeveloperConstructionView() {
     kind: 'milestone' | 'snag';
     id: string;
     label: string;
+    anchorEl?: HTMLElement | null;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -733,7 +734,14 @@ export function DeveloperConstructionView() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setConfirmDelete({ kind: 'milestone', id: m._id, label: m.name })}
+                      onClick={(e) =>
+                        setConfirmDelete({
+                          kind: 'milestone',
+                          id: m._id,
+                          label: m.name,
+                          anchorEl: e.currentTarget
+                        })
+                      }
                       aria-label={`Delete ${m.name}`}
                       className="p-2 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
                     >
@@ -840,7 +848,14 @@ export function DeveloperConstructionView() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setConfirmDelete({ kind: 'snag', id: s._id, label: `Unit ${s.unitNumber}: ${s.title}` })}
+                    onClick={(e) =>
+                      setConfirmDelete({
+                        kind: 'snag',
+                        id: s._id,
+                        label: `Unit ${s.unitNumber}: ${s.title}`,
+                        anchorEl: e.currentTarget
+                      })
+                    }
                     className="p-2 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                     aria-label="Delete snag"
                   >
@@ -1204,6 +1219,7 @@ export function DeveloperConstructionView() {
         confirmLabel="Delete"
         destructive
         loading={deleting}
+        anchorEl={confirmDelete?.anchorEl ?? null}
         onConfirm={handleConfirmDelete}
         onCancel={() => setConfirmDelete(null)}
       />

@@ -178,7 +178,7 @@ export const RealEstateComplianceDrawer: React.FC<RealEstateComplianceDrawerProp
       <AnimatePresence>
         {open && (
           <div className={isDark ? 'dark' : ''}>
-            <div className="fixed inset-0 z-[150] flex justify-end bg-black/25 backdrop-blur-[2px]">
+            <div className="fixed inset-0 z-[150] flex justify-end bg-black/[0.08]">
               <div className="flex-1" onClick={onClose} aria-hidden="true" />
               <motion.aside
                 initial={{ opacity: 0, x: 28 }}

@@ -273,7 +273,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   const [isDirectBookOpen, setIsDirectBookOpen] = useState<boolean>(false);
   const [selectedServiceForBooking, setSelectedServiceForBooking] = useState<SalonService | null>(null);
   const [isBookingSubmitting, setIsBookingSubmitting] = useState<boolean>(false);
-  const [deleteTargetServiceId, setDeleteTargetServiceId] = useState<string | null>(null);
+  const [deleteTargetService, setDeleteTargetService] = useState<{
+    id: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [isDeletingService, setIsDeletingService] = useState<boolean>(false);
   const [liveStylists, setLiveStylists] = useState<Array<{ id: string; name: string; specialty: string; status?: string }>>(
     SALON_STYLISTS.map(s => ({ id: s.id, name: s.name, specialty: s.specialty, status: s.status }))
@@ -582,17 +585,18 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     setIsModalOpen(false);
   };
 
-  const handleDeleteService = (id: string) => {
-    setDeleteTargetServiceId(id);
+  const handleDeleteService = (id: string, e?: React.MouseEvent<HTMLElement>) => {
+    setDeleteTargetService({ id, anchorEl: e?.currentTarget ?? null });
   };
 
   const confirmDeleteService = async () => {
-    if (!deleteTargetServiceId) return;
+    if (!deleteTargetService) return;
+    const targetId = deleteTargetService.id;
     setIsDeletingService(true);
     try {
-      await apiClient(`/api/salon/services/${deleteTargetServiceId}`, { method: 'DELETE' });
-      setServices(prev => prev.filter(s => s._id !== deleteTargetServiceId));
-      setDeleteTargetServiceId(null);
+      await apiClient(`/api/salon/services/${targetId}`, { method: 'DELETE' });
+      setServices(prev => prev.filter(s => s._id !== targetId));
+      setDeleteTargetService(null);
       showToast('Service removed from catalog');
     } catch (err: any) {
       showToast(err?.message || 'Failed to delete service', false, undefined, true);
@@ -837,7 +841,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     aria-label="Close Filters Panel"
                     className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
                   >
-                    <PanelLeftClose className="w-3.5 h-3.5" />
+                    {filterController.mode === 'docked' ? (
+                      <PanelLeftClose className="w-3.5 h-3.5" />
+                    ) : (
+                      <X className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 </div>
               </div>
@@ -960,14 +968,16 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar compact={isAnyServicePanelOpen ? true : undefined} className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <SalonFiltersToggleButton
-                isOpen={filterController.isFilterVisible}
-                compact={filterController.isToolbarCompact}
-                onClick={filterController.toggleFilters}
-                activeCount={activeFilterCount}
-              />
-
               {!filterController.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  compact={filterController.isToolbarCompact}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeFilterCount}
+                />
+              )}
+
+              {!filterController.isFilterVisible && (
                 <SalonToolbarSearch
                   value={searchQuery}
                   onChange={setSearchQuery}
@@ -1138,7 +1148,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 </button>
                                 <button
                                   type="button"
-                                  onClick={() => handleDeleteService(srv._id)}
+                                  onClick={(e) => handleDeleteService(srv._id, e)}
                                   className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
                                   title="Delete Service"
                                 >
@@ -1239,7 +1249,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        handleDeleteService(srv._id);
+                        handleDeleteService(srv._id, e);
                       }}
                       className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition"
                       title="Delete Service"
@@ -1729,13 +1739,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       </SalonSplitInspector>
       </div>
       <SalonConfirmDialog
-        open={Boolean(deleteTargetServiceId)}
+        open={Boolean(deleteTargetService)}
         title="Remove Service"
         description="Are you sure you want to remove this service from the active salon catalog?"
         confirmLabel="Remove"
         isBusy={isDeletingService}
+        anchorEl={deleteTargetService?.anchorEl ?? null}
         onConfirm={confirmDeleteService}
-        onCancel={() => setDeleteTargetServiceId(null)}
+        onCancel={() => setDeleteTargetService(null)}
       />
     </div>
     </MotionConfig>

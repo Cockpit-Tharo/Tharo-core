@@ -172,6 +172,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [isBatchDeleteOpen, setIsBatchDeleteOpen] = useState(false);
+  const [batchDeleteAnchorEl, setBatchDeleteAnchorEl] = useState<HTMLElement | null>(null);
   const [isBatchDeleting, setIsBatchDeleting] = useState(false);
 
   // Split Inspector State
@@ -1697,12 +1698,14 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeLabFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeLabFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 <DentalSegmentedControl<LabSectionTab>
                   layoutId="dental-lab-section-mode"
@@ -1714,8 +1717,8 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                     setCurrentPage(1);
                   }}
                   options={[
-                    { value: 'orders', label: `Lab Orders (${labOrders.length})` },
-                    { value: 'vendors', label: `Lab Partners (${vendors.length})` }
+                    { value: 'orders', label: 'Lab Orders' },
+                    { value: 'vendors', label: 'Lab Partners' }
                   ]}
                 />
 
@@ -1839,7 +1842,10 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setIsBatchDeleteOpen(true)}
+                    onClick={(e) => {
+                      setBatchDeleteAnchorEl(e.currentTarget);
+                      setIsBatchDeleteOpen(true);
+                    }}
                     className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition flex items-center gap-1.5 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -2139,16 +2145,6 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
               {/* SECTION 2: LAB PARTNERS & PAYABLES */}
               {activeSection === 'vendors' && (
                 <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs text-slate-500 dark:text-zinc-400">
-                    <span>{sortedVendors.length} registered lab and supply partners</span>
-                    <span className="tabular-nums">
-                      Total Outstanding Payables:{' '}
-                      <strong className="text-rose-600 dark:text-rose-400 font-bold">
-                        ₹{totalVendorPayables.toLocaleString('en-IN')}
-                      </strong>
-                    </span>
-                  </div>
-
                   {pagedVendors.length === 0 ? (
                     <div className="p-10 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 text-center text-xs text-slate-400 dark:text-zinc-500">
                       No lab partners found
@@ -2418,6 +2414,7 @@ export const DentalLabTrackerView: React.FC<DentalLabTrackerViewProps> = ({
         confirmLabel={`Confirm Delete (${selectedOrderIds.length})`}
         tone="danger"
         isBusy={isBatchDeleting}
+        anchorEl={batchDeleteAnchorEl}
         onConfirm={handleBatchDeleteOrders}
         onCancel={() => !isBatchDeleting && setIsBatchDeleteOpen(false)}
       />

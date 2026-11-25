@@ -372,7 +372,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
       {/* ── 4. STUDIO UI BOOKING MODAL ── */}
       {bookingSlot && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-fade-in">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4 animate-fade-in">
           <div className="bg-white dark:bg-[#0f172a] rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200/80 dark:border-slate-800 animate-stagger-settle">
             {/* Modal Header */}
             <div className="px-6 py-4 border-b border-slate-100 dark:border-slate-800/80 flex items-center justify-between">

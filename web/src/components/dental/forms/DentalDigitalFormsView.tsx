@@ -1234,12 +1234,14 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
           <div className="flex-1 min-w-0 flex flex-col gap-3 min-h-0">
             <DentalToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                <DentalFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={filterController.toggleFilters}
-                  activeCount={activeFormFilterCount}
-                  compact={filterController.isToolbarCompact}
-                />
+                {!filterController.isInlineDocked && (
+                  <DentalFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={filterController.toggleFilters}
+                    activeCount={activeFormFilterCount}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
 
                 {!filterController.isFilterVisible && (
                   <DentalToolbarSearch
@@ -1822,7 +1824,7 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={{ duration: 0.16 }}
-              className="fixed inset-0 z-50 bg-black/25 backdrop-blur-xs flex items-center justify-center p-4"
+              className="fixed inset-0 z-50 bg-black/[0.08] flex items-center justify-center p-4"
               onMouseDown={e => {
                 if (e.target === e.currentTarget) setIsSignModalOpen(false);
               }}

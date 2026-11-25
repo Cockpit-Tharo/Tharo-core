@@ -186,7 +186,10 @@ export const RealEstateInventoryView: React.FC = () => {
   const [discountInput, setDiscountInput] = useState(0);
   const [calcLoading, setCalcLoading] = useState(false);
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateUnit | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateUnit;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchData = useCallback(async (showSpinner = true) => {
@@ -593,12 +596,13 @@ export const RealEstateInventoryView: React.FC = () => {
 
   const handleDeleteUnit = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/inventory/${deleteTarget._id}`, { method: 'DELETE' });
-      setUnits((prev) => prev.filter((u) => u._id !== deleteTarget._id));
+      await apiClient(`/api/real-estate/inventory/${target._id}`, { method: 'DELETE' });
+      setUnits((prev) => prev.filter((u) => u._id !== target._id));
       setDeleteTarget(null);
-      showToast(`Deleted Unit ${deleteTarget.unitNumber}.`);
+      showToast(`Deleted Unit ${target.unitNumber}.`);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to delete unit.'), 'error');
     } finally {
@@ -905,7 +909,7 @@ export const RealEstateInventoryView: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeleteTarget(u)}
+                      onClick={(e) => setDeleteTarget({ item: u, anchorEl: e.currentTarget })}
                       title="Delete Unit"
                       className="p-1.5 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                     >
@@ -1483,10 +1487,11 @@ export const RealEstateInventoryView: React.FC = () => {
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Inventory Unit"
-        description={`Remove Unit ${deleteTarget?.unitNumber} (${deleteTarget?.projectName}) from inventory?`}
+        description={`Remove Unit ${deleteTarget?.item.unitNumber} (${deleteTarget?.item.projectName}) from inventory?`}
         confirmLabel="Delete Unit"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteUnit}
         onCancel={() => setDeleteTarget(null)}
       />

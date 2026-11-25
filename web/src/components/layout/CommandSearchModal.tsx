@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { TabType, Tenant, Customer } from '@/types';
 import { apiClient } from '@/lib/api';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import {
   Search,
   X,
@@ -65,6 +66,7 @@ export interface CommandSearchModalProps {
   externalQuery?: string;
   onExternalQueryChange?: (q: string) => void;
   hideInternalInput?: boolean;
+  anchorEl?: HTMLElement | null;
 }
 
 interface SearchItem {
@@ -101,7 +103,8 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   onOpenBilling,
   externalQuery,
   onExternalQueryChange,
-  hideInternalInput = false
+  hideInternalInput = false,
+  anchorEl = null
 }) => {
   const [internalQuery, setInternalQuery] = useState('');
   const query = externalQuery !== undefined ? externalQuery : internalQuery;
@@ -969,9 +972,19 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   });
 
   return (
-    <div
-      onClick={(e) => e.stopPropagation()}
-      className="absolute right-0 top-full mt-2 w-[calc(100vw-1.5rem)] sm:w-[420px] max-w-sm bg-white/95 dark:bg-[#18181d]/95 rounded-[22px] border border-slate-200/80 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.34)] p-3 z-50 flex flex-col max-h-[82vh] sm:max-h-[520px] overflow-hidden backdrop-blur-2xl"
+    <TahoeAnchoredPopover
+      open={isOpen}
+      onClose={onClose}
+      anchorEl={anchorEl}
+      preferredPlacement="bottom-end"
+      width={400}
+      maxHeight={520}
+      mobileMode="popover"
+      showArrow={false}
+      closeOnEscape={false}
+      zIndex={265}
+      ariaLabel="Search & Navigator"
+      className="p-3 flex flex-col overflow-hidden"
     >
       {/* Top Header */}
       <div className="flex items-center justify-between px-1.5 pb-2 shrink-0">
@@ -1103,6 +1116,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         </div>
         <span>Esc to dismiss</span>
       </div>
-    </div>
+    </TahoeAnchoredPopover>
   );
 };

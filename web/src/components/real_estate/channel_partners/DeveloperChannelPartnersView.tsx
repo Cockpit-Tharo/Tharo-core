@@ -81,7 +81,10 @@ export function DeveloperChannelPartnersView() {
     { id: string; agencyName: string; phone: string; whatsappUrl: string }[]
   >([]);
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstateChannelPartner | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstateChannelPartner;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchData = useCallback(async (showSpinner = true) => {
@@ -243,11 +246,12 @@ export function DeveloperChannelPartnersView() {
 
   const handleDeleteCp = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/channel-partners/${deleteTarget._id}`, { method: 'DELETE' });
-      setPartners((prev) => prev.filter((p) => p._id !== deleteTarget._id));
-      showToast(`Removed ${deleteTarget.agencyName} from CP directory.`);
+      await apiClient(`/api/real-estate/channel-partners/${target._id}`, { method: 'DELETE' });
+      setPartners((prev) => prev.filter((p) => p._id !== target._id));
+      showToast(`Removed ${target.agencyName} from CP directory.`);
       setDeleteTarget(null);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to delete channel partner.'), 'error');
@@ -521,7 +525,7 @@ export function DeveloperChannelPartnersView() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeleteTarget(cp)}
+                      onClick={(e) => setDeleteTarget({ item: cp, anchorEl: e.currentTarget })}
                       aria-label={`Delete ${cp.agencyName}`}
                       className="p-2 rounded-xl border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                     >
@@ -768,10 +772,11 @@ export function DeveloperChannelPartnersView() {
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Remove Channel Partner"
-        description={`Remove "${deleteTarget?.agencyName}" (${deleteTarget?.reraNumber}) from your partner registry?`}
+        description={`Remove "${deleteTarget?.item.agencyName}" (${deleteTarget?.item.reraNumber}) from your partner registry?`}
         confirmLabel="Remove Agency"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteCp}
         onCancel={() => setDeleteTarget(null)}
       />

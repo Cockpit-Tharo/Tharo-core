@@ -750,7 +750,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           aria-label="Close Filters Sidebar"
                           className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
                         >
-                          <PanelLeftClose className="w-3.5 h-3.5" />
+                          {filterController.mode === 'docked' ? (
+                            <PanelLeftClose className="w-3.5 h-3.5" />
+                          ) : (
+                            <X className="w-3.5 h-3.5" />
+                          )}
                         </button>
                       </div>
                     </div>
@@ -916,14 +920,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
-              <SalonFiltersToggleButton
-                isOpen={filterController.isFilterVisible}
-                onClick={filterController.toggleFilters}
-                activeCount={activeInvoiceFilterCount}
-                compact={filterController.isToolbarCompact}
-              />
-
               {!filterController.isInlineDocked && (
+                <SalonFiltersToggleButton
+                  isOpen={filterController.isFilterVisible}
+                  onClick={filterController.toggleFilters}
+                  activeCount={activeInvoiceFilterCount}
+                  compact={filterController.isToolbarCompact}
+                />
+              )}
+
+              {!filterController.isFilterVisible && (
                 <SalonToolbarSearch
                   value={searchQuery}
                   onChange={setSearchQuery}

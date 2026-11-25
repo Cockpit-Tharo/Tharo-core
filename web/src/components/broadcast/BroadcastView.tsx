@@ -1736,7 +1736,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedCampaignForAnalytics(null)}
-              className="absolute inset-0 bg-black/20 backdrop-blur-2xs cursor-pointer"
+              className="absolute inset-0 bg-black/[0.08] dark:bg-black/[0.2] cursor-pointer"
             />
 
             {/* Slide-in drawer container */}

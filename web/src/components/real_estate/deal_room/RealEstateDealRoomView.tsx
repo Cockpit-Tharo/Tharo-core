@@ -110,7 +110,10 @@ export function RealEstateDealRoomView({ onOpenSettings }: { onOpenSettings?: ()
     transactionRef: ''
   });
 
-  const [deleteTarget, setDeleteTarget] = useState<RealEstatePaymentDemand | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    item: RealEstatePaymentDemand;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const fetchData = useCallback(async (showSpinner = true) => {
@@ -216,11 +219,12 @@ export function RealEstateDealRoomView({ onOpenSettings }: { onOpenSettings?: ()
 
   const handleDeleteDemand = async () => {
     if (!deleteTarget) return;
+    const target = deleteTarget.item;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/demands/${deleteTarget._id}`, { method: 'DELETE' });
+      await apiClient(`/api/real-estate/demands/${target._id}`, { method: 'DELETE' });
       setDeleteTarget(null);
-      showToast(`Deleted demand ${deleteTarget.demandNumber}.`);
+      showToast(`Deleted demand ${target.demandNumber}.`);
       await fetchData();
     } catch (err) {
       showToast(extractErrorMessage(err, 'Unable to remove demand notice.'), 'error');
@@ -551,7 +555,7 @@ export function RealEstateDealRoomView({ onOpenSettings }: { onOpenSettings?: ()
                               </button>
                               <button
                                 type="button"
-                                onClick={() => setDeleteTarget(d)}
+                                onClick={(e) => setDeleteTarget({ item: d, anchorEl: e.currentTarget })}
                                 title="Delete Demand"
                                 className="p-1.5 rounded-lg border border-rose-200/80 dark:border-rose-500/25 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
                               >
@@ -1054,10 +1058,11 @@ export function RealEstateDealRoomView({ onOpenSettings }: { onOpenSettings?: ()
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
         title="Delete Demand Notice"
-        description={`Remove demand notice "${deleteTarget?.demandNumber}" for ${deleteTarget?.buyerName}?`}
+        description={`Remove demand notice "${deleteTarget?.item.demandNumber}" for ${deleteTarget?.item.buyerName}?`}
         confirmLabel="Delete Demand"
         destructive
         loading={deleting}
+        anchorEl={deleteTarget?.anchorEl ?? null}
         onConfirm={handleDeleteDemand}
         onCancel={() => setDeleteTarget(null)}
       />

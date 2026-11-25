@@ -94,7 +94,7 @@ export const AddContactModal: React.FC<AddContactModalProps> = ({
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4"
     >
       <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl w-full max-w-md rounded-[24px] border border-slate-200/80 dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
         <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04]">
@@ -317,7 +317,7 @@ export const ImportCsvModal: React.FC<ImportCsvModalProps> = ({
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4"
     >
       <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl w-full max-w-lg rounded-[24px] border border-slate-200/80 dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
         <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04]">
@@ -482,7 +482,7 @@ export const ManageLabelsModal: React.FC<ManageLabelsModalProps> = ({
       onKeyDown={(e) => {
         if (e.key === 'Escape') onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-xs p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4"
     >
       <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl w-full max-w-md rounded-[24px] border border-slate-200/80 dark:border-white/15 shadow-[0_24px_64px_rgba(0,0,0,0.22)] overflow-hidden">
         <div className="px-6 py-4 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04]">
