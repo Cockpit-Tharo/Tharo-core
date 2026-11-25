@@ -1,10 +1,22 @@
 'use client';
 
 import React, { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
+import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
 import { Tenant } from '@/types';
 import { SalonSubTab } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
+import {
+  AuthOperatorProfile,
+  SalonGreetingBenchmarksPayload,
+  buildFallbackGreetingBenchmarks,
+  buildSalonGreetingSequence,
+  computeSalonClockPhase,
+  getIsolatedUsageStorageKey,
+  getPhaseArrivalStorageKey,
+  resolveSalonActorIdentity,
+} from '@/lib/salonDashboardGreeting';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import {
   CalendarDays,
@@ -16,9 +28,7 @@ import {
   RefreshCw,
   Star,
   UserCheck,
-  TrendingUp,
   Building,
-  LayoutDashboard,
   ClipboardList,
   Receipt,
   FileText,
@@ -102,6 +112,14 @@ export interface SalonScopeData {
 
 const SALON_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_salon_widgets_visible';
 const SALON_WIDGETS_STORAGE_EVENT = 'tharo-salon-widgets-visible-change';
+const salonGreetingDisplayFont = DM_Sans({
+  subsets: ['latin'],
+  weight: ['500', '600'],
+});
+const salonGreetingBodyFont = Plus_Jakarta_Sans({
+  subsets: ['latin'],
+  weight: ['400', '500'],
+});
 const subscribeWidgetsStorage = (callback: () => void) => {
   if (typeof window === 'undefined') return () => {};
   window.addEventListener('storage', callback);
@@ -788,16 +806,105 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     setTimeout(() => setCopiedReviewLink(false), 2500);
   };
 
-  const { isSuperAdmin, isMultiBranch, currentBranch } = useBranch();
+  const {
+    isSuperAdmin,
+    isMultiBranch,
+    currentBranch,
+    selectedPersona,
+    staff,
+    activeDemoSize,
+  } = useBranch();
   const { isToolbarCompact: isHubCompact } = useAdaptiveWorkspaceLayout('salon-os-workspace');
   const [liveSalonWidgets, setLiveSalonWidgets] = useState<Record<string, Record<string, unknown>> | null>(null);
+  const [authOperator, setAuthOperator] = useState<AuthOperatorProfile | null>(null);
+  const [greetingNow, setGreetingNow] = useState<Date>(() => new Date());
+  const [usageTick, setUsageTick] = useState(0);
+  const [scenarioCycle, setScenarioCycle] = useState<{ key: string; step: number }>({
+    key: '',
+    step: 0,
+  });
+
+  useEffect(() => {
+    let active = true;
+    apiClient<{ user?: AuthOperatorProfile }>('/api/agents/me')
+      .then((res) => {
+        if (active && res?.user) {
+          setAuthOperator(res.user);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [tenant?.id]);
+
+  const resolvedIdentity = useMemo(
+    () =>
+      resolveSalonActorIdentity({
+        tenantId: tenant?.id,
+        branch: currentBranch,
+        selectedPersona,
+        staffList: staff,
+        authUser: authOperator,
+      }),
+    [tenant?.id, currentBranch, selectedPersona, staff, authOperator]
+  );
+
+  // Maintain 60s live wall-clock updates & strictly isolated per-user/per-branch usage duration while on Dashboard.
+  useEffect(() => {
+    if (currentSubTab !== 'dashboard') return;
+    const storageKey = getIsolatedUsageStorageKey(resolvedIdentity.isolationKey, localTodayIso);
+
+    try {
+      const existing = Number(window.localStorage.getItem(storageKey) || '0');
+      if (!Number.isFinite(existing) || existing < 1) {
+        window.localStorage.setItem(storageKey, '1');
+      }
+    } catch {}
+
+    const intervalId = window.setInterval(() => {
+      setGreetingNow(new Date());
+      if (document.visibilityState === 'visible') {
+        try {
+          const prev = Number(window.localStorage.getItem(storageKey) || '1');
+          const next = (Number.isFinite(prev) ? prev : 1) + 1;
+          window.localStorage.setItem(storageKey, String(next));
+          setUsageTick((t) => t + 1);
+        } catch {}
+      }
+    }, 60_000);
+
+    return () => window.clearInterval(intervalId);
+  }, [currentSubTab, resolvedIdentity.isolationKey, localTodayIso]);
+
+  const isolatedUsageMinutes = useMemo(() => {
+    void usageTick;
+    if (typeof window === 'undefined') return 1;
+    try {
+      const storageKey = getIsolatedUsageStorageKey(resolvedIdentity.isolationKey, localTodayIso);
+      const val = Number(window.localStorage.getItem(storageKey) || '1');
+      return Number.isFinite(val) && val > 0 ? val : 1;
+    } catch {
+      return 1;
+    }
+  }, [resolvedIdentity.isolationKey, localTodayIso, usageTick]);
 
   useEffect(() => {
     let active = true;
     const loadTelemetry = () => {
-      const branchParam = currentBranch?.id ? `&branchId=${encodeURIComponent(currentBranch.id)}` : '';
+      const params = new URLSearchParams();
+      params.set('timeScope', timeScope);
+      if (currentBranch?.id) params.set('branchId', currentBranch.id);
+      if (currentBranch?.name) params.set('branchName', currentBranch.name);
+      if (selectedDate) params.set('selectedDate', selectedDate);
+      if (resolvedIdentity.roleId) params.set('roleId', resolvedIdentity.roleId);
+      if (resolvedIdentity.personaRole) params.set('personaRole', resolvedIdentity.personaRole);
+      if (resolvedIdentity.staffId) params.set('staffId', resolvedIdentity.staffId);
+      if (resolvedIdentity.fullName) params.set('staffName', resolvedIdentity.fullName);
+      if (resolvedIdentity.email) params.set('staffEmail', resolvedIdentity.email);
+
       apiClient<{ success?: boolean; telemetry?: Record<string, Record<string, unknown>> }>(
-        `/api/salon/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}${branchParam}`
+        `/api/salon/widgets-telemetry?${params.toString()}`
       )
         .then((res) => {
           if (active && res?.success && res.telemetry) {
@@ -812,7 +919,19 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       active = false;
       window.removeEventListener('salon-data-updated', loadTelemetry);
     };
-  }, [timeScope, tenant?.id, currentBranch?.id]);
+  }, [
+    currentSubTab,
+    timeScope,
+    tenant?.id,
+    currentBranch?.id,
+    currentBranch?.name,
+    selectedDate,
+    resolvedIdentity.roleId,
+    resolvedIdentity.personaRole,
+    resolvedIdentity.staffId,
+    resolvedIdentity.fullName,
+    resolvedIdentity.email,
+  ]);
 
   const isDemoTenant = tenant?.id === 'tharo-demo';
 
@@ -931,6 +1050,162 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     directReviewsCount
   ]);
 
+  const resolvedGreetingBenchmarks = useMemo<SalonGreetingBenchmarksPayload>(() => {
+    const apiBenchmarks = liveSalonWidgets?.salon_greeting_benchmarks as
+      | SalonGreetingBenchmarksPayload
+      | undefined;
+    if (apiBenchmarks && apiBenchmarks.roleScope === resolvedIdentity.roleScope) {
+      return apiBenchmarks;
+    }
+
+    const totalStations = Number(currentBranch?.stationsCount ?? currentBranch?.unitsCount ?? 6) || 6;
+    const doneCount = stationQueue.filter((q) => q.status === 'completed').length;
+    const inChairCount = stationQueue.filter((q) => q.status === 'in_chair').length;
+    const pendingCount = stationQueue.filter(
+      (q) => q.status === 'checked_in' || q.status === 'confirmed'
+    ).length;
+
+    return buildFallbackGreetingBenchmarks({
+      identity: resolvedIdentity,
+      timeScope,
+      allowDemoFallback: isDemoTenant && activeDemoSize !== 'no_data' && !liveSalonWidgets,
+      totalStations,
+      lowStockCount: lowStockProducts.length,
+      bookingsTotal: currentScopeData.bookingsRaw,
+      doneCount,
+      inChairCount,
+      pendingCount,
+      waitlistCount: activeWaitlist.length,
+      avgWaitMins: parseInt(currentScopeData.avgWaitMins, 10) || 0,
+      activeStylistsCount: stylists.length,
+      grossAmount: currentScopeData.revenueRaw,
+      expensesAmount: currentScopeData.expensesRaw,
+      workedMinutesToday: isolatedUsageMinutes,
+    });
+  }, [
+    liveSalonWidgets,
+    resolvedIdentity,
+    currentBranch?.stationsCount,
+    currentBranch?.unitsCount,
+    stationQueue,
+    timeScope,
+    isDemoTenant,
+    activeDemoSize,
+    lowStockProducts.length,
+    currentScopeData.bookingsRaw,
+    currentScopeData.avgWaitMins,
+    currentScopeData.revenueRaw,
+    currentScopeData.expensesRaw,
+    activeWaitlist.length,
+    stylists.length,
+    isolatedUsageMinutes,
+  ]);
+
+  const currentClockPhase = useMemo(
+    () =>
+      computeSalonClockPhase({
+        now: greetingNow,
+        shiftEnd: resolvedGreetingBenchmarks.personContext.shiftEnd,
+        completedCount: resolvedGreetingBenchmarks.today.completedCount,
+        remainingCount: resolvedGreetingBenchmarks.today.remainingCount,
+        inChairCount: resolvedGreetingBenchmarks.today.inChairCount,
+      }),
+    [
+      greetingNow,
+      resolvedGreetingBenchmarks.personContext.shiftEnd,
+      resolvedGreetingBenchmarks.today.completedCount,
+      resolvedGreetingBenchmarks.today.remainingCount,
+      resolvedGreetingBenchmarks.today.inChairCount,
+    ]
+  );
+
+  // Persist first-seen arrival timestamp per isolated user & time phase so "Good morning/afternoon/evening" stays for 30 minutes.
+  useEffect(() => {
+    if (currentSubTab !== 'dashboard') return;
+    const phaseKey = getPhaseArrivalStorageKey(
+      resolvedIdentity.isolationKey,
+      localTodayIso,
+      currentClockPhase
+    );
+    try {
+      const existing = Number(window.localStorage.getItem(phaseKey) || '0');
+      if (!Number.isFinite(existing) || existing <= 0) {
+        window.localStorage.setItem(phaseKey, String(Date.now()));
+      }
+    } catch {}
+  }, [currentSubTab, resolvedIdentity.isolationKey, localTodayIso, currentClockPhase]);
+
+  const phaseElapsedMs = useMemo(() => {
+    void usageTick;
+    if (typeof window === 'undefined') return 0;
+    try {
+      const phaseKey = getPhaseArrivalStorageKey(
+        resolvedIdentity.isolationKey,
+        localTodayIso,
+        currentClockPhase
+      );
+      const startedAt = Number(window.localStorage.getItem(phaseKey) || '0');
+      if (!Number.isFinite(startedAt) || startedAt <= 0) return 0;
+      return Math.max(0, greetingNow.getTime() - startedAt);
+    } catch {
+      return 0;
+    }
+  }, [resolvedIdentity.isolationKey, localTodayIso, currentClockPhase, greetingNow, usageTick]);
+
+  const greetingSequence = useMemo(
+    () =>
+      buildSalonGreetingSequence({
+        now: greetingNow,
+        identity: resolvedIdentity,
+        benchmarks: resolvedGreetingBenchmarks,
+        timeScope,
+        selectedDate,
+        localTodayIso,
+        localUsageMinutes: isolatedUsageMinutes,
+        phaseElapsedMs,
+      }),
+    [
+      greetingNow,
+      resolvedIdentity,
+      resolvedGreetingBenchmarks,
+      timeScope,
+      selectedDate,
+      localTodayIso,
+      isolatedUsageMinutes,
+      phaseElapsedMs,
+    ]
+  );
+
+  const greetingCycleKey = `${resolvedIdentity.isolationKey}::${timeScope}::${selectedDate}::${greetingSequence.phase}::${greetingSequence.isGreetingWindowActive}`;
+  const activeScenarioStep =
+    scenarioCycle.key === greetingCycleKey && greetingSequence.slides.length > 0
+      ? scenarioCycle.step % greetingSequence.slides.length
+      : 0;
+
+  // Smoothly cycle across the active phase's greeting & task slides every 16 seconds.
+  useEffect(() => {
+    if (currentSubTab !== 'dashboard') return;
+    if (greetingSequence.slides.length <= 1) return;
+
+    const totalSlides = greetingSequence.slides.length;
+    const timerId = window.setTimeout(() => {
+      setScenarioCycle((prev) => {
+        const currentStep = prev.key === greetingCycleKey ? prev.step : 0;
+        return { key: greetingCycleKey, step: (currentStep + 1) % totalSlides };
+      });
+    }, 16_000);
+
+    return () => window.clearTimeout(timerId);
+  }, [
+    currentSubTab,
+    greetingCycleKey,
+    activeScenarioStep,
+    greetingSequence.slides.length,
+  ]);
+
+  const activeGreetingSlide =
+    greetingSequence.slides[activeScenarioStep] || greetingSequence.slides[0];
+
   return (
     <div
       data-tahoe-tooltip-scope="true"
@@ -1030,7 +1305,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             )}
           </div>
 
-          {/* Contextual Action (Dashboard Return & Widgets Toggle when on sub-modules) */}
+          {/* Contextual Action (Widgets Toggle when on sub-modules) */}
           {currentSubTab !== 'dashboard' && (() => {
             const tabHasKpiWidgets = [
               'services',
@@ -1046,7 +1321,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               'forms',
             ].includes(currentSubTab);
             return (
-            <>
               <button
                 type="button"
                 disabled={!tabHasKpiWidgets}
@@ -1092,16 +1366,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   {!tabHasKpiWidgets || showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
                 </span>
               </button>
-
-              <button
-                type="button"
-                onClick={() => onSubTabChange?.('dashboard')}
-                className="px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs flex items-center gap-1.5 shadow-2xs transition cursor-pointer shrink-0"
-              >
-                <LayoutDashboard className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                <span className="hidden sm:inline">Dashboard</span>
-              </button>
-            </>
             );
           })()}
         </div>
@@ -1123,23 +1387,37 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {currentSubTab === 'dashboard' && (
           <div className="flex items-start min-w-0">
           <div className="flex-1 min-w-0 space-y-5 animate-in fade-in duration-200">
-            {/* ── TIME HORIZON SWITCHER & REAL-TIME REVENUE COCKPIT ── */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3.5 sm:p-4 rounded-2xl glass-card">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0 shadow-2xs">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                    {currentScopeData.scopeTitle}
-                  </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
-                    {currentScopeData.scopeSubtitle}
-                  </p>
-                </div>
+            {/* ── OPEN-CANVAS SALON GREETING & TIME HORIZON HEADER ── */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-0.5 pb-1">
+              <div className="min-w-0 flex-1 max-w-2xl">
+                <MotionConfig reducedMotion="user">
+                  <AnimatePresence mode="wait" initial={false}>
+                    <motion.div
+                      key={activeGreetingSlide.id}
+                      initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
+                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                      exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                      transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                    >
+                      <h2
+                        className={`${salonGreetingDisplayFont.className} text-[24px] sm:text-[28px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
+                      >
+                        {activeGreetingSlide.headline}
+                      </h2>
+                      <motion.p
+                        initial={{ opacity: 0, y: 4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                        className={`${salonGreetingBodyFont.className} text-[14px] sm:text-[15.5px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug`}
+                      >
+                        {activeGreetingSlide.subtitle}
+                      </motion.p>
+                    </motion.div>
+                  </AnimatePresence>
+                </MotionConfig>
               </div>
 
-              {/* Time Horizon Pills Switcher (Day, Week, Month, Quarter, Year) */}
+              {/* Time Horizon Switcher (Day, Week, Month, Quarter, Year) */}
               <SalonSegmentedControl
                 layoutId="salon-hub-time-scope"
                 ariaLabel="Dashboard time horizon"

@@ -3473,6 +3473,32 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 131. Salon Dashboard Contextual Greeting Engine, Role/Staff/Branch Isolation, Holiday Awareness & Header Navigation Cleanup
+* **Author / Contributor**: Khush & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 25 November 2026
+* **What was added / modified**:
+  * **Role-, Staff- & Branch-Isolated Greeting Benchmarks (`kernel-os/src/core/salon/salonGreetingBenchmarks.ts`, `salonRouter.ts`)**:
+    * Added `buildSalonGreetingBenchmarks` wired into `GET /api/salon/widgets-telemetry` (`telemetry.salon_greeting_benchmarks`) computing scoped today counts, yesterday same-hour (`yesterdayCompletedByNow`), trailing 30-day daily/turnaround averages (`last30DaysAvgDailyCompleted`, `last30DaysAvgTurnaroundMins`, `avgMinutesSavedVsYesterday`, `avgMinutesSavedVsMonth`), per-staff `SalonAttendance` duration, and `workStyleTag`.
+    * Enforced strict `(tenant × branch × role × staff)` isolation and JWT non-admin role guards (`AGENT`/`VIEWER` cannot elevate to `super_admin` via query parameters): `stylist` scope filters strictly to own assigned appointments/waitlist while redacting owner financials and stock counts; `frontdesk` scope redacts owner revenue/margin/expenses; `branch_manager`/`finance`/`super_admin` stay strictly within active branch scope.
+    * Evaluated `SalonSettings` (`holidays`, `weeklyOffDays`, `holidayWorkOverrides`) with `Tenant.settings` fallback inside `widgets-telemetry` for both today (`holidayStatus`) and selected calendar dates (`selectedDateHolidayStatus`).
+  * **Open-Canvas 2-Line Editorial Greeting & 30-Minute Lifecycle Engine (`web/src/lib/salonDashboardGreeting.ts`, `SalonHubView.tsx`)**:
+    * Replaced the bordered `"Today's Salon Pulse & Operations"` bar on **Salon Dashboard** (`currentSubTab === 'dashboard'`) with an open-canvas 2-line greeting paired with `DM Sans` (`24px–28px`, `font-semibold`) above `Plus Jakarta Sans` (`14px–15.5px`, `font-medium`), aligned alongside the `Day | Week | Month | Quarter | Year` segmented control with staggered Framer Motion transitions (`<MotionConfig reducedMotion="user">`).
+    * Added `resolveSalonActorIdentity` (`/api/agents/me` + branch-scoped `selectedPersona`/`staff`) and isolated per-person workspace usage tracking (`tharo_salon_usage::...`), keeping pure time/holiday salutations on Line 1 for the first 30 minutes of each shift phase (`GREETING_WINDOW_MS`) before evolving to live task/pace/hours scenarios and end-of-day farewells (`Have a great time, Sir!` / `Let's meet tomorrow!`), with proper singular/plural grammar (`countNoun`) and zero workspace/branch ID text leakage.
+  * **Salon Action Header Navigation Cleanup (`SalonHubView.tsx`)**:
+    * Removed the quick-return `Dashboard` button (and unused `LayoutDashboard` import) from the secondary header bar across all non-dashboard Salon sub-modules, leaving only the `Hide Widgets` / `Show Widgets` toggle, and refreshed telemetry when returning to `dashboard`.
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npm run build` → **exited `0`**.
+  * `cd kernel-os && npx ts-node src/scripts/testMetaSalonWorkflows.ts` → **`ALL_META_SALON_TESTS_PASSED`** (exit `0`).
+  * `cd web && npx tsc --noEmit && npx eslint src/lib/salonDashboardGreeting.ts && npm run build` (`Next.js 16.4.6` Turbopack, `10/10` routes) → **exited `0`**.
+  * Three-scope greeting isolation, Wednesday weekly-off, 30-minute window, grammar, and UI-rule unit suite → **`ALL_TWO_LINE_DM_SANS_TESTS_PASSED`** (exit `0`).
+* **Why it was added**:
+  * Gives every Salon operator (Super Admin, Branch Manager, Stylist, Front Desk, Finance) an authentic, respectful, non-leaking greeting grounded in real shift hours, holiday schedules, and historical pace without cluttering the Dashboard or exposing sensitive metrics across roles or branches, and removes the redundant `Dashboard` return button from sub-module headers.
+* **Decision Rationale**:
+  * Computing role-redacted benchmarks server-side in `salonGreetingBenchmarks.ts` paired with deterministic slide synthesis in `salonDashboardGreeting.ts` prevents client-side data leakage across roles, keeps `salonRouter.ts` modular, and avoids any layout modifications outside the Salon Dashboard header.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

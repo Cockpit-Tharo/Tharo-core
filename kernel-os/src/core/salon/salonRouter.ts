@@ -46,6 +46,8 @@ import {
 } from './salonMessagingWorkflows';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
+import User from '../auth/User';
+import { buildSalonGreetingBenchmarks } from './salonGreetingBenchmarks';
 
 const router = Router();
 
@@ -1305,31 +1307,38 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
     const now = new Date();
     const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
     const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
     const [
       apptFilter,
       invFilter,
       expFilter,
       staffFilter,
+      attendanceFilter,
       waitFilter,
       prodFilter,
       clientFilter,
       formFilter,
       svcFilter,
       branchSettings,
-      allSettingsDocs
+      allSettingsDocs,
+      jwtUserDoc
     ] = await Promise.all([
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
+      buildSalonFilter(tenantId, { branchId, extra: { date: todayIso } }),
       buildSalonFilter(tenantId, { branchId, extra: { status: { $in: ['Waiting', 'Notified'] } } }),
       buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId }),
       buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }),
       getOrCreateSalonSettings(tenantId, branchId),
-      SalonSettings.find({ tenantId }).lean()
+      SalonSettings.find({ tenantId }).lean(),
+      (req as any).user?.userId
+        ? User.findById((req as any).user.userId).select('name displayName email role').lean().catch(() => null)
+        : Promise.resolve(null)
     ]);
 
     const [
@@ -1337,22 +1346,47 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       invoices,
       expenses,
       staffDocs,
+      attendanceDocs,
       waitlistDocs,
       products,
       clients,
       formSubmissions,
-      services
+      services,
+      resolvedTenantInfo
     ] = await Promise.all([
       SalonAppointment.find(apptFilter).lean(),
       SalonInvoice.find(invFilter).lean(),
       SalonExpense.find(expFilter).lean(),
       SalonStaff.find(staffFilter).lean(),
+      SalonAttendance.find(attendanceFilter).lean(),
       SalonWaitlist.find(waitFilter).lean(),
       SalonProduct.find(prodFilter).lean(),
       SalonClient.find(clientFilter).lean(),
       SalonFormSubmission.find(formFilter).lean(),
-      SalonService.find(svcFilter).lean()
+      SalonService.find(svcFilter).lean(),
+      resolveMongoTenantId(tenantId)
     ]);
+
+    const tenantSettingsDoc: any = resolvedTenantInfo?.mongoTenantId
+      ? await Tenant.findById(resolvedTenantInfo.mongoTenantId)
+          .select('settings.holidays settings.weeklyOffDays')
+          .lean()
+          .catch(() => null)
+      : null;
+
+    const effectiveHolidays =
+      Array.isArray(branchSettings?.holidays) && branchSettings.holidays.length > 0
+        ? branchSettings.holidays
+        : normalizeHolidaysInput(tenantSettingsDoc?.settings?.holidays || []);
+    const effectiveWeeklyOffDays =
+      Array.isArray(branchSettings?.weeklyOffDays) && branchSettings.weeklyOffDays.length > 0
+        ? branchSettings.weeklyOffDays
+        : Array.isArray(tenantSettingsDoc?.settings?.weeklyOffDays)
+          ? tenantSettingsDoc.settings.weeklyOffDays
+          : [];
+    const effectiveHolidayOverrides = Array.isArray(branchSettings?.holidayWorkOverrides)
+      ? branchSettings.holidayWorkOverrides
+      : [];
 
     const validInvoices = invoices.filter((inv: any) => inv.status !== 'cancelled' && inv.status !== 'refunded');
     const scopedAppts = appointments.filter((a: any) => isDateInRange(a.scheduledTime, win.scopeStart, win.scopeEnd));
@@ -1532,10 +1566,52 @@ router.get('/widgets-telemetry', async (req: Request, res: Response) => {
       ? `${peakBucket.label} (₹${Math.round(peakBucket.revenue).toLocaleString('en-IN')})`
       : `0 revenue in ${timeScope}`;
 
+    const greetingBenchmarks = buildSalonGreetingBenchmarks({
+      now,
+      timeScope,
+      scopeStart: win.scopeStart,
+      scopeEnd: win.scopeEnd,
+      prevStart: win.prevStart,
+      prevEnd: win.prevEnd,
+      branchId,
+      branchName:
+        branchSettings?.branchName ||
+        (typeof req.query.branchName === 'string' && req.query.branchName.trim()) ||
+        'Tharo Salon & Spa',
+      selectedDateRaw: req.query.selectedDate,
+      jwtUser: {
+        userId: (req as any).user?.userId,
+        role: (req as any).user?.role,
+        email: (req as any).user?.email || (jwtUserDoc as any)?.email,
+        name: (jwtUserDoc as any)?.displayName || (jwtUserDoc as any)?.name,
+      },
+      requestedRoleId: typeof req.query.roleId === 'string' ? req.query.roleId : undefined,
+      requestedPersonaRole:
+        typeof req.query.personaRole === 'string' ? req.query.personaRole : undefined,
+      requestedStaffId: typeof req.query.staffId === 'string' ? req.query.staffId : undefined,
+      requestedStaffName: typeof req.query.staffName === 'string' ? req.query.staffName : undefined,
+      requestedStaffEmail:
+        typeof req.query.staffEmail === 'string' ? req.query.staffEmail : undefined,
+      appointments,
+      validInvoices,
+      expenses,
+      staffDocs,
+      attendanceDocs,
+      waitlistDocs,
+      lowStockProducts,
+      avgWaitMins,
+      inUseStations: busyStationsCount,
+      totalStations,
+      holidays: effectiveHolidays,
+      weeklyOffDays: effectiveWeeklyOffDays,
+      holidayWorkOverrides: effectiveHolidayOverrides,
+    });
+
     return res.status(200).json({
       success: true,
       timeScope,
       telemetry: {
+        salon_greeting_benchmarks: greetingBenchmarks,
         salon_total_bookings: {
           total: scopedAppts.length,
           formatted: `${scopedAppts.length} Bookings`,
