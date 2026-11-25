@@ -9,6 +9,9 @@ export async function getAuthToken(forceRefresh = false): Promise<string> {
       localStorage.removeItem('tharo_jwt_token');
       localStorage.removeItem('tharo_tenant_id');
       localStorage.removeItem('tharo_user_role');
+      localStorage.removeItem('tharo_user_id');
+      localStorage.removeItem('tharo_user_email');
+      localStorage.removeItem('tharo_user_name');
     }
   }
 
@@ -35,8 +38,12 @@ export async function getAuthToken(forceRefresh = false): Promise<string> {
           localStorage.setItem('tharo_tenant_id', data.tenant.id);
         }
       }
-      if (data.user?.role && typeof window !== 'undefined') {
-        localStorage.setItem('tharo_user_role', data.user.role);
+      if (typeof window !== 'undefined') {
+        if (data.user?.role) localStorage.setItem('tharo_user_role', data.user.role);
+        if (data.user?.id || data.user?._id) localStorage.setItem('tharo_user_id', String(data.user.id || data.user._id));
+        if (data.user?.email) localStorage.setItem('tharo_user_email', String(data.user.email));
+        if (data.user?.name) localStorage.setItem('tharo_user_name', String(data.user.name));
+        window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: data.user || null } }));
       }
       return data.token;
     }
@@ -74,9 +81,14 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
       typeof window !== 'undefined'
         ? localStorage.getItem('tharo_active_vertical') || 'dental'
         : 'dental';
+    const activeBranchId =
+      typeof window !== 'undefined'
+        ? localStorage.getItem('tharo_active_branch_id') || ''
+        : '';
     return {
       'Content-Type': 'application/json',
       'x-active-vertical': activeVertical,
+      ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
       ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
       ...((options.headers as Record<string, string>) || {}),
@@ -95,6 +107,9 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
       localStorage.removeItem('tharo_jwt_token');
       localStorage.removeItem('tharo_tenant_id');
       localStorage.removeItem('tharo_user_role');
+      localStorage.removeItem('tharo_user_id');
+      localStorage.removeItem('tharo_user_email');
+      localStorage.removeItem('tharo_user_name');
     }
     cachedToken = null;
     cachedTenantId = null;

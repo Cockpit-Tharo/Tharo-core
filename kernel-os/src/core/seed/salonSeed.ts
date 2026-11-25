@@ -1,4 +1,4 @@
-import { DemoDatasetSize, normalizeDemoSize } from '../tenant/Tenant';
+import { DemoDatasetSize, isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
 import { isDemoTenantId } from '../salon/salonHelpers';
 import { seedSharedOsMessaging } from './sharedOsSeed';
 import SalonService from '../../models/salon/SalonService';
@@ -42,6 +42,9 @@ export async function seedSalonDataset(
   const tenantIdsToClean = demo ? Array.from(new Set([tenantId, 'tharo-demo'])) : [tenantId];
 
   if (reset) {
+    for (const tid of tenantIdsToClean) {
+      clearSecondarySalonBranchSeedCache(tid);
+    }
     await Promise.all([
       SalonService.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonClient.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
@@ -146,7 +149,66 @@ export async function seedSalonDataset(
       }
     }
   ];
-  const settingsToUpsert = size === 'medium' ? branchSettingsCatalog.slice(0, 2) : branchSettingsCatalog;
+  const secondaryCatalogSettings = [
+    {
+      branchId: 'branch_sal_calicut',
+      branchName: 'Aura Luxury Salon Calicut',
+      gstin: '32AABCA5555F1Z1',
+      address: 'RP Mall, Mavoor Road, Calicut, Kerala',
+      weeklyOffDays: [] as number[],
+      holidays: [{ date: slotTime(14, 0, 0).toISOString().split('T')[0], name: 'Annual Studio Retreat' }],
+      googleProfile: {
+        businessName: 'Aura Luxury Salon Calicut',
+        placeId: 'ChIJ_aura_calicut_01',
+        rating: 4.9,
+        reviewCount: 428,
+        directCount: 96,
+        mapsUrl: 'https://maps.google.com/?q=Aura+Salon+Calicut',
+        reviewUrl: 'https://g.page/r/aura-calicut/review',
+        lastSyncedAt: now
+      }
+    },
+    {
+      branchId: 'branch_sal_kochi',
+      branchName: 'Aura Luxury Spa Kochi',
+      gstin: '32AABCA5555F1Z1',
+      address: 'Lulu Mall Road, Edappally, Kochi, Kerala',
+      weeklyOffDays: [] as number[],
+      holidays: [],
+      googleProfile: {
+        businessName: 'Aura Luxury Spa Kochi',
+        placeId: 'ChIJ_aura_kochi_02',
+        rating: 4.8,
+        reviewCount: 215,
+        directCount: 44,
+        mapsUrl: 'https://maps.google.com/?q=Aura+Spa+Kochi',
+        reviewUrl: 'https://g.page/r/aura-kochi/review',
+        lastSyncedAt: now
+      }
+    },
+    {
+      branchId: 'branch_sal_bangalore',
+      branchName: 'Aura Studio Bangalore',
+      gstin: '29AABCA5555F1Z2',
+      address: '100ft Road, Koramangala, Bangalore, Karnataka',
+      weeklyOffDays: [] as number[],
+      holidays: [],
+      googleProfile: {
+        businessName: 'Aura Studio Bangalore',
+        placeId: 'ChIJ_aura_bangalore_03',
+        rating: 4.8,
+        reviewCount: 164,
+        directCount: 31,
+        mapsUrl: 'https://maps.google.com/?q=Aura+Studio+Bangalore',
+        reviewUrl: 'https://g.page/r/aura-bangalore/review',
+        lastSyncedAt: now
+      }
+    }
+  ];
+  const settingsToUpsert = [
+    ...(size === 'medium' ? branchSettingsCatalog.slice(0, 2) : branchSettingsCatalog),
+    ...secondaryCatalogSettings,
+  ];
   for (const s of settingsToUpsert) {
     await SalonSettings.findOneAndUpdate(
       { tenantId, branchId: s.branchId },
@@ -545,6 +607,10 @@ export async function seedSalonDataset(
   }
   await SalonFormSubmission.insertMany(subsToSeed);
 
+  // 15. Secondary catalog branches (Kochi & Bangalore) isolated baseline data
+  await seedSecondaryCatalogBranchRecords(tenantId, 'branch_sal_kochi', size);
+  await seedSecondaryCatalogBranchRecords(tenantId, 'branch_sal_bangalore', size);
+
   return {
     size,
     servicesCount: insertedServices.length,
@@ -560,4 +626,185 @@ export async function seedSalonDataset(
     formTemplatesCount: insertedTpls.length,
     formSubmissionsCount: subsToSeed.length
   };
+}
+
+const secondaryBranchSeedCache = new Set<string>();
+const secondaryBranchSeedPromises = new Map<string, Promise<void>>();
+
+export function clearSecondarySalonBranchSeedCache(tenantId?: string) {
+  if (!tenantId) {
+    secondaryBranchSeedCache.clear();
+    return;
+  }
+  for (const key of Array.from(secondaryBranchSeedCache)) {
+    if (key.startsWith(`${tenantId}:`)) {
+      secondaryBranchSeedCache.delete(key);
+    }
+  }
+}
+
+export async function ensureSecondaryCatalogSalonBranch(tenantId: string, branchId: string): Promise<void> {
+  if (branchId !== 'branch_sal_kochi' && branchId !== 'branch_sal_bangalore') return;
+  const cacheKey = `${tenantId}:${branchId}`;
+  if (secondaryBranchSeedCache.has(cacheKey)) return;
+
+  const inflight = secondaryBranchSeedPromises.get(cacheKey);
+  if (inflight) {
+    await inflight;
+    return;
+  }
+
+  const work = (async () => {
+    try {
+      if (await isSmallSeedMode(tenantId, 'salon')) {
+        secondaryBranchSeedCache.add(cacheKey);
+        return;
+      }
+      const [branchStaffCount, branchSvcCount, flagshipSvcCount] = await Promise.all([
+        SalonStaff.countDocuments({ tenantId, branchId }),
+        SalonService.countDocuments({ tenantId, branchId }),
+        SalonService.countDocuments({ tenantId, branchId: { $in: ['main', 'branch_sal_calicut'] } }),
+      ]);
+      if (flagshipSvcCount > 0 && branchStaffCount === 0 && branchSvcCount === 0) {
+        await seedSecondaryCatalogBranchRecords(tenantId, branchId, 'medium');
+      }
+      secondaryBranchSeedCache.add(cacheKey);
+    } finally {
+      secondaryBranchSeedPromises.delete(cacheKey);
+    }
+  })();
+
+  secondaryBranchSeedPromises.set(cacheKey, work);
+  await work;
+}
+
+async function seedSecondaryCatalogBranchRecords(
+  tenantId: string,
+  branchId: 'branch_sal_kochi' | 'branch_sal_bangalore',
+  size: DemoDatasetSize
+) {
+  if (size === 'no_data') return;
+  const isKochi = branchId === 'branch_sal_kochi';
+  const codePrefix = isKochi ? 'KCH' : 'BLR';
+  const now = new Date();
+  const todayStr = now.toISOString().split('T')[0];
+  const slotTime = (dayOffset: number, hr: number, mn: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() + dayOffset);
+    d.setHours(hr, mn, 0, 0);
+    return d;
+  };
+
+  await SalonSettings.findOneAndUpdate(
+    { tenantId, branchId },
+    {
+      $setOnInsert: {
+        tenantId,
+        branchId,
+        branchName: isKochi ? 'Aura Luxury Spa Kochi' : 'Aura Studio Bangalore',
+        gstin: isKochi ? '32AABCA5555F1Z1' : '29AABCA5555F1Z2',
+        address: isKochi
+          ? 'Lulu Mall Road, Edappally, Kochi, Kerala'
+          : '100ft Road, Koramangala, Bangalore, Karnataka',
+        weeklyOffDays: [],
+        holidays: [],
+      },
+    },
+    { upsert: true, new: true }
+  );
+
+  const branchServices = await SalonService.insertMany(
+    isKochi
+      ? [
+          { tenantId, branchId, name: 'Kochi Backwater Marine Facial', category: 'Facial & Skin Aesthetics', description: 'Sea-kelp hydrating facial and cooling jade roller therapy.', durationMinutes: 75, price: 3200, costPrice: 450, commissionRate: 18, bufferTimeMinutes: 10, isActive: true },
+          { tenantId, branchId, name: 'Keratin Gloss & Frizz Control Spa', category: 'Keratin & Hair Spa', description: 'Coastal humidity-shield botanical keratin treatment.', durationMinutes: 90, price: 4100, costPrice: 520, commissionRate: 20, bufferTimeMinutes: 10, isActive: true },
+          { tenantId, branchId, name: 'Signature Shear Cut & Botanical Wash', category: 'Haircuts & Styling', description: 'Precision haircut, scalp cleanse, and blowout.', durationMinutes: 45, price: 1100, costPrice: 70, commissionRate: 20, bufferTimeMinutes: 5, isActive: true },
+          { tenantId, branchId, name: 'Deep Aroma Spice Reflexology', category: 'Spa & Body', description: 'Warm herbal oil foot and shoulder decompression.', durationMinutes: 60, price: 1850, costPrice: 220, commissionRate: 16, bufferTimeMinutes: 5, isActive: true },
+        ]
+      : [
+          { tenantId, branchId, name: 'Koramangala Signature Balayage', category: 'Hair Color & Balayage', description: 'Dimensional hand-painted color with bond repair.', durationMinutes: 120, price: 5200, costPrice: 720, commissionRate: 20, bufferTimeMinutes: 10, isActive: true },
+          { tenantId, branchId, name: 'Cryo-Peptide Studio Glass Facial', category: 'Facial & Skin Aesthetics', description: 'High-frequency dermal infusion and LED recovery.', durationMinutes: 75, price: 3600, costPrice: 500, commissionRate: 18, bufferTimeMinutes: 10, isActive: true },
+          { tenantId, branchId, name: 'Executive Taper & Beard Architecture', category: 'Haircuts & Styling', description: 'Razor fade, hot cedar towel, and styling finish.', durationMinutes: 45, price: 950, costPrice: 60, commissionRate: 20, bufferTimeMinutes: 5, isActive: true },
+          { tenantId, branchId, name: 'BIAB Gel Overlay & Lash Lift', category: 'Nail Studio & Lashes', description: 'Reinforced builder gel overlay with keratin lash tint.', durationMinutes: 60, price: 2400, costPrice: 310, commissionRate: 18, bufferTimeMinutes: 5, isActive: true },
+        ]
+  );
+
+  const branchStaff = await SalonStaff.insertMany(
+    isKochi
+      ? [
+          { tenantId, branchId, name: 'Nandini Menon', phone: '+919847001001', email: 'nandini.kochi@auraluxury.com', role: 'Spa Manager & Lead Therapist', chairNumber: 'Suite K1', specialties: ['Marine Facial', 'Aroma Reflexology'], commissionRate: 20, salaryBase: 36000, status: 'in_chair' as const, rating: 4.9, avatarColor: 'teal', shiftHours: { start: '10:00', end: '20:30' }, isActive: true },
+          { tenantId, branchId, name: 'Arjun Pillai', phone: '+919847001002', email: 'arjun.kochi@auraluxury.com', role: 'Senior Hair Director', chairNumber: 'Station K1', specialties: ['Keratin Shield', 'Precision Cuts'], commissionRate: 18, salaryBase: 29000, status: 'available' as const, rating: 4.8, avatarColor: 'blue', shiftHours: { start: '10:00', end: '20:30' }, isActive: true },
+          { tenantId, branchId, name: 'Fathima Nizar', phone: '+919847001003', email: 'fathima.kochi@auraluxury.com', role: 'Skin & Bridal Specialist', chairNumber: 'Suite K2', specialties: ['Bridal Glow', 'Hydra Facial'], commissionRate: 18, salaryBase: 28000, status: 'available' as const, rating: 4.8, avatarColor: 'indigo', shiftHours: { start: '10:00', end: '20:00' }, isActive: true },
+        ]
+      : [
+          { tenantId, branchId, name: 'Natasha Sen', phone: '+919880001001', email: 'natasha@auraluxury.com', role: 'Spa Manager', chairNumber: 'Suite B1', specialties: ['Cryo Facial', 'Balayage Finish'], commissionRate: 22, salaryBase: 40000, status: 'in_chair' as const, rating: 4.9, avatarColor: 'teal', shiftHours: { start: '10:00', end: '20:00' }, isActive: true },
+          { tenantId, branchId, name: 'Siddharth Rao', phone: '+919880001002', email: 'siddharth.blr@auraluxury.com', role: 'Master Colorist', chairNumber: 'Station B1', specialties: ['Balayage', 'Taper Architecture'], commissionRate: 20, salaryBase: 32000, status: 'available' as const, rating: 4.8, avatarColor: 'blue', shiftHours: { start: '10:00', end: '20:00' }, isActive: true },
+          { tenantId, branchId, name: 'Tanya Hegde', phone: '+919880001003', email: 'tanya.blr@auraluxury.com', role: 'Nail & Lash Specialist', chairNumber: 'Nail Bar B1', specialties: ['BIAB Gel', 'Lash Lift'], commissionRate: 18, salaryBase: 27000, status: 'break' as const, rating: 4.8, avatarColor: 'rose', shiftHours: { start: '11:00', end: '21:00' }, isActive: true },
+        ]
+  );
+
+  await SalonAttendance.insertMany(
+    branchStaff.map((st: any, idx: number) => ({
+      tenantId,
+      branchId,
+      staffId: String(st._id),
+      staffName: st.name,
+      staffRole: st.role,
+      date: todayStr,
+      checkInTime: new Date(now.getFullYear(), now.getMonth(), now.getDate(), 9, 45 + idx * 10),
+      status: idx === 2 ? ('Late' as const) : ('Present' as const),
+      workingHours: 8,
+      notes: `${isKochi ? 'Kochi' : 'Bangalore'} floor shift`
+    }))
+  );
+
+  const branchClients = await SalonClient.insertMany(
+    isKochi
+      ? [
+          { tenantId, branchId, name: 'Lakshmi Kurian', phone: '+919847002001', email: 'lakshmi.k@example.in', gender: 'female' as const, segment: 'VIP' as const, membershipTier: 'Gold' as const, loyaltyPoints: 980, walletBalance: 2500, totalVisits: 11, totalSpent: 31200, lastVisit: slotTime(-3, 14, 0), preferredStylist: branchStaff[0].name, tags: ['salon', 'kochi', 'vip'] },
+          { tenantId, branchId, name: 'Vivek George', phone: '+919847002002', email: 'vivek.g@example.in', gender: 'male' as const, segment: 'Regular' as const, membershipTier: 'Silver' as const, loyaltyPoints: 410, walletBalance: 600, totalVisits: 6, totalSpent: 9800, lastVisit: slotTime(-8, 17, 0), preferredStylist: branchStaff[1].name, tags: ['salon', 'kochi'] },
+          { tenantId, branchId, name: 'Aishwarya Varma', phone: '+919847002003', email: 'aishwarya.v@example.in', gender: 'female' as const, segment: 'New' as const, membershipTier: 'None' as const, loyaltyPoints: 150, walletBalance: 0, totalVisits: 1, totalSpent: 3200, preferredStylist: branchStaff[2].name, tags: ['salon', 'kochi', 'new'] },
+        ]
+      : [
+          { tenantId, branchId, name: 'Ritika Deshpande', phone: '+919880002001', email: 'ritika.d@example.in', gender: 'female' as const, segment: 'VIP' as const, membershipTier: 'Platinum' as const, loyaltyPoints: 2150, walletBalance: 4500, totalVisits: 15, totalSpent: 54000, lastVisit: slotTime(-2, 13, 0), preferredStylist: branchStaff[0].name, tags: ['salon', 'bangalore', 'platinum'] },
+          { tenantId, branchId, name: 'Karan Johar', phone: '+919880002002', email: 'karan.j@example.in', gender: 'male' as const, segment: 'Regular' as const, membershipTier: 'Gold' as const, loyaltyPoints: 720, walletBalance: 1000, totalVisits: 9, totalSpent: 19400, lastVisit: slotTime(-6, 18, 0), preferredStylist: branchStaff[1].name, tags: ['salon', 'bangalore'] },
+          { tenantId, branchId, name: 'Diya Shetty', phone: '+919880002003', email: 'diya.s@example.in', gender: 'female' as const, segment: 'New' as const, membershipTier: 'None' as const, loyaltyPoints: 200, walletBalance: 0, totalVisits: 2, totalSpent: 4800, preferredStylist: branchStaff[2].name, tags: ['salon', 'bangalore', 'new'] },
+        ]
+  );
+
+  const branchProducts = await SalonProduct.insertMany([
+    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Humidity Shield Serum (150ml)`, sku: `${codePrefix}-SER-101`, category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Kerastase', volume: '150ml', stockLevel: 14, lowStockThreshold: 4, price: 2900, costPrice: 1800, commissionRate: 10, isActive: true },
+    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Botanical Cryo Mask (500ml)`, sku: `${codePrefix}-MSK-102`, category: 'Professional_Supply' as const, subCategory: 'Skin & Facial', brand: 'O3+ Professional', volume: '500ml', stockLevel: 3, lowStockThreshold: 5, price: 3400, costPrice: 2100, commissionRate: 0, autoRestockEnabled: true, autoRestockQuantity: 8, isActive: true },
+    { tenantId, branchId, name: `${isKochi ? 'Kochi' : 'Bangalore'} Bond Elixir Mist (100ml)`, sku: `${codePrefix}-ELX-103`, category: 'Retail' as const, subCategory: 'Hair Care', brand: 'Olaplex', volume: '100ml', stockLevel: 11, lowStockThreshold: 3, price: 2600, costPrice: 1650, commissionRate: 12, isActive: true },
+  ]);
+
+  await SalonAppointment.insertMany([
+    { tenantId, branchId, clientName: branchClients[0].name, clientPhone: branchClients[0].phone, serviceId: String(branchServices[0]._id), serviceName: branchServices[0].name, stylistId: String(branchStaff[0]._id), stylistName: branchStaff[0].name, chairNumber: branchStaff[0].chairNumber, scheduledTime: slotTime(0, 11, 30), durationMinutes: branchServices[0].durationMinutes, price: branchServices[0].price, status: 'confirmed' as const },
+    { tenantId, branchId, clientName: branchClients[1].name, clientPhone: branchClients[1].phone, serviceId: String(branchServices[2]._id), serviceName: branchServices[2].name, stylistId: String(branchStaff[1]._id), stylistName: branchStaff[1].name, chairNumber: branchStaff[1].chairNumber, scheduledTime: slotTime(0, 15, 0), durationMinutes: branchServices[2].durationMinutes, price: branchServices[2].price, status: 'checked_in' as const },
+    { tenantId, branchId, clientName: branchClients[2].name, clientPhone: branchClients[2].phone, serviceId: String(branchServices[1]._id), serviceName: branchServices[1].name, stylistId: String(branchStaff[0]._id), stylistName: branchStaff[0].name, chairNumber: branchStaff[0].chairNumber, scheduledTime: slotTime(-1, 14, 0), durationMinutes: branchServices[1].durationMinutes, price: branchServices[1].price, status: 'completed' as const, completionProcessed: true },
+  ]);
+
+  await SalonInvoice.insertMany([
+    { tenantId, branchId, invoiceId: `INV-${codePrefix}-2026-001`, clientId: String(branchClients[0]._id), clientName: branchClients[0].name, clientPhone: branchClients[0].phone, lineItems: [{ itemId: String(branchServices[0]._id), itemType: 'service' as const, name: branchServices[0].name, category: branchServices[0].category, quantity: 1, unitPrice: branchServices[0].price, totalPrice: branchServices[0].price, staffId: String(branchStaff[0]._id), staffName: branchStaff[0].name, commissionRate: 18 }], subtotal: branchServices[0].price, discountAmount: 0, taxPercentage: 18, cgstAmount: Number((branchServices[0].price * 0.09).toFixed(2)), sgstAmount: Number((branchServices[0].price * 0.09).toFixed(2)), totalAmount: Number((branchServices[0].price * 1.18).toFixed(2)), paymentMethod: 'upi' as const, status: 'paid' as const, paidAt: slotTime(-1, 15, 0), whatsappReceiptSent: true },
+    { tenantId, branchId, invoiceId: `INV-${codePrefix}-2026-002`, clientId: String(branchClients[1]._id), clientName: branchClients[1].name, clientPhone: branchClients[1].phone, lineItems: [{ itemId: String(branchProducts[0]._id), itemType: 'product' as const, name: branchProducts[0].name, category: 'Retail', quantity: 1, unitPrice: branchProducts[0].price, totalPrice: branchProducts[0].price, staffId: String(branchStaff[1]._id), staffName: branchStaff[1].name, commissionRate: 10 }], subtotal: branchProducts[0].price, discountAmount: 0, taxPercentage: 18, cgstAmount: Number((branchProducts[0].price * 0.09).toFixed(2)), sgstAmount: Number((branchProducts[0].price * 0.09).toFixed(2)), totalAmount: Number((branchProducts[0].price * 1.18).toFixed(2)), paymentMethod: 'card' as const, status: 'paid' as const, paidAt: slotTime(0, 12, 0), whatsappReceiptSent: true },
+  ]);
+
+  await SalonExpense.insertMany([
+    { tenantId, branchId, expenseId: `EXP-${codePrefix}-101`, title: `${isKochi ? 'Edappally Mall' : 'Koramangala Studio'} Lease`, category: 'Rent & Lease' as const, amount: isKochi ? 115000 : 138000, paymentMethod: 'bank_transfer' as const, paidTo: isKochi ? 'Lulu Commercial Estates' : 'Koramangala Towers LLP', invoiceRefNumber: `${codePrefix}-EXP-01`, expenseDate: slotTime(-3, 11, 0), status: 'paid' as const },
+    { tenantId, branchId, expenseId: `EXP-${codePrefix}-102`, title: `${isKochi ? 'Kochi' : 'Bangalore'} Backbar Replenishment`, category: 'Salon Supplies & Products' as const, amount: 18400, paymentMethod: 'upi' as const, paidTo: 'Aura Central Supply', invoiceRefNumber: `${codePrefix}-EXP-02`, expenseDate: slotTime(-1, 14, 0), status: 'paid' as const },
+  ]);
+
+  await SalonWaitlist.insertMany([
+    { tenantId, branchId, clientName: branchClients[0].name, clientPhone: branchClients[0].phone, serviceName: branchServices[0].name, stylistName: branchStaff[0].name, requestedDate: todayStr, preferredTime: 'Evening (5:00 PM - 8:00 PM)', notes: `${isKochi ? 'Kochi' : 'Bangalore'} evening waitlist`, status: 'Waiting' as const },
+  ]);
+
+  await SalonPackageTemplate.insertMany([
+    { tenantId, branchId, name: `${isKochi ? 'Kochi Coastal' : 'Bangalore Studio'} Care Series`, category: 'Skin Aesthetics', description: '4 curated signature studio sessions.', sessionsCount: 4, validityDays: 120, price: 10800, originalValue: 13200, savingsAmount: 2400, badgeText: 'Branch Exclusive', servicesIncluded: [{ serviceName: branchServices[0].name, quantity: 4 }], isActive: true },
+  ]);
+
+  await SalonFormTemplate.insertMany([
+    { tenantId, branchId, title: `${isKochi ? 'Kochi' : 'Bangalore'} Client Skin & Color Consultation`, category: 'Skin & Spa' as const, description: 'Allergy screening and treatment consent.', estimatedMinutes: 3, requiresPatchTest: false, requiredForServices: [branchServices[0].name], activeSubmissionsCount: 1, isPopular: true, fields: [{ id: 'f1', label: 'Any known product sensitivity?', type: 'boolean' as const, required: true, isAllergyTrigger: true }] },
+  ]);
+
+  secondaryBranchSeedCache.add(`${tenantId}:${branchId}`);
 }

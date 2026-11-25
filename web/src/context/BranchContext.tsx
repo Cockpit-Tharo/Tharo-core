@@ -220,16 +220,32 @@ function getDefaultBranchesForVertical(verticalId: IndustryVerticalId, size?: De
 }
 
 function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBranch[] {
+  const defaults = getDefaultBranchesForVertical(
+    verticalId,
+    isStoredNoDataTier(verticalId) ? 'no_data' : undefined
+  );
   if (typeof window !== 'undefined') {
     try {
       const saved = localStorage.getItem(`tharo_branches_${verticalId}`);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && (parsed.length > 0 || isStoredNoDataTier(verticalId))) return parsed;
+        if (Array.isArray(parsed) && (parsed.length > 0 || isStoredNoDataTier(verticalId))) {
+          // Guard against stale cross-vertical cache pollution (e.g. dental branch_calicut/branch_kochi saved inside tharo_branches_salon)
+          if (
+            verticalId === 'salon' &&
+            parsed.some((b: any) =>
+              ['branch_calicut', 'branch_kochi', 'branch_bangalore'].includes(String(b?.id || b?.branchId || ''))
+            )
+          ) {
+            localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(defaults));
+            return defaults;
+          }
+          return parsed;
+        }
       }
     } catch {}
   }
-  return getDefaultBranchesForVertical(verticalId, isStoredNoDataTier(verticalId) ? 'no_data' : undefined);
+  return defaults;
 }
 
 function getDefaultStaffForVertical(verticalId: IndustryVerticalId, size?: DemoDatasetSize): DentalStaff[] {
@@ -337,6 +353,13 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const [language, setLanguageState] = useState<AppLanguage>('en');
   const [selectedPersona, setSelectedPersonaState] = useState<DemoPersona>(DEMO_PERSONAS[0]);
   const [authUserRole, setAuthUserRole] = useState<string | null>(null);
+  const [authUserProfile, setAuthUserProfile] = useState<{
+    id?: string;
+    name?: string;
+    email?: string;
+    role?: string;
+    assignedBranchId?: string | null;
+  } | null>(null);
   const [vastuEnabledByOs, setVastuEnabledByOs] = useState<{
     developer_os: boolean;
     broker_os: boolean;
@@ -449,7 +472,11 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       setRoles(getStoredRolesForVertical(controlledVertical));
       const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
       if (primary) {
-        setSelectedBranchId(primary.id || primary.branchId || '');
+        const nextPrimaryId = primary.id || primary.branchId || '';
+        setSelectedBranchId(nextPrimaryId);
+        try {
+          if (nextPrimaryId) localStorage.setItem('tharo_active_branch_id', nextPrimaryId);
+        } catch {}
       }
     }
   }, [controlledVertical, internalVertical]);
@@ -510,7 +537,11 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       } else {
         const primary = nextBranches.find((b) => b.isPrimary) || nextBranches[0];
         if (primary) {
-          setSelectedBranchId(primary.id || primary.branchId || '');
+          const nextPrimaryId = primary.id || primary.branchId || '';
+          setSelectedBranchId(nextPrimaryId);
+          if (nextPrimaryId) {
+            localStorage.setItem('tharo_active_branch_id', nextPrimaryId);
+          }
         }
       }
 
@@ -616,12 +647,51 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     } catch {}
   }, []);
 
-  const setSelectedPersona = useCallback((persona: DemoPersona) => {
-    setSelectedPersonaState(persona);
-    try {
-      localStorage.setItem('tharo_demo_persona', JSON.stringify(persona));
-    } catch {}
+  const syncActiveBranchSelection = useCallback((branchId: string) => {
+    if (!branchId) return;
+    setSelectedBranchId((prev) => {
+      if (prev === branchId) return prev;
+      try {
+        localStorage.setItem('tharo_active_branch_id', branchId);
+        window.dispatchEvent(new CustomEvent('tharo:branch_changed', { detail: { branchId } }));
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      } catch {}
+      return branchId;
+    });
   }, []);
+
+  const setSelectedPersona = useCallback(
+    (persona: DemoPersona) => {
+      setSelectedPersonaState(persona);
+      try {
+        localStorage.setItem('tharo_demo_persona', JSON.stringify(persona));
+      } catch {}
+
+      const personaLower = persona.name?.trim().toLowerCase().replace(/^dr\.?\s+/, '') || '';
+      const matchedStaff = staff.find((s) => {
+        const sLower = s.name?.trim().toLowerCase().replace(/^dr\.?\s+/, '') || '';
+        return Boolean(personaLower && sLower && (sLower === personaLower || sLower.includes(personaLower)));
+      });
+      const staffBranchId = matchedStaff?.branchId;
+      const isPersonaAdmin =
+        persona.id === 'super_admin' || /super\s*admin/i.test(persona.role || '');
+
+      if (
+        staffBranchId &&
+        staffBranchId !== 'all' &&
+        branches.some((b) => (b.id || b.branchId) === staffBranchId)
+      ) {
+        syncActiveBranchSelection(staffBranchId);
+      } else if (!isPersonaAdmin && branches.length > 0) {
+        const primary = branches.find((b) => b.isPrimary) || branches[0];
+        const primaryId = primary?.id || primary?.branchId;
+        if (primaryId) {
+          syncActiveBranchSelection(primaryId);
+        }
+      }
+    },
+    [branches, staff, syncActiveBranchSelection]
+  );
 
   const applyPlanEntitlements = (plan: DemoPlanTier) => {
     if (plan === 'BASIC') {
@@ -631,7 +701,15 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       setCanAddBranch(false);
       setSelectedBranchId((prev) => {
         const primary = branches.find((b) => b.isPrimary) || branches[0];
-        return primary?.id || primary?.branchId || prev;
+        const nextId = primary?.id || primary?.branchId || prev;
+        if (nextId && nextId !== prev) {
+          try {
+            localStorage.setItem('tharo_active_branch_id', nextId);
+            window.dispatchEvent(new CustomEvent('tharo:branch_changed', { detail: { branchId: nextId } }));
+            window.dispatchEvent(new CustomEvent('salon-data-updated'));
+          } catch {}
+        }
+        return nextId;
       });
     } else if (plan === 'PRO') {
       setIsMultiBranch(true);
@@ -729,6 +807,96 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     refreshStaff();
     refreshRoles();
   }, [refreshBranches, refreshStaff, refreshRoles]);
+
+  // Synchronize live authenticated operator profile & assigned branch (SUPER_ADMIN / TENANT_ADMIN / AGENT / VIEWER)
+  useEffect(() => {
+    let active = true;
+    const syncAuthOperator = async () => {
+      try {
+        const res = await apiClient<{
+          user?: {
+            _id?: string;
+            id?: string;
+            name?: string;
+            displayName?: string;
+            email?: string;
+            role?: string;
+            assignedBranchId?: string | null;
+          };
+        }>('/api/agents/me');
+        if (!active || !res?.user) return;
+        const userRole = res.user.role ? String(res.user.role) : null;
+        if (userRole) {
+          setAuthUserRole(userRole);
+          try {
+            localStorage.setItem('tharo_user_role', userRole);
+          } catch {}
+        }
+        try {
+          if (res.user.email) localStorage.setItem('tharo_user_email', res.user.email);
+          if (res.user.displayName || res.user.name) {
+            localStorage.setItem('tharo_user_name', String(res.user.displayName || res.user.name));
+          }
+        } catch {}
+        setAuthUserProfile({
+          id: res.user._id || res.user.id,
+          name: res.user.displayName || res.user.name,
+          email: res.user.email,
+          role: res.user.role,
+          assignedBranchId: res.user.assignedBranchId || null,
+        });
+      } catch {
+        // Offline / pre-auth fallback stays harmless
+      }
+    };
+
+    syncAuthOperator();
+    const onAuthChanged = () => {
+      try {
+        const storedRole = localStorage.getItem('tharo_user_role');
+        if (storedRole) setAuthUserRole(storedRole);
+      } catch {}
+      void syncAuthOperator();
+    };
+    window.addEventListener('tharo:auth_changed', onAuthChanged);
+    window.addEventListener('storage', onAuthChanged);
+    return () => {
+      active = false;
+      window.removeEventListener('tharo:auth_changed', onAuthChanged);
+      window.removeEventListener('storage', onAuthChanged);
+    };
+  }, [activeVertical]);
+
+  // Enforce assigned branch for restricted authenticated users (e.g. AGENT / VIEWER)
+  useEffect(() => {
+    const roleUpper = String(authUserRole || '').toUpperCase();
+    const isRestricted = Boolean(roleUpper && !/SUPER[\s_-]*ADMIN|TENANT[\s_-]*ADMIN/.test(roleUpper));
+    if (!isRestricted) return;
+
+    const emailLower = authUserProfile?.email?.trim().toLowerCase() || '';
+    const nameLower = authUserProfile?.name?.trim().toLowerCase().replace(/^dr\.?\s+/, '') || '';
+    const matchedStaff = staff.find((s) => {
+      if (emailLower && s.email && s.email.trim().toLowerCase() === emailLower) return true;
+      const sName = s.name?.trim().toLowerCase().replace(/^dr\.?\s+/, '') || '';
+      return Boolean(nameLower && sName && sName === nameLower);
+    });
+
+    const candidateBranchId =
+      authUserProfile?.assignedBranchId && authUserProfile.assignedBranchId !== 'all'
+        ? authUserProfile.assignedBranchId
+        : matchedStaff?.branchId && matchedStaff.branchId !== 'all'
+          ? matchedStaff.branchId
+          : null;
+
+    if (
+      candidateBranchId &&
+      branches.some((b) => (b.id || b.branchId) === candidateBranchId)
+    ) {
+      queueMicrotask(() => {
+        syncActiveBranchSelection(candidateBranchId);
+      });
+    }
+  }, [authUserRole, authUserProfile, staff, branches, syncActiveBranchSelection]);
 
   const isAuthRoleStaff = Boolean(
     authUserRole && !/super[\s_-]*admin|tenant[\s_-]*admin/i.test(authUserRole)
@@ -844,6 +1012,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
       try {
         localStorage.setItem('tharo_active_branch_id', branchId);
         window.dispatchEvent(new CustomEvent('tharo:branch_changed', { detail: { branchId } }));
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
       } catch (e) {
         console.warn('Could not persist active branch:', e);
       }

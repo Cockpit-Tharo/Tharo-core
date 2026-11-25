@@ -3499,6 +3499,37 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 132. Active Branch Identity in Features Drawer Header, Top-Header Dashboard Greeting Slot, Multi-Branch/Persona/Auth Backend Sync & Date/Financial-Year Filter Sections
+* **Author / Contributor**: Khush & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 25 November 2026
+* **What was added / modified**:
+  * **Features Drawer Header Active Branch Identity (`web/src/components/layout/FloatingNavRail.tsx`)**:
+    * Replaced the static `{currentVertical.displayName}` text in the expanded Features Drawer Header (and Mobile Drawer Header) with strictly the active branch name (`currentBranch.name`) and location (`city, state` / `address`), keeping the OS icon and collapse toggle (`<PanelLeftClose />`) unchanged with zero extra pills, status dots, gradients, or negative tracking.
+  * **Dashboard Top-Header Greeting Slot & Removal of `Tharo Salon & Spa` Badge (`web/src/components/salon/SalonHubView.tsx`)**:
+    * Removed the static `<Building /> Tharo Salon & Spa` pill badge from the secondary Salon Action Header Bar across all Salon modules.
+    * Removed the `"Salon Cockpit & Daily Pulse"` heading on the Salon Dashboard (`currentSubTab === 'dashboard'`) and promoted the 2-line dynamic greeting hero directly into that top header slot alongside the `Day | Week | Month | Quarter | Year` horizon switcher and Date Stepper (`< 25-11-2026 >`).
+    * Added branch-scoped remount keys (`key=...`) across all 11 Salon subviews and wired `tharo:branch_changed` / `tharo:auth_changed` listeners into `/api/agents/me` and `widgets-telemetry`.
+  * **Top `Date & Financial Year` Filter Disclosure Sections (`SalonInventoryView.tsx`, `SalonExpensesView.tsx`, `SalonInvoicesView.tsx`, `SalonStaffView.tsx`)**:
+    * Added a unified **Date & Financial Year** disclosure section at the very top of the left Filter Drawer across **Salon Inventory**, **Salon Expenses**, **Salon Invoices**, and **Salon Staff & Shifts (Attendance tab only)** supporting `All Dates`, `Specific Date` (`Today` / `Yesterday` quick chips + portaled `<SalonDatePicker />`), `Date Range` (`7 Days` / `30 Days` / `90 Days` presets + `From Date` and `To Date` `<SalonDatePicker />`), and Indian `Financial Year` (`1 Apr – 31 Mar` for `FY 2026–27 (Current)` through `FY 2023–24` with `Full / Q1 / Q2 / Q3 / Q4` Quarter Scope), complete with live facet counts, collapsed summaries, and filter reset hooks.
+  * **End-to-End Branch, User Persona & Authenticated Role Sync (`web/src/lib/api.ts`, `web/src/context/BranchContext.tsx`, `web/src/app/accept-invite/page.tsx`)**:
+    * Injected `x-branch-id` from the active branch into every `apiClient` request header and broadcast `tharo:auth_changed` on token/invite/login transitions.
+    * Updated `BranchContext` to guard against cross-vertical cached branch ID pollution in `localStorage`, keep `tharo_active_branch_id` synchronized on initial vertical hydration, and automatically resolve/enforce assigned branches when switching personas (`setSelectedPersona`), downgrading plan tier, or signing in with staff/admin/super-admin credentials (`GET /api/agents/me`).
+  * **Backend Branch Isolation, Multi-Date Queries & Auth Staff Binding (`kernel-os/src/core/auth/agentRouter.ts`, `authRouter.ts`, `salonHelpers.ts`, `salonRouter.ts`, `salonSeed.ts`)**:
+    * Added `assignedBranchId` / `assignedBranchName` resolution from `DentalStaff` / `SalonStaff` to `/api/agents/me`, `/api/auth/me`, and `/api/auth/login` for non-`SUPER_ADMIN` users.
+    * Added `normalizeSalonBranchId` and aliased `main`, `branch_sal_calicut`, and legacy cached `branch_calicut` / `branch_kochi` / `branch_bangalore` IDs inside `extractBranchId`, `buildSalonFilter`, `getOrCreateSalonSettings`, and `/inventory/auto-restock`, and seeded baseline catalog records for `branch_sal_kochi` and `branch_sal_bangalore`.
+    * Added timezone-safe local `startDate` / `endDate` filtering (`T00:00:00` to `T23:59:59.999`) to `GET /api/salon/products`, `GET /api/salon/expenses`, `GET /api/salon/invoices`, and `GET /api/salon/attendance` (`includeAll=true` & branch-scoped `seedAttendanceIfEmpty`).
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npm run build && npx ts-node src/scripts/testMetaSalonWorkflows.ts` -> **exited `0`** (`ALL_META_SALON_TESTS_PASSED`).
+  * `cd web && npx tsc --noEmit && npm run build` (`Next.js 16.4.6` Turbopack, `10/10` routes) -> **exited `0`**.
+  * Live backend date-range & attendance verification (`FY_PROD=16`, `FY_EXP=8`, `FY_INV=6`, `ATT_COUNT=6`) -> **exited `0`**.
+* **Why it was added**:
+  * Keeps the Features Drawer Header, active branch selection, persona simulation, and authenticated user sessions synchronized across frontend and backend without cross-vertical cache mismatches, reclaims top vertical space on the Salon Dashboard by placing the greeting directly in the header bar, and equips Salon Inventory, Expenses, Invoices, and Attendance with single-date, custom date-range, and Indian Financial Year (`Q1–Q4`) filtering.
+* **Decision Rationale**:
+  * Centralizing `x-branch-id` injection in `apiClient`, normalizing legacy cached branch IDs in `BranchContext` and `salonHelpers.ts`, and placing a consistent portaled `SalonDatePicker`-driven **Date & Financial Year** disclosure section at the top of the filter rail provides uniform fiscal/date auditing across Salon operations with zero native date inputs.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

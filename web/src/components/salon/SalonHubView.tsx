@@ -28,7 +28,6 @@ import {
   RefreshCw,
   Star,
   UserCheck,
-  Building,
   ClipboardList,
   Receipt,
   FileText,
@@ -826,15 +825,22 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
   useEffect(() => {
     let active = true;
-    apiClient<{ user?: AuthOperatorProfile }>('/api/agents/me')
-      .then((res) => {
-        if (active && res?.user) {
-          setAuthOperator(res.user);
-        }
-      })
-      .catch(() => {});
+    const loadOperator = () => {
+      apiClient<{ user?: AuthOperatorProfile }>('/api/agents/me')
+        .then((res) => {
+          if (active && res?.user) {
+            setAuthOperator(res.user);
+          }
+        })
+        .catch(() => {});
+    };
+    loadOperator();
+    window.addEventListener('tharo:auth_changed', loadOperator);
+    window.addEventListener('tharo:branch_changed', loadOperator);
     return () => {
       active = false;
+      window.removeEventListener('tharo:auth_changed', loadOperator);
+      window.removeEventListener('tharo:branch_changed', loadOperator);
     };
   }, [tenant?.id]);
 
@@ -915,9 +921,13 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     };
     loadTelemetry();
     window.addEventListener('salon-data-updated', loadTelemetry);
+    window.addEventListener('tharo:branch_changed', loadTelemetry);
+    window.addEventListener('tharo:auth_changed', loadTelemetry);
     return () => {
       active = false;
       window.removeEventListener('salon-data-updated', loadTelemetry);
+      window.removeEventListener('tharo:branch_changed', loadTelemetry);
+      window.removeEventListener('tharo:auth_changed', loadTelemetry);
     };
   }, [
     currentSubTab,
@@ -1212,39 +1222,84 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
-      {/* ── UNIFIED SALON ACTION HEADER BAR (Identical standard to Dental Hub) ── */}
-      <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex items-center justify-between gap-2 sm:gap-3 min-w-0 shrink-0">
-        {/* Left: Active Module Identity */}
-        <div className="min-w-0 py-0.5">
-          <h1
-            className={`text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate ${
-              currentSubTab === 'inventory' ? `font-salon-${inventoryFont}` : ''
-            }`.trim()}
-          >
-            {currentSubTab === 'dashboard' && 'Salon Cockpit & Daily Pulse'}
-            {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
-            {currentSubTab === 'clients' && 'Client CRM & Dossier'}
-            {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
-            {currentSubTab === 'staff' && 'Attendance & Commissions'}
-            {currentSubTab === 'pos' && 'Point of Sale (POS)'}
-            {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
-            {currentSubTab === 'expenses' && 'Operating Expenses'}
-            {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
-            {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
-            {currentSubTab === 'reviews' && 'Reputation & Reviews'}
-            {currentSubTab === 'forms' && 'Consultation & Consent'}
-            {currentSubTab === 'inventory' && 'Inventory & Stock'}
-          </h1>
+      {/* ── UNIFIED SALON ACTION HEADER BAR (Greetings take top header slot on Dashboard) ── */}
+      <header
+        className={`px-3 sm:px-6 ${
+          currentSubTab === 'dashboard' ? 'py-3 sm:py-3.5' : 'py-2.5'
+        } bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0`}
+      >
+        {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
+        <div className="min-w-0 flex-1 py-0.5">
+          {currentSubTab === 'dashboard' ? (
+            <div className="min-w-0 max-w-2xl">
+              <MotionConfig reducedMotion="user">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={activeGreetingSlide.id}
+                    initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
+                    animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+                    exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
+                    transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    <h1
+                      className={`${salonGreetingDisplayFont.className} text-[22px] sm:text-[26px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
+                    >
+                      {activeGreetingSlide.headline}
+                    </h1>
+                    <motion.p
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
+                      className={`${salonGreetingBodyFont.className} text-[13.5px] sm:text-[15px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug`}
+                    >
+                      {activeGreetingSlide.subtitle}
+                    </motion.p>
+                  </motion.div>
+                </AnimatePresence>
+              </MotionConfig>
+            </div>
+          ) : (
+            <h1
+              className={`text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate ${
+                currentSubTab === 'inventory' ? `font-salon-${inventoryFont}` : ''
+              }`.trim()}
+            >
+              {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
+              {currentSubTab === 'clients' && 'Client CRM & Dossier'}
+              {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
+              {currentSubTab === 'staff' && 'Attendance & Commissions'}
+              {currentSubTab === 'pos' && 'Point of Sale (POS)'}
+              {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
+              {currentSubTab === 'expenses' && 'Operating Expenses'}
+              {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
+              {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
+              {currentSubTab === 'reviews' && 'Reputation & Reviews'}
+              {currentSubTab === 'forms' && 'Consultation & Consent'}
+              {currentSubTab === 'inventory' && 'Inventory & Stock'}
+            </h1>
+          )}
         </div>
 
-        {/* Right: Location, Date & Quick Switcher CTA */}
-        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Branch / Station Location Badge */}
-          <div className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs">
-            <Building className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-            <span className="hidden lg:inline">Tharo Salon & Spa</span>
-            <span className="lg:hidden">Salon</span>
-          </div>
+        {/* Right: Date Stepper, Dashboard Time Horizon Switcher & Sub-Module Widgets Toggle */}
+        <div className="flex items-center flex-wrap gap-1.5 sm:gap-2 shrink-0">
+          {currentSubTab === 'dashboard' && (
+            <SalonSegmentedControl
+              layoutId="salon-hub-time-scope"
+              ariaLabel="Dashboard time horizon"
+              compact={isHubCompact}
+              className="shrink-0"
+              buttonClassName="px-3"
+              value={timeScope}
+              onChange={setTimeScope}
+              options={[
+                { value: 'day', label: 'Day' },
+                { value: 'week', label: 'Week' },
+                { value: 'month', label: 'Month' },
+                { value: 'quarter', label: 'Quarter' },
+                { value: 'year', label: 'Year' },
+              ]}
+            />
+          )}
 
           {/* Unified Header Date Stepper + Picker (replaces schedule-level date stepper) */}
           <div className="flex items-center gap-1.5">
@@ -1387,55 +1442,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {currentSubTab === 'dashboard' && (
           <div className="flex items-start min-w-0">
           <div className="flex-1 min-w-0 space-y-5 animate-in fade-in duration-200">
-            {/* ── OPEN-CANVAS SALON GREETING & TIME HORIZON HEADER ── */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pt-0.5 pb-1">
-              <div className="min-w-0 flex-1 max-w-2xl">
-                <MotionConfig reducedMotion="user">
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                      key={activeGreetingSlide.id}
-                      initial={{ opacity: 0, y: 8, filter: 'blur(4px)' }}
-                      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-                      exit={{ opacity: 0, y: -6, filter: 'blur(4px)' }}
-                      transition={{ duration: 0.36, ease: [0.22, 1, 0.36, 1] }}
-                    >
-                      <h2
-                        className={`${salonGreetingDisplayFont.className} text-[24px] sm:text-[28px] font-semibold text-slate-900 dark:text-white leading-[1.2]`}
-                      >
-                        {activeGreetingSlide.headline}
-                      </h2>
-                      <motion.p
-                        initial={{ opacity: 0, y: 4 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.32, delay: 0.06, ease: [0.22, 1, 0.36, 1] }}
-                        className={`${salonGreetingBodyFont.className} text-[14px] sm:text-[15.5px] font-medium text-slate-500 dark:text-zinc-400 mt-1 leading-snug`}
-                      >
-                        {activeGreetingSlide.subtitle}
-                      </motion.p>
-                    </motion.div>
-                  </AnimatePresence>
-                </MotionConfig>
-              </div>
-
-              {/* Time Horizon Switcher (Day, Week, Month, Quarter, Year) */}
-              <SalonSegmentedControl
-                layoutId="salon-hub-time-scope"
-                ariaLabel="Dashboard time horizon"
-                compact={isHubCompact}
-                className="shrink-0 self-start md:self-center"
-                buttonClassName="px-3"
-                value={timeScope}
-                onChange={setTimeScope}
-                options={[
-                  { value: 'day', label: 'Day' },
-                  { value: 'week', label: 'Week' },
-                  { value: 'month', label: 'Month' },
-                  { value: 'quarter', label: 'Quarter' },
-                  { value: 'year', label: 'Year' },
-                ]}
-              />
-            </div>
-
             {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L/XL, STACKS & GALLERY) ── */}
             <DashboardWidgetGrid
               vertical="salon"
@@ -1649,6 +1655,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Services (Module 1) */}
         {currentSubTab === 'services' && (
           <SalonServicesView
+            key={`services-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1660,6 +1667,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Clients CRM (Module 2) */}
         {currentSubTab === 'clients' && (
           <SalonClientsView
+            key={`clients-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1674,6 +1682,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Schedule & Stylist Stations (Module 3) */}
         {currentSubTab === 'schedule' && (
           <SalonScheduleView
+            key={`schedule-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1690,6 +1699,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Staff & Shifts (Module 4) */}
         {currentSubTab === 'staff' && (
           <SalonStaffView
+            key={`staff-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1699,6 +1709,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Point of Sale (POS) Checkout (Module 5) */}
         {currentSubTab === 'pos' && (
           <SalonPOSView
+            key={`pos-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1709,6 +1720,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Invoices, Receipts & GST Billing (Module 6) */}
         {currentSubTab === 'invoices' && (
           <SalonInvoicesView
+            key={`invoices-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1720,6 +1732,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Inventory & Product Stock (Module 7) */}
         {currentSubTab === 'inventory' && (
           <SalonInventoryView
+            key={`inventory-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1738,6 +1751,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Operational Expenses & Cash Flow (Module 8) */}
         {currentSubTab === 'expenses' && (
           <SalonExpensesView
+            key={`expenses-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1747,6 +1761,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Waitlist & Slot Openings (Module 9) */}
         {currentSubTab === 'waitlist' && (
           <SalonWaitlistView
+            key={`waitlist-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1758,6 +1773,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Loyalty & Packages (Module 10) */}
         {currentSubTab === 'loyalty' && (
           <SalonLoyaltyView
+            key={`loyalty-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
@@ -1769,6 +1785,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         {/* Subtab: Digital Forms & Consultations (Module 11) */}
         {currentSubTab === 'forms' && (
           <SalonFormsView
+            key={`forms-${currentBranch?.id || 'main'}`}
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}

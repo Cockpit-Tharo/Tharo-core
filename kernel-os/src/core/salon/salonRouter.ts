@@ -34,7 +34,11 @@ import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/Salon
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant, { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
-import { seedSalonDataset } from '../seed/salonSeed';
+import {
+  seedSalonDataset,
+  ensureSecondaryCatalogSalonBranch,
+  clearSecondarySalonBranchSeedCache,
+} from '../seed/salonSeed';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import {
   sendWhatsAppSmartMessage,
@@ -864,10 +868,18 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
 router.use(requireAuth);
 router.use(enforceTenantScope);
 
-router.use((req: Request, res: Response, next: NextFunction) => {
+router.use(async (req: Request, res: Response, next: NextFunction) => {
   if (req.method !== 'GET' && req.method !== 'HEAD' && (req as any).user?.role === 'VIEWER') {
     res.status(403).json({ success: false, error: 'Read-only role cannot perform mutations.' });
     return;
+  }
+  if (req.method === 'GET' && !req.path.startsWith('/seed-mock')) {
+    const branchId = extractBranchId(req);
+    if (branchId === 'branch_sal_kochi' || branchId === 'branch_sal_bangalore') {
+      try {
+        await ensureSecondaryCatalogSalonBranch(getTenantId(req), branchId);
+      } catch {}
+    }
   }
   next();
 });
@@ -1992,6 +2004,7 @@ const seedAttendanceIfEmpty = async (tenantId: string, targetDate: string) => {
       {
         $setOnInsert: {
           tenantId,
+          branchId: (st as any).branchId || 'main',
           staffId: String(st._id),
           staffName: st.name,
           staffRole: st.role,
@@ -4134,10 +4147,16 @@ router.get('/attendance', async (req: Request, res: Response) => {
     await seedStaffIfEmpty(tenantId);
 
     const todayStr = new Date().toISOString().slice(0, 10);
-    const dateStr = (req.query.date as string) || todayStr;
+    const dateStr = typeof req.query.date === 'string' && req.query.date.trim() ? req.query.date.trim() : todayStr;
+    const startDate = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
+    const endDate = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
+    const includeAll = req.query.includeAll === 'true' || req.query.mode === 'all';
 
     if (await isDemoTenantId(tenantId)) {
-      await seedAttendanceIfEmpty(tenantId, dateStr);
+      await seedAttendanceIfEmpty(tenantId, todayStr);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr) && dateStr !== todayStr) {
+        await seedAttendanceIfEmpty(tenantId, dateStr);
+      }
     }
 
     let searchOr: any[] | undefined;
@@ -4149,8 +4168,19 @@ router.get('/attendance', async (req: Request, res: Response) => {
       ];
     }
 
-    const attendanceFilter = await buildSalonFilter(tenantId, { branchId, extra: { date: dateStr }, searchOr });
-    const records = await SalonAttendance.find(attendanceFilter).sort({ staffName: 1 });
+    const extra: Record<string, any> = {};
+    if (!includeAll) {
+      if (startDate || endDate) {
+        extra.date = {};
+        if (startDate) extra.date.$gte = startDate;
+        if (endDate) extra.date.$lte = endDate;
+      } else {
+        extra.date = dateStr;
+      }
+    }
+
+    const attendanceFilter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
+    const records = await SalonAttendance.find(attendanceFilter).sort({ date: -1, staffName: 1 });
     return res.status(200).json({ success: true, date: dateStr, records });
   } catch (err: any) {
     console.error('[SalonRouter] GET /attendance error:', err);
@@ -4284,7 +4314,7 @@ router.get('/products', async (req: Request, res: Response) => {
     const branchId = extractBranchId(req);
     await seedProductsIfEmpty(tenantId);
 
-    const { category, subCategory, search, stockStatus } = req.query;
+    const { category, subCategory, search, stockStatus, startDate, endDate } = req.query;
     const extra: Record<string, any> = { isActive: true };
 
     if (category && category !== 'all') {
@@ -4308,6 +4338,42 @@ router.get('/products', async (req: Request, res: Response) => {
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     let products = await SalonProduct.find(filter).sort({ name: 1 });
+
+    if (startDate || endDate) {
+      const sRaw = typeof startDate === 'string' ? startDate.trim() : '';
+      const eRaw = typeof endDate === 'string' ? endDate.trim() : '';
+      const sBound = sRaw
+        ? /^\d{4}-\d{2}-\d{2}$/.test(sRaw)
+          ? new Date(`${sRaw}T00:00:00`)
+          : new Date(sRaw)
+        : null;
+      const eBound = eRaw
+        ? /^\d{4}-\d{2}-\d{2}$/.test(eRaw)
+          ? new Date(`${eRaw}T23:59:59.999`)
+          : new Date(eRaw)
+        : null;
+      if (eBound && !/^\d{4}-\d{2}-\d{2}$/.test(eRaw) && !Number.isNaN(eBound.getTime())) {
+        eBound.setHours(23, 59, 59, 999);
+      }
+      const inRange = (d?: Date | string | null): boolean => {
+        if (!d) return false;
+        const dt = d instanceof Date ? d : new Date(d);
+        if (Number.isNaN(dt.getTime())) return false;
+        if (sBound && !Number.isNaN(sBound.getTime()) && dt < sBound) return false;
+        if (eBound && !Number.isNaN(eBound.getTime()) && dt > eBound) return false;
+        return true;
+      };
+      products = products.filter((p: any) => {
+        const historyHit =
+          Array.isArray(p.stockHistory) && p.stockHistory.some((m: any) => inRange(m?.date));
+        return (
+          historyHit ||
+          inRange(p.updatedAt) ||
+          inRange(p.createdAt) ||
+          inRange(p.autoRestockDate)
+        );
+      });
+    }
 
     if (stockStatus === 'critical') {
       products = products.filter((p: any) => p.stockLevel <= p.lowStockThreshold);
@@ -4467,8 +4533,15 @@ router.post('/inventory/auto-restock', async (req: Request, res: Response) => {
     ];
     if (branchId && branchId !== 'all') {
       andConditions.push(
-        branchId === 'main'
-          ? { $or: [{ branchId: 'main' }, { branchId: { $exists: false } }, { branchId: '' }] }
+        branchId === 'main' || branchId === 'branch_sal_calicut'
+          ? {
+              $or: [
+                { branchId: 'main' },
+                { branchId: 'branch_sal_calicut' },
+                { branchId: { $exists: false } },
+                { branchId: '' },
+              ],
+            }
           : { branchId }
       );
     }
@@ -5023,14 +5096,22 @@ router.get('/invoices', async (req: Request, res: Response) => {
     }
 
     if (startDate || endDate) {
-      extra.createdAt = {};
+      const dateCond: Record<string, Date> = {};
       if (startDate) {
-        extra.createdAt.$gte = new Date(startDate as string);
+        const sStr = String(startDate).trim();
+        const sDate = /^\d{4}-\d{2}-\d{2}$/.test(sStr) ? new Date(`${sStr}T00:00:00`) : new Date(sStr);
+        if (!Number.isNaN(sDate.getTime())) dateCond.$gte = sDate;
       }
       if (endDate) {
-        const end = new Date(endDate as string);
-        end.setHours(23, 59, 59, 999);
-        extra.createdAt.$lte = end;
+        const eStr = String(endDate).trim();
+        const end = /^\d{4}-\d{2}-\d{2}$/.test(eStr) ? new Date(`${eStr}T23:59:59.999`) : new Date(eStr);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(eStr) && !Number.isNaN(end.getTime())) {
+          end.setHours(23, 59, 59, 999);
+        }
+        if (!Number.isNaN(end.getTime())) dateCond.$lte = end;
+      }
+      if (Object.keys(dateCond).length > 0) {
+        extra.$or = [{ paidAt: dateCond }, { createdAt: dateCond }];
       }
     }
 
@@ -5427,14 +5508,22 @@ router.get('/expenses', async (req: Request, res: Response) => {
     }
 
     if (startDate || endDate) {
-      extra.expenseDate = {};
+      const dateCond: Record<string, Date> = {};
       if (startDate) {
-        extra.expenseDate.$gte = new Date(startDate as string);
+        const sStr = String(startDate).trim();
+        const sDate = /^\d{4}-\d{2}-\d{2}$/.test(sStr) ? new Date(`${sStr}T00:00:00`) : new Date(sStr);
+        if (!Number.isNaN(sDate.getTime())) dateCond.$gte = sDate;
       }
       if (endDate) {
-        const end = new Date(endDate as string);
-        end.setHours(23, 59, 59, 999);
-        extra.expenseDate.$lte = end;
+        const eStr = String(endDate).trim();
+        const end = /^\d{4}-\d{2}-\d{2}$/.test(eStr) ? new Date(`${eStr}T23:59:59.999`) : new Date(eStr);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(eStr) && !Number.isNaN(end.getTime())) {
+          end.setHours(23, 59, 59, 999);
+        }
+        if (!Number.isNaN(end.getTime())) dateCond.$lte = end;
+      }
+      if (Object.keys(dateCond).length > 0) {
+        extra.expenseDate = dateCond;
       }
     }
 
@@ -6691,6 +6780,7 @@ router.post('/seed-mock', async (req: Request, res: Response) => {
     }
 
     const size = normalizeDemoSize(rawSize, 'medium');
+    clearSecondarySalonBranchSeedCache(tenantId);
     const summary = await seedSalonDataset(tenantId, size, true);
 
     systemLogService.logInfo(

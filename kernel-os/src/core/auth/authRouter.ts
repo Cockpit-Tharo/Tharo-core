@@ -11,8 +11,46 @@ import {
 } from './authService';
 import { requireAuth } from './authMiddleware';
 import { systemLogService } from '../logging';
+import DentalStaff from '../../models/dental/DentalStaff';
+import SalonStaff from '../../models/salon/SalonStaff';
 
 const router = Router();
+
+async function resolveUserBranchBinding(user: any): Promise<{ assignedBranchId: string | null; assignedBranchName: string | null }> {
+  if (!user || String(user.role || '').toUpperCase() === 'SUPER_ADMIN') {
+    return { assignedBranchId: null, assignedBranchName: null };
+  }
+  const tenantIdStr = user.tenantId?._id
+    ? String(user.tenantId._id)
+    : user.tenantId
+      ? String(user.tenantId)
+      : '';
+  const emailLower = String(user.email || '').trim().toLowerCase();
+  try {
+    const dStaff: any = await DentalStaff.findOne({
+      ...(tenantIdStr ? { tenantId: tenantIdStr } : {}),
+      accountStatus: { $ne: 'Deactivated' },
+      $or: [{ userId: String(user._id) }, ...(emailLower ? [{ email: emailLower }] : [])],
+    }).select('branchId branchName').lean();
+    if (dStaff?.branchId && dStaff.branchId !== 'all') {
+      return {
+        assignedBranchId: String(dStaff.branchId),
+        assignedBranchName: dStaff.branchName ? String(dStaff.branchName) : null,
+      };
+    }
+    if (emailLower) {
+      const sStaff: any = await SalonStaff.findOne({
+        ...(tenantIdStr ? { tenantId: { $in: Array.from(new Set([tenantIdStr, 'tharo-demo'])) } } : {}),
+        email: emailLower,
+        isActive: true,
+      }).select('branchId').lean();
+      if (sStaff?.branchId && sStaff.branchId !== 'all') {
+        return { assignedBranchId: String(sStaff.branchId), assignedBranchName: null };
+      }
+    }
+  } catch {}
+  return { assignedBranchId: null, assignedBranchName: null };
+}
 
 // ── Validation Schemas ──────────────────────────────────────────────────────
 const LoginSchema = z.object({
@@ -87,6 +125,8 @@ router.post('/login', async (req: Request, res: Response) => {
       });
     }
 
+    const branchBinding = await resolveUserBranchBinding(user);
+
     return res.status(200).json({
       accessToken,
       user: {
@@ -94,7 +134,9 @@ router.post('/login', async (req: Request, res: Response) => {
         name: user.name,
         email: user.email,
         role: user.role,
-        tenantId: user.tenantId
+        tenantId: user.tenantId,
+        assignedBranchId: branchBinding.assignedBranchId,
+        assignedBranchName: branchBinding.assignedBranchName,
       }
     });
   } catch (err: any) {
@@ -170,6 +212,8 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
     const user = await User.findById(req.user!.userId).populate('tenantId', 'name slug vertical');
     if (!user) return res.status(404).json({ error: 'User not found.' });
 
+    const branchBinding = await resolveUserBranchBinding(user);
+
     return res.status(200).json({
       id: user._id,
       name: user.name,
@@ -177,6 +221,8 @@ router.get('/me', requireAuth, async (req: Request, res: Response) => {
       role: user.role,
       tenantId: user.tenantId,
       assignedQueues: user.assignedQueues,
+      assignedBranchId: branchBinding.assignedBranchId,
+      assignedBranchName: branchBinding.assignedBranchName,
       lastLogin: user.lastLogin
     });
   } catch (err: any) {

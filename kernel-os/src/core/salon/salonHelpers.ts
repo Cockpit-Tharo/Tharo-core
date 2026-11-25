@@ -60,9 +60,48 @@ export async function resolveMongoTenantId(tenantId: string): Promise<{ mongoTen
 export function extractBranchId(req: Request): string {
   const raw = req.query.branchId ?? req.body?.branchId ?? req.headers['x-branch-id'];
   if (typeof raw !== 'string') return 'main';
-  const trimmed = raw.trim();
+  return normalizeSalonBranchId(raw);
+}
+
+const PRIMARY_SALON_BRANCH_IDS = new Set(['main', 'branch_sal_calicut', 'branch_calicut']);
+
+const LEGACY_SALON_BRANCH_ID_ALIAS: Record<string, string> = {
+  branch_calicut: 'branch_sal_calicut',
+  branch_kochi: 'branch_sal_kochi',
+  branch_bangalore: 'branch_sal_bangalore',
+};
+
+export function normalizeSalonBranchId(rawBranchId?: string): string {
+  const trimmed = String(rawBranchId || '').trim();
   if (!trimmed || trimmed === 'undefined' || trimmed === 'null') return 'main';
-  return trimmed;
+  return LEGACY_SALON_BRANCH_ID_ALIAS[trimmed] || trimmed;
+}
+
+const SALON_CATALOG_BRANCH_DEFAULTS: Record<string, { branchName: string; address: string; gstin: string }> = {
+  main: {
+    branchName: 'Aura Luxury Salon Calicut',
+    address: 'RP Mall, Mavoor Road, Calicut, Kerala',
+    gstin: '32AABCA5555F1Z1',
+  },
+  branch_sal_calicut: {
+    branchName: 'Aura Luxury Salon Calicut',
+    address: 'RP Mall, Mavoor Road, Calicut, Kerala',
+    gstin: '32AABCA5555F1Z1',
+  },
+  branch_sal_kochi: {
+    branchName: 'Aura Luxury Spa Kochi',
+    address: 'Lulu Mall Road, Edappally, Kochi, Kerala',
+    gstin: '32AABCA5555F1Z1',
+  },
+  branch_sal_bangalore: {
+    branchName: 'Aura Studio Bangalore',
+    address: '100ft Road, Koramangala, Bangalore, Karnataka',
+    gstin: '29AABCA5555F1Z2',
+  },
+};
+
+export function isPrimarySalonBranchId(branchId?: string): boolean {
+  return Boolean(branchId && PRIMARY_SALON_BRANCH_IDS.has(branchId.trim()));
 }
 
 export async function buildSalonFilter(
@@ -82,11 +121,25 @@ export async function buildSalonFilter(
   };
 
   const andConditions: any[] = [];
-  const branchId = options?.branchId;
+  const branchId = options?.branchId ? normalizeSalonBranchId(options.branchId) : undefined;
   if (branchId && branchId !== 'all') {
-    if (branchId === 'main') {
+    if (isPrimarySalonBranchId(branchId)) {
       andConditions.push({
-        $or: [{ branchId: 'main' }, { branchId: { $exists: false } }, { branchId: '' }],
+        $or: [
+          { branchId: 'main' },
+          { branchId: 'branch_sal_calicut' },
+          { branchId: 'branch_calicut' },
+          { branchId: { $exists: false } },
+          { branchId: '' },
+        ],
+      });
+    } else if (branchId === 'branch_sal_kochi') {
+      andConditions.push({
+        $or: [{ branchId: 'branch_sal_kochi' }, { branchId: 'branch_kochi' }],
+      });
+    } else if (branchId === 'branch_sal_bangalore') {
+      andConditions.push({
+        $or: [{ branchId: 'branch_sal_bangalore' }, { branchId: 'branch_bangalore' }],
       });
     } else {
       andConditions.push({ branchId });
@@ -213,18 +266,24 @@ export function checkSalonDateClosure(params: {
 
 export async function getOrCreateSalonSettings(tenantId: string, branchId: string = 'main') {
   const effectiveBranch = branchId === 'all' || !branchId ? 'main' : branchId;
-  let settings = await SalonSettings.findOne({ tenantId, branchId: effectiveBranch });
+  const branchLookup = isPrimarySalonBranchId(effectiveBranch)
+    ? { $in: Array.from(new Set([effectiveBranch, 'branch_sal_calicut', 'main'])) }
+    : effectiveBranch;
+  let settings = await SalonSettings.findOne({ tenantId, branchId: branchLookup });
   if (!settings) {
     const { mongoTenantId, tenantName } = await resolveMongoTenantId(tenantId);
     const tenantDoc: any = mongoTenantId
       ? await Tenant.findById(mongoTenantId).select('settings.holidays settings.weeklyOffDays').lean()
       : null;
+    const catalogDefault = SALON_CATALOG_BRANCH_DEFAULTS[effectiveBranch];
     settings = await SalonSettings.create({
       tenantId,
       branchId: effectiveBranch,
-      branchName: effectiveBranch === 'main' ? tenantName : `${tenantName} (${effectiveBranch})`,
-      gstin: '',
-      address: '',
+      branchName:
+        catalogDefault?.branchName ||
+        (effectiveBranch === 'main' ? tenantName : `${tenantName} (${effectiveBranch})`),
+      gstin: catalogDefault?.gstin || '',
+      address: catalogDefault?.address || '',
       holidays: normalizeHolidaysInput(tenantDoc?.settings?.holidays || []),
       weeklyOffDays: Array.isArray(tenantDoc?.settings?.weeklyOffDays) ? tenantDoc.settings.weeklyOffDays : [],
       holidayWorkOverrides: [],

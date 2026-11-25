@@ -1,7 +1,8 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
@@ -90,7 +91,25 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<string>('all');
-  const [selectedDateRange, setSelectedDateRange] = useState<'today' | 'week' | 'month' | 'all'>('all');
+  const [dateFilterMode, setDateFilterMode] = useState<'all' | 'specific' | 'range' | 'fy'>('all');
+  const [specificDateIso, setSpecificDateIso] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  const [rangeStartIso, setRangeStartIso] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 29);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [rangeEndIso, setRangeEndIso] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  const [selectedFyStartYear, setSelectedFyStartYear] = useState<number>(() => {
+    const now = new Date();
+    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  });
+  const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
   const [invoiceSort, setInvoiceSort] = useState<'date_desc' | 'amount_desc' | 'amount_asc' | 'client_asc'>('date_desc');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [viewMode, setViewMode] = useState<SalonViewMode>('table');
@@ -197,6 +216,109 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     };
   }, []);
 
+  const currentFyBaseYear = useMemo(() => {
+    const now = new Date();
+    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  }, []);
+
+  const financialYearOptions = useMemo(() => {
+    return [0, 1, 2, 3].map((offset) => {
+      const startYr = currentFyBaseYear - offset;
+      const endYrShort = String((startYr + 1) % 100).padStart(2, '0');
+      return {
+        startYear: startYr,
+        label: `FY ${startYr}–${endYrShort}`,
+        isCurrent: offset === 0,
+      };
+    });
+  }, [currentFyBaseYear]);
+
+  const toLocalIsoDateString = useCallback((raw?: string | Date | null): string | null => {
+    if (!raw) return null;
+    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+      return raw.trim();
+    }
+    const parsed = raw instanceof Date ? raw : new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+  }, []);
+
+  const resolveFyDateWindow = useCallback(
+    (fyStartYear: number, quarter: 'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'): { startIso: string; endIso: string; label: string } => {
+      const endYear = fyStartYear + 1;
+      const fyShort = `FY ${fyStartYear}–${String(endYear % 100).padStart(2, '0')}`;
+      if (quarter === 'Q1') {
+        return { startIso: `${fyStartYear}-04-01`, endIso: `${fyStartYear}-06-30`, label: `${fyShort} · Q1` };
+      }
+      if (quarter === 'Q2') {
+        return { startIso: `${fyStartYear}-07-01`, endIso: `${fyStartYear}-09-30`, label: `${fyShort} · Q2` };
+      }
+      if (quarter === 'Q3') {
+        return { startIso: `${fyStartYear}-10-01`, endIso: `${fyStartYear}-12-31`, label: `${fyShort} · Q3` };
+      }
+      if (quarter === 'Q4') {
+        return { startIso: `${endYear}-01-01`, endIso: `${endYear}-03-31`, label: `${fyShort} · Q4` };
+      }
+      return { startIso: `${fyStartYear}-04-01`, endIso: `${endYear}-03-31`, label: fyShort };
+    },
+    []
+  );
+
+  const activeDateWindow = useMemo((): { startIso: string; endIso: string; summaryLabel: string } | null => {
+    if (dateFilterMode === 'all') return null;
+    if (dateFilterMode === 'specific') {
+      const target = specificDateIso || toLocalIsoDateString(new Date()) || '';
+      const parsed = target ? new Date(`${target}T00:00:00`) : null;
+      const pretty =
+        parsed && !Number.isNaN(parsed.getTime())
+          ? parsed.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+          : target;
+      return { startIso: target, endIso: target, summaryLabel: pretty };
+    }
+    if (dateFilterMode === 'range') {
+      const a = rangeStartIso || rangeEndIso;
+      const b = rangeEndIso || rangeStartIso;
+      const startIso = a <= b ? a : b;
+      const endIso = a <= b ? b : a;
+      const fmtShort = (iso: string) => {
+        const d = new Date(`${iso}T00:00:00`);
+        return Number.isNaN(d.getTime())
+          ? iso
+          : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      };
+      return {
+        startIso,
+        endIso,
+        summaryLabel: startIso === endIso ? fmtShort(startIso) : `${fmtShort(startIso)} – ${fmtShort(endIso)}`,
+      };
+    }
+    const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
+    return {
+      startIso: fyWin.startIso,
+      endIso: fyWin.endIso,
+      summaryLabel: fyWin.label,
+    };
+  }, [
+    dateFilterMode,
+    specificDateIso,
+    rangeStartIso,
+    rangeEndIso,
+    selectedFyStartYear,
+    selectedFyQuarter,
+    resolveFyDateWindow,
+    toLocalIsoDateString,
+  ]);
+
+  const matchesInvoiceDateWindow = useCallback(
+    (inv: SalonInvoice, windowBounds: { startIso: string; endIso: string } | null): boolean => {
+      if (!windowBounds || !windowBounds.startIso || !windowBounds.endIso) return true;
+      const invIso = toLocalIsoDateString(inv.paidAt || inv.createdAt);
+      if (!invIso) return false;
+      return invIso >= windowBounds.startIso && invIso <= windowBounds.endIso;
+    },
+    [toLocalIsoDateString]
+  );
+
   // Filtered & Sorted Invoices
   const filteredInvoices = useMemo(() => {
     const list = invoices.filter(inv => {
@@ -216,21 +338,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       const matchesPayment =
         selectedPaymentMethod === 'all' || inv.paymentMethod === selectedPaymentMethod;
 
-      // Date Range
-      let matchesDate = true;
-      if (selectedDateRange !== 'all') {
-        const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
-        const now = new Date();
-        if (selectedDateRange === 'today') {
-          matchesDate = invDate.toDateString() === now.toDateString();
-        } else if (selectedDateRange === 'week') {
-          const diffDays = (now.getTime() - invDate.getTime()) / (1000 * 3600 * 24);
-          matchesDate = diffDays <= 7;
-        } else if (selectedDateRange === 'month') {
-          matchesDate =
-            invDate.getMonth() === now.getMonth() && invDate.getFullYear() === now.getFullYear();
-        }
-      }
+      // Date & Financial Year
+      const matchesDate = !activeDateWindow || matchesInvoiceDateWindow(inv, activeDateWindow);
 
       return matchesSearch && matchesStatus && matchesPayment && matchesDate;
     });
@@ -250,11 +359,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       );
     }
     return sorted;
-  }, [invoices, searchQuery, selectedStatus, selectedPaymentMethod, selectedDateRange, invoiceSort]);
+  }, [
+    invoices,
+    searchQuery,
+    selectedStatus,
+    selectedPaymentMethod,
+    activeDateWindow,
+    matchesInvoiceDateWindow,
+    invoiceSort,
+  ]);
 
   const invoiceFacetCounts = useMemo(() => {
-    const now = new Date();
-    const dates = { all: invoices.length, today: 0, week: 0, month: 0 };
     const statuses: Record<string, number> = { all: invoices.length, paid: 0, refunded: 0, cancelled: 0 };
     const payments: Record<string, number> = {
       all: invoices.length,
@@ -265,19 +380,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       split: 0,
     };
     invoices.forEach(inv => {
-      const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
-      if (invDate.toDateString() === now.toDateString()) dates.today += 1;
-      if ((now.getTime() - invDate.getTime()) / (1000 * 3600 * 24) <= 7) dates.week += 1;
-      if (invDate.getMonth() === now.getMonth() && invDate.getFullYear() === now.getFullYear()) dates.month += 1;
       statuses[inv.status] = (statuses[inv.status] || 0) + 1;
       payments[inv.paymentMethod] = (payments[inv.paymentMethod] || 0) + 1;
     });
-    return { dates, statuses, payments };
+    return { statuses, payments };
   }, [invoices]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedStatus, selectedPaymentMethod, selectedDateRange, invoiceSort]);
+  }, [searchQuery, selectedStatus, selectedPaymentMethod, activeDateWindow, invoiceSort]);
 
   // Aggregate Metrics
   const metrics = useMemo(() => {
@@ -625,7 +736,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const activeInvoiceFilterCount =
     (selectedPaymentMethod !== 'all' ? 1 : 0) +
     (selectedStatus !== 'all' ? 1 : 0) +
-    (selectedDateRange !== 'all' ? 1 : 0);
+    (dateFilterMode !== 'all' ? 1 : 0);
 
   const handleCloseInvoiceDrawer = () => {
     if (filterController.mode === 'docked') {
@@ -639,7 +750,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     setSearchQuery('');
     setSelectedPaymentMethod('all');
     setSelectedStatus('all');
-    setSelectedDateRange('all');
+    setDateFilterMode('all');
+    setSelectedFyQuarter('full');
     setInvoiceSort('date_desc');
   };
 
@@ -673,7 +785,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           onClick={() => {
             setSelectedStatus('all');
             setSelectedPaymentMethod('all');
-            setSelectedDateRange('all');
+            setDateFilterMode('all');
+            setSelectedFyQuarter('full');
             setInvoiceSort('date_desc');
             setSearchQuery('');
             setCurrentPage(1);
@@ -686,10 +799,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           icon={<ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
           iconContainerClassName="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center"
           onClick={() => {
-            setSelectedDateRange(prev => (prev === 'month' ? 'all' : 'month'));
+            setDateFilterMode(prev => (prev === 'fy' ? 'all' : 'fy'));
             setCurrentPage(1);
           }}
-          isActive={selectedDateRange === 'month'}
+          isActive={dateFilterMode === 'fy'}
         />
         <SalonKpiCard
           label="Digital / UPI Share"
@@ -770,25 +883,57 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
                   <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                    {/* 1. Date & Financial Year Filter (Top of Filter Drawer) */}
                     <SalonFilterDisclosureSection
-                      title="Date Range"
-                      summary={!openFilterSections.dateRange && selectedDateRange !== 'all' ? selectedDateRange : undefined}
+                      title="Date & Financial Year"
+                      summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
                       isOpen={openFilterSections.dateRange}
                       onToggle={() => setOpenFilterSections(prev => ({ ...prev, dateRange: !prev.dateRange }))}
                     >
                       <div className="space-y-0.5">
-                        {([
-                          { value: 'all', label: 'All Time', count: invoiceFacetCounts.dates.all },
-                          { value: 'today', label: 'Today', count: invoiceFacetCounts.dates.today },
-                          { value: 'week', label: 'Last 7 Days', count: invoiceFacetCounts.dates.week },
-                          { value: 'month', label: 'This Month', count: invoiceFacetCounts.dates.month },
-                        ] as const).map(item => {
-                          const active = selectedDateRange === item.value;
+                        {[
+                          {
+                            id: 'all' as const,
+                            label: 'All Dates',
+                            count: invoices.length,
+                          },
+                          {
+                            id: 'specific' as const,
+                            label: 'Specific Date',
+                            count: invoices.filter(inv =>
+                              matchesInvoiceDateWindow(inv, {
+                                startIso: specificDateIso,
+                                endIso: specificDateIso,
+                              })
+                            ).length,
+                          },
+                          {
+                            id: 'range' as const,
+                            label: 'Date Range',
+                            count: invoices.filter(inv => {
+                              const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
+                              const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
+                              return matchesInvoiceDateWindow(inv, { startIso: s, endIso: e });
+                            }).length,
+                          },
+                          {
+                            id: 'fy' as const,
+                            label: 'Financial Year',
+                            count: invoices.filter(inv => {
+                              const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
+                              return matchesInvoiceDateWindow(inv, fyWin);
+                            }).length,
+                          },
+                        ].map(item => {
+                          const active = dateFilterMode === item.id;
                           return (
                             <button
-                              key={item.value}
+                              key={item.id}
                               type="button"
-                              onClick={() => setSelectedDateRange(item.value)}
+                              onClick={() => {
+                                setDateFilterMode(item.id);
+                                setCurrentPage(1);
+                              }}
                               className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                                 active
                                   ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
@@ -800,6 +945,228 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             </button>
                           );
                         })}
+
+                        {dateFilterMode === 'specific' && (
+                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                            <div className="grid grid-cols-2 gap-1">
+                              {[
+                                {
+                                  label: 'Today',
+                                  getIso: () => toLocalIsoDateString(new Date()) || specificDateIso,
+                                },
+                                {
+                                  label: 'Yesterday',
+                                  getIso: () => {
+                                    const d = new Date();
+                                    d.setDate(d.getDate() - 1);
+                                    return toLocalIsoDateString(d) || specificDateIso;
+                                  },
+                                },
+                              ].map(preset => {
+                                const targetIso = preset.getIso();
+                                const isSelected = specificDateIso === targetIso;
+                                return (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={() => {
+                                      setSpecificDateIso(targetIso);
+                                      setCurrentPage(1);
+                                    }}
+                                    className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                        : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                    }`}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="space-y-1">
+                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                Select Date
+                              </span>
+                              <SalonDatePicker
+                                value={specificDateIso}
+                                onValueChange={val => {
+                                  if (val) {
+                                    setSpecificDateIso(val);
+                                    setCurrentPage(1);
+                                  }
+                                }}
+                                aria-label="Filter specific invoice date"
+                                className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                              />
+                            </div>
+                          </div>
+                        )}
+
+                        {dateFilterMode === 'range' && (
+                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                            <div className="grid grid-cols-3 gap-1">
+                              {[
+                                { label: '7 Days', days: 7 },
+                                { label: '30 Days', days: 30 },
+                                { label: '90 Days', days: 90 },
+                              ].map(preset => {
+                                const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
+                                const startD = new Date();
+                                startD.setDate(startD.getDate() - (preset.days - 1));
+                                const startIso = toLocalIsoDateString(startD) || rangeStartIso;
+                                const isSelected = rangeStartIso === startIso && rangeEndIso === endIso;
+                                return (
+                                  <button
+                                    key={preset.label}
+                                    type="button"
+                                    onClick={() => {
+                                      setRangeStartIso(startIso);
+                                      setRangeEndIso(endIso);
+                                      setCurrentPage(1);
+                                    }}
+                                    className={`h-7 px-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                        : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                    }`}
+                                  >
+                                    {preset.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <div className="space-y-1.5">
+                              <div className="space-y-1">
+                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                  From Date
+                                </span>
+                                <SalonDatePicker
+                                  value={rangeStartIso}
+                                  max={rangeEndIso || undefined}
+                                  onValueChange={val => {
+                                    if (val) {
+                                      setRangeStartIso(val);
+                                      if (rangeEndIso && val > rangeEndIso) {
+                                        setRangeEndIso(val);
+                                      }
+                                      setCurrentPage(1);
+                                    }
+                                  }}
+                                  aria-label="Filter invoice range start date"
+                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                  To Date
+                                </span>
+                                <SalonDatePicker
+                                  value={rangeEndIso}
+                                  min={rangeStartIso || undefined}
+                                  onValueChange={val => {
+                                    if (val) {
+                                      setRangeEndIso(val);
+                                      if (rangeStartIso && val < rangeStartIso) {
+                                        setRangeStartIso(val);
+                                      }
+                                      setCurrentPage(1);
+                                    }
+                                  }}
+                                  aria-label="Filter invoice range end date"
+                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        )}
+
+                        {dateFilterMode === 'fy' && (
+                          <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                            <div className="space-y-1">
+                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                Fiscal Year (Apr – Mar)
+                              </span>
+                              <div className="space-y-1">
+                                {financialYearOptions.map(fy => {
+                                  const isSelected = selectedFyStartYear === fy.startYear;
+                                  const fyWin = resolveFyDateWindow(fy.startYear, selectedFyQuarter);
+                                  const fyCount = invoices.filter(inv =>
+                                    matchesInvoiceDateWindow(inv, fyWin)
+                                  ).length;
+                                  return (
+                                    <button
+                                      key={fy.startYear}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedFyStartYear(fy.startYear);
+                                        setCurrentPage(1);
+                                      }}
+                                      className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                          : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                      }`}
+                                    >
+                                      <span className="truncate">
+                                        {fy.label}
+                                        {fy.isCurrent ? ' (Current)' : ''}
+                                      </span>
+                                      <span className="text-[11px] tabular-nums opacity-70">{fyCount}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="space-y-1 pt-1">
+                              <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                Quarter Scope
+                              </span>
+                              <div className="grid grid-cols-5 gap-1">
+                                {(
+                                  [
+                                    { id: 'full', label: 'Full' },
+                                    { id: 'Q1', label: 'Q1' },
+                                    { id: 'Q2', label: 'Q2' },
+                                    { id: 'Q3', label: 'Q3' },
+                                    { id: 'Q4', label: 'Q4' },
+                                  ] as const
+                                ).map(qOpt => {
+                                  const isSelected = selectedFyQuarter === qOpt.id;
+                                  return (
+                                    <button
+                                      key={qOpt.id}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedFyQuarter(qOpt.id);
+                                        setCurrentPage(1);
+                                      }}
+                                      className={`h-7 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                          : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                      }`}
+                                      title={
+                                        qOpt.id === 'full'
+                                          ? 'Full Financial Year (1 Apr – 31 Mar)'
+                                          : qOpt.id === 'Q1'
+                                          ? 'Q1 (Apr – Jun)'
+                                          : qOpt.id === 'Q2'
+                                          ? 'Q2 (Jul – Sep)'
+                                          : qOpt.id === 'Q3'
+                                          ? 'Q3 (Oct – Dec)'
+                                          : 'Q4 (Jan – Mar)'
+                                      }
+                                    >
+                                      {qOpt.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </SalonFilterDisclosureSection>
 

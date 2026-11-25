@@ -150,8 +150,15 @@ function AcceptInviteContent() {
       if (data?.tenantId && typeof window !== 'undefined') {
         localStorage.setItem('tharo_tenant_id', String(data.tenantId));
       }
-      if (data?.user?.role && typeof window !== 'undefined') {
-        localStorage.setItem('tharo_user_role', String(data.user.role));
+      if (typeof window !== 'undefined') {
+        if (data?.user?.role) localStorage.setItem('tharo_user_role', String(data.user.role));
+        if (data?.user?.id) localStorage.setItem('tharo_user_id', String(data.user.id));
+        if (data?.user?.email) localStorage.setItem('tharo_user_email', String(data.user.email));
+        if (data?.user?.name) localStorage.setItem('tharo_user_name', String(data.user.name));
+        if (data?.staff?.branchId && data.staff.branchId !== 'all') {
+          localStorage.setItem('tharo_active_branch_id', String(data.staff.branchId));
+        }
+        window.dispatchEvent(new CustomEvent('tharo:auth_changed', { detail: { user: data?.user || null } }));
       }
 
       setIsCompleted(true);

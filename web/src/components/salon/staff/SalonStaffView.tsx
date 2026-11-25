@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
@@ -91,7 +91,25 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedRole, setSelectedRole] = useState('All');
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  const [attendanceDateFilterMode, setAttendanceDateFilterMode] = useState<'all' | 'specific' | 'range' | 'fy'>('all');
+  const [rangeStartIso, setRangeStartIso] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 29);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [rangeEndIso, setRangeEndIso] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  const [selectedFyStartYear, setSelectedFyStartYear] = useState<number>(() => {
+    const now = new Date();
+    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  });
+  const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
   const [selectedMonth, setSelectedMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [rosterViewMode, setRosterViewMode] = useState<SalonViewMode>('grid');
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -142,11 +160,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     }
   };
 
-  // Fetch Attendance
+  // Fetch Attendance (fetches all branch records while ensuring target dateStr is seeded)
   const fetchAttendance = async (dateStr: string) => {
     try {
       const data = await apiClient<{ success: boolean; records: SalonAttendance[] }>(
-        `/api/salon/attendance?date=${encodeURIComponent(dateStr)}`
+        `/api/salon/attendance?date=${encodeURIComponent(dateStr)}&includeAll=true`
       );
       if (data?.success && data.records) {
         setAttendanceRecords(data.records);
@@ -449,17 +467,124 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     });
   }, [staffList, searchQuery, selectedRole]);
 
+  const currentFyBaseYear = useMemo(() => {
+    const now = new Date();
+    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  }, []);
+
+  const financialYearOptions = useMemo(() => {
+    return [0, 1, 2, 3].map((offset) => {
+      const startYr = currentFyBaseYear - offset;
+      const endYrShort = String((startYr + 1) % 100).padStart(2, '0');
+      return {
+        startYear: startYr,
+        label: `FY ${startYr}–${endYrShort}`,
+        isCurrent: offset === 0,
+      };
+    });
+  }, [currentFyBaseYear]);
+
+  const toLocalIsoDateString = useCallback((raw?: string | Date | null): string | null => {
+    if (!raw) return null;
+    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+      return raw.trim();
+    }
+    const parsed = raw instanceof Date ? raw : new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+  }, []);
+
+  const resolveFyDateWindow = useCallback(
+    (fyStartYear: number, quarter: 'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'): { startIso: string; endIso: string; label: string } => {
+      const endYear = fyStartYear + 1;
+      const fyShort = `FY ${fyStartYear}–${String(endYear % 100).padStart(2, '0')}`;
+      if (quarter === 'Q1') {
+        return { startIso: `${fyStartYear}-04-01`, endIso: `${fyStartYear}-06-30`, label: `${fyShort} · Q1` };
+      }
+      if (quarter === 'Q2') {
+        return { startIso: `${fyStartYear}-07-01`, endIso: `${fyStartYear}-09-30`, label: `${fyShort} · Q2` };
+      }
+      if (quarter === 'Q3') {
+        return { startIso: `${fyStartYear}-10-01`, endIso: `${fyStartYear}-12-31`, label: `${fyShort} · Q3` };
+      }
+      if (quarter === 'Q4') {
+        return { startIso: `${endYear}-01-01`, endIso: `${endYear}-03-31`, label: `${fyShort} · Q4` };
+      }
+      return { startIso: `${fyStartYear}-04-01`, endIso: `${endYear}-03-31`, label: fyShort };
+    },
+    []
+  );
+
+  const activeAttendanceDateWindow = useMemo((): { startIso: string; endIso: string; summaryLabel: string } | null => {
+    if (attendanceDateFilterMode === 'all') return null;
+    if (attendanceDateFilterMode === 'specific') {
+      const target = selectedDate || toLocalIsoDateString(new Date()) || '';
+      const parsed = target ? new Date(`${target}T00:00:00`) : null;
+      const pretty =
+        parsed && !Number.isNaN(parsed.getTime())
+          ? parsed.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+          : target;
+      return { startIso: target, endIso: target, summaryLabel: pretty };
+    }
+    if (attendanceDateFilterMode === 'range') {
+      const a = rangeStartIso || rangeEndIso;
+      const b = rangeEndIso || rangeStartIso;
+      const startIso = a <= b ? a : b;
+      const endIso = a <= b ? b : a;
+      const fmtShort = (iso: string) => {
+        const d = new Date(`${iso}T00:00:00`);
+        return Number.isNaN(d.getTime())
+          ? iso
+          : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      };
+      return {
+        startIso,
+        endIso,
+        summaryLabel: startIso === endIso ? fmtShort(startIso) : `${fmtShort(startIso)} – ${fmtShort(endIso)}`,
+      };
+    }
+    const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
+    return {
+      startIso: fyWin.startIso,
+      endIso: fyWin.endIso,
+      summaryLabel: fyWin.label,
+    };
+  }, [
+    attendanceDateFilterMode,
+    selectedDate,
+    rangeStartIso,
+    rangeEndIso,
+    selectedFyStartYear,
+    selectedFyQuarter,
+    resolveFyDateWindow,
+    toLocalIsoDateString,
+  ]);
+
+  const matchesAttendanceDateWindow = useCallback(
+    (rec: SalonAttendance, windowBounds: { startIso: string; endIso: string } | null): boolean => {
+      if (!windowBounds || !windowBounds.startIso || !windowBounds.endIso) return true;
+      const recIso = toLocalIsoDateString(rec.date || rec.checkInTime || rec.createdAt);
+      if (!recIso) return false;
+      return recIso >= windowBounds.startIso && recIso <= windowBounds.endIso;
+    },
+    [toLocalIsoDateString]
+  );
+
   const filteredAttendance = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return attendanceRecords;
-    return attendanceRecords.filter(
-      rec =>
+    return attendanceRecords.filter(rec => {
+      if (activeAttendanceDateWindow && !matchesAttendanceDateWindow(rec, activeAttendanceDateWindow)) {
+        return false;
+      }
+      if (!q) return true;
+      return (
         rec.staffName.toLowerCase().includes(q) ||
         (rec.staffRole || '').toLowerCase().includes(q) ||
         (rec.status || '').toLowerCase().includes(q) ||
         (rec.notes || '').toLowerCase().includes(q)
-    );
-  }, [attendanceRecords, searchQuery]);
+      );
+    });
+  }, [attendanceRecords, searchQuery, activeAttendanceDateWindow, matchesAttendanceDateWindow]);
 
   const commissionItems = useMemo(() => {
     const base = commissionReport?.items || [];
@@ -475,12 +600,12 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
   // Attendance metrics
   const attendanceSummary = useMemo(() => {
-    const present = attendanceRecords.filter(r => r.status === 'Present').length;
-    const late = attendanceRecords.filter(r => r.status === 'Late').length;
-    const halfDay = attendanceRecords.filter(r => r.status === 'Half_Day').length;
-    const absent = attendanceRecords.filter(r => r.status === 'Absent').length;
-    return { present, late, halfDay, absent, total: attendanceRecords.length };
-  }, [attendanceRecords]);
+    const present = filteredAttendance.filter(r => r.status === 'Present').length;
+    const late = filteredAttendance.filter(r => r.status === 'Late').length;
+    const halfDay = filteredAttendance.filter(r => r.status === 'Half_Day').length;
+    const absent = filteredAttendance.filter(r => r.status === 'Absent').length;
+    return { present, late, halfDay, absent, total: filteredAttendance.length };
+  }, [filteredAttendance]);
 
   const staffRoleCounts = useMemo(() => {
     const map: Record<string, number> = { All: staffList.length };
@@ -491,7 +616,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   }, [staffList]);
 
   const activeStaffFilterCount =
-    activeTab === 'roster' ? (selectedRole !== 'All' ? 1 : 0) : 0;
+    activeTab === 'roster'
+      ? (selectedRole !== 'All' ? 1 : 0)
+      : activeTab === 'attendance'
+      ? (attendanceDateFilterMode !== 'all' ? 1 : 0)
+      : 0;
 
   const filterController = useSalonFilterController(
     STAFF_LEFT_RAIL_STORAGE_KEY,
@@ -534,7 +663,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   const handleResetStaffFilters = () => {
     setSelectedRole('All');
     setSearchQuery('');
-    setSelectedDate(new Date().toISOString().slice(0, 10));
+    setAttendanceDateFilterMode('all');
+    setSelectedFyQuarter('full');
+    const now = new Date();
+    setSelectedDate(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`);
   };
 
   // Overall KPI metrics
@@ -700,30 +832,287 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
                     {activeTab === 'attendance' && (
                       <SalonFilterDisclosureSection
-                        title="Shift Date"
-                        summary={!openFilterSections.date ? selectedDate : undefined}
+                        title="Date & Financial Year"
+                        summary={activeAttendanceDateWindow ? activeAttendanceDateWindow.summaryLabel : 'All Dates'}
                         isOpen={openFilterSections.date}
                         onToggle={() => setOpenFilterSections(prev => ({ ...prev, date: !prev.date }))}
                       >
-                        <div className="space-y-1.5">
-                          <SalonDatePicker
-                            value={selectedDate}
-                            onChange={e => setSelectedDate(e.target.value)}
-                            showIcon={false}
-                            align="left"
-                            leadingIcon={
-                              <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 pointer-events-none" />
-                            }
-                            className="w-full h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-xs font-medium tabular-nums text-slate-800 dark:text-slate-200 cursor-pointer"
-                          />
-                          {selectedDate !== new Date().toISOString().slice(0, 10) && (
-                            <button
-                              type="button"
-                              onClick={() => setSelectedDate(new Date().toISOString().slice(0, 10))}
-                              className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1 cursor-pointer"
-                            >
-                              Jump to Today
-                            </button>
+                        <div className="space-y-0.5">
+                          {[
+                            {
+                              id: 'all' as const,
+                              label: 'All Dates',
+                              count: attendanceRecords.length,
+                            },
+                            {
+                              id: 'specific' as const,
+                              label: 'Specific Date',
+                              count: attendanceRecords.filter(rec =>
+                                matchesAttendanceDateWindow(rec, {
+                                  startIso: selectedDate,
+                                  endIso: selectedDate,
+                                })
+                              ).length,
+                            },
+                            {
+                              id: 'range' as const,
+                              label: 'Date Range',
+                              count: attendanceRecords.filter(rec => {
+                                const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
+                                const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
+                                return matchesAttendanceDateWindow(rec, { startIso: s, endIso: e });
+                              }).length,
+                            },
+                            {
+                              id: 'fy' as const,
+                              label: 'Financial Year',
+                              count: attendanceRecords.filter(rec => {
+                                const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
+                                return matchesAttendanceDateWindow(rec, fyWin);
+                              }).length,
+                            },
+                          ].map(opt => {
+                            const active = attendanceDateFilterMode === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => {
+                                  setAttendanceDateFilterMode(opt.id);
+                                  setAttendancePage(1);
+                                }}
+                                className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                  active
+                                    ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                    : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                <span className="truncate">{opt.label}</span>
+                                <span className="text-[11px] tabular-nums opacity-70">{opt.count}</span>
+                              </button>
+                            );
+                          })}
+
+                          {attendanceDateFilterMode === 'specific' && (
+                            <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                              <div className="grid grid-cols-2 gap-1">
+                                {[
+                                  {
+                                    label: 'Today',
+                                    getIso: () => toLocalIsoDateString(new Date()) || selectedDate,
+                                  },
+                                  {
+                                    label: 'Yesterday',
+                                    getIso: () => {
+                                      const d = new Date();
+                                      d.setDate(d.getDate() - 1);
+                                      return toLocalIsoDateString(d) || selectedDate;
+                                    },
+                                  },
+                                ].map(preset => {
+                                  const targetIso = preset.getIso();
+                                  const isSelected = selectedDate === targetIso;
+                                  return (
+                                    <button
+                                      key={preset.label}
+                                      type="button"
+                                      onClick={() => {
+                                        setSelectedDate(targetIso);
+                                        setAttendancePage(1);
+                                      }}
+                                      className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                          : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                      }`}
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className="space-y-1">
+                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                  Select Date
+                                </span>
+                                <SalonDatePicker
+                                  value={selectedDate}
+                                  onValueChange={val => {
+                                    if (val) {
+                                      setSelectedDate(val);
+                                      setAttendancePage(1);
+                                    }
+                                  }}
+                                  aria-label="Filter specific attendance date"
+                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                />
+                              </div>
+                            </div>
+                          )}
+
+                          {attendanceDateFilterMode === 'range' && (
+                            <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                              <div className="grid grid-cols-3 gap-1">
+                                {[
+                                  { label: '7 Days', days: 7 },
+                                  { label: '30 Days', days: 30 },
+                                  { label: '90 Days', days: 90 },
+                                ].map(preset => {
+                                  const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
+                                  const startD = new Date();
+                                  startD.setDate(startD.getDate() - (preset.days - 1));
+                                  const startIso = toLocalIsoDateString(startD) || rangeStartIso;
+                                  const isSelected = rangeStartIso === startIso && rangeEndIso === endIso;
+                                  return (
+                                    <button
+                                      key={preset.label}
+                                      type="button"
+                                      onClick={() => {
+                                        setRangeStartIso(startIso);
+                                        setRangeEndIso(endIso);
+                                        setAttendancePage(1);
+                                      }}
+                                      className={`h-7 px-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                          : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                      }`}
+                                    >
+                                      {preset.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                              <div className="space-y-1.5">
+                                <div className="space-y-1">
+                                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                    From Date
+                                  </span>
+                                  <SalonDatePicker
+                                    value={rangeStartIso}
+                                    max={rangeEndIso || undefined}
+                                    onValueChange={val => {
+                                      if (val) {
+                                        setRangeStartIso(val);
+                                        if (rangeEndIso && val > rangeEndIso) {
+                                          setRangeEndIso(val);
+                                        }
+                                        setAttendancePage(1);
+                                      }
+                                    }}
+                                    aria-label="Filter attendance range start date"
+                                    className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                    To Date
+                                  </span>
+                                  <SalonDatePicker
+                                    value={rangeEndIso}
+                                    min={rangeStartIso || undefined}
+                                    onValueChange={val => {
+                                      if (val) {
+                                        setRangeEndIso(val);
+                                        if (rangeStartIso && val < rangeStartIso) {
+                                          setRangeStartIso(val);
+                                        }
+                                        setAttendancePage(1);
+                                      }
+                                    }}
+                                    aria-label="Filter attendance range end date"
+                                    className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          )}
+
+                          {attendanceDateFilterMode === 'fy' && (
+                            <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                              <div className="space-y-1">
+                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                  Fiscal Year (Apr – Mar)
+                                </span>
+                                <div className="space-y-1">
+                                  {financialYearOptions.map(fy => {
+                                    const isSelected = selectedFyStartYear === fy.startYear;
+                                    const fyWin = resolveFyDateWindow(fy.startYear, selectedFyQuarter);
+                                    const fyCount = attendanceRecords.filter(rec =>
+                                      matchesAttendanceDateWindow(rec, fyWin)
+                                    ).length;
+                                    return (
+                                      <button
+                                        key={fy.startYear}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedFyStartYear(fy.startYear);
+                                          setAttendancePage(1);
+                                        }}
+                                        className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                            : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                                        }`}
+                                      >
+                                        <span className="truncate">
+                                          {fy.label}
+                                          {fy.isCurrent ? ' (Current)' : ''}
+                                        </span>
+                                        <span className="text-[11px] tabular-nums opacity-70">{fyCount}</span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <div className="space-y-1 pt-1">
+                                <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                                  Quarter Scope
+                                </span>
+                                <div className="grid grid-cols-5 gap-1">
+                                  {(
+                                    [
+                                      { id: 'full', label: 'Full' },
+                                      { id: 'Q1', label: 'Q1' },
+                                      { id: 'Q2', label: 'Q2' },
+                                      { id: 'Q3', label: 'Q3' },
+                                      { id: 'Q4', label: 'Q4' },
+                                    ] as const
+                                  ).map(qOpt => {
+                                    const isSelected = selectedFyQuarter === qOpt.id;
+                                    return (
+                                      <button
+                                        key={qOpt.id}
+                                        type="button"
+                                        onClick={() => {
+                                          setSelectedFyQuarter(qOpt.id);
+                                          setAttendancePage(1);
+                                        }}
+                                        className={`h-7 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                            : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                        }`}
+                                        title={
+                                          qOpt.id === 'full'
+                                            ? 'Full Financial Year (1 Apr – 31 Mar)'
+                                            : qOpt.id === 'Q1'
+                                            ? 'Q1 (Apr – Jun)'
+                                            : qOpt.id === 'Q2'
+                                            ? 'Q2 (Jul – Sep)'
+                                            : qOpt.id === 'Q3'
+                                            ? 'Q3 (Oct – Dec)'
+                                            : 'Q4 (Jan – Mar)'
+                                        }
+                                      >
+                                        {qOpt.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            </div>
                           )}
                         </div>
                       </SalonFilterDisclosureSection>

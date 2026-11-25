@@ -446,11 +446,31 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const [selectedAutoFilter, setSelectedAutoFilter] = useState<'all' | 'auto' | 'without_auto'>('all');
   const [selectedBrand, setSelectedBrand] = useState<string>('all');
   const [sortBy, setSortBy] = useState<InventorySortMode>('name');
+  const [dateFilterMode, setDateFilterMode] = useState<'all' | 'specific' | 'range' | 'fy'>('all');
+  const [specificDateIso, setSpecificDateIso] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  const [rangeStartIso, setRangeStartIso] = useState<string>(() => {
+    const d = new Date();
+    d.setDate(d.getDate() - 29);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  });
+  const [rangeEndIso, setRangeEndIso] = useState<string>(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  });
+  const [selectedFyStartYear, setSelectedFyStartYear] = useState<number>(() => {
+    const now = new Date();
+    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  });
+  const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isWide2xl, setIsWide2xl] = useState<boolean>(false);
   const [adjustSearchQuery, setAdjustSearchQuery] = useState<string>('');
   const [openRailSections, setOpenRailSections] = useState({
+    datePeriod: true,
     channel: true,
     stockStatus: true,
     categories: true,
@@ -460,7 +480,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   });
 
   const toggleRailSection = (
-    key: 'channel' | 'stockStatus' | 'categories' | 'brand' | 'automation' | 'sort'
+    key: 'channel' | 'stockStatus' | 'datePeriod' | 'categories' | 'brand' | 'automation' | 'sort'
   ) => {
     setOpenRailSections((prev) => ({ ...prev, [key]: !prev[key] }));
   };
@@ -1357,11 +1377,136 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     return Array.from(brandsSet).sort();
   }, [products]);
 
+  const currentFyBaseYear = useMemo(() => {
+    const now = new Date();
+    return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+  }, []);
+
+  const financialYearOptions = useMemo(() => {
+    return [0, 1, 2, 3].map((offset) => {
+      const startYr = currentFyBaseYear - offset;
+      const endYrShort = String((startYr + 1) % 100).padStart(2, '0');
+      return {
+        startYear: startYr,
+        label: `FY ${startYr}–${endYrShort}`,
+        isCurrent: offset === 0,
+      };
+    });
+  }, [currentFyBaseYear]);
+
+  const toLocalIsoDateString = useCallback((raw?: string | Date | null): string | null => {
+    if (!raw) return null;
+    if (typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+      return raw.trim();
+    }
+    const parsed = raw instanceof Date ? raw : new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    return `${parsed.getFullYear()}-${String(parsed.getMonth() + 1).padStart(2, '0')}-${String(parsed.getDate()).padStart(2, '0')}`;
+  }, []);
+
+  const resolveFyDateWindow = useCallback(
+    (fyStartYear: number, quarter: 'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'): { startIso: string; endIso: string; label: string } => {
+      const endYear = fyStartYear + 1;
+      const fyShort = `FY ${fyStartYear}–${String(endYear % 100).padStart(2, '0')}`;
+      if (quarter === 'Q1') {
+        return { startIso: `${fyStartYear}-04-01`, endIso: `${fyStartYear}-06-30`, label: `${fyShort} · Q1` };
+      }
+      if (quarter === 'Q2') {
+        return { startIso: `${fyStartYear}-07-01`, endIso: `${fyStartYear}-09-30`, label: `${fyShort} · Q2` };
+      }
+      if (quarter === 'Q3') {
+        return { startIso: `${fyStartYear}-10-01`, endIso: `${fyStartYear}-12-31`, label: `${fyShort} · Q3` };
+      }
+      if (quarter === 'Q4') {
+        const isLeap = (endYear % 4 === 0 && endYear % 100 !== 0) || endYear % 400 === 0;
+        void isLeap;
+        return { startIso: `${endYear}-01-01`, endIso: `${endYear}-03-31`, label: `${fyShort} · Q4` };
+      }
+      return { startIso: `${fyStartYear}-04-01`, endIso: `${endYear}-03-31`, label: fyShort };
+    },
+    []
+  );
+
+  const activeDateWindow = useMemo((): { startIso: string; endIso: string; summaryLabel: string } | null => {
+    if (dateFilterMode === 'all') return null;
+    if (dateFilterMode === 'specific') {
+      const target = specificDateIso || toLocalIsoDateString(new Date()) || '';
+      const parsed = target ? new Date(`${target}T00:00:00`) : null;
+      const pretty =
+        parsed && !Number.isNaN(parsed.getTime())
+          ? parsed.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })
+          : target;
+      return { startIso: target, endIso: target, summaryLabel: pretty };
+    }
+    if (dateFilterMode === 'range') {
+      const a = rangeStartIso || rangeEndIso;
+      const b = rangeEndIso || rangeStartIso;
+      const startIso = a <= b ? a : b;
+      const endIso = a <= b ? b : a;
+      const fmtShort = (iso: string) => {
+        const d = new Date(`${iso}T00:00:00`);
+        return Number.isNaN(d.getTime())
+          ? iso
+          : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+      };
+      return {
+        startIso,
+        endIso,
+        summaryLabel: startIso === endIso ? fmtShort(startIso) : `${fmtShort(startIso)} – ${fmtShort(endIso)}`,
+      };
+    }
+    const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
+    return {
+      startIso: fyWin.startIso,
+      endIso: fyWin.endIso,
+      summaryLabel: fyWin.label,
+    };
+  }, [
+    dateFilterMode,
+    specificDateIso,
+    rangeStartIso,
+    rangeEndIso,
+    selectedFyStartYear,
+    selectedFyQuarter,
+    resolveFyDateWindow,
+    toLocalIsoDateString,
+  ]);
+
+  const matchesProductDateWindow = useCallback(
+    (product: SalonProduct, windowBounds: { startIso: string; endIso: string } | null): boolean => {
+      if (!windowBounds || !windowBounds.startIso || !windowBounds.endIso) return true;
+      const { startIso, endIso } = windowBounds;
+      const candidateDates: string[] = [];
+
+      if (Array.isArray(product.stockHistory)) {
+        for (const entry of product.stockHistory) {
+          const iso = toLocalIsoDateString(entry?.date);
+          if (iso) candidateDates.push(iso);
+        }
+      }
+      const updatedIso = toLocalIsoDateString(product.updatedAt);
+      if (updatedIso) candidateDates.push(updatedIso);
+      const createdIso = toLocalIsoDateString(product.createdAt);
+      if (createdIso) candidateDates.push(createdIso);
+      const autoRestockIso = toLocalIsoDateString(product.autoRestockDate);
+      if (autoRestockIso) candidateDates.push(autoRestockIso);
+
+      if (candidateDates.length === 0) {
+        const todayIso = toLocalIsoDateString(new Date());
+        return Boolean(todayIso && todayIso >= startIso && todayIso <= endIso);
+      }
+
+      return candidateDates.some((d) => d >= startIso && d <= endIso);
+    },
+    [toLocalIsoDateString]
+  );
+
   const activeFilterCount =
     (selectedBrand !== 'all' ? 1 : 0) +
     (selectedStockFilter !== 'all' ? 1 : 0) +
     (selectedAutoFilter !== 'all' ? 1 : 0) +
     (selectedSubCategory !== 'all' ? 1 : 0) +
+    (dateFilterMode !== 'all' ? 1 : 0) +
     (sortBy !== 'name' ? 1 : 0);
 
   const filteredProducts = useMemo(() => {
@@ -1375,6 +1520,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       if (selectedAutoFilter === 'auto' && !p.autoRestockEnabled) return false;
       if (selectedAutoFilter === 'without_auto' && p.autoRestockEnabled) return false;
       if (selectedBrand !== 'all' && p.brand !== selectedBrand) return false;
+      if (activeDateWindow && !matchesProductDateWindow(p, activeDateWindow)) return false;
 
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
@@ -1402,7 +1548,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       );
     }
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
-  }, [products, selectedCategory, selectedSubCategory, selectedStockFilter, selectedAutoFilter, selectedBrand, searchQuery, sortBy]);
+  }, [
+    products,
+    selectedCategory,
+    selectedSubCategory,
+    selectedStockFilter,
+    selectedAutoFilter,
+    selectedBrand,
+    activeDateWindow,
+    matchesProductDateWindow,
+    searchQuery,
+    sortBy,
+  ]);
 
   const { pagedItems: paginatedProducts, safePage: safeInventoryPage } = paginateSalonItems(
     filteredProducts,
@@ -2316,6 +2473,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         setSelectedStockFilter('all');
                         setSelectedAutoFilter('all');
                         setSelectedBrand('all');
+                        setDateFilterMode('all');
+                        setSelectedFyQuarter('full');
                         setSortBy('name');
                         playInventorySound('close', isSoundEnabled);
                       }}
@@ -2373,7 +2532,295 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                 {/* Scrollable Body */}
                 <div className="px-3 pt-1 pb-3 space-y-3 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-                  {/* 1. Channel Scope (Scalable Vertical List) */}
+                  {/* 1. Date & Financial Year Filter (Top of Filter Drawer) */}
+                  <SalonFilterDisclosureSection
+                    title="Date & Financial Year"
+                    isOpen={openRailSections.datePeriod}
+                    onToggle={() => toggleRailSection('datePeriod')}
+                    summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
+                  >
+                    {[
+                      {
+                        id: 'all' as const,
+                        label: 'All Dates',
+                        count: products.length,
+                      },
+                      {
+                        id: 'specific' as const,
+                        label: 'Specific Date',
+                        count: products.filter((p) =>
+                          matchesProductDateWindow(p, {
+                            startIso: specificDateIso,
+                            endIso: specificDateIso,
+                          })
+                        ).length,
+                      },
+                      {
+                        id: 'range' as const,
+                        label: 'Date Range',
+                        count: products.filter((p) => {
+                          const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
+                          const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
+                          return matchesProductDateWindow(p, { startIso: s, endIso: e });
+                        }).length,
+                      },
+                      {
+                        id: 'fy' as const,
+                        label: 'Financial Year',
+                        count: products.filter((p) => {
+                          const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
+                          return matchesProductDateWindow(p, fyWin);
+                        }).length,
+                      },
+                    ].map((opt) => {
+                      const isActive = dateFilterMode === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => {
+                            setDateFilterMode(opt.id);
+                            setCurrentPage(1);
+                            playInventorySound('toggle', isSoundEnabled);
+                          }}
+                          className={getFilterRowClass(isActive)}
+                        >
+                          <span className="truncate">{opt.label}</span>
+                          <span className={getFilterCountClass(isActive)}>{opt.count}</span>
+                        </button>
+                      );
+                    })}
+
+                    {/* Specific Date Controls */}
+                    {dateFilterMode === 'specific' && (
+                      <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                        <div className="grid grid-cols-2 gap-1">
+                          {[
+                            {
+                              label: 'Today',
+                              getIso: () => toLocalIsoDateString(new Date()) || specificDateIso,
+                            },
+                            {
+                              label: 'Yesterday',
+                              getIso: () => {
+                                const d = new Date();
+                                d.setDate(d.getDate() - 1);
+                                return toLocalIsoDateString(d) || specificDateIso;
+                              },
+                            },
+                          ].map((preset) => {
+                            const targetIso = preset.getIso();
+                            const isSelected = specificDateIso === targetIso;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setSpecificDateIso(targetIso);
+                                  setCurrentPage(1);
+                                  playInventorySound('toggle', isSoundEnabled);
+                                }}
+                                className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                    : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                            Select Date
+                          </span>
+                          <SalonDatePicker
+                            value={specificDateIso}
+                            onValueChange={(val) => {
+                              if (val) {
+                                setSpecificDateIso(val);
+                                setCurrentPage(1);
+                                playInventorySound('toggle', isSoundEnabled);
+                              }
+                            }}
+                            aria-label="Filter specific date"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Date Range Controls */}
+                    {dateFilterMode === 'range' && (
+                      <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                        <div className="grid grid-cols-3 gap-1">
+                          {[
+                            { label: '7 Days', days: 7 },
+                            { label: '30 Days', days: 30 },
+                            { label: '90 Days', days: 90 },
+                          ].map((preset) => {
+                            const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
+                            const startD = new Date();
+                            startD.setDate(startD.getDate() - (preset.days - 1));
+                            const startIso = toLocalIsoDateString(startD) || rangeStartIso;
+                            const isSelected = rangeStartIso === startIso && rangeEndIso === endIso;
+                            return (
+                              <button
+                                key={preset.label}
+                                type="button"
+                                onClick={() => {
+                                  setRangeStartIso(startIso);
+                                  setRangeEndIso(endIso);
+                                  setCurrentPage(1);
+                                  playInventorySound('toggle', isSoundEnabled);
+                                }}
+                                className={`h-7 px-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                    : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="space-y-1.5">
+                          <div className="space-y-1">
+                            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              From Date
+                            </span>
+                            <SalonDatePicker
+                              value={rangeStartIso}
+                              max={rangeEndIso || undefined}
+                              onValueChange={(val) => {
+                                if (val) {
+                                  setRangeStartIso(val);
+                                  if (rangeEndIso && val > rangeEndIso) {
+                                    setRangeEndIso(val);
+                                  }
+                                  setCurrentPage(1);
+                                  playInventorySound('toggle', isSoundEnabled);
+                                }
+                              }}
+                              aria-label="Filter range start date"
+                              className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                            />
+                          </div>
+                          <div className="space-y-1">
+                            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                              To Date
+                            </span>
+                            <SalonDatePicker
+                              value={rangeEndIso}
+                              min={rangeStartIso || undefined}
+                              onValueChange={(val) => {
+                                if (val) {
+                                  setRangeEndIso(val);
+                                  if (rangeStartIso && val < rangeStartIso) {
+                                    setRangeStartIso(val);
+                                  }
+                                  setCurrentPage(1);
+                                  playInventorySound('toggle', isSoundEnabled);
+                                }
+                              }}
+                              aria-label="Filter range end date"
+                              className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Financial Year Controls (Indian FY: 1 Apr – 31 Mar) */}
+                    {dateFilterMode === 'fy' && (
+                      <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                            Fiscal Year (Apr – Mar)
+                          </span>
+                          <div className="space-y-1">
+                            {financialYearOptions.map((fy) => {
+                              const isSelected = selectedFyStartYear === fy.startYear;
+                              const fyWin = resolveFyDateWindow(fy.startYear, selectedFyQuarter);
+                              const fyCount = products.filter((p) =>
+                                matchesProductDateWindow(p, fyWin)
+                              ).length;
+                              return (
+                                <button
+                                  key={fy.startYear}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedFyStartYear(fy.startYear);
+                                    setCurrentPage(1);
+                                    playInventorySound('toggle', isSoundEnabled);
+                                  }}
+                                  className={getFilterRowClass(isSelected)}
+                                >
+                                  <span className="truncate">
+                                    {fy.label}
+                                    {fy.isCurrent ? ' (Current)' : ''}
+                                  </span>
+                                  <span className={getFilterCountClass(isSelected)}>{fyCount}</span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 pt-1">
+                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                            Quarter Scope
+                          </span>
+                          <div className="grid grid-cols-5 gap-1">
+                            {(
+                              [
+                                { id: 'full', label: 'Full' },
+                                { id: 'Q1', label: 'Q1' },
+                                { id: 'Q2', label: 'Q2' },
+                                { id: 'Q3', label: 'Q3' },
+                                { id: 'Q4', label: 'Q4' },
+                              ] as const
+                            ).map((qOpt) => {
+                              const isSelected = selectedFyQuarter === qOpt.id;
+                              return (
+                                <button
+                                  key={qOpt.id}
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedFyQuarter(qOpt.id);
+                                    setCurrentPage(1);
+                                    playInventorySound('toggle', isSoundEnabled);
+                                  }}
+                                  className={`h-7 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                                    isSelected
+                                      ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                      : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                  title={
+                                    qOpt.id === 'full'
+                                      ? 'Full Financial Year (1 Apr – 31 Mar)'
+                                      : qOpt.id === 'Q1'
+                                      ? 'Q1 (Apr – Jun)'
+                                      : qOpt.id === 'Q2'
+                                      ? 'Q2 (Jul – Sep)'
+                                      : qOpt.id === 'Q3'
+                                      ? 'Q3 (Oct – Dec)'
+                                      : 'Q4 (Jan – Mar)'
+                                  }
+                                >
+                                  {qOpt.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </SalonFilterDisclosureSection>
+
+                  {/* 2. Channel Scope (Scalable Vertical List) */}
                   <SalonFilterDisclosureSection
                     title="Channel"
                     isOpen={openRailSections.channel}
@@ -2435,7 +2882,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     })}
                   </SalonFilterDisclosureSection>
 
-                  {/* 2. Stock Status */}
+                  {/* 3. Stock Status */}
                   <SalonFilterDisclosureSection
                     title="Stock Status"
                     isOpen={openRailSections.stockStatus}
@@ -2479,7 +2926,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     })}
                   </SalonFilterDisclosureSection>
 
-                  {/* 3. Categories */}
+                  {/* 4. Categories */}
                   <SalonFilterDisclosureSection
                     title="Categories"
                     isOpen={openRailSections.categories}
@@ -2733,6 +3180,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     setSelectedStockFilter('all');
                     setSelectedAutoFilter('all');
                     setSelectedBrand('all');
+                    setDateFilterMode('all');
+                    setSelectedFyQuarter('full');
                     setSortBy('name');
                     playInventorySound('close', isSoundEnabled);
                   }}
@@ -3248,9 +3697,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 onClick={() => {
                   setSearchQuery('');
                   setSelectedCategory('all');
+                  setSelectedSubCategory('all');
                   setSelectedStockFilter('all');
                   setSelectedAutoFilter('all');
                   setSelectedBrand('all');
+                  setDateFilterMode('all');
+                  setSelectedFyQuarter('full');
                 }}
                 className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
               >

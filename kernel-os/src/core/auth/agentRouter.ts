@@ -3,9 +3,58 @@ import { z } from 'zod';
 import User from './User';
 import { requireAuth, requireRole } from './authMiddleware';
 import { broadcastRealtimeEvent } from '../events/pusherService';
+import DentalStaff from '../../models/dental/DentalStaff';
+import SalonStaff from '../../models/salon/SalonStaff';
 
 const router = Router();
 router.use(requireAuth);
+
+async function resolveAssignedBranchForUser(params: {
+  userId?: string;
+  tenantId?: string | null;
+  email?: string;
+  role?: string;
+}): Promise<{ assignedBranchId: string | null; assignedBranchName: string | null }> {
+  const roleUpper = String(params.role || '').toUpperCase();
+  if (roleUpper === 'SUPER_ADMIN') {
+    return { assignedBranchId: null, assignedBranchName: null };
+  }
+  const emailLower = String(params.email || '').trim().toLowerCase();
+  const tenantIdStr = params.tenantId ? String(params.tenantId) : '';
+  try {
+    const dentalOr: any[] = [];
+    if (params.userId) dentalOr.push({ userId: String(params.userId) });
+    if (emailLower) dentalOr.push({ email: emailLower });
+    if (dentalOr.length > 0) {
+      const dentalQuery: any = {
+        accountStatus: { $ne: 'Deactivated' },
+        $or: dentalOr,
+      };
+      if (tenantIdStr) dentalQuery.tenantId = tenantIdStr;
+      const dStaff: any = await DentalStaff.findOne(dentalQuery).select('branchId branchName').lean();
+      if (dStaff?.branchId && dStaff.branchId !== 'all') {
+        return {
+          assignedBranchId: String(dStaff.branchId),
+          assignedBranchName: dStaff.branchName ? String(dStaff.branchName) : null,
+        };
+      }
+    }
+    if (emailLower) {
+      const salonQuery: any = { email: emailLower, isActive: true };
+      if (tenantIdStr) salonQuery.tenantId = { $in: Array.from(new Set([tenantIdStr, 'tharo-demo'])) };
+      const sStaff: any = await SalonStaff.findOne(salonQuery).select('branchId').lean();
+      if (sStaff?.branchId && sStaff.branchId !== 'all') {
+        return {
+          assignedBranchId: String(sStaff.branchId),
+          assignedBranchName: null,
+        };
+      }
+    }
+  } catch {
+    // Non-fatal fallback
+  }
+  return { assignedBranchId: null, assignedBranchName: null };
+}
 
 // Helper: Resolve tenantId
 function getTenantId(req: Request): string | null {
@@ -86,10 +135,22 @@ router.put('/status', async (req: Request, res: Response) => {
 router.get('/me', async (req: Request, res: Response) => {
   try {
     const user = await User.findById(req.user!.userId)
-      .select('name email role isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji lastLogin createdAt')
+      .select('name email role tenantId assignedQueues isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji lastLogin createdAt')
       .lean();
     if (!user) return res.status(404).json({ error: 'User not found.' });
-    return res.status(200).json({ user });
+    const branchBinding = await resolveAssignedBranchForUser({
+      userId: String(user._id),
+      tenantId: user.tenantId ? String(user.tenantId) : req.user?.tenantId,
+      email: user.email,
+      role: user.role,
+    });
+    return res.status(200).json({
+      user: {
+        ...user,
+        assignedBranchId: branchBinding.assignedBranchId,
+        assignedBranchName: branchBinding.assignedBranchName,
+      },
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

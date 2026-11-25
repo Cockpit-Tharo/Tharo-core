@@ -190,6 +190,7 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     demoPlan,
     setDemoPlan,
     branches,
+    currentBranch,
     selectedBranchId,
     canViewAuditLogs,
     vastuEnabledByOs
@@ -224,6 +225,14 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     return true;
   });
   const activeOSMeta = OS_CATALOG.find((os) => os.id === activeVertical) || OS_CATALOG[2];
+  const branchDisplayName = currentBranch?.name?.trim() || currentVertical.displayName;
+  const branchLocationLabel =
+    [currentBranch?.city, currentBranch?.state]
+      .map((part) => part?.trim())
+      .filter(Boolean)
+      .join(', ') ||
+    currentBranch?.address?.trim() ||
+    '';
 
   const checkScroll = () => {
     const el = desktopScrollRef.current;
@@ -398,9 +407,22 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                 >
                   {activeOSMeta.icon('w-4 h-4')}
                 </div>
-                <span className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                  {currentVertical.displayName}
-                </span>
+                <div className="min-w-0 flex-1">
+                  <div
+                    className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100 leading-tight truncate"
+                    title={branchDisplayName}
+                  >
+                    {branchDisplayName}
+                  </div>
+                  {branchLocationLabel && (
+                    <div
+                      className="text-[11px] font-normal text-slate-500 dark:text-zinc-400 leading-tight truncate mt-0.5"
+                      title={branchLocationLabel}
+                    >
+                      {branchLocationLabel}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <button
@@ -560,10 +582,10 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             </div>
             <div className="min-w-0">
               <div className="font-semibold text-[13px] text-slate-900 dark:text-white leading-tight truncate">
-                {activeOSMeta.name}
+                {branchDisplayName}
               </div>
               <div className="text-[11px] text-slate-500 dark:text-zinc-400 leading-tight truncate">
-                {selectedPersona.name}
+                {branchLocationLabel || selectedPersona.name}
               </div>
             </div>
           </div>
