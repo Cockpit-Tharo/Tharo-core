@@ -103,7 +103,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const [allergiesPage, setAllergiesPage] = useState<number>(1);
   const [openFilterSections, setOpenFilterSections] = useState({
     status: true,
-    category: true,
+    category: false,
+    templateCategory: true,
   });
 
   useEffect(() => {
@@ -585,9 +586,20 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
                     <SalonFilterDisclosureSection
                       title="Treatment Category"
-                      summary={!openFilterSections.category && selectedCategory !== 'all' ? selectedCategory : undefined}
-                      isOpen={openFilterSections.category}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, category: !prev.category }))}
+                      summary={
+                        !(activeTab === 'templates' ? openFilterSections.templateCategory : openFilterSections.category) &&
+                        selectedCategory !== 'all'
+                          ? selectedCategory
+                          : undefined
+                      }
+                      isOpen={activeTab === 'templates' ? openFilterSections.templateCategory : openFilterSections.category}
+                      onToggle={() =>
+                        setOpenFilterSections(prev =>
+                          activeTab === 'templates'
+                            ? { ...prev, templateCategory: !prev.templateCategory }
+                            : { ...prev, category: !prev.category }
+                        )
+                      }
                     >
                       <div className="space-y-0.5">
                         {categories.map(cat => {

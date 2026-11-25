@@ -508,31 +508,6 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         })}
                       </div>
                     </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Preferred Date"
-                      summary={!openFilterSections.date && selectedDate ? selectedDate : undefined}
-                      isOpen={openFilterSections.date}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, date: !prev.date }))}
-                    >
-                      <div className="space-y-1.5">
-                        <SalonDatePicker
-                          value={selectedDate}
-                          onChange={e => setSelectedDate(e.target.value)}
-                          align="left"
-                          className="w-full h-8 px-2.5 bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 rounded-xl text-xs text-slate-800 dark:text-slate-200 tabular-nums cursor-pointer"
-                        />
-                        {selectedDate && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedDate('')}
-                            className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1 cursor-pointer"
-                          >
-                            Clear selected date
-                          </button>
-                        )}
-                      </div>
-                    </SalonFilterDisclosureSection>
                   </div>
           </div>
         </SalonAdaptiveFilterDrawer>

@@ -397,11 +397,12 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   };
 
   // Clock In Staff
-  const handleClockIn = async (staffId: string, staffName: string) => {
+  const handleClockIn = async (staffId: string, staffName: string, targetDate?: string) => {
+    const effectiveDate = targetDate || selectedDate;
     try {
       const data = await apiClient<{ success: boolean }>('/api/salon/attendance/clock-in', {
         method: 'POST',
-        body: JSON.stringify({ staffId, date: selectedDate })
+        body: JSON.stringify({ staffId, staffName, date: effectiveDate })
       });
       if (data?.success) {
         showNotification(`${staffName} clocked in successfully.`);
@@ -416,11 +417,12 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   };
 
   // Clock Out Staff
-  const handleClockOut = async (staffId: string, staffName: string) => {
+  const handleClockOut = async (staffId: string, staffName: string, targetDate?: string) => {
+    const effectiveDate = targetDate || selectedDate;
     try {
       const data = await apiClient<{ success: boolean }>('/api/salon/attendance/clock-out', {
         method: 'POST',
-        body: JSON.stringify({ staffId, date: selectedDate })
+        body: JSON.stringify({ staffId, staffName, date: effectiveDate })
       });
       if (data?.success) {
         showNotification(`${staffName} clocked out.`);
@@ -435,11 +437,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
   };
 
   // Quick Attendance Status Override
-  const handleUpdateAttendanceStatus = async (recordId: string, newStatus: string) => {
+  const handleUpdateAttendanceStatus = async (rec: SalonAttendance, newStatus: string) => {
     try {
-      const data = await apiClient<{ success: boolean }>(`/api/salon/attendance/${recordId}`, {
+      const data = await apiClient<{ success: boolean }>(`/api/salon/attendance/${rec._id}`, {
         method: 'PUT',
-        body: JSON.stringify({ status: newStatus })
+        body: JSON.stringify({
+          status: newStatus,
+          staffId: rec.staffId,
+          staffName: rec.staffName,
+          date: rec.date || selectedDate
+        })
       });
       if (data?.success) {
         showNotification('Attendance status updated.');
@@ -603,8 +610,22 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     const present = filteredAttendance.filter(r => r.status === 'Present').length;
     const late = filteredAttendance.filter(r => r.status === 'Late').length;
     const halfDay = filteredAttendance.filter(r => r.status === 'Half_Day').length;
+    const onLeave = filteredAttendance.filter(r => r.status === 'On_Leave').length;
     const absent = filteredAttendance.filter(r => r.status === 'Absent').length;
-    return { present, late, halfDay, absent, total: filteredAttendance.length };
+    const totalHours =
+      Math.round(
+        filteredAttendance.reduce((sum, r) => sum + (Number(r.workingHours) || 0), 0) * 10
+      ) / 10;
+    return {
+      present,
+      late,
+      halfDay,
+      onLeave,
+      absent: absent + onLeave,
+      rawAbsent: absent,
+      total: filteredAttendance.length,
+      totalHours,
+    };
   }, [filteredAttendance]);
 
   const staffRoleCounts = useMemo(() => {
@@ -716,15 +737,31 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           isActive={activeTab === 'attendance'}
         />
         <SalonKpiCard
-          label="Commission Pool"
-          value={`₹${estCommissionPool.toLocaleString('en-IN')}`}
-          subtext={`Payable for ${selectedMonth}`}
-          icon={<DollarSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+          label="Daily Stylist Punch & Roster"
+          value={
+            <span className="inline-flex items-baseline gap-1.5 flex-wrap text-sm sm:text-[15px] font-bold tabular-nums">
+              <span className="text-emerald-700 dark:text-emerald-300">
+                {attendanceSummary.present} Present
+              </span>
+              <span className="text-slate-300 dark:text-slate-600 font-normal">·</span>
+              <span className="text-amber-600 dark:text-amber-400">
+                {attendanceSummary.late} Late
+              </span>
+              <span className="text-slate-300 dark:text-slate-600 font-normal">·</span>
+              <span className="text-slate-500 dark:text-slate-400">
+                {attendanceSummary.absent} Absent
+              </span>
+            </span>
+          }
+          subtext={`Check-ins, punctuality & shifts (${
+            activeAttendanceDateWindow ? activeAttendanceDateWindow.summaryLabel : selectedDate
+          })`}
+          icon={<Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
           onClick={() => {
-            setActiveTab('commissions');
-            setCommissionPage(1);
+            setActiveTab('attendance');
+            setAttendancePage(1);
           }}
-          isActive={activeTab === 'commissions'}
+          isActive={activeTab === 'attendance'}
         />
         <SalonKpiCard
           label="Team Utilization"
@@ -1601,37 +1638,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
           ───────────────────────────────────────────────────────────────────────────── */}
       {activeTab === 'attendance' && (
         <div className="space-y-4 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden lg:gap-4">
-          {/* Quick Punch Clock Widget for Managers */}
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                <Clock className="w-5 h-5" />
-              </div>
-              <div>
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white">
-                  Daily Stylist Punch Clock & Shift Roster
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Record real-time stylist check-ins, punctuality metrics and shift durations for {selectedDate}.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2.5 flex-wrap text-xs font-medium tabular-nums">
-              <span className="text-emerald-700 dark:text-emerald-300">
-                {attendanceSummary.present} Present
-              </span>
-              <span className="text-slate-300 dark:text-slate-600">·</span>
-              <span className="text-amber-700 dark:text-amber-300">
-                {attendanceSummary.late} Late
-              </span>
-              <span className="text-slate-300 dark:text-slate-600">·</span>
-              <span className="text-slate-500 dark:text-slate-400">
-                {attendanceSummary.absent} Absent
-              </span>
-            </div>
-          </div>
-
           {/* Attendance Table */}
           <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
@@ -1684,7 +1690,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <td className="px-2.5 @[960px]:px-4 py-2.5">
                             <SalonSelect
                               value={rec.status}
-                              onChange={e => handleUpdateAttendanceStatus(rec._id, e.target.value)}
+                              onChange={e => handleUpdateAttendanceStatus(rec, e.target.value)}
                               className={`text-[10px] font-bold px-2 py-1 rounded-lg border focus:outline-none cursor-pointer ${
                                 rec.status === 'Present'
                                   ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80'
@@ -1703,12 +1709,21 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             </SalonSelect>
                           </td>
                           <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">
-                            {rec.checkOutTime ? (
-                              <span className="text-[10px] text-slate-400 font-medium">Shift Finished</span>
+                            {rec.status === 'Absent' ||
+                            rec.status === 'On_Leave' ||
+                            !rec.checkInTime ||
+                            Boolean(rec.checkOutTime) ? (
+                              <button
+                                type="button"
+                                onClick={() => handleClockIn(rec.staffId, rec.staffName, rec.date)}
+                                className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/60 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60 transition cursor-pointer"
+                              >
+                                {rec.checkOutTime ? 'Re-Clock In' : 'Clock In'}
+                              </button>
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => handleClockOut(rec.staffId, rec.staffName)}
+                                onClick={() => handleClockOut(rec.staffId, rec.staffName, rec.date)}
                                 className="px-2.5 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-rose-950/50 transition cursor-pointer"
                               >
                                 Clock Out

@@ -170,9 +170,9 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
   const [openFilterSections, setOpenFilterSections] = useState({
     datePeriod: true,
-    category: true,
-    status: true,
-    payment: true,
+    status: false,
+    category: false,
+    payment: false,
     sort: true,
   });
 

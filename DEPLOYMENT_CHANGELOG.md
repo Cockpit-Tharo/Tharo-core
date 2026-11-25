@@ -3530,6 +3530,37 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 133. Salon Staff Daily Punch & Roster KPI, Cross-Seed Attendance Fix & Standardized Salon Filter Drawer Hierarchy
+* **Author / Contributor**: Khush & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 25 November 2026
+* **What was added / modified**:
+  * **Daily Stylist Punch & Roster KPI Card & Two-Way Shift Sync (`web/src/components/salon/staff/SalonStaffView.tsx`, `kernel-os/src/core/salon/salonRouter.ts`)**:
+    * Replaced the `Commission Pool` KPI card in **Salon Staff & Shifts** with **Daily Stylist Punch & Roster** (`{present} Present · {late} Late · {absent} Absent`), showing check-in punctuality and shift counts for the active `selectedDate`, and removed the redundant inner `"Daily Stylist Punch Clock & Shift Roster"` banner on the Attendance tab.
+    * Enhanced `GET /api/salon/attendance` to return live `summary` counters (`present`, `late`, `halfDay`, `onLeave`, `absent`, `totalWorkingHours`), cleared `checkOutTime` on `POST /api/salon/attendance/clock-in`, enabled upsert support on `POST /api/salon/attendance/clock-out`, and synchronized `SalonStaff.status` (`available` vs `off_duty`) on attendance overrides.
+  * **Cross-Boot Demo Tenant Resolution & Attendance Fallback Lookup (`kernel-os/src/core/salon/salonHelpers.ts`, `salonRouter.ts`, `SalonStaffView.tsx`)**:
+    * Updated `isDemoTenantId`, `getTenantQueryValue`, and `buildSalonFilter` to resolve and cache the active `tharo-demo` tenant `_id` alongside stale demo session IDs across database re-seeds or server restarts.
+    * Hardened `PUT /api/salon/attendance/:id`, `POST /api/salon/attendance/clock-in`, and `POST /api/salon/attendance/clock-out` to fall back to `staffId` / `staffName` + `date` (and upsert if needed) instead of failing with `404 Attendance record not found.` when document IDs rotate after a re-seed.
+    * Automatically cleaned up legacy 6-stylist abbreviated fallback records (`Ananya S.`, `Meera T.`, etc.) whenever the full 10-stylist demo roster is present, plus per-date attendance deduplication.
+  * **Standardized Salon Filter Drawer Section Order, Progressive Disclosure & Inventory Text Parity (`SalonScheduleView.tsx`, `SalonServicesView.tsx`, `SalonInvoicesView.tsx`, `SalonInventoryView.tsx`, `SalonExpensesView.tsx`, `SalonWaitlistView.tsx`, `SalonFormsView.tsx`)**:
+    * Arranged Filter Drawer sections cleanly across Salon modules:
+      * **Schedule**: `Appointment Status` → `Stylist Teams` → `Stylist` (removed redundant drawer `Filter Date`; toolbar date stepper & calendar controls preserved).
+      * **Service Menu**: `Categories` → `Duration` → `Sort` (converted `Sort` into a collapsible `<SalonFilterDisclosureSection />` open by default).
+      * **Invoices**: Kept `Date & Financial Year` at `#1` and placed `Status` (`#2`) above `Payment Mode` (`#3`) → `Sort` (`#4`) to match **Expenses**.
+      * **Waitlist**: Removed redundant drawer `Preferred Date`, keeping `Queue Status`.
+    * Applied Apple HIG progressive disclosure defaults across all 10 Salon Operations Filter Drawers so only the top `#1` filter section (plus `Sort` in the 5 views with `Sort`) starts expanded by default while secondary filter sections start collapsed and toggle freely without horizontal chrome divider lines (`apple-design`, `macos-tahoe-design-standard.md`, `ui-design-rules.md`).
+    * Aligned **Salon Inventory** Filter Drawer row typography, count sizing (`11px` muted), header sizing (`13.5px`), `Reset` link styling, close button framing, and vertical section spacing (`space-y-2.5`) to match the other Salon operations.
+* **Verification**:
+  * `cd kernel-os && npm run build` -> **exited `0`**.
+  * `cd web && npx tsc --noEmit && npm run build` -> **exited `0`**.
+  * Live backend verification of `GET /api/salon/staff`, `GET /api/salon/attendance`, and `PUT /api/salon/attendance/:id` (by `_id` and `staffName` + `date` fallback with stale demo `tenantId`) -> **10 stylists, `200 OK`**.
+* **Why it was added**:
+  * Surfaces real-time stylist punch and punctuality telemetry directly in the Staff & Shifts KPI strip, eliminates `"Attendance record not found."` errors and duplicate 16-stylist rows across demo sessions, and gives operators a uniform, uncluttered, progressive-disclosure Filter Drawer layout across every Salon module.
+* **Decision Rationale**:
+  * Preserving `Date & Financial Year` exclusively on ledger/attendance views (`Inventory`, `Invoices`, `Expenses`, `Staff Attendance`), collapsing secondary filter sections by default while keeping `#1` + `Sort` expanded, and resolving stale demo tenant/staff IDs server-side delivers consistent UX and resilient mutations with minimal drawer scroll height.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

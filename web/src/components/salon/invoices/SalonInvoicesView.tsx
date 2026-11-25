@@ -115,8 +115,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [openFilterSections, setOpenFilterSections] = useState({
     dateRange: true,
-    status: true,
-    payment: true,
+    status: false,
+    payment: false,
     sort: true,
   });
 
@@ -1171,6 +1171,39 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     </SalonFilterDisclosureSection>
 
                     <SalonFilterDisclosureSection
+                      title="Status"
+                      summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
+                      isOpen={openFilterSections.status}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
+                    >
+                      <div className="space-y-0.5">
+                        {[
+                          { value: 'all', label: 'All Statuses', count: invoiceFacetCounts.statuses.all },
+                          { value: 'paid', label: 'Paid', count: invoiceFacetCounts.statuses.paid },
+                          { value: 'refunded', label: 'Refunded', count: invoiceFacetCounts.statuses.refunded },
+                          { value: 'cancelled', label: 'Cancelled', count: invoiceFacetCounts.statuses.cancelled },
+                        ].map(item => {
+                          const active = selectedStatus === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => setSelectedStatus(item.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
+                    <SalonFilterDisclosureSection
                       title="Payment Mode"
                       summary={!openFilterSections.payment && selectedPaymentMethod !== 'all' ? (selectedPaymentMethod === 'upi' ? 'UPI' : selectedPaymentMethod.charAt(0).toUpperCase() + selectedPaymentMethod.slice(1)) : undefined}
                       isOpen={openFilterSections.payment}
@@ -1191,39 +1224,6 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                               key={item.value}
                               type="button"
                               onClick={() => setSelectedPaymentMethod(item.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{item.label}</span>
-                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Status"
-                      summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
-                      isOpen={openFilterSections.status}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
-                    >
-                      <div className="space-y-0.5">
-                        {[
-                          { value: 'all', label: 'All Statuses', count: invoiceFacetCounts.statuses.all },
-                          { value: 'paid', label: 'Paid', count: invoiceFacetCounts.statuses.paid },
-                          { value: 'refunded', label: 'Refunded', count: invoiceFacetCounts.statuses.refunded },
-                          { value: 'cancelled', label: 'Cancelled', count: invoiceFacetCounts.statuses.cancelled },
-                        ].map(item => {
-                          const active = selectedStatus === item.value;
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              onClick={() => setSelectedStatus(item.value)}
                               className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                                 active
                                   ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'

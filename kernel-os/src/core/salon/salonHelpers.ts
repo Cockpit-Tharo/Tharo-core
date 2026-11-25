@@ -23,12 +23,26 @@ export function normalizeIndianPhone(rawPhone: string): string {
 
 export async function isDemoTenantId(tenantId: string): Promise<boolean> {
   if (!tenantId) return false;
-  if (demoTenantIdCache.has(tenantId)) return true;
+  if (demoTenantIdCache.has(tenantId)) {
+    const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
+    if ((activeDemo as any)?._id) {
+      demoTenantIdCache.add(String((activeDemo as any)._id));
+    }
+    return true;
+  }
   if (/^[0-9a-fA-F]{24}$/.test(tenantId)) {
     const t = await Tenant.findById(tenantId).select('slug').lean();
     if ((t as any)?.slug === 'tharo-demo') {
       demoTenantIdCache.add(tenantId);
       return true;
+    }
+    if (!t) {
+      const activeDemo = await Tenant.findOne({ slug: 'tharo-demo' }).select('_id').lean();
+      if ((activeDemo as any)?._id) {
+        demoTenantIdCache.add(tenantId);
+        demoTenantIdCache.add(String((activeDemo as any)._id));
+        return true;
+      }
     }
   }
   return false;
@@ -36,7 +50,7 @@ export async function isDemoTenantId(tenantId: string): Promise<boolean> {
 
 export async function getTenantQueryValue(tenantId: string): Promise<string | { $in: string[] }> {
   const demo = await isDemoTenantId(tenantId);
-  return demo ? { $in: Array.from(new Set([tenantId, 'tharo-demo'])) } : tenantId;
+  return demo ? { $in: Array.from(new Set([tenantId, 'tharo-demo', ...Array.from(demoTenantIdCache)])) } : tenantId;
 }
 
 export async function resolveMongoTenantId(tenantId: string): Promise<{ mongoTenantId: string | null; tenantName: string; tenantSlug: string }> {
@@ -110,7 +124,7 @@ export async function buildSalonFilter(
 ): Promise<Record<string, any>> {
   const demo = await isDemoTenantId(tenantId);
   const tenantIds = demo
-    ? Array.from(new Set([tenantId, 'tharo-demo', ...(options?.includeDefaultFormTemplates ? ['default'] : [])]))
+    ? Array.from(new Set([tenantId, 'tharo-demo', ...Array.from(demoTenantIdCache), ...(options?.includeDefaultFormTemplates ? ['default'] : [])]))
     : options?.includeDefaultFormTemplates
       ? [tenantId, 'default']
       : [tenantId];

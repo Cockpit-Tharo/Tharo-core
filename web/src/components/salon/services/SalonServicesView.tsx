@@ -261,11 +261,12 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   const [viewMode, setViewMode] = useState<SalonViewMode>('grid');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [openFilterSections, setOpenFilterSections] = useState({
-    duration: true,
     categories: true,
+    duration: false,
+    sort: true,
   });
 
-  const toggleFilterSection = (key: 'duration' | 'categories') => {
+  const toggleFilterSection = (key: 'duration' | 'categories' | 'sort') => {
     setOpenFilterSections(prev => ({ ...prev, [key]: !prev[key] }));
   };
 
@@ -862,38 +863,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
             {/* Scrollable Body */}
             <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-              {/* 1. Duration Scope */}
-              <SalonFilterDisclosureSection
-                title="Duration"
-                isOpen={openFilterSections.duration}
-                onToggle={() => toggleFilterSection('duration')}
-                summary={
-                  durationScope === 'all'
-                    ? 'All'
-                    : durationScope === 'quick'
-                    ? 'Quick ≤45m'
-                    : '60m+'
-                }
-              >
-                <div className="px-1 pt-0.5 pb-1">
-                  <SalonSegmentedControl
-                    layoutId="salon-services-duration-scope"
-                    ariaLabel="Filter services by duration"
-                    equalWidth={false}
-                    className="w-fit self-start max-w-full"
-                    buttonClassName="px-2.5 text-[11px]"
-                    value={durationScope}
-                    onChange={setDurationScope}
-                    options={[
-                      { value: 'all', label: 'All' },
-                      { value: 'quick', label: 'Quick ≤45m' },
-                      { value: 'extended', label: '60m+' },
-                    ]}
-                  />
-                </div>
-              </SalonFilterDisclosureSection>
-
-              {/* 2. Categories List */}
+              {/* 1. Categories List */}
               <SalonFilterDisclosureSection
                 title="Categories"
                 isOpen={openFilterSections.categories}
@@ -935,11 +905,56 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 })}
               </SalonFilterDisclosureSection>
 
-              {/* 3. Sort (Always Visible) */}
-              <div className="space-y-1">
-                <span className="text-[11.5px] font-semibold text-slate-600 dark:text-slate-300 block px-2.5 py-1">
-                  Sort
-                </span>
+              {/* 2. Duration Scope */}
+              <SalonFilterDisclosureSection
+                title="Duration"
+                isOpen={openFilterSections.duration}
+                onToggle={() => toggleFilterSection('duration')}
+                summary={
+                  durationScope === 'all'
+                    ? 'All'
+                    : durationScope === 'quick'
+                    ? 'Quick ≤45m'
+                    : '60m+'
+                }
+              >
+                <div className="px-1 pt-0.5 pb-1">
+                  <SalonSegmentedControl
+                    layoutId="salon-services-duration-scope"
+                    ariaLabel="Filter services by duration"
+                    equalWidth={false}
+                    className="w-fit self-start max-w-full"
+                    buttonClassName="px-2.5 text-[11px]"
+                    value={durationScope}
+                    onChange={setDurationScope}
+                    options={[
+                      { value: 'all', label: 'All' },
+                      { value: 'quick', label: 'Quick ≤45m' },
+                      { value: 'extended', label: '60m+' },
+                    ]}
+                  />
+                </div>
+              </SalonFilterDisclosureSection>
+
+              {/* 3. Sort (Open by default, collapsible) */}
+              <SalonFilterDisclosureSection
+                title="Sort"
+                isOpen={openFilterSections.sort}
+                onToggle={() => toggleFilterSection('sort')}
+                summary={
+                  !openFilterSections.sort
+                    ? sortBy === 'price_asc'
+                      ? 'Price: Low to High'
+                      : sortBy === 'price_desc'
+                      ? 'Price: High to Low'
+                      : sortBy === 'duration_asc'
+                      ? 'Shortest First'
+                      : sortBy === 'name_asc'
+                      ? 'Name: A–Z'
+                      : 'Default Order'
+                    : undefined
+                }
+              >
                 <div className="space-y-0.5">
                   {[
                     { id: 'default' as const, label: 'Default Order' },
@@ -958,7 +973,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     </button>
                   ))}
                 </div>
-              </div>
+              </SalonFilterDisclosureSection>
             </div>
           </div>
         </SalonAdaptiveFilterDrawer>

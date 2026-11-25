@@ -96,7 +96,7 @@ export const playInventorySound = (
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     if (ctx.state === 'suspended') {
-      ctx.resume().catch(() => {});
+      ctx.resume().catch(() => { });
     }
 
     const now = ctx.currentTime;
@@ -152,7 +152,7 @@ export const playInventorySound = (
       osc.start(now);
       osc.stop(now + 0.02);
     }
-  } catch {}
+  } catch { }
 };
 
 interface SalonInventoryViewProps {
@@ -471,11 +471,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const [adjustSearchQuery, setAdjustSearchQuery] = useState<string>('');
   const [openRailSections, setOpenRailSections] = useState({
     datePeriod: true,
-    channel: true,
-    stockStatus: true,
-    categories: true,
-    brand: true,
-    automation: true,
+    channel: false,
+    stockStatus: false,
+    categories: false,
+    brand: false,
+    automation: false,
     sort: true,
   });
 
@@ -826,7 +826,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         setIsSoundEnabled(saved === 'true');
         isSoundEnabledRef.current = saved === 'true';
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const handleToggleSound = () => {
@@ -834,7 +834,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       const next = !prev;
       try {
         localStorage.setItem('tharo_inventory_sound_enabled', String(next));
-      } catch {}
+      } catch { }
       if (next) playInventorySound('success', true);
       return next;
     });
@@ -970,7 +970,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     const openInventoryAlertsPopover = () => {
       try {
         window.sessionStorage.removeItem('tharo_salon_open_inventory_alerts');
-      } catch {}
+      } catch { }
       closeAllInventoryPanels();
       setIsHeaderMenuOpen(false);
       setIsAlertsOpen(true);
@@ -980,7 +980,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       if (window.sessionStorage.getItem('tharo_salon_open_inventory_alerts') === 'true') {
         rafId = window.requestAnimationFrame(openInventoryAlertsPopover);
       }
-    } catch {}
+    } catch { }
     window.addEventListener('tharo-open-salon-inventory-alerts', openInventoryAlertsPopover);
     return () => {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
@@ -1160,7 +1160,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         setChannelSettings(fresh);
         localStorage.setItem(`tharo_salon_channel_settings_${tenantId}`, JSON.stringify(fresh));
       }
-    } catch {}
+    } catch { }
   };
 
   const handleSaveChannelSettings = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -1810,8 +1810,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           apiClient(`/api/salon/inventory/settings?tenantId=${tenantId}`, {
             method: 'PUT',
             body: JSON.stringify({ ...channelSettings, customCategories: nextCats })
-          }).catch(() => {});
-        } catch {}
+          }).catch(() => { });
+        } catch { }
       }
 
       setIsProductModalOpen(false);
@@ -1919,8 +1919,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         bulkDateAction === 'set' && bulkRestockDate
           ? ` • Auto-stock on ${new Date(bulkRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}`
           : bulkDateAction === 'clear'
-          ? ` • Schedule dates cleared`
-          : '';
+            ? ` • Schedule dates cleared`
+            : '';
       setStatusMessage({
         type: 'success',
         text: `Restock batch set to +${bulkRestockBatchValue} units across ${targetList.length} products${dateSummary}.`
@@ -2301,169 +2301,1382 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   };
 
   const getFilterRowClass = (isActive: boolean) =>
-    `w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-      isActive
-        ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-        : 'text-slate-700 dark:text-slate-300 font-medium hover:bg-white/55 dark:hover:bg-white/[0.06]'
+    `w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${isActive
+      ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+      : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
     }`;
 
-  const getFilterCountClass = (isActive: boolean) =>
-    `text-[11.5px] tabular-nums shrink-0 ${
-      isActive
-        ? 'text-[#0f766e] dark:text-teal-300 font-semibold'
-        : 'text-slate-500 dark:text-slate-400 font-medium'
-    }`;
+  const getFilterCountClass = (_isActive: boolean) =>
+    'text-[11px] tabular-nums opacity-70 shrink-0';
 
   return (
     <MotionConfig reducedMotion="user">
-    <div
-      className={`@container space-y-3.5 sm:space-y-4 lg:space-y-0 pb-24 md:pb-4 lg:pb-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
-      style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
-    >
-      <SalonValidationPopover
-        error={channelValidationError}
-        onDismiss={() => setChannelValidationError(null)}
-      />
-      <SalonConfirmDialog
-        open={Boolean(deleteTargetProduct)}
-        title="Remove Inventory Item"
-        description={`Deactivate "${deleteTargetProduct?.product.name || 'this item'}" from active salon inventory?`}
-        confirmLabel="Remove"
-        isBusy={isDeletingProduct}
-        anchorEl={deleteTargetProduct?.anchorEl ?? null}
-        anchorRect={deleteTargetProduct?.anchorRect ?? null}
-        onConfirm={confirmDeleteProduct}
-        onCancel={() => setDeleteTargetProduct(null)}
-      />
-      {/* Toast Notification */}
-      {statusMessage && (
-        <div
-          className={`fixed top-5 right-4 left-4 sm:left-auto sm:right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-2 ${
-            statusMessage.type === 'success'
+      <div
+        className={`@container space-y-3.5 sm:space-y-4 lg:space-y-0 pb-24 md:pb-4 lg:pb-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
+        style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
+      >
+        <SalonValidationPopover
+          error={channelValidationError}
+          onDismiss={() => setChannelValidationError(null)}
+        />
+        <SalonConfirmDialog
+          open={Boolean(deleteTargetProduct)}
+          title="Remove Inventory Item"
+          description={`Deactivate "${deleteTargetProduct?.product.name || 'this item'}" from active salon inventory?`}
+          confirmLabel="Remove"
+          isBusy={isDeletingProduct}
+          anchorEl={deleteTargetProduct?.anchorEl ?? null}
+          anchorRect={deleteTargetProduct?.anchorRect ?? null}
+          onConfirm={confirmDeleteProduct}
+          onCancel={() => setDeleteTargetProduct(null)}
+        />
+        {/* Toast Notification */}
+        {statusMessage && (
+          <div
+            className={`fixed top-5 right-4 left-4 sm:left-auto sm:right-5 z-50 px-4 py-2.5 rounded-xl text-xs font-semibold shadow-lg flex items-center justify-between gap-2 animate-in fade-in slide-in-from-top-2 ${statusMessage.type === 'success'
               ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
               : 'bg-rose-700 text-white'
-          }`}
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            {statusMessage.type === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-            ) : (
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-            )}
-            <span className="truncate">{statusMessage.text}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setStatusMessage(null)}
-            className="p-0.5 hover:opacity-75 transition cursor-pointer shrink-0"
+              }`}
           >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
+            <div className="flex items-center gap-2 min-w-0">
+              {statusMessage.type === 'success' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertTriangle className="w-4 h-4 shrink-0" />
+              )}
+              <span className="truncate">{statusMessage.text}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setStatusMessage(null)}
+              className="p-0.5 hover:opacity-75 transition cursor-pointer shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
 
-      {/* ── KPI SUMMARY CARDS (Pinned full-width & stationary above lower split workspace) ── */}
-      <SalonKpiStrip visible={showKpiWidgets}>
-        <SalonKpiCard
-          label="Active SKUs"
-          value={computedStats.totalProducts}
-          subtext={`${computedStats.retailCount} ${channelSettings.retailLabel || 'Retail'} · ${computedStats.supplyCount} ${channelSettings.backbarLabel || 'Backbar'}`}
-          icon={<Boxes className="w-3.5 h-3.5 text-slate-400" />}
-          isActive={false}
-          onClick={() => {
-            setSelectedCategory('all');
-            setSelectedStockFilter('all');
-            playInventorySound('toggle', isSoundEnabled);
-          }}
-        />
-        <SalonKpiCard
-          label={`${channelSettings.retailLabel || 'Retail'} Value`}
-          value={`₹${computedStats.totalRetailValue.toLocaleString('en-IN')}`}
-          subtext={`Margin: ₹${computedStats.potentialMargin.toLocaleString('en-IN')}`}
-          icon={<TrendingUp className="w-3.5 h-3.5 text-slate-400" />}
-          isActive={selectedCategory === 'Retail'}
-          className="md:order-2"
-          onClick={() => {
-            setSelectedCategory(selectedCategory === 'Retail' ? 'all' : 'Retail');
-            playInventorySound('toggle', isSoundEnabled);
-          }}
-        />
-        <SalonKpiCard
-          label="Stock Cost"
-          value={`₹${computedStats.totalCostValue.toLocaleString('en-IN')}`}
-          subtext={onNavigateToExpenses ? 'Open Expenses →' : 'Purchase capital'}
-          icon={<Archive className="w-3.5 h-3.5 text-slate-400" />}
-          isActive={selectedCategory === 'Professional_Supply'}
-          className="md:order-3"
-          onClick={() => {
-            playInventorySound('toggle', isSoundEnabled);
-            if (onNavigateToExpenses) {
-              onNavigateToExpenses();
-            } else {
-              setSelectedCategory(selectedCategory === 'Professional_Supply' ? 'all' : 'Professional_Supply');
+        {/* ── KPI SUMMARY CARDS (Pinned full-width & stationary above lower split workspace) ── */}
+        <SalonKpiStrip visible={showKpiWidgets}>
+          <SalonKpiCard
+            label="Active SKUs"
+            value={computedStats.totalProducts}
+            subtext={`${computedStats.retailCount} ${channelSettings.retailLabel || 'Retail'} · ${computedStats.supplyCount} ${channelSettings.backbarLabel || 'Backbar'}`}
+            icon={<Boxes className="w-3.5 h-3.5 text-slate-400" />}
+            isActive={false}
+            onClick={() => {
+              setSelectedCategory('all');
+              setSelectedStockFilter('all');
+              playInventorySound('toggle', isSoundEnabled);
+            }}
+          />
+          <SalonKpiCard
+            label={`${channelSettings.retailLabel || 'Retail'} Value`}
+            value={`₹${computedStats.totalRetailValue.toLocaleString('en-IN')}`}
+            subtext={`Margin: ₹${computedStats.potentialMargin.toLocaleString('en-IN')}`}
+            icon={<TrendingUp className="w-3.5 h-3.5 text-slate-400" />}
+            isActive={selectedCategory === 'Retail'}
+            className="md:order-2"
+            onClick={() => {
+              setSelectedCategory(selectedCategory === 'Retail' ? 'all' : 'Retail');
+              playInventorySound('toggle', isSoundEnabled);
+            }}
+          />
+          <SalonKpiCard
+            label="Stock Cost"
+            value={`₹${computedStats.totalCostValue.toLocaleString('en-IN')}`}
+            subtext={onNavigateToExpenses ? 'Open Expenses →' : 'Purchase capital'}
+            icon={<Archive className="w-3.5 h-3.5 text-slate-400" />}
+            isActive={selectedCategory === 'Professional_Supply'}
+            className="md:order-3"
+            onClick={() => {
+              playInventorySound('toggle', isSoundEnabled);
+              if (onNavigateToExpenses) {
+                onNavigateToExpenses();
+              } else {
+                setSelectedCategory(selectedCategory === 'Professional_Supply' ? 'all' : 'Professional_Supply');
+              }
+            }}
+          />
+          <SalonKpiCard
+            label="Attention Needed"
+            value={
+              computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0 ? (
+                <span className="text-teal-700 dark:text-teal-300">All Healthy</span>
+              ) : (
+                <span className="inline-flex items-baseline gap-2 flex-wrap">
+                  {computedStats.lowStockCount > 0 && (
+                    <span className="text-amber-600 dark:text-amber-400">{computedStats.lowStockCount} Low</span>
+                  )}
+                  {computedStats.outOfStockCount > 0 && (
+                    <span className="text-rose-600 dark:text-rose-400">{computedStats.outOfStockCount} Out</span>
+                  )}
+                </span>
+              )
             }
-          }}
-        />
-        <SalonKpiCard
-          label="Attention Needed"
-          value={
-            computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0 ? (
-              <span className="text-teal-700 dark:text-teal-300">All Healthy</span>
-            ) : (
-              <span className="inline-flex items-baseline gap-2 flex-wrap">
-                {computedStats.lowStockCount > 0 && (
-                  <span className="text-amber-600 dark:text-amber-400">{computedStats.lowStockCount} Low</span>
-                )}
-                {computedStats.outOfStockCount > 0 && (
-                  <span className="text-rose-600 dark:text-rose-400">{computedStats.outOfStockCount} Out</span>
-                )}
-              </span>
-            )
-          }
-          subtext="Tap to filter stock level"
-          icon={
-            <ShieldAlert
-              className={`w-3.5 h-3.5 ${
-                computedStats.lowStockCount > 0 || computedStats.outOfStockCount > 0
+            subtext="Tap to filter stock level"
+            icon={
+              <ShieldAlert
+                className={`w-3.5 h-3.5 ${computedStats.lowStockCount > 0 || computedStats.outOfStockCount > 0
                   ? 'text-amber-500 dark:text-amber-400'
                   : 'text-slate-400'
-              }`}
-            />
-          }
-          isActive={selectedStockFilter === 'critical'}
-          className="md:order-4"
-          onClick={() => {
-            playInventorySound('toggle', isSoundEnabled);
-            if (selectedStockFilter === 'critical') {
-              setSelectedStockFilter('all');
-            } else if (computedStats.outOfStockCount > 0 || computedStats.lowStockCount > 0) {
-              setSelectedStockFilter('critical');
-            } else {
-              setSelectedStockFilter('in_stock');
+                  }`}
+              />
             }
-          }}
-        />
-      </SalonKpiStrip>
+            isActive={selectedStockFilter === 'critical'}
+            className="md:order-4"
+            onClick={() => {
+              playInventorySound('toggle', isSoundEnabled);
+              if (selectedStockFilter === 'critical') {
+                setSelectedStockFilter('all');
+              } else if (computedStats.outOfStockCount > 0 || computedStats.lowStockCount > 0) {
+                setSelectedStockFilter('critical');
+              } else {
+                setSelectedStockFilter('in_stock');
+              }
+            }}
+          />
+        </SalonKpiStrip>
 
-      {/* ── ADAPTIVE WORKSPACE: Unified Left Filter Drawer + Main Catalog Column ── */}
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
-        {/* Column A: Unified Adaptive Filter Drawer (Docked / Floating Glass Overlay / Mobile Sheet) */}
-        <SalonAdaptiveFilterDrawer
-          mode={filterController.mode}
-          isDockedOpen={filterController.isDockedOpen}
-          isOverlayOpen={filterController.isOverlayOpen}
-          onCloseOverlay={filterController.closeOverlay}
-          ariaLabel="Inventory Filters and Operations"
-        >
-          <div className="flex flex-col h-full min-h-0 overflow-hidden">
-            {/* Top Pinned Rail Header, CTA & Search */}
-            <div className="px-3 pt-3 pb-2.5 space-y-2.5 shrink-0">
-              <div className="flex items-center justify-between gap-2 px-1">
-                <span className="text-[13px] font-semibold text-slate-900 dark:text-white tracking-normal">
-                  Filters
-                </span>
-                <div className="flex items-center gap-1.5 -mr-1">
-                  {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
+        {/* ── ADAPTIVE WORKSPACE: Unified Left Filter Drawer + Main Catalog Column ── */}
+        <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
+          {/* Column A: Unified Adaptive Filter Drawer (Docked / Floating Glass Overlay / Mobile Sheet) */}
+          <SalonAdaptiveFilterDrawer
+            mode={filterController.mode}
+            isDockedOpen={filterController.isDockedOpen}
+            isOverlayOpen={filterController.isOverlayOpen}
+            onCloseOverlay={filterController.closeOverlay}
+            ariaLabel="Inventory Filters and Operations"
+          >
+            <div className="flex flex-col h-full min-h-0 overflow-hidden">
+              {/* Top Pinned Rail Header, CTA & Search */}
+              <div className="p-3 pb-2.5 space-y-2.5 shrink-0">
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white truncate">
+                    Filters
+                  </span>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          setSelectedCategory('all');
+                          setSelectedSubCategory('all');
+                          setSelectedStockFilter('all');
+                          setSelectedAutoFilter('all');
+                          setSelectedBrand('all');
+                          setDateFilterMode('all');
+                          setSelectedFyQuarter('full');
+                          setSortBy('name');
+                          playInventorySound('close', isSoundEnabled);
+                        }}
+                        className="text-[11px] font-medium text-teal-700 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded-lg cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleCloseInventoryFilterDrawer}
+                      title="Close Filters Panel"
+                      aria-label="Close Filters Panel"
+                      className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                    >
+                      {filterController.mode === 'docked' ? (
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      ) : (
+                        <X className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* Full-width Search Input */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                  <input
+                    ref={filterController.isFilterVisible && filterController.mode !== 'mobile' ? searchInputRef : undefined}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search product, SKU, brand..."
+                    className={`w-full h-8 pl-8 ${searchQuery ? 'pr-8' : 'pr-3'
+                      } rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 shadow-2xs`}
+                  />
+                  {searchQuery && (
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchQuery('');
+                          playInventorySound('close', isSoundEnabled);
+                        }}
+                        className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                        title="Clear search"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Scrollable Body */}
+              <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                {/* 1. Date & Financial Year Filter (Top of Filter Drawer) */}
+                <SalonFilterDisclosureSection
+                  title="Date & Financial Year"
+                  isOpen={openRailSections.datePeriod}
+                  onToggle={() => toggleRailSection('datePeriod')}
+                  summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
+                >
+                  {[
+                    {
+                      id: 'all' as const,
+                      label: 'All Dates',
+                      count: products.length,
+                    },
+                    {
+                      id: 'specific' as const,
+                      label: 'Specific Date',
+                      count: products.filter((p) =>
+                        matchesProductDateWindow(p, {
+                          startIso: specificDateIso,
+                          endIso: specificDateIso,
+                        })
+                      ).length,
+                    },
+                    {
+                      id: 'range' as const,
+                      label: 'Date Range',
+                      count: products.filter((p) => {
+                        const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
+                        const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
+                        return matchesProductDateWindow(p, { startIso: s, endIso: e });
+                      }).length,
+                    },
+                    {
+                      id: 'fy' as const,
+                      label: 'Financial Year',
+                      count: products.filter((p) => {
+                        const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
+                        return matchesProductDateWindow(p, fyWin);
+                      }).length,
+                    },
+                  ].map((opt) => {
+                    const isActive = dateFilterMode === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setDateFilterMode(opt.id);
+                          setCurrentPage(1);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isActive)}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        <span className={getFilterCountClass(isActive)}>{opt.count}</span>
+                      </button>
+                    );
+                  })}
+
+                  {/* Specific Date Controls */}
+                  {dateFilterMode === 'specific' && (
+                    <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                      <div className="grid grid-cols-2 gap-1">
+                        {[
+                          {
+                            label: 'Today',
+                            getIso: () => toLocalIsoDateString(new Date()) || specificDateIso,
+                          },
+                          {
+                            label: 'Yesterday',
+                            getIso: () => {
+                              const d = new Date();
+                              d.setDate(d.getDate() - 1);
+                              return toLocalIsoDateString(d) || specificDateIso;
+                            },
+                          },
+                        ].map((preset) => {
+                          const targetIso = preset.getIso();
+                          const isSelected = specificDateIso === targetIso;
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => {
+                                setSpecificDateIso(targetIso);
+                                setCurrentPage(1);
+                                playInventorySound('toggle', isSoundEnabled);
+                              }}
+                              className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${isSelected
+                                ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                          Select Date
+                        </span>
+                        <SalonDatePicker
+                          value={specificDateIso}
+                          onValueChange={(val) => {
+                            if (val) {
+                              setSpecificDateIso(val);
+                              setCurrentPage(1);
+                              playInventorySound('toggle', isSoundEnabled);
+                            }
+                          }}
+                          aria-label="Filter specific date"
+                          className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Date Range Controls */}
+                  {dateFilterMode === 'range' && (
+                    <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                      <div className="grid grid-cols-3 gap-1">
+                        {[
+                          { label: '7 Days', days: 7 },
+                          { label: '30 Days', days: 30 },
+                          { label: '90 Days', days: 90 },
+                        ].map((preset) => {
+                          const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
+                          const startD = new Date();
+                          startD.setDate(startD.getDate() - (preset.days - 1));
+                          const startIso = toLocalIsoDateString(startD) || rangeStartIso;
+                          const isSelected = rangeStartIso === startIso && rangeEndIso === endIso;
+                          return (
+                            <button
+                              key={preset.label}
+                              type="button"
+                              onClick={() => {
+                                setRangeStartIso(startIso);
+                                setRangeEndIso(endIso);
+                                setCurrentPage(1);
+                                playInventorySound('toggle', isSoundEnabled);
+                              }}
+                              className={`h-7 px-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${isSelected
+                                ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                            From Date
+                          </span>
+                          <SalonDatePicker
+                            value={rangeStartIso}
+                            max={rangeEndIso || undefined}
+                            onValueChange={(val) => {
+                              if (val) {
+                                setRangeStartIso(val);
+                                if (rangeEndIso && val > rangeEndIso) {
+                                  setRangeEndIso(val);
+                                }
+                                setCurrentPage(1);
+                                playInventorySound('toggle', isSoundEnabled);
+                              }
+                            }}
+                            aria-label="Filter range start date"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                            To Date
+                          </span>
+                          <SalonDatePicker
+                            value={rangeEndIso}
+                            min={rangeStartIso || undefined}
+                            onValueChange={(val) => {
+                              if (val) {
+                                setRangeEndIso(val);
+                                if (rangeStartIso && val < rangeStartIso) {
+                                  setRangeStartIso(val);
+                                }
+                                setCurrentPage(1);
+                                playInventorySound('toggle', isSoundEnabled);
+                              }
+                            }}
+                            aria-label="Filter range end date"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Financial Year Controls (Indian FY: 1 Apr – 31 Mar) */}
+                  {dateFilterMode === 'fy' && (
+                    <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
+                      <div className="space-y-1">
+                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                          Fiscal Year (Apr – Mar)
+                        </span>
+                        <div className="space-y-1">
+                          {financialYearOptions.map((fy) => {
+                            const isSelected = selectedFyStartYear === fy.startYear;
+                            const fyWin = resolveFyDateWindow(fy.startYear, selectedFyQuarter);
+                            const fyCount = products.filter((p) =>
+                              matchesProductDateWindow(p, fyWin)
+                            ).length;
+                            return (
+                              <button
+                                key={fy.startYear}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedFyStartYear(fy.startYear);
+                                  setCurrentPage(1);
+                                  playInventorySound('toggle', isSoundEnabled);
+                                }}
+                                className={getFilterRowClass(isSelected)}
+                              >
+                                <span className="truncate">
+                                  {fy.label}
+                                  {fy.isCurrent ? ' (Current)' : ''}
+                                </span>
+                                <span className={getFilterCountClass(isSelected)}>{fyCount}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1 pt-1">
+                        <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                          Quarter Scope
+                        </span>
+                        <div className="grid grid-cols-5 gap-1">
+                          {(
+                            [
+                              { id: 'full', label: 'Full' },
+                              { id: 'Q1', label: 'Q1' },
+                              { id: 'Q2', label: 'Q2' },
+                              { id: 'Q3', label: 'Q3' },
+                              { id: 'Q4', label: 'Q4' },
+                            ] as const
+                          ).map((qOpt) => {
+                            const isSelected = selectedFyQuarter === qOpt.id;
+                            return (
+                              <button
+                                key={qOpt.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedFyQuarter(qOpt.id);
+                                  setCurrentPage(1);
+                                  playInventorySound('toggle', isSoundEnabled);
+                                }}
+                                className={`h-7 rounded-lg text-[11px] font-medium transition cursor-pointer ${isSelected
+                                  ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                                  : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
+                                  }`}
+                                title={
+                                  qOpt.id === 'full'
+                                    ? 'Full Financial Year (1 Apr – 31 Mar)'
+                                    : qOpt.id === 'Q1'
+                                      ? 'Q1 (Apr – Jun)'
+                                      : qOpt.id === 'Q2'
+                                        ? 'Q2 (Jul – Sep)'
+                                        : qOpt.id === 'Q3'
+                                          ? 'Q3 (Oct – Dec)'
+                                          : 'Q4 (Jan – Mar)'
+                                }
+                              >
+                                {qOpt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </SalonFilterDisclosureSection>
+
+                {/* 2. Channel Scope (Scalable Vertical List) */}
+                <SalonFilterDisclosureSection
+                  title="Channel"
+                  isOpen={openRailSections.channel}
+                  onToggle={() => toggleRailSection('channel')}
+                  summary={
+                    selectedCategory === 'all'
+                      ? `All (${computedStats.totalProducts})`
+                      : selectedCategory === 'Retail'
+                        ? `${channelSettings.retailLabel || 'Retail'} (${computedStats.retailCount})`
+                        : `${channelSettings.backbarLabel || 'Backbar'} (${computedStats.supplyCount})`
+                  }
+                  headerAction={
+                    <button
+                      type="button"
+                      onClick={handleOpenCategorySettings}
+                      className="p-1 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Customize Channel Display Names & Product Categories"
+                      aria-label="Customize Channels & Categories"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                  }
+                >
+                  {[
+                    {
+                      key: 'all' as const,
+                      label: 'All Channels',
+                      count: computedStats.totalProducts,
+                    },
+                    {
+                      key: 'Retail' as const,
+                      label: channelSettings.retailLabel || 'Retail',
+                      count: computedStats.retailCount,
+                    },
+                    {
+                      key: 'Professional_Supply' as const,
+                      label: channelSettings.backbarLabel || 'Backbar',
+                      count: computedStats.supplyCount,
+                    },
+                  ].map((ch) => {
+                    const isActive = selectedCategory === ch.key;
+                    return (
+                      <button
+                        key={ch.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(ch.key);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isActive)}
+                        title={`Filter by ${ch.label} (${ch.count})`}
+                      >
+                        <span className="truncate">{ch.label}</span>
+                        <span className={getFilterCountClass(isActive)}>
+                          {ch.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 3. Stock Status */}
+                <SalonFilterDisclosureSection
+                  title="Stock Status"
+                  isOpen={openRailSections.stockStatus}
+                  onToggle={() => toggleRailSection('stockStatus')}
+                  summary={
+                    selectedStockFilter === 'all'
+                      ? `All (${computedStats.totalProducts})`
+                      : selectedStockFilter === 'critical'
+                        ? 'Low & Out'
+                        : selectedStockFilter === 'low_stock'
+                          ? 'Low Only'
+                          : selectedStockFilter === 'out_of_stock'
+                            ? 'Out of Stock'
+                            : 'Healthy'
+                  }
+                >
+                  {[
+                    { id: 'all' as const, label: 'All Stock', count: computedStats.totalProducts },
+                    { id: 'critical' as const, label: 'Low & Out', count: computedStats.lowStockCount + computedStats.outOfStockCount },
+                    { id: 'low_stock' as const, label: 'Low Only', count: computedStats.lowStockCount },
+                    { id: 'out_of_stock' as const, label: 'Out of Stock', count: computedStats.outOfStockCount },
+                    { id: 'in_stock' as const, label: 'Healthy Stock', count: Math.max(0, computedStats.totalProducts - computedStats.lowStockCount - computedStats.outOfStockCount) },
+                  ].map((opt) => {
+                    const isActive = selectedStockFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedStockFilter(opt.id);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isActive)}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        <span className={getFilterCountClass(isActive)}>
+                          {opt.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 4. Categories */}
+                <SalonFilterDisclosureSection
+                  title="Categories"
+                  isOpen={openRailSections.categories}
+                  onToggle={() => toggleRailSection('categories')}
+                  summary={
+                    selectedSubCategory === 'all'
+                      ? `All (${selectedCategory === 'all' ? products.length : selectedCategory === 'Retail' ? computedStats.retailCount : computedStats.supplyCount})`
+                      : `${selectedSubCategory} (${subCategoryCounts[selectedSubCategory] || 0})`
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSubCategory('all');
+                      playInventorySound('toggle', isSoundEnabled);
+                    }}
+                    className={getFilterRowClass(selectedSubCategory === 'all')}
+                  >
+                    <span className="truncate">All Categories</span>
+                    <span className={getFilterCountClass(selectedSubCategory === 'all')}>
+                      {selectedCategory === 'all'
+                        ? products.length
+                        : selectedCategory === 'Retail'
+                          ? computedStats.retailCount
+                          : computedStats.supplyCount}
+                    </span>
+                  </button>
+
+                  {availableSubCategories.map((cat) => {
+                    const count = subCategoryCounts[cat] || 0;
+                    const isSelected = selectedSubCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSubCategory(cat);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isSelected)}
+                        title={`Filter by ${cat} (${count} items)`}
+                      >
+                        <span className="truncate">{cat}</span>
+                        <span className={getFilterCountClass(isSelected)}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 4. Brand */}
+                <SalonFilterDisclosureSection
+                  title="Brand"
+                  isOpen={openRailSections.brand}
+                  onToggle={() => toggleRailSection('brand')}
+                  summary={selectedBrand !== 'all' ? selectedBrand : `All (${uniqueBrands.length})`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBrand('all');
+                      playInventorySound('toggle', isSoundEnabled);
+                    }}
+                    className={getFilterRowClass(selectedBrand === 'all')}
+                  >
+                    <span className="truncate">All Brands</span>
+                    <span className={getFilterCountClass(selectedBrand === 'all')}>
+                      {products.length}
+                    </span>
+                  </button>
+                  {uniqueBrands.map((b) => {
+                    const count = products.filter((p) => (p.brand || '').trim() === b).length;
+                    const isSelected = selectedBrand === b;
+                    return (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBrand(b);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isSelected)}
+                        title={`Filter by ${b} (${count} items)`}
+                      >
+                        <span className="truncate">{b}</span>
+                        <span className={getFilterCountClass(isSelected)}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 5. Restock Mode */}
+                <SalonFilterDisclosureSection
+                  title="Restock Mode"
+                  isOpen={openRailSections.automation}
+                  onToggle={() => toggleRailSection('automation')}
+                  summary={
+                    selectedAutoFilter === 'auto'
+                      ? 'Auto Only'
+                      : selectedAutoFilter === 'without_auto'
+                        ? 'Manual'
+                        : 'All'
+                  }
+                >
+                  {[
+                    { id: 'all' as const, label: 'All Modes', count: products.length },
+                    {
+                      id: 'auto' as const,
+                      label: 'Auto Set Only',
+                      count: products.filter((p) => Boolean(p.autoRestockEnabled)).length,
+                    },
+                    {
+                      id: 'without_auto' as const,
+                      label: 'Without Auto (Manual)',
+                      count: products.filter((p) => !p.autoRestockEnabled).length,
+                    },
+                  ].map((opt) => {
+                    const isActive = selectedAutoFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAutoFilter(opt.id);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isActive)}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        <span className={getFilterCountClass(isActive)}>
+                          {opt.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 6. Sort */}
+                <SalonFilterDisclosureSection
+                  title="Sort"
+                  isOpen={openRailSections.sort}
+                  onToggle={() => toggleRailSection('sort')}
+                  summary={
+                    sortBy === 'stock_asc'
+                      ? 'Lowest Stock'
+                      : sortBy === 'value_desc'
+                        ? 'Highest Value'
+                        : 'Name (A–Z)'
+                  }
+                >
+                  {[
+                    { id: 'name' as const, label: 'Name (A–Z)' },
+                    { id: 'stock_asc' as const, label: 'Lowest Stock First' },
+                    { id: 'value_desc' as const, label: 'Highest Stock Value' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSortBy(opt.id);
+                        playInventorySound('toggle', isSoundEnabled);
+                      }}
+                      className={getFilterRowClass(sortBy === opt.id)}
+                    >
+                      <span className="truncate">{opt.label}</span>
+                    </button>
+                  ))}
+                </SalonFilterDisclosureSection>
+              </div>
+            </div>
+          </SalonAdaptiveFilterDrawer>
+
+          {/* Column B: Main Catalog Column */}
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+            {/* Unified Responsive Top Bar */}
+            <SalonToolbarBar compact={isAnyModalActive ? true : undefined} className="shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                {!filterController.isInlineDocked && (
+                  <SalonFiltersToggleButton
+                    isOpen={filterController.isFilterVisible}
+                    onClick={() => {
+                      filterController.toggleFilters();
+                      playInventorySound('toggle', isSoundEnabled);
+                    }}
+                    activeCount={activeFilterCount + (selectedCategory !== 'all' ? 1 : 0)}
+                    compact={filterController.isToolbarCompact}
+                  />
+                )}
+
+                {/* Inline Search when Filter drawer is closed */}
+                {!filterController.isFilterVisible && (
+                  filterController.isToolbarCompact && !isInlineSearchExpanded && !searchQuery ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsInlineSearchExpanded(true);
+                        window.requestAnimationFrame(() => searchInputRef.current?.focus());
+                      }}
+                      aria-label="Search SKU, product"
+                      title="Search SKU, product..."
+                      className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
+                    >
+                      <Search className="w-4 h-4 shrink-0" />
+                    </button>
+                  ) : (
+                    <div className="relative w-32 @[520px]:w-44 @[760px]:w-52 min-w-0 max-w-full shrink">
+                      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        ref={!filterController.isFilterVisible || filterController.mode === 'mobile' ? searchInputRef : undefined}
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        onBlur={() => {
+                          if (!searchQuery) setIsInlineSearchExpanded(false);
+                        }}
+                        placeholder="Search SKU, product..."
+                        className={`w-full h-8 pl-8 ${searchQuery ? 'pr-7' : 'pr-3'
+                          } rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400`}
+                      />
+                      {searchQuery && (
+                        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchQuery('');
+                              setIsInlineSearchExpanded(false);
+                              playInventorySound('close', isSoundEnabled);
+                            }}
+                            className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                            title="Clear search"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+
+                {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setSelectedCategory('all');
+                      setSelectedSubCategory('all');
+                      setSelectedStockFilter('all');
+                      setSelectedAutoFilter('all');
+                      setSelectedBrand('all');
+                      setDateFilterMode('all');
+                      setSelectedFyQuarter('full');
+                      setSortBy('name');
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+
+              {/* Right Controls: [Alerts] -> [Tools] -> [Pagination] -> [Refresh] -> [Table | Grid] -> [+ Add Product] */}
+              <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+
+                {/* Alerts Watchlist Popover / Sheet Trigger */}
+                <div className="relative shrink-0">
+                  <button
+                    ref={alertsBtnRef}
+                    type="button"
+                    data-alerts-trigger="true"
+                    onClick={() => {
+                      setIsHeaderMenuOpen(false);
+                      setIsAlertsOpen((prev) => {
+                        playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
+                        return !prev;
+                      });
+                    }}
+                    aria-label="Reorder Watchlist"
+                    aria-expanded={isAlertsOpen}
+                    title="Reorder Watchlist"
+                    className={`h-8 min-w-[32px] px-2 rounded-lg inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer ${isAlertsOpen
+                      ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
+                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10'
+                      }`}
+                  >
+                    <span className="relative inline-flex items-center justify-center shrink-0">
+                      <Bell className="w-4 h-4 shrink-0" />
+                      {criticalItems.length > 0 && (
+                        <span className="ml-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                          {criticalItems.length > 99 ? '99+' : criticalItems.length}
+                        </span>
+                      )}
+                    </span>
+                  </button>
+
+                  <TahoeAnchoredPopover
+                    open={isAlertsOpen}
+                    onClose={() => {
+                      setIsAlertsOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    anchorEl={alertsBtnRef.current}
+                    preferredPlacement="bottom-end"
+                    width={400}
+                    maxHeight={460}
+                    mobileMode="sheet"
+                    zIndex={265}
+                    ariaLabel="Reorder Watchlist"
+                  >
+                    <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/12 flex items-center justify-center text-slate-700 dark:text-zinc-200 shrink-0">
+                          <Bell className="w-3.5 h-3.5" />
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <span className="truncate">Reorder Watchlist</span>
+                            {criticalItems.length > 0 && (
+                              <span className="text-[10.5px] tabular-nums font-semibold text-rose-600 dark:text-rose-400 shrink-0">
+                                {criticalItems.length}
+                              </span>
+                            )}
+                          </h4>
+                          <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                            {criticalItems.length > 0
+                              ? `${criticalItems.length} items need replenishment`
+                              : 'All stocks are currently healthy'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {criticalItems.length > 0 && (
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={handleRestockAllWatchlist}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200/90 dark:border-white/12 bg-white/90 dark:bg-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 active:scale-95 transition flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50"
+                            title="Restock all items by their configured batch"
+                          >
+                            {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
+                            <span>Restock All</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsAlertsOpen(false);
+                            playInventorySound('close', isSoundEnabled);
+                          }}
+                          aria-label="Close watchlist"
+                          className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
+                        >
+                          <X className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-72 overflow-y-auto overscroll-contain scrollbar-none divide-y divide-slate-100/80 dark:divide-white/[0.08] p-1.5 space-y-0.5">
+                      {criticalItems.length === 0 ? (
+                        <div className="py-8 text-center px-4">
+                          <CheckCircle2 className="w-8 h-8 text-teal-600 dark:text-teal-400 mx-auto mb-2" />
+                          <p className="text-xs font-bold text-teal-700 dark:text-teal-300">
+                            All stocks healthy
+                          </p>
+                          <p className="text-[11px] text-slate-400 mt-0.5">No products require reordering.</p>
+                        </div>
+                      ) : (
+                        criticalItems.map((item) => {
+                          const itemStock = getStockVisualState(item.stockLevel, item.lowStockThreshold);
+                          return (
+                            <div
+                              key={item._id}
+                              onClick={() => {
+                                setIsAlertsOpen(false);
+                                handleOpenAdjustModal(item);
+                              }}
+                              title={`Click to open Stock Adjustment for ${item.name}`}
+                              className="p-2.5 rounded-xl hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.07] transition flex items-center justify-between gap-3 cursor-pointer group"
+                            >
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
+                                    {item.name}
+                                  </h5>
+                                  {item.autoRestockEnabled && (
+                                    <span
+                                      title="Auto-restock enabled"
+                                      className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-teal-700 dark:text-teal-300 shrink-0"
+                                    >
+                                      <Zap className="w-2.5 h-2.5" />
+                                      <span className="salon-active-shimmer-teal">Auto</span>
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-zinc-400 flex-wrap">
+                                  <span className="tabular-nums text-slate-500 dark:text-zinc-400">{item.sku}</span>
+                                  <span>•</span>
+                                  <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100/90 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10">
+                                    {itemStock.tier === 'out'
+                                      ? 'Out of stock (0)'
+                                      : `${item.stockLevel} left (Min ${item.lowStockThreshold})`}
+                                  </span>
+                                  {item.autoRestockDate && (
+                                    <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md border border-indigo-200/80 dark:border-indigo-800/60 shrink-0">
+                                      <Calendar className="w-2.5 h-2.5" />
+                                      <span>{new Date(item.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div
+                                className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-200/90 dark:border-white/14 bg-white dark:bg-[#24242B] shadow-2xs hover:border-slate-400 dark:hover:border-white/25 transition overflow-hidden shrink-0"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleInlineStockAdjust(item, item.autoRestockQuantity || 5, e)}
+                                  className="flex-1 h-full text-xs font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1"
+                                  title={`Click to add configured set batch (+${item.autoRestockQuantity || 5} units)`}
+                                >
+                                  <Plus className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
+                                  <span>{item.autoRestockQuantity || 5}</span>
+                                </button>
+                                <div className="h-4 w-px bg-slate-200 dark:bg-white/12 shrink-0" />
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    setIsAlertsOpen(false);
+                                    handleOpenBatchModal(item, e);
+                                  }}
+                                  className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer transition flex items-center justify-center shrink-0"
+                                  title="Adjust set restock limit or schedule date"
+                                  aria-label="Adjust restock batch limit"
+                                >
+                                  <SlidersHorizontal className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+
+                    {criticalItems.length > 0 && (
+                      <div className="p-2.5 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedStockFilter('critical');
+                            setIsAlertsOpen(false);
+                          }}
+                          className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                        >
+                          Filter list ({criticalItems.length}) →
+                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={actionLoading}
+                            onClick={handleRestockAllWatchlist}
+                            className="px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200/90 dark:border-white/12 bg-white dark:bg-white/[0.08] hover:bg-slate-50 dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 active:scale-95 shadow-2xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                          >
+                            {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
+                            <span>Restock All</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsAlertsOpen(false);
+                              handleOpenAdjustModal(criticalItems[0]);
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/12 transition cursor-pointer flex items-center gap-1.5"
+                          >
+                            <RotateCcw className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
+                            <span>Stock Adjustment</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </TahoeAnchoredPopover>
+                </div>
+
+                {/* Consolidated Tools Menu (folds into Overflow `...` when compact) */}
+                {!(filterController.isToolbarCompact || isAnyModalActive) && (
+                  <div className="relative" ref={headerMenuRef}>
+                    <button
+                      type="button"
+                      data-tools-trigger="true"
+                      onClick={() => {
+                        setIsAlertsOpen(false);
+                        setIsHeaderMenuOpen((prev) => {
+                          playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
+                          return !prev;
+                        });
+                      }}
+                      aria-label="Inventory Tools"
+                      title="Inventory Tools"
+                      className={`h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer ${isHeaderMenuOpen
+                        ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
+                        : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10'
+                        }`}
+                    >
+                      <SlidersHorizontal className="w-4 h-4 shrink-0" />
+                    </button>
+
+                    {isHeaderMenuOpen && (
+                      <div
+                        role="menu"
+                        onClick={(e) => e.stopPropagation()}
+                        className={`block absolute right-0 top-full mt-2 z-[160] w-56 rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} p-1.5 text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-150`}
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={products.length === 0}
+                          onClick={() => handleOpenAdjustModal()}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                          <span>Adjust / Restock Stock</span>
+                        </button>
+
+                        <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={products.length === 0}
+                          onClick={() => {
+                            setIsHeaderMenuOpen(false);
+                            closeAllInventoryPanels();
+                            setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
+                            setIsBulkThresholdModalOpen(true);
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                          title="Set low stock alert limits for all products, retail, or selected"
+                        >
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                          <span>Set Low Stock Limit</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={products.length === 0 || actionLoading}
+                          onClick={handleRunAutoRestockCheck}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                          title="Evaluate all auto-restock rules and replenish low items"
+                        >
+                          <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <span>Run Auto-Restock Check</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={products.length === 0}
+                          onClick={handleExportCSV}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                        >
+                          <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                          <span>Export Inventory CSV</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleOpenCategorySettings}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        >
+                          <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <span>Channels &amp; Categories</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setIsHeaderMenuOpen(false);
+                            handleOpenAddCategoryModal();
+                          }}
+                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 cursor-pointer transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <span>Add New Category</span>
+                        </button>
+
+                        <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={handleToggleSound}
+                          className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between cursor-pointer transition-colors"
+                        >
+                          <span className="flex items-center gap-2">
+                            {isSoundEnabled ? (
+                              <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                            ) : (
+                              <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                            )}
+                            <span>Sound Cues</span>
+                          </span>
+                          <span className={`text-[10px] font-bold ${isSoundEnabled
+                            ? 'text-teal-700 dark:text-teal-300'
+                            : 'text-slate-400'
+                            }`}>
+                            {isSoundEnabled ? 'ON' : 'OFF'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Pagination */}
+                <SalonListPagination
+                  totalItems={filteredProducts.length}
+                  currentPage={safeInventoryPage}
+                  pageSize={dynamicPageSize}
+                  onPageChange={setCurrentPage}
+                />
+
+                <SalonToolbarOverflowMenu
+                  compact={filterController.isToolbarCompact || isAnyModalActive ? true : undefined}
+                  items={[
+                    {
+                      id: 'refresh-inventory',
+                      label: 'Refresh Inventory',
+                      title: 'Refresh Inventory',
+                      icon: (
+                        <RefreshCw
+                          className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
+                        />
+                      ),
+                      onClick: () => {
+                        fetchInventory();
+                        playInventorySound('toggle', isSoundEnabled);
+                      },
+                    },
+                    {
+                      id: 'adjust-restock',
+                      label: 'Adjust / Restock Stock',
+                      icon: <RotateCcw className="w-3.5 h-3.5" />,
+                      disabled: products.length === 0,
+                      hidden: !(filterController.isToolbarCompact || isAnyModalActive),
+                      onClick: () => handleOpenAdjustModal(),
+                    },
+                    {
+                      id: 'low-stock-limit',
+                      label: 'Set Low Stock Limit',
+                      title: 'Set low stock alert limits',
+                      icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
+                      disabled: products.length === 0,
+                      hidden: !(filterController.isToolbarCompact || isAnyModalActive),
+                      onClick: () => {
+                        closeAllInventoryPanels();
+                        setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
+                        setIsBulkThresholdModalOpen(true);
+                      },
+                    },
+                    {
+                      id: 'auto-restock-check',
+                      label: 'Run Auto-Restock Check',
+                      icon: <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+                      disabled: products.length === 0 || actionLoading,
+                      hidden: !(filterController.isToolbarCompact || isAnyModalActive),
+                      onClick: handleRunAutoRestockCheck,
+                    },
+                    {
+                      id: 'export-inventory-csv',
+                      label: 'Export Inventory CSV',
+                      icon: <Download className="w-3.5 h-3.5" />,
+                      disabled: products.length === 0,
+                      hidden: !(filterController.isToolbarCompact || isAnyModalActive),
+                      onClick: handleExportCSV,
+                    },
+                    {
+                      id: 'channels-categories',
+                      label: 'Channels & Categories',
+                      icon: <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+                      hidden: !(filterController.isToolbarCompact || isAnyModalActive),
+                      onClick: handleOpenCategorySettings,
+                    },
+                    {
+                      id: 'add-new-category',
+                      label: 'Add New Category',
+                      icon: <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
+                      hidden: !(filterController.isToolbarCompact || isAnyModalActive),
+                      onClick: handleOpenAddCategoryModal,
+                    },
+                    {
+                      id: 'sound-cues-toggle',
+                      label: isSoundEnabled ? 'Sound Cues: ON' : 'Sound Cues: OFF',
+                      icon: isSoundEnabled ? (
+                        <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                      ) : (
+                        <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                      ),
+                      hidden: !(filterController.isToolbarCompact || isAnyModalActive),
+                      onClick: handleToggleSound,
+                    },
+                  ]}
+                  viewToggle={{
+                    layoutId: 'salon-inventory-view-mode',
+                    ariaLabel: 'Inventory view mode',
+                    value: viewMode,
+                    onChange: (next) => setViewMode(next as 'table' | 'grid'),
+                    options: [
+                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
+                    ],
+                  }}
+                />
+
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Add Product"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || isAnyModalActive}
+                  onClick={handleOpenCreateModal}
+                  isActive={isProductModalOpen && !editingProduct}
+                />
+              </div>
+            </SalonToolbarBar>
+
+            {/* ── INVENTORY CATALOG ── */}
+            {isLoading ? (
+              <div className="p-10 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col items-center justify-center text-center">
+                <RefreshCw className="w-6 h-6 text-slate-500 animate-spin mb-2.5" />
+                <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
+                  <span className="salon-active-shimmer">Loading inventory catalog...</span>
+                </p>
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="p-10 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col items-center justify-center text-center">
+                <Package className="w-8 h-8 text-slate-300 dark:text-slate-600 mb-2.5" />
+                <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                  {products.length === 0 ? 'No inventory records found' : 'No matching products'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1">
+                  {products.length === 0
+                    ? 'Connect to the backend service or create your first product SKU to get started.'
+                    : 'Adjust search or active filters, or add a new SKU to inventory.'}
+                </p>
+                <div className="flex items-center gap-2 mt-4 flex-wrap justify-center">
+                  {products.length === 0 ? (
+                    <button
+                      type="button"
+                      onClick={() => fetchInventory()}
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Retry Connection</span>
+                    </button>
+                  ) : (
                     <button
                       type="button"
                       onClick={() => {
@@ -2475,897 +3688,223 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         setSelectedBrand('all');
                         setDateFilterMode('all');
                         setSelectedFyQuarter('full');
-                        setSortBy('name');
-                        playInventorySound('close', isSoundEnabled);
                       }}
-                      className="text-[11.5px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer px-1"
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
                     >
-                      Reset
+                      Reset Filters
                     </button>
                   )}
                   <button
                     type="button"
-                    onClick={handleCloseInventoryFilterDrawer}
-                    title="Close Filters Panel"
-                    aria-label="Close Filters Panel"
-                    className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
+                    onClick={handleOpenCreateModal}
+                    className="px-3.5 py-1.5 rounded-xl text-xs font-bold border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 flex items-center gap-1.5 cursor-pointer shadow-2xs transition"
                   >
-                    {filterController.mode === 'docked' ? (
-                      <PanelLeftClose className="w-3.5 h-3.5" />
-                    ) : (
-                      <X className="w-3.5 h-3.5" />
-                    )}
+                    <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+                    <span>Add SKU</span>
                   </button>
                 </div>
               </div>
-
-              {/* Full-width Search Input */}
-              <div className="relative">
-                <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                <input
-                  ref={filterController.isFilterVisible && filterController.mode !== 'mobile' ? searchInputRef : undefined}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search product, SKU, brand..."
-                      className={`w-full h-8 pl-8 ${
-                        searchQuery ? 'pr-8' : 'pr-3'
-                      } rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 shadow-2xs`}
-                    />
-                    {searchQuery && (
-                      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSearchQuery('');
-                            playInventorySound('close', isSoundEnabled);
-                          }}
-                          className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                          title="Clear search"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Scrollable Body */}
-                <div className="px-3 pt-1 pb-3 space-y-3 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-                  {/* 1. Date & Financial Year Filter (Top of Filter Drawer) */}
-                  <SalonFilterDisclosureSection
-                    title="Date & Financial Year"
-                    isOpen={openRailSections.datePeriod}
-                    onToggle={() => toggleRailSection('datePeriod')}
-                    summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
-                  >
-                    {[
-                      {
-                        id: 'all' as const,
-                        label: 'All Dates',
-                        count: products.length,
-                      },
-                      {
-                        id: 'specific' as const,
-                        label: 'Specific Date',
-                        count: products.filter((p) =>
-                          matchesProductDateWindow(p, {
-                            startIso: specificDateIso,
-                            endIso: specificDateIso,
-                          })
-                        ).length,
-                      },
-                      {
-                        id: 'range' as const,
-                        label: 'Date Range',
-                        count: products.filter((p) => {
-                          const s = rangeStartIso <= rangeEndIso ? rangeStartIso : rangeEndIso;
-                          const e = rangeStartIso <= rangeEndIso ? rangeEndIso : rangeStartIso;
-                          return matchesProductDateWindow(p, { startIso: s, endIso: e });
-                        }).length,
-                      },
-                      {
-                        id: 'fy' as const,
-                        label: 'Financial Year',
-                        count: products.filter((p) => {
-                          const fyWin = resolveFyDateWindow(selectedFyStartYear, selectedFyQuarter);
-                          return matchesProductDateWindow(p, fyWin);
-                        }).length,
-                      },
-                    ].map((opt) => {
-                      const isActive = dateFilterMode === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setDateFilterMode(opt.id);
-                            setCurrentPage(1);
-                            playInventorySound('toggle', isSoundEnabled);
-                          }}
-                          className={getFilterRowClass(isActive)}
-                        >
-                          <span className="truncate">{opt.label}</span>
-                          <span className={getFilterCountClass(isActive)}>{opt.count}</span>
-                        </button>
-                      );
-                    })}
-
-                    {/* Specific Date Controls */}
-                    {dateFilterMode === 'specific' && (
-                      <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                        <div className="grid grid-cols-2 gap-1">
-                          {[
-                            {
-                              label: 'Today',
-                              getIso: () => toLocalIsoDateString(new Date()) || specificDateIso,
-                            },
-                            {
-                              label: 'Yesterday',
-                              getIso: () => {
-                                const d = new Date();
-                                d.setDate(d.getDate() - 1);
-                                return toLocalIsoDateString(d) || specificDateIso;
-                              },
-                            },
-                          ].map((preset) => {
-                            const targetIso = preset.getIso();
-                            const isSelected = specificDateIso === targetIso;
-                            return (
-                              <button
-                                key={preset.label}
-                                type="button"
-                                onClick={() => {
-                                  setSpecificDateIso(targetIso);
-                                  setCurrentPage(1);
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`h-7 px-2 rounded-lg text-[11.5px] font-medium transition cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                {preset.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <div className="space-y-1">
-                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                            Select Date
-                          </span>
-                          <SalonDatePicker
-                            value={specificDateIso}
-                            onValueChange={(val) => {
-                              if (val) {
-                                setSpecificDateIso(val);
-                                setCurrentPage(1);
-                                playInventorySound('toggle', isSoundEnabled);
-                              }
-                            }}
-                            aria-label="Filter specific date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                          />
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Date Range Controls */}
-                    {dateFilterMode === 'range' && (
-                      <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                        <div className="grid grid-cols-3 gap-1">
-                          {[
-                            { label: '7 Days', days: 7 },
-                            { label: '30 Days', days: 30 },
-                            { label: '90 Days', days: 90 },
-                          ].map((preset) => {
-                            const endIso = toLocalIsoDateString(new Date()) || rangeEndIso;
-                            const startD = new Date();
-                            startD.setDate(startD.getDate() - (preset.days - 1));
-                            const startIso = toLocalIsoDateString(startD) || rangeStartIso;
-                            const isSelected = rangeStartIso === startIso && rangeEndIso === endIso;
-                            return (
-                              <button
-                                key={preset.label}
-                                type="button"
-                                onClick={() => {
-                                  setRangeStartIso(startIso);
-                                  setRangeEndIso(endIso);
-                                  setCurrentPage(1);
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`h-7 px-1.5 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                    : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                }`}
-                              >
-                                {preset.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                        <div className="space-y-1.5">
-                          <div className="space-y-1">
-                            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                              From Date
-                            </span>
-                            <SalonDatePicker
-                              value={rangeStartIso}
-                              max={rangeEndIso || undefined}
-                              onValueChange={(val) => {
-                                if (val) {
-                                  setRangeStartIso(val);
-                                  if (rangeEndIso && val > rangeEndIso) {
-                                    setRangeEndIso(val);
-                                  }
-                                  setCurrentPage(1);
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }
-                              }}
-                              aria-label="Filter range start date"
-                              className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                            />
-                          </div>
-                          <div className="space-y-1">
-                            <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                              To Date
-                            </span>
-                            <SalonDatePicker
-                              value={rangeEndIso}
-                              min={rangeStartIso || undefined}
-                              onValueChange={(val) => {
-                                if (val) {
-                                  setRangeEndIso(val);
-                                  if (rangeStartIso && val < rangeStartIso) {
-                                    setRangeStartIso(val);
-                                  }
-                                  setCurrentPage(1);
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }
-                              }}
-                              aria-label="Filter range end date"
-                              className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    )}
-
-                    {/* Financial Year Controls (Indian FY: 1 Apr – 31 Mar) */}
-                    {dateFilterMode === 'fy' && (
-                      <div className="mt-1.5 pt-2 px-1 space-y-2 border-t border-slate-200/70 dark:border-white/10">
-                        <div className="space-y-1">
-                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                            Fiscal Year (Apr – Mar)
-                          </span>
-                          <div className="space-y-1">
-                            {financialYearOptions.map((fy) => {
-                              const isSelected = selectedFyStartYear === fy.startYear;
-                              const fyWin = resolveFyDateWindow(fy.startYear, selectedFyQuarter);
-                              const fyCount = products.filter((p) =>
-                                matchesProductDateWindow(p, fyWin)
-                              ).length;
-                              return (
-                                <button
-                                  key={fy.startYear}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedFyStartYear(fy.startYear);
-                                    setCurrentPage(1);
-                                    playInventorySound('toggle', isSoundEnabled);
-                                  }}
-                                  className={getFilterRowClass(isSelected)}
-                                >
-                                  <span className="truncate">
-                                    {fy.label}
-                                    {fy.isCurrent ? ' (Current)' : ''}
-                                  </span>
-                                  <span className={getFilterCountClass(isSelected)}>{fyCount}</span>
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1 pt-1">
-                          <span className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
-                            Quarter Scope
-                          </span>
-                          <div className="grid grid-cols-5 gap-1">
-                            {(
-                              [
-                                { id: 'full', label: 'Full' },
-                                { id: 'Q1', label: 'Q1' },
-                                { id: 'Q2', label: 'Q2' },
-                                { id: 'Q3', label: 'Q3' },
-                                { id: 'Q4', label: 'Q4' },
-                              ] as const
-                            ).map((qOpt) => {
-                              const isSelected = selectedFyQuarter === qOpt.id;
-                              return (
-                                <button
-                                  key={qOpt.id}
-                                  type="button"
-                                  onClick={() => {
-                                    setSelectedFyQuarter(qOpt.id);
-                                    setCurrentPage(1);
-                                    playInventorySound('toggle', isSoundEnabled);
-                                  }}
-                                  className={`h-7 rounded-lg text-[11px] font-medium transition cursor-pointer ${
-                                    isSelected
-                                      ? 'bg-white dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                      : 'text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-white/[0.06]'
-                                  }`}
-                                  title={
-                                    qOpt.id === 'full'
-                                      ? 'Full Financial Year (1 Apr – 31 Mar)'
-                                      : qOpt.id === 'Q1'
-                                      ? 'Q1 (Apr – Jun)'
-                                      : qOpt.id === 'Q2'
-                                      ? 'Q2 (Jul – Sep)'
-                                      : qOpt.id === 'Q3'
-                                      ? 'Q3 (Oct – Dec)'
-                                      : 'Q4 (Jan – Mar)'
-                                  }
-                                >
-                                  {qOpt.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </SalonFilterDisclosureSection>
-
-                  {/* 2. Channel Scope (Scalable Vertical List) */}
-                  <SalonFilterDisclosureSection
-                    title="Channel"
-                    isOpen={openRailSections.channel}
-                    onToggle={() => toggleRailSection('channel')}
-                    summary={
-                      selectedCategory === 'all'
-                        ? `All (${computedStats.totalProducts})`
-                        : selectedCategory === 'Retail'
-                        ? `${channelSettings.retailLabel || 'Retail'} (${computedStats.retailCount})`
-                        : `${channelSettings.backbarLabel || 'Backbar'} (${computedStats.supplyCount})`
-                    }
-                    headerAction={
-                      <button
-                        type="button"
-                        onClick={handleOpenCategorySettings}
-                        className="p-1 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
-                        title="Customize Channel Display Names & Product Categories"
-                        aria-label="Customize Channels & Categories"
-                      >
-                        <Edit3 className="w-3 h-3" />
-                      </button>
-                    }
-                  >
-                    {[
-                      {
-                        key: 'all' as const,
-                        label: 'All Channels',
-                        count: computedStats.totalProducts,
-                      },
-                      {
-                        key: 'Retail' as const,
-                        label: channelSettings.retailLabel || 'Retail',
-                        count: computedStats.retailCount,
-                      },
-                      {
-                        key: 'Professional_Supply' as const,
-                        label: channelSettings.backbarLabel || 'Backbar',
-                        count: computedStats.supplyCount,
-                      },
-                    ].map((ch) => {
-                      const isActive = selectedCategory === ch.key;
-                      return (
-                        <button
-                          key={ch.key}
-                          type="button"
-                          onClick={() => {
-                            setSelectedCategory(ch.key);
-                            playInventorySound('toggle', isSoundEnabled);
-                          }}
-                          className={getFilterRowClass(isActive)}
-                          title={`Filter by ${ch.label} (${ch.count})`}
-                        >
-                          <span className="truncate">{ch.label}</span>
-                          <span className={getFilterCountClass(isActive)}>
-                            {ch.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </SalonFilterDisclosureSection>
-
-                  {/* 3. Stock Status */}
-                  <SalonFilterDisclosureSection
-                    title="Stock Status"
-                    isOpen={openRailSections.stockStatus}
-                    onToggle={() => toggleRailSection('stockStatus')}
-                    summary={
-                      selectedStockFilter === 'all'
-                        ? `All (${computedStats.totalProducts})`
-                        : selectedStockFilter === 'critical'
-                        ? 'Low & Out'
-                        : selectedStockFilter === 'low_stock'
-                        ? 'Low Only'
-                        : selectedStockFilter === 'out_of_stock'
-                        ? 'Out of Stock'
-                        : 'Healthy'
-                    }
-                  >
-                    {[
-                      { id: 'all' as const, label: 'All Stock', count: computedStats.totalProducts },
-                      { id: 'critical' as const, label: 'Low & Out', count: computedStats.lowStockCount + computedStats.outOfStockCount },
-                      { id: 'low_stock' as const, label: 'Low Only', count: computedStats.lowStockCount },
-                      { id: 'out_of_stock' as const, label: 'Out of Stock', count: computedStats.outOfStockCount },
-                      { id: 'in_stock' as const, label: 'Healthy Stock', count: Math.max(0, computedStats.totalProducts - computedStats.lowStockCount - computedStats.outOfStockCount) },
-                    ].map((opt) => {
-                      const isActive = selectedStockFilter === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedStockFilter(opt.id);
-                            playInventorySound('toggle', isSoundEnabled);
-                          }}
-                          className={getFilterRowClass(isActive)}
-                        >
-                          <span className="truncate">{opt.label}</span>
-                          <span className={getFilterCountClass(isActive)}>
-                            {opt.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </SalonFilterDisclosureSection>
-
-                  {/* 4. Categories */}
-                  <SalonFilterDisclosureSection
-                    title="Categories"
-                    isOpen={openRailSections.categories}
-                    onToggle={() => toggleRailSection('categories')}
-                    summary={
-                      selectedSubCategory === 'all'
-                        ? `All (${selectedCategory === 'all' ? products.length : selectedCategory === 'Retail' ? computedStats.retailCount : computedStats.supplyCount})`
-                        : `${selectedSubCategory} (${subCategoryCounts[selectedSubCategory] || 0})`
-                    }
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedSubCategory('all');
-                        playInventorySound('toggle', isSoundEnabled);
-                      }}
-                      className={getFilterRowClass(selectedSubCategory === 'all')}
-                    >
-                      <span className="truncate">All Categories</span>
-                      <span className={getFilterCountClass(selectedSubCategory === 'all')}>
-                        {selectedCategory === 'all'
-                          ? products.length
-                          : selectedCategory === 'Retail'
-                          ? computedStats.retailCount
-                          : computedStats.supplyCount}
-                      </span>
-                    </button>
-
-                    {availableSubCategories.map((cat) => {
-                      const count = subCategoryCounts[cat] || 0;
-                      const isSelected = selectedSubCategory === cat;
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => {
-                            setSelectedSubCategory(cat);
-                            playInventorySound('toggle', isSoundEnabled);
-                          }}
-                          className={getFilterRowClass(isSelected)}
-                          title={`Filter by ${cat} (${count} items)`}
-                        >
-                          <span className="truncate">{cat}</span>
-                          <span className={getFilterCountClass(isSelected)}>
-                            {count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </SalonFilterDisclosureSection>
-
-                  {/* 4. Brand */}
-                  <SalonFilterDisclosureSection
-                    title="Brand"
-                    isOpen={openRailSections.brand}
-                    onToggle={() => toggleRailSection('brand')}
-                    summary={selectedBrand !== 'all' ? selectedBrand : `All (${uniqueBrands.length})`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedBrand('all');
-                        playInventorySound('toggle', isSoundEnabled);
-                      }}
-                      className={getFilterRowClass(selectedBrand === 'all')}
-                    >
-                      <span className="truncate">All Brands</span>
-                      <span className={getFilterCountClass(selectedBrand === 'all')}>
-                        {products.length}
-                      </span>
-                    </button>
-                    {uniqueBrands.map((b) => {
-                      const count = products.filter((p) => (p.brand || '').trim() === b).length;
-                      const isSelected = selectedBrand === b;
-                      return (
-                        <button
-                          key={b}
-                          type="button"
-                          onClick={() => {
-                            setSelectedBrand(b);
-                            playInventorySound('toggle', isSoundEnabled);
-                          }}
-                          className={getFilterRowClass(isSelected)}
-                          title={`Filter by ${b} (${count} items)`}
-                        >
-                          <span className="truncate">{b}</span>
-                          <span className={getFilterCountClass(isSelected)}>
-                            {count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </SalonFilterDisclosureSection>
-
-                  {/* 5. Restock Mode */}
-                  <SalonFilterDisclosureSection
-                    title="Restock Mode"
-                    isOpen={openRailSections.automation}
-                    onToggle={() => toggleRailSection('automation')}
-                    summary={
-                      selectedAutoFilter === 'auto'
-                        ? 'Auto Only'
-                        : selectedAutoFilter === 'without_auto'
-                        ? 'Manual'
-                        : 'All'
-                    }
-                  >
-                    {[
-                      { id: 'all' as const, label: 'All Modes', count: products.length },
-                      {
-                        id: 'auto' as const,
-                        label: 'Auto Set Only',
-                        count: products.filter((p) => Boolean(p.autoRestockEnabled)).length,
-                      },
-                      {
-                        id: 'without_auto' as const,
-                        label: 'Without Auto (Manual)',
-                        count: products.filter((p) => !p.autoRestockEnabled).length,
-                      },
-                    ].map((opt) => {
-                      const isActive = selectedAutoFilter === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => {
-                            setSelectedAutoFilter(opt.id);
-                            playInventorySound('toggle', isSoundEnabled);
-                          }}
-                          className={getFilterRowClass(isActive)}
-                        >
-                          <span className="truncate">{opt.label}</span>
-                          <span className={getFilterCountClass(isActive)}>
-                            {opt.count}
-                          </span>
-                        </button>
-                      );
-                    })}
-                  </SalonFilterDisclosureSection>
-
-                  {/* 6. Sort */}
-                  <SalonFilterDisclosureSection
-                    title="Sort"
-                    isOpen={openRailSections.sort}
-                    onToggle={() => toggleRailSection('sort')}
-                    summary={
-                      sortBy === 'stock_asc'
-                        ? 'Lowest Stock'
-                        : sortBy === 'value_desc'
-                        ? 'Highest Value'
-                        : 'Name (A–Z)'
-                    }
-                  >
-                    {[
-                      { id: 'name' as const, label: 'Name (A–Z)' },
-                      { id: 'stock_asc' as const, label: 'Lowest Stock First' },
-                      { id: 'value_desc' as const, label: 'Highest Stock Value' },
-                    ].map((opt) => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSortBy(opt.id);
-                          playInventorySound('toggle', isSoundEnabled);
+            ) : (
+              <>
+                {/* ── MOBILE CARDS (< md): Structured 2-zone cards (Identity+Price top, Colored Health Bar+Stepper bottom) ── */}
+                <div className="md:hidden space-y-2.5">
+                  <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 px-1 -mx-1 select-none touch-manipulation">
+                      <input
+                        type="checkbox"
+                        checked={filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length}
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedProductIds(filteredProducts.map((p) => p._id));
+                          } else {
+                            setSelectedProductIds([]);
+                          }
                         }}
-                        className={getFilterRowClass(sortBy === opt.id)}
-                      >
-                        <span className="truncate">{opt.label}</span>
-                      </button>
-                    ))}
-                  </SalonFilterDisclosureSection>
-            </div>
-          </div>
-        </SalonAdaptiveFilterDrawer>
-
-        {/* Column B: Main Catalog Column */}
-        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
-          {/* Unified Responsive Top Bar */}
-          <SalonToolbarBar compact={isAnyModalActive ? true : undefined} className="shrink-0">
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-              {!filterController.isInlineDocked && (
-                <SalonFiltersToggleButton
-                  isOpen={filterController.isFilterVisible}
-                  onClick={() => {
-                    filterController.toggleFilters();
-                    playInventorySound('toggle', isSoundEnabled);
-                  }}
-                  activeCount={activeFilterCount + (selectedCategory !== 'all' ? 1 : 0)}
-                  compact={filterController.isToolbarCompact}
-                />
-              )}
-
-              {/* Inline Search when Filter drawer is closed */}
-              {!filterController.isFilterVisible && (
-                filterController.isToolbarCompact && !isInlineSearchExpanded && !searchQuery ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIsInlineSearchExpanded(true);
-                      window.requestAnimationFrame(() => searchInputRef.current?.focus());
-                    }}
-                    aria-label="Search SKU, product"
-                    title="Search SKU, product..."
-                    className="h-8 w-8 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 transition shrink-0 cursor-pointer"
-                  >
-                    <Search className="w-4 h-4 shrink-0" />
-                  </button>
-                ) : (
-                  <div className="relative w-32 @[520px]:w-44 @[760px]:w-52 min-w-0 max-w-full shrink">
-                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
-                    <input
-                      ref={!filterController.isFilterVisible || filterController.mode === 'mobile' ? searchInputRef : undefined}
-                      type="text"
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      onBlur={() => {
-                        if (!searchQuery) setIsInlineSearchExpanded(false);
-                      }}
-                      placeholder="Search SKU, product..."
-                      className={`w-full h-8 pl-8 ${
-                        searchQuery ? 'pr-7' : 'pr-3'
-                      } rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-slate-100 placeholder:text-slate-400`}
-                    />
-                    {searchQuery && (
-                      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+                        className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                      />
+                      <span>
+                        {selectedProductIds.length > 0
+                          ? `${selectedProductIds.length} of ${filteredProducts.length} selected`
+                          : `Select All (${filteredProducts.length})`}
+                      </span>
+                    </label>
+                    {selectedProductIds.length > 0 ? (
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => {
-                            setSearchQuery('');
-                            setIsInlineSearchExpanded(false);
-                            playInventorySound('close', isSoundEnabled);
+                            closeAllInventoryPanels();
+                            setBulkModalTab('threshold');
+                            setBulkThresholdScope('selected');
+                            setIsBulkThresholdModalOpen(true);
                           }}
-                          className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                          title="Clear search"
+                          className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white shadow-2xs cursor-pointer"
                         >
-                          <X className="w-3 h-3" />
+                          Limit
                         </button>
-                      </div>
-                    )}
-                  </div>
-                )
-              )}
-
-              {(activeFilterCount > 0 || selectedCategory !== 'all' || searchQuery.trim() !== '') && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setSelectedCategory('all');
-                    setSelectedSubCategory('all');
-                    setSelectedStockFilter('all');
-                    setSelectedAutoFilter('all');
-                    setSelectedBrand('all');
-                    setDateFilterMode('all');
-                    setSelectedFyQuarter('full');
-                    setSortBy('name');
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                >
-                  Clear
-                </button>
-              )}
-            </div>
-
-            {/* Right Controls: [Alerts] -> [Tools] -> [Pagination] -> [Refresh] -> [Table | Grid] -> [+ Add Product] */}
-            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-
-              {/* Alerts Watchlist Popover / Sheet Trigger */}
-              <div className="relative shrink-0">
-                <button
-                  ref={alertsBtnRef}
-                  type="button"
-                  data-alerts-trigger="true"
-                  onClick={() => {
-                    setIsHeaderMenuOpen(false);
-                    setIsAlertsOpen((prev) => {
-                      playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
-                      return !prev;
-                    });
-                  }}
-                  aria-label="Reorder Watchlist"
-                  aria-expanded={isAlertsOpen}
-                  title="Reorder Watchlist"
-                  className={`h-8 min-w-[32px] px-2 rounded-lg inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer ${
-                    isAlertsOpen
-                      ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
-                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10'
-                  }`}
-                >
-                  <span className="relative inline-flex items-center justify-center shrink-0">
-                    <Bell className="w-4 h-4 shrink-0" />
-                    {criticalItems.length > 0 && (
-                      <span className="ml-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
-                        {criticalItems.length > 99 ? '99+' : criticalItems.length}
-                      </span>
-                    )}
-                  </span>
-                </button>
-
-                <TahoeAnchoredPopover
-                  open={isAlertsOpen}
-                  onClose={() => {
-                    setIsAlertsOpen(false);
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  anchorEl={alertsBtnRef.current}
-                  preferredPlacement="bottom-end"
-                  width={400}
-                  maxHeight={460}
-                  mobileMode="sheet"
-                  zIndex={265}
-                  ariaLabel="Reorder Watchlist"
-                >
-                  <div className="px-4 py-3 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <div className="w-7 h-7 rounded-lg bg-slate-100/90 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/12 flex items-center justify-center text-slate-700 dark:text-zinc-200 shrink-0">
-                        <Bell className="w-3.5 h-3.5" />
-                      </div>
-                      <div className="min-w-0">
-                        <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                          <span className="truncate">Reorder Watchlist</span>
-                          {criticalItems.length > 0 && (
-                            <span className="text-[10.5px] tabular-nums font-semibold text-rose-600 dark:text-rose-400 shrink-0">
-                              {criticalItems.length}
-                            </span>
-                          )}
-                        </h4>
-                        <p className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
-                          {criticalItems.length > 0
-                            ? `${criticalItems.length} items need replenishment`
-                            : 'All stocks are currently healthy'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      {criticalItems.length > 0 && (
                         <button
                           type="button"
-                          disabled={actionLoading}
-                          onClick={handleRestockAllWatchlist}
-                          className="px-2.5 py-1 rounded-lg text-[11px] font-bold border border-slate-200/90 dark:border-white/12 bg-white/90 dark:bg-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 active:scale-95 transition flex items-center gap-1 shadow-2xs cursor-pointer disabled:opacity-50"
-                          title="Restock all items by their configured batch"
+                          onClick={() => {
+                            closeAllInventoryPanels();
+                            setBulkModalTab('batch');
+                            setBulkThresholdScope('selected');
+                            setIsBulkThresholdModalOpen(true);
+                          }}
+                          className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 cursor-pointer"
                         >
-                          {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
-                          <span>Restock All</span>
+                          Restock
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsAlertsOpen(false);
-                          playInventorySound('close', isSoundEnabled);
-                        }}
-                        aria-label="Close watchlist"
-                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 cursor-pointer"
-                      >
-                        <X className="w-4 h-4" />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="max-h-72 overflow-y-auto overscroll-contain scrollbar-none divide-y divide-slate-100/80 dark:divide-white/[0.08] p-1.5 space-y-0.5">
-                    {criticalItems.length === 0 ? (
-                      <div className="py-8 text-center px-4">
-                        <CheckCircle2 className="w-8 h-8 text-teal-600 dark:text-teal-400 mx-auto mb-2" />
-                        <p className="text-xs font-bold text-teal-700 dark:text-teal-300">
-                          All stocks healthy
-                        </p>
-                        <p className="text-[11px] text-slate-400 mt-0.5">No products require reordering.</p>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProductIds([])}
+                          className="text-[10px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer font-medium ml-1"
+                        >
+                          Clear
+                        </button>
                       </div>
                     ) : (
-                      criticalItems.map((item) => {
-                        const itemStock = getStockVisualState(item.stockLevel, item.lowStockThreshold);
-                        return (
-                          <div
-                            key={item._id}
-                            onClick={() => {
-                              setIsAlertsOpen(false);
-                              handleOpenAdjustModal(item);
-                            }}
-                            title={`Click to open Stock Adjustment for ${item.name}`}
-                            className="p-2.5 rounded-xl hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.07] transition flex items-center justify-between gap-3 cursor-pointer group"
-                          >
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex items-center gap-1.5 min-w-0">
-                                <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate group-hover:text-teal-600 dark:group-hover:text-teal-400 transition">
-                                  {item.name}
-                                </h5>
-                                {item.autoRestockEnabled && (
-                                  <span
-                                    title="Auto-restock enabled"
-                                    className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-teal-700 dark:text-teal-300 shrink-0"
+                      <span>Tap card to view</span>
+                    )}
+                  </div>
+
+                  {paginatedProducts.map((p) => {
+                    const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
+                    const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
+                    const stockPercentage =
+                      p.stockLevel === 0 ? 100 : Math.min(100, Math.round((p.stockLevel / maxStockBar) * 100));
+                    const isSelected = selectedProductIds.includes(p._id);
+
+                    return (
+                      <div
+                        key={p._id}
+                        onClick={() => handleOpenInspector(p, 'overview')}
+                        className={`p-3.5 rounded-2xl transition cursor-pointer space-y-3 ${isSelected
+                          ? 'border border-slate-400 dark:border-slate-600 bg-slate-50/80 dark:bg-slate-850 shadow-xs'
+                          : 'border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-2xs active:bg-slate-50 dark:active:bg-slate-800/50'
+                          }`}
+                      >
+                        {/* Top Zone: Product Identity (Left) + Price & Channel (Right) */}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                            <label
+                              onClick={(e) => e.stopPropagation()}
+                              className="w-10 h-10 -mt-2 -ml-2 -mb-2 rounded-xl flex items-center justify-center cursor-pointer active:bg-slate-100 dark:active:bg-slate-800 transition-colors shrink-0 touch-manipulation group/mobchk"
+                              title={isSelected ? `Deselect "${p.name}"` : `Select "${p.name}"`}
+                            >
+                              <div className="w-5 h-5 rounded-md flex items-center justify-center transition-colors">
+                                <input
+                                  type="checkbox"
+                                  checked={isSelected}
+                                  onChange={() => {
+                                    setSelectedProductIds((prev) =>
+                                      prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
+                                    );
+                                  }}
+                                  className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                />
+                              </div>
+                            </label>
+                            <div className="min-w-0 flex-1 space-y-1 pl-1">
+                              <h4 className="text-[13px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
+                                {p.name}
+                              </h4>
+                              <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                                <span className="truncate">{p.brand || 'Tharo Professional'}{p.subCategory ? ` • ${p.subCategory}` : ''}</span>
+                                {p.volume && (
+                                  <>
+                                    <span>•</span>
+                                    <span>{p.volume}</span>
+                                  </>
+                                )}
+                                <span>•</span>
+                                <span className="tabular-nums text-[10px] text-slate-500 dark:text-slate-400">{p.sku}</span>
+                                <span>•</span>
+                                {p.autoRestockEnabled ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenBatchModal(p, e)}
+                                    title={`Auto-restock enabled: +${p.autoRestockQuantity || 5} units when stock ≤ ${p.lowStockThreshold}. Tap to adjust.`}
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer hover:underline"
                                   >
                                     <Zap className="w-2.5 h-2.5" />
-                                    <span className="salon-active-shimmer-teal">Auto</span>
-                                  </span>
+                                    <span className="salon-active-shimmer-teal">Auto +{p.autoRestockQuantity || 5}</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenBatchModal(p, e)}
+                                    title={`Without Auto: configured restock batch +${p.autoRestockQuantity || 5}. Tap to adjust.`}
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 cursor-pointer hover:text-slate-800 dark:hover:text-slate-200"
+                                  >
+                                    <span>Set +{p.autoRestockQuantity || 5}</span>
+                                  </button>
                                 )}
-                              </div>
-
-                              <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 dark:text-zinc-400 flex-wrap">
-                                <span className="tabular-nums text-slate-500 dark:text-zinc-400">{item.sku}</span>
-                                <span>•</span>
-                                <span className="px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-slate-100/90 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 border border-slate-200/80 dark:border-white/10">
-                                  {itemStock.tier === 'out'
-                                    ? 'Out of stock (0)'
-                                    : `${item.stockLevel} left (Min ${item.lowStockThreshold})`}
-                                </span>
-                                {item.autoRestockDate && (
-                                  <span className="inline-flex items-center gap-0.5 text-[9.5px] font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50/90 dark:bg-indigo-950/60 px-1.5 py-0.5 rounded-md border border-indigo-200/80 dark:border-indigo-800/60 shrink-0">
-                                    <Calendar className="w-2.5 h-2.5" />
-                                    <span>{new Date(item.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
-                                  </span>
+                                {p.autoRestockDate && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenBatchModal(p, e)}
+                                    title={`Scheduled Auto-Restock: +${p.autoRestockQuantity || 5} units on ${new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} (${p.autoRestockInterval || 'one-time'}). Click to change.`}
+                                    className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer hover:underline"
+                                  >
+                                    <Calendar className="w-2.5 h-2.5 text-indigo-600 dark:text-indigo-400" />
+                                    <span>
+                                      {new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
+                                      {p.autoRestockInterval && p.autoRestockInterval !== 'none' ? ` (${p.autoRestockInterval.charAt(0).toUpperCase()})` : ''}
+                                    </span>
+                                  </button>
                                 )}
                               </div>
                             </div>
+                          </div>
 
-                            <div
-                              className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-200/90 dark:border-white/14 bg-white dark:bg-[#24242B] shadow-2xs hover:border-slate-400 dark:hover:border-white/25 transition overflow-hidden shrink-0"
-                              onClick={(e) => e.stopPropagation()}
-                            >
+                          <div className="text-right shrink-0 space-y-1">
+                            <div className="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white">
+                              {p.category === 'Retail'
+                                ? `₹${p.price.toLocaleString('en-IN')}`
+                                : `₹${(p.costPrice || 0).toLocaleString('en-IN')}`}
+                            </div>
+                            <span className="inline-block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                              {p.category === 'Retail' ? (channelSettings.retailLabel || 'Retail') : `${channelSettings.backbarLabel || 'Backbar'} Cost`}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Bottom Zone: Stock Health Meter (Left) + Unboxed Stepper & Quick Restock (Right) */}
+                        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className={`font-extrabold ${stockState.textCls}`}>
+                                {p.stockLevel} units
+                                {stockState.tier !== 'healthy' ? ` • ${stockState.label}` : ''}
+                              </span>
+                              <span className="text-[10px] text-slate-400 shrink-0">Min {p.lowStockThreshold}</span>
+                            </div>
+                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
+                                style={{ width: `${Math.max(6, stockPercentage)}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          {/* Adjustable Restock Button (No Container / Box) */}
+                          <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
+                            {/* Neutral / Uncolored Container Button with Split Adjust - Fixed Uniform Width */}
+                            <div className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
                               <button
                                 type="button"
-                                onClick={(e) => handleInlineStockAdjust(item, item.autoRestockQuantity || 5, e)}
+                                onClick={(e) => handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e)}
                                 className="flex-1 h-full text-xs font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1"
-                                title={`Click to add configured set batch (+${item.autoRestockQuantity || 5} units)`}
+                                title={`Click to add +${p.autoRestockQuantity || 5} units`}
                               >
                                 <Plus className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
-                                <span>{item.autoRestockQuantity || 5}</span>
+                                <span>{p.autoRestockQuantity || 5}</span>
                               </button>
-                              <div className="h-4 w-px bg-slate-200 dark:bg-white/12 shrink-0" />
+                              <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
                               <button
                                 type="button"
-                                onClick={(e) => {
-                                  setIsAlertsOpen(false);
-                                  handleOpenBatchModal(item, e);
-                                }}
-                                className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-50 dark:hover:bg-white/10 cursor-pointer transition flex items-center justify-center shrink-0"
+                                onClick={(e) => handleOpenBatchModal(p, e)}
+                                className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
                                 title="Adjust set restock limit or schedule date"
                                 aria-label="Adjust restock batch limit"
                               >
@@ -3373,3949 +3912,3352 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </button>
                             </div>
                           </div>
-                        );
-                      })
-                    )}
-                  </div>
-
-                  {criticalItems.length > 0 && (
-                    <div className="p-2.5 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedStockFilter('critical');
-                          setIsAlertsOpen(false);
-                        }}
-                        className="text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white cursor-pointer"
-                      >
-                        Filter list ({criticalItems.length}) →
-                      </button>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          disabled={actionLoading}
-                          onClick={handleRestockAllWatchlist}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200/90 dark:border-white/12 bg-white dark:bg-white/[0.08] hover:bg-slate-50 dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 active:scale-95 shadow-2xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                        >
-                          {actionLoading && <RefreshCw className="w-3 h-3 animate-spin" />}
-                          <span>Restock All</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsAlertsOpen(false);
-                            handleOpenAdjustModal(criticalItems[0]);
-                          }}
-                          className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-white/[0.08] hover:bg-slate-100 dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/12 transition cursor-pointer flex items-center gap-1.5"
-                        >
-                          <RotateCcw className="w-3 h-3 text-slate-500 dark:text-zinc-400" />
-                          <span>Stock Adjustment</span>
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </TahoeAnchoredPopover>
-              </div>
-
-              {/* Consolidated Tools Menu (folds into Overflow `...` when compact) */}
-              {!(filterController.isToolbarCompact || isAnyModalActive) && (
-              <div className="relative" ref={headerMenuRef}>
-                <button
-                  type="button"
-                  data-tools-trigger="true"
-                  onClick={() => {
-                    setIsAlertsOpen(false);
-                    setIsHeaderMenuOpen((prev) => {
-                      playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
-                      return !prev;
-                    });
-                  }}
-                  aria-label="Inventory Tools"
-                  title="Inventory Tools"
-                  className={`h-8 w-8 rounded-lg inline-flex items-center justify-center transition-colors duration-150 select-none cursor-pointer ${
-                    isHeaderMenuOpen
-                      ? 'bg-slate-900/10 dark:bg-white/14 text-slate-950 dark:text-white font-semibold'
-                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-4 h-4 shrink-0" />
-                </button>
-
-                {isHeaderMenuOpen && (
-                  <div
-                    role="menu"
-                    onClick={(e) => e.stopPropagation()}
-                    className={`block absolute right-0 top-full mt-2 z-[160] w-56 rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} p-1.5 text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-150`}
-                  >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={products.length === 0}
-                      onClick={() => handleOpenAdjustModal()}
-                      className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                      <span>Adjust / Restock Stock</span>
-                    </button>
-
-                    <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={products.length === 0}
-                      onClick={() => {
-                        setIsHeaderMenuOpen(false);
-                        closeAllInventoryPanels();
-                        setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
-                        setIsBulkThresholdModalOpen(true);
-                      }}
-                      className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
-                      title="Set low stock alert limits for all products, retail, or selected"
-                    >
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                      <span>Set Low Stock Limit</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={products.length === 0 || actionLoading}
-                      onClick={handleRunAutoRestockCheck}
-                      className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
-                      title="Evaluate all auto-restock rules and replenish low items"
-                    >
-                      <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>Run Auto-Restock Check</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={products.length === 0}
-                      onClick={handleExportCSV}
-                      className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
-                    >
-                      <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
-                      <span>Export Inventory CSV</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleOpenCategorySettings}
-                      className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>Channels &amp; Categories</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setIsHeaderMenuOpen(false);
-                        handleOpenAddCategoryModal();
-                      }}
-                      className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 cursor-pointer transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>Add New Category</span>
-                    </button>
-
-                    <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleToggleSound}
-                      className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between cursor-pointer transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        {isSoundEnabled ? (
-                          <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                        ) : (
-                          <VolumeX className="w-3.5 h-3.5 text-slate-400" />
-                        )}
-                        <span>Sound Cues</span>
-                      </span>
-                      <span className={`text-[10px] font-bold ${
-                        isSoundEnabled
-                          ? 'text-teal-700 dark:text-teal-300'
-                          : 'text-slate-400'
-                      }`}>
-                        {isSoundEnabled ? 'ON' : 'OFF'}
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-              )}
-
-              {/* Pagination */}
-              <SalonListPagination
-                totalItems={filteredProducts.length}
-                currentPage={safeInventoryPage}
-                pageSize={dynamicPageSize}
-                onPageChange={setCurrentPage}
-              />
-
-              <SalonToolbarOverflowMenu
-                compact={filterController.isToolbarCompact || isAnyModalActive ? true : undefined}
-                items={[
-                  {
-                    id: 'refresh-inventory',
-                    label: 'Refresh Inventory',
-                    title: 'Refresh Inventory',
-                    icon: (
-                      <RefreshCw
-                        className={`w-4 h-4 shrink-0 ${isLoading ? 'animate-spin text-teal-700 dark:text-teal-400' : ''}`}
-                      />
-                    ),
-                    onClick: () => {
-                      fetchInventory();
-                      playInventorySound('toggle', isSoundEnabled);
-                    },
-                  },
-                  {
-                    id: 'adjust-restock',
-                    label: 'Adjust / Restock Stock',
-                    icon: <RotateCcw className="w-3.5 h-3.5" />,
-                    disabled: products.length === 0,
-                    hidden: !(filterController.isToolbarCompact || isAnyModalActive),
-                    onClick: () => handleOpenAdjustModal(),
-                  },
-                  {
-                    id: 'low-stock-limit',
-                    label: 'Set Low Stock Limit',
-                    title: 'Set low stock alert limits',
-                    icon: <SlidersHorizontal className="w-3.5 h-3.5" />,
-                    disabled: products.length === 0,
-                    hidden: !(filterController.isToolbarCompact || isAnyModalActive),
-                    onClick: () => {
-                      closeAllInventoryPanels();
-                      setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
-                      setIsBulkThresholdModalOpen(true);
-                    },
-                  },
-                  {
-                    id: 'auto-restock-check',
-                    label: 'Run Auto-Restock Check',
-                    icon: <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
-                    disabled: products.length === 0 || actionLoading,
-                    hidden: !(filterController.isToolbarCompact || isAnyModalActive),
-                    onClick: handleRunAutoRestockCheck,
-                  },
-                  {
-                    id: 'export-inventory-csv',
-                    label: 'Export Inventory CSV',
-                    icon: <Download className="w-3.5 h-3.5" />,
-                    disabled: products.length === 0,
-                    hidden: !(filterController.isToolbarCompact || isAnyModalActive),
-                    onClick: handleExportCSV,
-                  },
-                  {
-                    id: 'channels-categories',
-                    label: 'Channels & Categories',
-                    icon: <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
-                    hidden: !(filterController.isToolbarCompact || isAnyModalActive),
-                    onClick: handleOpenCategorySettings,
-                  },
-                  {
-                    id: 'add-new-category',
-                    label: 'Add New Category',
-                    icon: <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />,
-                    hidden: !(filterController.isToolbarCompact || isAnyModalActive),
-                    onClick: handleOpenAddCategoryModal,
-                  },
-                  {
-                    id: 'sound-cues-toggle',
-                    label: isSoundEnabled ? 'Sound Cues: ON' : 'Sound Cues: OFF',
-                    icon: isSoundEnabled ? (
-                      <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                    ) : (
-                      <VolumeX className="w-3.5 h-3.5 text-slate-400" />
-                    ),
-                    hidden: !(filterController.isToolbarCompact || isAnyModalActive),
-                    onClick: handleToggleSound,
-                  },
-                ]}
-                viewToggle={{
-                  layoutId: 'salon-inventory-view-mode',
-                  ariaLabel: 'Inventory view mode',
-                  value: viewMode,
-                  onChange: (next) => setViewMode(next as 'table' | 'grid'),
-                  options: [
-                    { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
-                    { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
-                }}
-              />
-
-              <SalonToolbarPrimaryButton
-                icon={<Plus className="w-3.5 h-3.5" />}
-                label="Add Product"
-                mobileLabel="Add"
-                compact={filterController.isToolbarCompact || isAnyModalActive}
-                onClick={handleOpenCreateModal}
-                isActive={isProductModalOpen && !editingProduct}
-              />
-            </div>
-          </SalonToolbarBar>
-
-      {/* ── INVENTORY CATALOG ── */}
-      {isLoading ? (
-        <div className="p-10 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col items-center justify-center text-center">
-          <RefreshCw className="w-6 h-6 text-slate-500 animate-spin mb-2.5" />
-          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
-            <span className="salon-active-shimmer">Loading inventory catalog...</span>
-          </p>
-        </div>
-      ) : filteredProducts.length === 0 ? (
-        <div className="p-10 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col items-center justify-center text-center">
-          <Package className="w-8 h-8 text-slate-300 dark:text-slate-600 mb-2.5" />
-          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-            {products.length === 0 ? 'No inventory records found' : 'No matching products'}
-          </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1">
-            {products.length === 0
-              ? 'Connect to the backend service or create your first product SKU to get started.'
-              : 'Adjust search or active filters, or add a new SKU to inventory.'}
-          </p>
-          <div className="flex items-center gap-2 mt-4 flex-wrap justify-center">
-            {products.length === 0 ? (
-              <button
-                type="button"
-                onClick={() => fetchInventory()}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-slate-100 flex items-center gap-1.5 cursor-pointer"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Retry Connection</span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setSelectedCategory('all');
-                  setSelectedSubCategory('all');
-                  setSelectedStockFilter('all');
-                  setSelectedAutoFilter('all');
-                  setSelectedBrand('all');
-                  setDateFilterMode('all');
-                  setSelectedFyQuarter('full');
-                }}
-                className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                Reset Filters
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleOpenCreateModal}
-              className="px-3.5 py-1.5 rounded-xl text-xs font-bold border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 flex items-center gap-1.5 cursor-pointer shadow-2xs transition"
-            >
-              <Plus className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
-              <span>Add SKU</span>
-            </button>
-          </div>
-        </div>
-      ) : (
-        <>
-          {/* ── MOBILE CARDS (< md): Structured 2-zone cards (Identity+Price top, Colored Health Bar+Stepper bottom) ── */}
-          <div className="md:hidden space-y-2.5">
-            <div className="flex items-center justify-between px-1 text-[11px] text-slate-500 dark:text-slate-400">
-              <label className="inline-flex items-center gap-2 cursor-pointer font-semibold py-1 px-1 -mx-1 select-none touch-manipulation">
-                <input
-                  type="checkbox"
-                  checked={filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length}
-                  onChange={(e) => {
-                    if (e.target.checked) {
-                      setSelectedProductIds(filteredProducts.map((p) => p._id));
-                    } else {
-                      setSelectedProductIds([]);
-                    }
-                  }}
-                  className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
-                />
-                <span>
-                  {selectedProductIds.length > 0
-                    ? `${selectedProductIds.length} of ${filteredProducts.length} selected`
-                    : `Select All (${filteredProducts.length})`}
-                </span>
-              </label>
-              {selectedProductIds.length > 0 ? (
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeAllInventoryPanels();
-                      setBulkModalTab('threshold');
-                      setBulkThresholdScope('selected');
-                      setIsBulkThresholdModalOpen(true);
-                    }}
-                    className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 text-white shadow-2xs cursor-pointer"
-                  >
-                    Limit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      closeAllInventoryPanels();
-                      setBulkModalTab('batch');
-                      setBulkThresholdScope('selected');
-                      setIsBulkThresholdModalOpen(true);
-                    }}
-                    className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 cursor-pointer"
-                  >
-                    Restock
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedProductIds([])}
-                    className="text-[10px] text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer font-medium ml-1"
-                  >
-                    Clear
-                  </button>
-                </div>
-              ) : (
-                <span>Tap card to view</span>
-              )}
-            </div>
-
-            {paginatedProducts.map((p) => {
-              const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
-              const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
-              const stockPercentage =
-                p.stockLevel === 0 ? 100 : Math.min(100, Math.round((p.stockLevel / maxStockBar) * 100));
-              const isSelected = selectedProductIds.includes(p._id);
-
-              return (
-                <div
-                  key={p._id}
-                  onClick={() => handleOpenInspector(p, 'overview')}
-                  className={`p-3.5 rounded-2xl transition cursor-pointer space-y-3 ${
-                    isSelected
-                      ? 'border border-slate-400 dark:border-slate-600 bg-slate-50/80 dark:bg-slate-850 shadow-xs'
-                      : 'border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-2xs active:bg-slate-50 dark:active:bg-slate-800/50'
-                  }`}
-                >
-                  {/* Top Zone: Product Identity (Left) + Price & Channel (Right) */}
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                      <label
-                        onClick={(e) => e.stopPropagation()}
-                        className="w-10 h-10 -mt-2 -ml-2 -mb-2 rounded-xl flex items-center justify-center cursor-pointer active:bg-slate-100 dark:active:bg-slate-800 transition-colors shrink-0 touch-manipulation group/mobchk"
-                        title={isSelected ? `Deselect "${p.name}"` : `Select "${p.name}"`}
-                      >
-                        <div className="w-5 h-5 rounded-md flex items-center justify-center transition-colors">
-                          <input
-                            type="checkbox"
-                            checked={isSelected}
-                            onChange={() => {
-                              setSelectedProductIds((prev) =>
-                                prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
-                              );
-                            }}
-                            className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
-                          />
-                        </div>
-                      </label>
-                      <div className="min-w-0 flex-1 space-y-1 pl-1">
-                        <h4 className="text-[13px] font-bold text-slate-900 dark:text-white leading-snug line-clamp-2">
-                          {p.name}
-                        </h4>
-                        <div className="flex items-center flex-wrap gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          <span className="truncate">{p.brand || 'Tharo Professional'}{p.subCategory ? ` • ${p.subCategory}` : ''}</span>
-                          {p.volume && (
-                            <>
-                              <span>•</span>
-                              <span>{p.volume}</span>
-                            </>
-                          )}
-                          <span>•</span>
-                          <span className="tabular-nums text-[10px] text-slate-500 dark:text-slate-400">{p.sku}</span>
-                          <span>•</span>
-                          {p.autoRestockEnabled ? (
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenBatchModal(p, e)}
-                              title={`Auto-restock enabled: +${p.autoRestockQuantity || 5} units when stock ≤ ${p.lowStockThreshold}. Tap to adjust.`}
-                              className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer hover:underline"
-                            >
-                              <Zap className="w-2.5 h-2.5" />
-                              <span className="salon-active-shimmer-teal">Auto +{p.autoRestockQuantity || 5}</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenBatchModal(p, e)}
-                              title={`Without Auto: configured restock batch +${p.autoRestockQuantity || 5}. Tap to adjust.`}
-                              className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 cursor-pointer hover:text-slate-800 dark:hover:text-slate-200"
-                            >
-                              <span>Set +{p.autoRestockQuantity || 5}</span>
-                            </button>
-                          )}
-                          {p.autoRestockDate && (
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenBatchModal(p, e)}
-                              title={`Scheduled Auto-Restock: +${p.autoRestockQuantity || 5} units on ${new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} (${p.autoRestockInterval || 'one-time'}). Click to change.`}
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300 cursor-pointer hover:underline"
-                            >
-                              <Calendar className="w-2.5 h-2.5 text-indigo-600 dark:text-indigo-400" />
-                              <span>
-                                {new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
-                                {p.autoRestockInterval && p.autoRestockInterval !== 'none' ? ` (${p.autoRestockInterval.charAt(0).toUpperCase()})` : ''}
-                              </span>
-                            </button>
-                          )}
                         </div>
                       </div>
-                    </div>
-
-                    <div className="text-right shrink-0 space-y-1">
-                      <div className="text-sm font-extrabold tabular-nums text-slate-900 dark:text-white">
-                        {p.category === 'Retail'
-                          ? `₹${p.price.toLocaleString('en-IN')}`
-                          : `₹${(p.costPrice || 0).toLocaleString('en-IN')}`}
-                      </div>
-                      <span className="inline-block text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                        {p.category === 'Retail' ? (channelSettings.retailLabel || 'Retail') : `${channelSettings.backbarLabel || 'Backbar'} Cost`}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Bottom Zone: Stock Health Meter (Left) + Unboxed Stepper & Quick Restock (Right) */}
-                  <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-3">
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className={`font-extrabold ${stockState.textCls}`}>
-                          {p.stockLevel} units
-                          {stockState.tier !== 'healthy' ? ` • ${stockState.label}` : ''}
-                        </span>
-                        <span className="text-[10px] text-slate-400 shrink-0">Min {p.lowStockThreshold}</span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
-                          style={{ width: `${Math.max(6, stockPercentage)}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Adjustable Restock Button (No Container / Box) */}
-                    <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
-                      {/* Neutral / Uncolored Container Button with Split Adjust - Fixed Uniform Width */}
-                      <div className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e)}
-                          className="flex-1 h-full text-xs font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-1"
-                          title={`Click to add +${p.autoRestockQuantity || 5} units`}
-                        >
-                          <Plus className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
-                          <span>{p.autoRestockQuantity || 5}</span>
-                        </button>
-                        <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-                        <button
-                          type="button"
-                          onClick={(e) => handleOpenBatchModal(p, e)}
-                          className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
-                          title="Adjust set restock limit or schedule date"
-                          aria-label="Adjust restock batch limit"
-                        >
-                          <SlidersHorizontal className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
 
-          {/* ── DESKTOP TABLE VIEW (md+): Content-hugging card, stationary header, internal row scroll ── */}
-          {viewMode === 'table' ? (
-            <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-              <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
-                <table className="w-full text-left border-collapse">
-                  <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                    <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                      <th className={`${isAnyModalActive ? 'w-10' : 'w-11 sm:w-12'} p-0 text-center select-none`}>
-                        <label
-                          className={`flex items-center justify-center w-full h-full min-h-[44px] py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-2.5'} cursor-pointer group/thchk`}
-                          title={
-                            filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length
-                              ? 'Deselect all products'
-                              : 'Select all products'
-                          }
-                        >
-                          <div className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors group-hover/thchk:bg-slate-200/70 dark:group-hover/thchk:bg-slate-700/60">
-                            <input
-                              type="checkbox"
-                              checked={filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setSelectedProductIds(filteredProducts.map((p) => p._id));
-                                } else {
-                                  setSelectedProductIds([]);
+                {/* ── DESKTOP TABLE VIEW (md+): Content-hugging card, stationary header, internal row scroll ── */}
+                {viewMode === 'table' ? (
+                  <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+                    <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                      <table className="w-full text-left border-collapse">
+                        <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
+                          <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                            <th className={`${isAnyModalActive ? 'w-10' : 'w-11 sm:w-12'} p-0 text-center select-none`}>
+                              <label
+                                className={`flex items-center justify-center w-full h-full min-h-[44px] py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-2.5'} cursor-pointer group/thchk`}
+                                title={
+                                  filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length
+                                    ? 'Deselect all products'
+                                    : 'Select all products'
                                 }
-                              }}
-                              className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
-                            />
-                          </div>
-                        </label>
-                      </th>
-                      <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-3 @[960px]:px-4'}`}>Product &amp; Brand</th>
-                      <th className={`hidden @[780px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>SKU / Unit</th>
-                      <th className={`hidden @[900px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Channel</th>
-                      <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Stock Level</th>
-                      <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Price / Cost</th>
-                      <th className={`py-2.5 ${isAnyModalActive ? 'px-2 w-10' : 'pl-2 pr-3 @[960px]:px-4 w-12'} text-right`} />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
-                    {paginatedProducts.map((p) => {
-                      const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
-                      const isOutOfStock = stockState.tier === 'out';
-                      const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
-                      const stockPercentage = isOutOfStock
-                        ? 100
-                        : Math.min(100, Math.round((p.stockLevel / maxStockBar) * 100));
-                      const isMenuOpen = openRowMenuId === p._id;
+                              >
+                                <div className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors group-hover/thchk:bg-slate-200/70 dark:group-hover/thchk:bg-slate-700/60">
+                                  <input
+                                    type="checkbox"
+                                    checked={filteredProducts.length > 0 && selectedProductIds.length === filteredProducts.length}
+                                    onChange={(e) => {
+                                      if (e.target.checked) {
+                                        setSelectedProductIds(filteredProducts.map((p) => p._id));
+                                      } else {
+                                        setSelectedProductIds([]);
+                                      }
+                                    }}
+                                    className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                  />
+                                </div>
+                              </label>
+                            </th>
+                            <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-3 @[960px]:px-4'}`}>Product &amp; Brand</th>
+                            <th className={`hidden @[780px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>SKU / Unit</th>
+                            <th className={`hidden @[900px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Channel</th>
+                            <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Stock Level</th>
+                            <th className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>Price / Cost</th>
+                            <th className={`py-2.5 ${isAnyModalActive ? 'px-2 w-10' : 'pl-2 pr-3 @[960px]:px-4 w-12'} text-right`} />
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                          {paginatedProducts.map((p) => {
+                            const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
+                            const isOutOfStock = stockState.tier === 'out';
+                            const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
+                            const stockPercentage = isOutOfStock
+                              ? 100
+                              : Math.min(100, Math.round((p.stockLevel / maxStockBar) * 100));
+                            const isMenuOpen = openRowMenuId === p._id;
 
-                      return (
-                        <tr
-                          key={p._id}
-                          onClick={() => handleOpenInspector(p, 'overview')}
-                          className={`hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition cursor-pointer ${
-                            selectedProductIds.includes(p._id) ? 'bg-slate-50/70 dark:bg-slate-800/40' : ''
-                          }`}
-                        >
-                          <td
-                            className={`${isAnyModalActive ? 'w-10' : 'w-11 sm:w-12'} p-0 text-center select-none`}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <label
-                              className={`flex items-center justify-center w-full h-full min-h-[52px] py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-2.5'} cursor-pointer group/chk`}
-                              title={selectedProductIds.includes(p._id) ? `Deselect "${p.name}"` : `Select "${p.name}"`}
-                            >
-                              <div className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors group-hover/chk:bg-slate-200/70 dark:group-hover/chk:bg-slate-700/60">
-                                <input
-                                  type="checkbox"
-                                  checked={selectedProductIds.includes(p._id)}
-                                  onChange={() => {
-                                    setSelectedProductIds((prev) =>
-                                      prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
-                                    );
-                                  }}
-                                  className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
-                                />
-                              </div>
-                            </label>
-                          </td>
-                          <td className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-3 @[960px]:px-4'}`}>
-                            <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{p.name}</div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
-                              {p.brand || 'Tharo Professional'}
-                              {p.subCategory ? ` • ${p.subCategory}` : ''}
-                              {!isAnyModalActive && p.supplierName ? ` • ${p.supplierName}` : ''}
-                            </div>
-                          </td>
+                            return (
+                              <tr
+                                key={p._id}
+                                onClick={() => handleOpenInspector(p, 'overview')}
+                                className={`hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition cursor-pointer ${selectedProductIds.includes(p._id) ? 'bg-slate-50/70 dark:bg-slate-800/40' : ''
+                                  }`}
+                              >
+                                <td
+                                  className={`${isAnyModalActive ? 'w-10' : 'w-11 sm:w-12'} p-0 text-center select-none`}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <label
+                                    className={`flex items-center justify-center w-full h-full min-h-[52px] py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-2.5'} cursor-pointer group/chk`}
+                                    title={selectedProductIds.includes(p._id) ? `Deselect "${p.name}"` : `Select "${p.name}"`}
+                                  >
+                                    <div className="w-8 h-8 rounded-lg flex items-center justify-center transition-colors group-hover/chk:bg-slate-200/70 dark:group-hover/chk:bg-slate-700/60">
+                                      <input
+                                        type="checkbox"
+                                        checked={selectedProductIds.includes(p._id)}
+                                        onChange={() => {
+                                          setSelectedProductIds((prev) =>
+                                            prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
+                                          );
+                                        }}
+                                        className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                      />
+                                    </div>
+                                  </label>
+                                </td>
+                                <td className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-3 @[960px]:px-4'}`}>
+                                  <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{p.name}</div>
+                                  <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
+                                    {p.brand || 'Tharo Professional'}
+                                    {p.subCategory ? ` • ${p.subCategory}` : ''}
+                                    {!isAnyModalActive && p.supplierName ? ` • ${p.supplierName}` : ''}
+                                  </div>
+                                </td>
 
-                          <td className={`hidden @[780px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>
-                            <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap">
-                              <span className="tabular-nums text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
-                                {p.sku}
-                              </span>
-                              {p.autoRestockEnabled ? (
-                                <span
-                                  title={`Auto-replenish active: +${p.autoRestockQuantity || 5} units when stock ≤ ${p.lowStockThreshold}`}
-                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300"
-                                >
-                                  <Zap className="w-2.5 h-2.5" />
-                                  <span className="salon-active-shimmer-teal">Auto +{p.autoRestockQuantity || 5}</span>
-                                </span>
-                              ) : (
-                                <span
-                                  title={`Without Auto: configured restock batch +${p.autoRestockQuantity || 5}`}
-                                  className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400"
-                                >
-                                  <span>Set +{p.autoRestockQuantity || 5}</span>
-                                </span>
-                              )}
-                              {p.autoRestockDate && (
-                                <span
-                                  title={`Scheduled Auto-Restock: +${p.autoRestockQuantity || 5} units on ${new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} (${p.autoRestockInterval || 'one-time'})`}
-                                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300"
-                                >
-                                  <Calendar className="w-2.5 h-2.5" />
-                                  <span>
-                                    {new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
-                                    {p.autoRestockInterval && p.autoRestockInterval !== 'none' ? ` (${p.autoRestockInterval.charAt(0).toUpperCase()})` : ''}
+                                <td className={`hidden @[780px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>
+                                  <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap">
+                                    <span className="tabular-nums text-[11.5px] font-medium text-slate-600 dark:text-slate-300">
+                                      {p.sku}
+                                    </span>
+                                    {p.autoRestockEnabled ? (
+                                      <span
+                                        title={`Auto-replenish active: +${p.autoRestockQuantity || 5} units when stock ≤ ${p.lowStockThreshold}`}
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300"
+                                      >
+                                        <Zap className="w-2.5 h-2.5" />
+                                        <span className="salon-active-shimmer-teal">Auto +{p.autoRestockQuantity || 5}</span>
+                                      </span>
+                                    ) : (
+                                      <span
+                                        title={`Without Auto: configured restock batch +${p.autoRestockQuantity || 5}`}
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400"
+                                      >
+                                        <span>Set +{p.autoRestockQuantity || 5}</span>
+                                      </span>
+                                    )}
+                                    {p.autoRestockDate && (
+                                      <span
+                                        title={`Scheduled Auto-Restock: +${p.autoRestockQuantity || 5} units on ${new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })} (${p.autoRestockInterval || 'one-time'})`}
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-indigo-700 dark:text-indigo-300"
+                                      >
+                                        <Calendar className="w-2.5 h-2.5" />
+                                        <span>
+                                          {new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
+                                          {p.autoRestockInterval && p.autoRestockInterval !== 'none' ? ` (${p.autoRestockInterval.charAt(0).toUpperCase()})` : ''}
+                                        </span>
+                                      </span>
+                                    )}
+                                  </div>
+                                  {p.volume && (
+                                    <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                                      {p.volume}
+                                    </span>
+                                  )}
+                                </td>
+
+                                <td className={`hidden @[900px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>
+                                  <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300">
+                                    {p.category === 'Retail' ? (
+                                      <>
+                                        <ShoppingBag className="w-3.5 h-3.5 text-slate-400" />
+                                        {channelSettings.retailLabel || 'Retail'}
+                                      </>
+                                    ) : (
+                                      <>
+                                        <FlaskConical className="w-3.5 h-3.5 text-slate-400" />
+                                        {channelSettings.backbarLabel || 'Backbar'}
+                                      </>
+                                    )}
                                   </span>
-                                </span>
-                              )}
-                            </div>
-                            {p.volume && (
-                              <span className="block text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                                {p.volume}
-                              </span>
-                            )}
-                          </td>
+                                </td>
 
-                          <td className={`hidden @[900px]:table-cell py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>
-                            <span className="inline-flex items-center gap-1.5 text-[12px] font-medium text-slate-700 dark:text-slate-300">
-                              {p.category === 'Retail' ? (
-                                <>
-                                  <ShoppingBag className="w-3.5 h-3.5 text-slate-400" />
-                                  {channelSettings.retailLabel || 'Retail'}
-                                </>
-                              ) : (
-                                <>
-                                  <FlaskConical className="w-3.5 h-3.5 text-slate-400" />
-                                  {channelSettings.backbarLabel || 'Backbar'}
-                                </>
-                              )}
-                            </span>
-                          </td>
+                                <td className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'} min-w-[84px]`}>
+                                  <div className="flex flex-wrap items-baseline justify-between gap-x-1.5 gap-y-0.5 text-xs mb-1">
+                                    <span className={`font-extrabold ${stockState.textCls}`}>
+                                      {p.stockLevel} units
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">Min {p.lowStockThreshold}</span>
+                                  </div>
+                                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                    <div
+                                      className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
+                                      style={{ width: `${Math.max(5, stockPercentage)}%` }}
+                                    />
+                                  </div>
+                                </td>
 
-                          <td className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'} min-w-[84px]`}>
-                            <div className="flex flex-wrap items-baseline justify-between gap-x-1.5 gap-y-0.5 text-xs mb-1">
-                              <span className={`font-extrabold ${stockState.textCls}`}>
-                                {p.stockLevel} units
-                              </span>
-                              <span className="text-[10px] text-slate-400">Min {p.lowStockThreshold}</span>
-                            </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
-                                style={{ width: `${Math.max(5, stockPercentage)}%` }}
-                              />
-                            </div>
-                          </td>
+                                <td className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>
+                                  {p.category === 'Retail' ? (
+                                    <div className="space-y-0.5">
+                                      <span className="block font-bold text-slate-900 dark:text-white tabular-nums leading-snug">
+                                        ₹{p.price.toLocaleString('en-IN')}
+                                      </span>
+                                      <span className="block text-[10px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
+                                        Cost ₹{(p.costPrice || 0).toLocaleString('en-IN')}
+                                      </span>
+                                      {p.price > (p.costPrice || 0) && (
+                                        <span className="block text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums leading-snug">
+                                          +₹{(p.price - (p.costPrice || 0)).toLocaleString('en-IN')} margin
+                                        </span>
+                                      )}
+                                    </div>
+                                  ) : (
+                                    <div className="space-y-0.5">
+                                      <span className="block text-slate-700 dark:text-slate-300 font-semibold tabular-nums leading-snug">
+                                        Cost ₹{(p.costPrice || 0).toLocaleString('en-IN')}
+                                      </span>
+                                      <span className="block text-[10px] text-slate-400 leading-snug">
+                                        In-Salon Supply
+                                      </span>
+                                    </div>
+                                  )}
+                                </td>
 
-                          <td className={`py-2.5 ${isAnyModalActive ? 'px-2' : 'px-2.5 @[960px]:px-3'}`}>
-                            {p.category === 'Retail' ? (
-                              <div className="space-y-0.5">
-                                <span className="block font-bold text-slate-900 dark:text-white tabular-nums leading-snug">
-                                  ₹{p.price.toLocaleString('en-IN')}
+                                {/* Single Action Menu Trigger per Row */}
+                                <td
+                                  className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-4'} text-right relative`}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <div className="inline-flex items-center justify-end" data-row-menu="true">
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (isMenuOpen) {
+                                          setOpenRowMenuId(null);
+                                          return;
+                                        }
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        const spaceBelow = window.innerHeight - rect.bottom;
+                                        const openUp = spaceBelow < 260 && rect.top > 260;
+                                        setRowMenuPos({
+                                          right: Math.max(12, window.innerWidth - rect.right),
+                                          ...(openUp
+                                            ? { bottom: window.innerHeight - rect.top + 6 }
+                                            : { top: rect.bottom + 6 })
+                                        });
+                                        setOpenRowMenuId(p._id);
+                                      }}
+                                      aria-expanded={isMenuOpen}
+                                      aria-haspopup="menu"
+                                      className={`p-1.5 rounded-lg transition cursor-pointer ${isMenuOpen
+                                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white ring-1 ring-teal-600/40'
+                                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        }`}
+                                      title="Product Actions"
+                                    >
+                                      <MoreHorizontal className="w-4 h-4" />
+                                    </button>
+
+                                    {isMenuOpen && rowMenuPos && (
+                                      <div
+                                        role="menu"
+                                        style={{
+                                          position: 'fixed',
+                                          right: `${rowMenuPos.right}px`,
+                                          ...(rowMenuPos.top !== undefined
+                                            ? { top: `${rowMenuPos.top}px` }
+                                            : { bottom: `${rowMenuPos.bottom}px` })
+                                        }}
+                                        className={`w-56 rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} z-50 p-1.5 text-left text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100`}
+                                      >
+                                        {/* Quick 1-Tap Restock Set Batch + Adjust Trigger */}
+                                        <div className="flex items-center gap-1 mb-1">
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setOpenRowMenuId(null);
+                                              handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e);
+                                            }}
+                                            className="flex-1 px-2.5 py-2 rounded-xl font-medium text-slate-900 dark:text-white bg-slate-900/[0.05] dark:bg-white/[0.08] hover:bg-slate-900/[0.09] dark:hover:bg-white/[0.13] flex items-center gap-2 cursor-pointer transition-colors"
+                                          >
+                                            <PlusCircle className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                                            <span>Restock (+{p.autoRestockQuantity || 5})</span>
+                                          </button>
+                                          <button
+                                            type="button"
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setOpenRowMenuId(null);
+                                              handleOpenBatchModal(p, e);
+                                            }}
+                                            className="p-2 rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.06] text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] cursor-pointer transition-colors shrink-0"
+                                            title="Adjust set restock limit"
+                                          >
+                                            <SlidersHorizontal className="w-3.5 h-3.5" />
+                                          </button>
+                                        </div>
+
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleOpenInspector(p, 'overview');
+                                          }}
+                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                        >
+                                          <Package className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <span>Product Workspace</span>
+                                        </button>
+                                        {onNavigateToPOS && p.category === 'Retail' && (
+                                          <button
+                                            type="button"
+                                            role="menuitem"
+                                            disabled={isOutOfStock}
+                                            onClick={(e) => {
+                                              e.stopPropagation();
+                                              setOpenRowMenuId(null);
+                                              onNavigateToPOS(p);
+                                            }}
+                                            className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between disabled:opacity-40 cursor-pointer transition-colors"
+                                          >
+                                            <span className="flex items-center gap-2">
+                                              <ShoppingBag className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                              <span>Sell in POS</span>
+                                            </span>
+                                            <ArrowUpRight className="w-3 h-3 text-slate-400" />
+                                          </button>
+                                        )}
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={(e) => handleOpenAdjustModal(p, e)}
+                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                        >
+                                          <RotateCcw className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <span>Restock / Adjust</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleOpenInspector(p, 'history');
+                                          }}
+                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                        >
+                                          <History className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <span>Stock History</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={(e) => handleOpenEditModal(p, e)}
+                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                        >
+                                          <Edit2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <span>Edit Details</span>
+                                        </button>
+                                        <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
+
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          disabled={products.length === 0}
+                                          onClick={() => {
+                                            setIsHeaderMenuOpen(false);
+                                            closeAllInventoryPanels();
+                                            setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
+                                            setIsBulkThresholdModalOpen(true);
+                                          }}
+                                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 disabled:opacity-40 cursor-pointer transition-colors"
+                                          title="Set low stock alert limits for all products, retail, or selected"
+                                        >
+                                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <span>Set Low Stock Limit</span>
+                                        </button>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          onClick={(e) => handleDeleteProduct(p, e)}
+                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer transition-colors"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                          <span>Remove Product</span>
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ) : (
+                  /* ── DESKTOP GRID CARDS VIEW (md+): Internal scroll container ── */
+                  <div className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none lg:pr-0.5 @container">
+                    <div className="grid gap-3.5 pb-1 grid-cols-1 @[540px]:grid-cols-2 @[840px]:grid-cols-3 @[1140px]:grid-cols-4">
+                      {paginatedProducts.map((p) => {
+                        const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
+                        const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
+                        const stockPercentage =
+                          p.stockLevel === 0 ? 100 : Math.min(100, Math.round((p.stockLevel / maxStockBar) * 100));
+                        const isInspectorMatch = inspectProduct?._id === p._id && isAnyModalActive;
+
+                        return (
+                          <div
+                            key={p._id}
+                            onClick={() => handleOpenInspector(p, 'overview')}
+                            className={`p-4 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs transition flex flex-col justify-between cursor-pointer space-y-3 ${isInspectorMatch
+                              ? 'border-teal-600/80 ring-1 ring-teal-600/20'
+                              : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-400/60'
+                              }`}
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-1.5 mb-2 flex-wrap">
+                                <div className="flex items-center gap-2">
+                                  <span className="tabular-nums text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
+                                    {p.sku}
+                                  </span>
+                                  <span className="text-slate-300 dark:text-slate-700">·</span>
+                                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                    {p.category === 'Retail' ? (channelSettings.retailLabel || 'Retail') : (channelSettings.backbarLabel || 'Backbar')}
+                                  </span>
+                                </div>
+                                {p.autoRestockEnabled ? (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenBatchModal(p, e)}
+                                    title={`Auto-restock: +${p.autoRestockQuantity || 5} when stock ≤ ${p.lowStockThreshold}. Click to adjust.`}
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer hover:underline"
+                                  >
+                                    <Zap className="w-2.5 h-2.5" />
+                                    <span className="salon-active-shimmer-teal">Auto +{p.autoRestockQuantity || 5}</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleOpenBatchModal(p, e)}
+                                    title={`Without Auto: 1-click batch +${p.autoRestockQuantity || 5}. Click to adjust.`}
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 cursor-pointer hover:text-slate-800 dark:hover:text-slate-200"
+                                  >
+                                    <span>Set +{p.autoRestockQuantity || 5}</span>
+                                  </button>
+                                )}
+                              </div>
+
+                              <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
+                                {p.name}
+                              </h4>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
+                                {p.brand}{p.subCategory ? ` • ${p.subCategory}` : ''}
+                                {p.volume ? ` • ${p.volume}` : ''}
+                              </p>
+
+                              <div className="mt-2.5">
+                                <span className="text-base font-extrabold tabular-nums text-slate-900 dark:text-white">
+                                  {p.category === 'Retail'
+                                    ? `₹${p.price.toLocaleString('en-IN')}`
+                                    : `Cost ₹${(p.costPrice || 0).toLocaleString('en-IN')}`}
                                 </span>
-                                <span className="block text-[10px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug">
-                                  Cost ₹{(p.costPrice || 0).toLocaleString('en-IN')}
-                                </span>
-                                {p.price > (p.costPrice || 0) && (
-                                  <span className="block text-[10px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums leading-snug">
-                                    +₹{(p.price - (p.costPrice || 0)).toLocaleString('en-IN')} margin
+                                {p.category === 'Retail' && (
+                                  <span className="block text-[10px] text-slate-400 mt-0.5">
+                                    Cost ₹{(p.costPrice || 0).toLocaleString('en-IN')} (+₹{Math.max(0, p.price - (p.costPrice || 0)).toLocaleString('en-IN')})
                                   </span>
                                 )}
                               </div>
-                            ) : (
-                              <div className="space-y-0.5">
-                                <span className="block text-slate-700 dark:text-slate-300 font-semibold tabular-nums leading-snug">
-                                  Cost ₹{(p.costPrice || 0).toLocaleString('en-IN')}
+                            </div>
+
+                            <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className={`font-extrabold ${stockState.textCls}`}>
+                                  {p.stockLevel} units
                                 </span>
-                                <span className="block text-[10px] text-slate-400 leading-snug">
-                                  In-Salon Supply
-                                </span>
+                                <span className="text-[10px] text-slate-400">Min {p.lowStockThreshold}</span>
                               </div>
-                            )}
-                          </td>
-
-                          {/* Single Action Menu Trigger per Row */}
-                          <td
-                            className={`py-3 ${isAnyModalActive ? 'px-2' : 'px-4'} text-right relative`}
-                            onClick={(e) => e.stopPropagation()}
-                          >
-                            <div className="inline-flex items-center justify-end" data-row-menu="true">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (isMenuOpen) {
-                                    setOpenRowMenuId(null);
-                                    return;
-                                  }
-                                  const rect = e.currentTarget.getBoundingClientRect();
-                                  const spaceBelow = window.innerHeight - rect.bottom;
-                                  const openUp = spaceBelow < 260 && rect.top > 260;
-                                  setRowMenuPos({
-                                    right: Math.max(12, window.innerWidth - rect.right),
-                                    ...(openUp
-                                      ? { bottom: window.innerHeight - rect.top + 6 }
-                                      : { top: rect.bottom + 6 })
-                                  });
-                                  setOpenRowMenuId(p._id);
-                                }}
-                                aria-expanded={isMenuOpen}
-                                aria-haspopup="menu"
-                                className={`p-1.5 rounded-lg transition cursor-pointer ${
-                                  isMenuOpen
-                                    ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white ring-1 ring-teal-600/40'
-                                    : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
-                                }`}
-                                title="Product Actions"
-                              >
-                                <MoreHorizontal className="w-4 h-4" />
-                              </button>
-
-                              {isMenuOpen && rowMenuPos && (
+                              <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
                                 <div
-                                  role="menu"
-                                  style={{
-                                    position: 'fixed',
-                                    right: `${rowMenuPos.right}px`,
-                                    ...(rowMenuPos.top !== undefined
-                                      ? { top: `${rowMenuPos.top}px` }
-                                      : { bottom: `${rowMenuPos.bottom}px` })
-                                  }}
-                                  className={`w-56 rounded-2xl ${TAHOE_GLASS_MENU_SURFACE} z-50 p-1.5 text-left text-xs space-y-0.5 select-none animate-in fade-in zoom-in-95 duration-100`}
-                                >
-                                  {/* Quick 1-Tap Restock Set Batch + Adjust Trigger */}
-                                  <div className="flex items-center gap-1 mb-1">
+                                  className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
+                                  style={{ width: `${Math.max(6, stockPercentage)}%` }}
+                                />
+                              </div>
+
+                              <div
+                                onClick={(e) => e.stopPropagation()}
+                                className="pt-1 flex items-center justify-end gap-1.5"
+                              >
+                                <div className="flex items-center gap-1">
+                                  <div className="inline-flex items-center w-[72px] h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
                                     <button
                                       type="button"
-                                      role="menuitem"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setOpenRowMenuId(null);
-                                        handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e);
-                                      }}
-                                      className="flex-1 px-2.5 py-2 rounded-xl font-medium text-slate-900 dark:text-white bg-slate-900/[0.05] dark:bg-white/[0.08] hover:bg-slate-900/[0.09] dark:hover:bg-white/[0.13] flex items-center gap-2 cursor-pointer transition-colors"
+                                      onClick={(e) => handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e)}
+                                      className="flex-1 h-full text-[11px] font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-0.5"
+                                      title={`Click to add +${p.autoRestockQuantity || 5} units`}
                                     >
-                                      <PlusCircle className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                                      <span>Restock (+{p.autoRestockQuantity || 5})</span>
+                                      <Plus className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                      <span>{p.autoRestockQuantity || 5}</span>
                                     </button>
+                                    <div className="h-3.5 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
                                     <button
                                       type="button"
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setOpenRowMenuId(null);
-                                        handleOpenBatchModal(p, e);
-                                      }}
-                                      className="p-2 rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.06] text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] cursor-pointer transition-colors shrink-0"
+                                      onClick={(e) => handleOpenBatchModal(p, e)}
+                                      className="w-[22px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
                                       title="Adjust set restock limit"
                                     >
-                                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                                      <SlidersHorizontal className="w-2.5 h-2.5" />
                                     </button>
                                   </div>
-
                                   <button
                                     type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleOpenInspector(p, 'overview');
-                                    }}
-                                    className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
-                                  >
-                                    <Package className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
-                                    <span>Product Workspace</span>
-                                  </button>
-                                  {onNavigateToPOS && p.category === 'Retail' && (
-                                    <button
-                                      type="button"
-                                      role="menuitem"
-                                      disabled={isOutOfStock}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        setOpenRowMenuId(null);
-                                        onNavigateToPOS(p);
-                                      }}
-                                      className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between disabled:opacity-40 cursor-pointer transition-colors"
-                                    >
-                                      <span className="flex items-center gap-2">
-                                        <ShoppingBag className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
-                                        <span>Sell in POS</span>
-                                      </span>
-                                      <ArrowUpRight className="w-3 h-3 text-slate-400" />
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    role="menuitem"
                                     onClick={(e) => handleOpenAdjustModal(p, e)}
-                                    className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                    className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+                                    title="Custom Adjustment"
                                   >
-                                    <RotateCcw className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
-                                    <span>Restock / Adjust</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleOpenInspector(p, 'history');
-                                    }}
-                                    className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
-                                  >
-                                    <History className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
-                                    <span>Stock History</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => handleOpenEditModal(p, e)}
-                                    className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
-                                  >
-                                    <Edit2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
-                                    <span>Edit Details</span>
-                                  </button>
-                                  <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
-
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    disabled={products.length === 0}
-                                    onClick={() => {
-                                      setIsHeaderMenuOpen(false);
-                                      closeAllInventoryPanels();
-                                      setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
-                                      setIsBulkThresholdModalOpen(true);
-                                    }}
-                                    className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 disabled:opacity-40 cursor-pointer transition-colors"
-                                    title="Set low stock alert limits for all products, retail, or selected"
-                                  >
-                                    <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
-                                    <span>Set Low Stock Limit</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    onClick={(e) => handleDeleteProduct(p, e)}
-                                    className="w-full px-2.5 py-2 rounded-xl font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 cursor-pointer transition-colors"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                    <span>Remove Product</span>
+                                    <RotateCcw className="w-3.5 h-3.5" />
                                   </button>
                                 </div>
-                              )}
+                              </div>
                             </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          ) : (
-            /* ── DESKTOP GRID CARDS VIEW (md+): Internal scroll container ── */
-            <div className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none lg:pr-0.5 @container">
-              <div className="grid gap-3.5 pb-1 grid-cols-1 @[540px]:grid-cols-2 @[840px]:grid-cols-3 @[1140px]:grid-cols-4">
-              {paginatedProducts.map((p) => {
-                const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
-                const maxStockBar = Math.max(30, p.lowStockThreshold * 3);
-                const stockPercentage =
-                  p.stockLevel === 0 ? 100 : Math.min(100, Math.round((p.stockLevel / maxStockBar) * 100));
-                const isInspectorMatch = inspectProduct?._id === p._id && isAnyModalActive;
-
-                return (
-                  <div
-                    key={p._id}
-                    onClick={() => handleOpenInspector(p, 'overview')}
-                    className={`p-4 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs transition flex flex-col justify-between cursor-pointer space-y-3 ${
-                      isInspectorMatch
-                        ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                        : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-400/60'
-                    }`}
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-1.5 mb-2 flex-wrap">
-                        <div className="flex items-center gap-2">
-                          <span className="tabular-nums text-[10.5px] font-medium text-slate-500 dark:text-slate-400">
-                            {p.sku}
-                          </span>
-                          <span className="text-slate-300 dark:text-slate-700">·</span>
-                          <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                            {p.category === 'Retail' ? (channelSettings.retailLabel || 'Retail') : (channelSettings.backbarLabel || 'Backbar')}
-                          </span>
-                        </div>
-                        {p.autoRestockEnabled ? (
-                          <button
-                            type="button"
-                            onClick={(e) => handleOpenBatchModal(p, e)}
-                            title={`Auto-restock: +${p.autoRestockQuantity || 5} when stock ≤ ${p.lowStockThreshold}. Click to adjust.`}
-                            className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300 cursor-pointer hover:underline"
-                          >
-                            <Zap className="w-2.5 h-2.5" />
-                            <span className="salon-active-shimmer-teal">Auto +{p.autoRestockQuantity || 5}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={(e) => handleOpenBatchModal(p, e)}
-                            title={`Without Auto: 1-click batch +${p.autoRestockQuantity || 5}. Click to adjust.`}
-                            className="inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-500 dark:text-slate-400 cursor-pointer hover:text-slate-800 dark:hover:text-slate-200"
-                          >
-                            <span>Set +{p.autoRestockQuantity || 5}</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2 leading-snug">
-                        {p.name}
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 truncate">
-                        {p.brand}{p.subCategory ? ` • ${p.subCategory}` : ''}
-                        {p.volume ? ` • ${p.volume}` : ''}
-                      </p>
-
-                      <div className="mt-2.5">
-                        <span className="text-base font-extrabold tabular-nums text-slate-900 dark:text-white">
-                          {p.category === 'Retail'
-                            ? `₹${p.price.toLocaleString('en-IN')}`
-                            : `Cost ₹${(p.costPrice || 0).toLocaleString('en-IN')}`}
-                        </span>
-                        {p.category === 'Retail' && (
-                          <span className="block text-[10px] text-slate-400 mt-0.5">
-                            Cost ₹{(p.costPrice || 0).toLocaleString('en-IN')} (+₹{Math.max(0, p.price - (p.costPrice || 0)).toLocaleString('en-IN')})
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className={`font-extrabold ${stockState.textCls}`}>
-                          {p.stockLevel} units
-                        </span>
-                        <span className="text-[10px] text-slate-400">Min {p.lowStockThreshold}</span>
-                      </div>
-                      <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
-                          style={{ width: `${Math.max(6, stockPercentage)}%` }}
-                        />
-                      </div>
-
-                      <div
-                        onClick={(e) => e.stopPropagation()}
-                        className="pt-1 flex items-center justify-end gap-1.5"
-                      >
-                        <div className="flex items-center gap-1">
-                          <div className="inline-flex items-center w-[72px] h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
-                            <button
-                              type="button"
-                              onClick={(e) => handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e)}
-                              className="flex-1 h-full text-[11px] font-bold tabular-nums text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-950/40 active:scale-95 transition cursor-pointer flex items-center justify-center gap-0.5"
-                              title={`Click to add +${p.autoRestockQuantity || 5} units`}
-                            >
-                              <Plus className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400 shrink-0" />
-                              <span>{p.autoRestockQuantity || 5}</span>
-                            </button>
-                            <div className="h-3.5 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-                            <button
-                              type="button"
-                              onClick={(e) => handleOpenBatchModal(p, e)}
-                              className="w-[22px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
-                              title="Adjust set restock limit"
-                            >
-                              <SlidersHorizontal className="w-2.5 h-2.5" />
-                            </button>
                           </div>
-                          <button
-                            type="button"
-                            onClick={(e) => handleOpenAdjustModal(p, e)}
-                            className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
-                            title="Custom Adjustment"
-                          >
-                            <RotateCcw className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
+                        );
+                      })}
                     </div>
                   </div>
-                );
-              })}
+                )}
+              </>
+            )}
+
+            {/* Close Main Catalog Column (Column B) */}
+          </div>
+
+          {/* ── MOBILE / TABLET BOTTOM SHEET: Inventory Tools & Links (3-Dots Menu) ── */}
+          {isHeaderMenuOpen && renderPortal(
+            <div
+              data-tools-sheet="true"
+              onClick={() => {
+                setIsHeaderMenuOpen(false);
+                playInventorySound('close', isSoundEnabled);
+              }}
+              className="lg:hidden fixed inset-0 z-[100] bg-black/[0.08] flex items-end animate-in fade-in duration-200"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="w-full rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-slate-200/90 dark:border-white/15 shadow-2xl p-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] text-xs space-y-1 animate-in slide-in-from-bottom duration-200"
+              >
+                <div className="flex justify-center pt-1 pb-3">
+                  <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+                </div>
+
+                <button
+                  type="button"
+                  disabled={products.length === 0}
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    handleOpenAdjustModal();
+                  }}
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4 text-slate-500" />
+                  <span>Adjust / Restock Stock</span>
+                </button>
+
+                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+
+                <button
+                  type="button"
+                  disabled={products.length === 0}
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    closeAllInventoryPanels();
+                    setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
+                    setIsBulkThresholdModalOpen(true);
+                  }}
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                >
+                  <SlidersHorizontal className="w-4 h-4 text-slate-500" />
+                  <span>Set Low Stock Limit</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={products.length === 0 || actionLoading}
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    handleRunAutoRestockCheck();
+                  }}
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                >
+                  <Zap className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                  <span>Run Auto-Restock Check</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={products.length === 0}
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    handleExportCSV();
+                  }}
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-slate-500" />
+                  <span>Export Inventory CSV</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsHeaderMenuOpen(false);
+                    handleOpenCategorySettings();
+                  }}
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+                >
+                  <Tag className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                  <span>Channels &amp; Categories</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleToggleSound}
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+                >
+                  <span className="flex items-center gap-3">
+                    {isSoundEnabled ? (
+                      <Volume2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                    ) : (
+                      <VolumeX className="w-4 h-4 text-slate-400" />
+                    )}
+                    <span>Sound Feedback</span>
+                  </span>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSoundEnabled
+                    ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80'
+                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                    }`}>
+                    {isSoundEnabled ? 'ON' : 'OFF'}
+                  </span>
+                </button>
               </div>
             </div>
           )}
-        </>
-      )}
 
-      {/* Close Main Catalog Column (Column B) */}
-      </div>
-
-      {/* ── MOBILE / TABLET BOTTOM SHEET: Inventory Tools & Links (3-Dots Menu) ── */}
-      {isHeaderMenuOpen && renderPortal(
-        <div
-          data-tools-sheet="true"
-          onClick={() => {
-            setIsHeaderMenuOpen(false);
-            playInventorySound('close', isSoundEnabled);
-          }}
-          className="lg:hidden fixed inset-0 z-[100] bg-black/[0.08] flex items-end animate-in fade-in duration-200"
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-slate-200/90 dark:border-white/15 shadow-2xl p-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] text-xs space-y-1 animate-in slide-in-from-bottom duration-200"
+          {/* ── RIGHT DESKTOP SPLIT INSPECTOR (lg+) / APPLE HIG BOTTOM SHEET (< lg) ── */}
+          <InventoryPanelContainer
+            isOpen={isAnyModalActive}
+            panelKey={activeInspectorKey}
+            isDesktopLg={isDesktopLg}
+            isMounted={isMounted}
+            fontClass={activeFontClass}
+            fontFamily={activeFontFamily}
+            size={
+              isBulkDeleteModalOpen || isBulkThresholdModalOpen || isCategorySettingsModalOpen
+                ? 'compact'
+                : isAdjustModalOpen || isAddCategoryModalOpen
+                  ? 'wide'
+                  : 'standard'
+            }
+            onClose={() => {
+              closeAllInventoryPanels();
+              playInventorySound('close', isSoundEnabled);
+            }}
           >
-            <div className="flex justify-center pt-1 pb-3">
-              <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
-            </div>
+            {/* ── UNIFIED PRODUCT WORKSPACE SHEET / INSPECTOR ── */}
+            {activeInspectorKey?.startsWith('inspect-') && inspectProduct && (() => {
+              const inspectStockState = getStockVisualState(
+                inspectProduct.stockLevel,
+                inspectProduct.lowStockThreshold
+              );
+              const inspectBarMax = Math.max(30, inspectProduct.lowStockThreshold * 3);
+              const inspectBarPct =
+                inspectStockState.tier === 'out'
+                  ? 100
+                  : Math.min(100, Math.round((inspectProduct.stockLevel / inspectBarMax) * 100));
 
-            <button
-              type="button"
-              disabled={products.length === 0}
-              onClick={() => {
-                setIsHeaderMenuOpen(false);
-                handleOpenAdjustModal();
-              }}
-              className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4 text-slate-500" />
-              <span>Adjust / Restock Stock</span>
-            </button>
-
-            <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
-
-            <button
-              type="button"
-              disabled={products.length === 0}
-              onClick={() => {
-                setIsHeaderMenuOpen(false);
-                closeAllInventoryPanels();
-                setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
-                setIsBulkThresholdModalOpen(true);
-              }}
-              className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
-            >
-              <SlidersHorizontal className="w-4 h-4 text-slate-500" />
-              <span>Set Low Stock Limit</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={products.length === 0 || actionLoading}
-              onClick={() => {
-                setIsHeaderMenuOpen(false);
-                handleRunAutoRestockCheck();
-              }}
-              className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
-            >
-              <Zap className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Run Auto-Restock Check</span>
-            </button>
-
-            <button
-              type="button"
-              disabled={products.length === 0}
-              onClick={() => {
-                setIsHeaderMenuOpen(false);
-                handleExportCSV();
-              }}
-              className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
-            >
-              <Download className="w-4 h-4 text-slate-500" />
-              <span>Export Inventory CSV</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                setIsHeaderMenuOpen(false);
-                handleOpenCategorySettings();
-              }}
-              className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
-            >
-              <Tag className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-              <span>Channels &amp; Categories</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
-            >
-              <span className="flex items-center gap-3">
-                {isSoundEnabled ? (
-                  <Volume2 className="w-4 h-4 text-teal-600 dark:text-teal-400" />
-                ) : (
-                  <VolumeX className="w-4 h-4 text-slate-400" />
-                )}
-                <span>Sound Feedback</span>
-              </span>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                isSoundEnabled
-                  ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80'
-                  : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
-              }`}>
-                {isSoundEnabled ? 'ON' : 'OFF'}
-              </span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── RIGHT DESKTOP SPLIT INSPECTOR (lg+) / APPLE HIG BOTTOM SHEET (< lg) ── */}
-      <InventoryPanelContainer
-        isOpen={isAnyModalActive}
-        panelKey={activeInspectorKey}
-        isDesktopLg={isDesktopLg}
-        isMounted={isMounted}
-        fontClass={activeFontClass}
-        fontFamily={activeFontFamily}
-        size={
-          isBulkDeleteModalOpen || isBulkThresholdModalOpen || isCategorySettingsModalOpen
-            ? 'compact'
-            : isAdjustModalOpen || isAddCategoryModalOpen
-            ? 'wide'
-            : 'standard'
-        }
-        onClose={() => {
-          closeAllInventoryPanels();
-          playInventorySound('close', isSoundEnabled);
-        }}
-      >
-      {/* ── UNIFIED PRODUCT WORKSPACE SHEET / INSPECTOR ── */}
-      {activeInspectorKey?.startsWith('inspect-') && inspectProduct && (() => {
-        const inspectStockState = getStockVisualState(
-          inspectProduct.stockLevel,
-          inspectProduct.lowStockThreshold
-        );
-        const inspectBarMax = Math.max(30, inspectProduct.lowStockThreshold * 3);
-        const inspectBarPct =
-          inspectStockState.tier === 'out'
-            ? 100
-            : Math.min(100, Math.round((inspectProduct.stockLevel / inspectBarMax) * 100));
-
-        return (
-          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-              {/* Header */}
-              <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-2.5 shrink-0">
-                <div className="min-w-0 space-y-0.5 sm:space-y-1">
-                  <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
-                    <span className="tabular-nums text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold">
-                      {inspectProduct.sku}
-                    </span>
-                    <span className="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">
-                      {inspectProduct.category === 'Retail' ? (channelSettings.retailLabel || 'Retail Resale') : (channelSettings.backbarLabel || 'Backbar Supply')}
-                    </span>
-                    <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-extrabold border ${inspectStockState.badgeCls}`}>
-                      {inspectStockState.label}
-                    </span>
+              return (
+                <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                  {/* Header */}
+                  <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-2.5 shrink-0">
+                    <div className="min-w-0 space-y-0.5 sm:space-y-1">
+                      <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
+                        <span className="tabular-nums text-[10px] sm:text-xs px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 font-semibold">
+                          {inspectProduct.sku}
+                        </span>
+                        <span className="text-[10px] sm:text-xs font-semibold text-slate-500 dark:text-slate-400">
+                          {inspectProduct.category === 'Retail' ? (channelSettings.retailLabel || 'Retail Resale') : (channelSettings.backbarLabel || 'Backbar Supply')}
+                        </span>
+                        <span className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-xs font-extrabold border ${inspectStockState.badgeCls}`}>
+                          {inspectStockState.label}
+                        </span>
+                      </div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
+                        {inspectProduct.name}
+                      </h3>
+                      <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
+                        {inspectProduct.brand || 'Tharo Professional'}
+                        {inspectProduct.subCategory ? ` • ${inspectProduct.subCategory}` : ''}
+                        {inspectProduct.volume ? ` • ${inspectProduct.volume}` : ''}
+                        {inspectProduct.supplierName ? ` • Vendor: ${inspectProduct.supplierName}` : ''}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectProduct(null);
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="p-1 sm:p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 transition"
+                    >
+                      <X className="w-4 h-4 sm:w-5 sm:h-5" />
+                    </button>
                   </div>
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white leading-snug">
-                    {inspectProduct.name}
-                  </h3>
-                  <p className="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400">
-                    {inspectProduct.brand || 'Tharo Professional'}
-                    {inspectProduct.subCategory ? ` • ${inspectProduct.subCategory}` : ''}
-                    {inspectProduct.volume ? ` • ${inspectProduct.volume}` : ''}
-                    {inspectProduct.supplierName ? ` • Vendor: ${inspectProduct.supplierName}` : ''}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectProduct(null);
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="p-1 sm:p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0 transition"
-                >
-                  <X className="w-4 h-4 sm:w-5 sm:h-5" />
-                </button>
-              </div>
 
-              {/* Sub-Tabs inside Workspace */}
-              <div className="px-3.5 sm:px-5 pt-1.5 sm:pt-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-4 sm:gap-6 text-xs shrink-0 bg-white dark:bg-[#0f172a]">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectTab('overview');
-                    playInventorySound('toggle', isSoundEnabled);
-                  }}
-                  className={`pb-2 sm:pb-2.5 font-bold border-b-2 transition cursor-pointer text-xs ${
-                    inspectTab === 'overview'
-                      ? 'border-slate-900 text-slate-900 dark:border-white dark:text-white'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
-                  }`}
-                >
-                  Overview & Actions
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setInspectTab('history');
-                    playInventorySound('toggle', isSoundEnabled);
-                    loadProductHistory(inspectProduct);
-                  }}
-                  className={`pb-2 sm:pb-2.5 font-bold border-b-2 transition cursor-pointer text-xs ${
-                    inspectTab === 'history'
-                      ? 'border-slate-900 text-slate-900 dark:border-white dark:text-white'
-                      : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
-                  }`}
-                >
-                  Stock Ledger
-                </button>
-              </div>
+                  {/* Sub-Tabs inside Workspace */}
+                  <div className="px-3.5 sm:px-5 pt-1.5 sm:pt-2.5 border-b border-slate-100 dark:border-slate-800 flex items-center gap-4 sm:gap-6 text-xs shrink-0 bg-white dark:bg-[#0f172a]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectTab('overview');
+                        playInventorySound('toggle', isSoundEnabled);
+                      }}
+                      className={`pb-2 sm:pb-2.5 font-bold border-b-2 transition cursor-pointer text-xs ${inspectTab === 'overview'
+                        ? 'border-slate-900 text-slate-900 dark:border-white dark:text-white'
+                        : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
+                        }`}
+                    >
+                      Overview & Actions
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInspectTab('history');
+                        playInventorySound('toggle', isSoundEnabled);
+                        loadProductHistory(inspectProduct);
+                      }}
+                      className={`pb-2 sm:pb-2.5 font-bold border-b-2 transition cursor-pointer text-xs ${inspectTab === 'history'
+                        ? 'border-slate-900 text-slate-900 dark:border-white dark:text-white'
+                        : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-300'
+                        }`}
+                    >
+                      Stock Ledger
+                    </button>
+                  </div>
 
-              {/* Body */}
-              <div className="p-3.5 sm:p-4 flex-1 space-y-3 overflow-y-auto overscroll-contain scrollbar-none">
-                {inspectTab === 'overview' ? (
-                  <>
-                    {/* Top Metrics Stack (Clean single-column inside split inspector) */}
-                    <div className="grid grid-cols-1 gap-2.5">
-                      {/* Live Stock Control */}
-                      <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-col justify-between gap-2">
-                        <div className="flex items-center justify-between gap-2 sm:gap-3">
-                          <div>
-                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
-                              Current Floor Stock
-                            </span>
-                            <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
-                              <span className={`text-xl sm:text-3xl font-black tabular-nums tracking-tight ${inspectStockState.textCls}`}>
-                                {inspectProduct.stockLevel} units
-                              </span>
-                              <span className="text-[11px] sm:text-xs text-slate-400 font-medium">
-                                (Min:{' '}
+                  {/* Body */}
+                  <div className="p-3.5 sm:p-4 flex-1 space-y-3 overflow-y-auto overscroll-contain scrollbar-none">
+                    {inspectTab === 'overview' ? (
+                      <>
+                        {/* Top Metrics Stack (Clean single-column inside split inspector) */}
+                        <div className="grid grid-cols-1 gap-2.5">
+                          {/* Live Stock Control */}
+                          <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-col justify-between gap-2">
+                            <div className="flex items-center justify-between gap-2 sm:gap-3">
+                              <div>
+                                <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
+                                  Current Floor Stock
+                                </span>
+                                <div className="flex items-baseline gap-1.5 sm:gap-2 mt-0.5">
+                                  <span className={`text-xl sm:text-3xl font-black tabular-nums tracking-tight ${inspectStockState.textCls}`}>
+                                    {inspectProduct.stockLevel} units
+                                  </span>
+                                  <span className="text-[11px] sm:text-xs text-slate-400 font-medium">
+                                    (Min:{' '}
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleOpenBatchModal(inspectProduct, e)}
+                                      title="Click to adjust Low Stock Alert Limit"
+                                      className="text-slate-700 dark:text-slate-200 tabular-nums font-bold hover:underline cursor-pointer"
+                                    >
+                                      {inspectProduct.lowStockThreshold}
+                                    </button>
+                                    )
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
                                 <button
                                   type="button"
-                                  onClick={(e) => handleOpenBatchModal(inspectProduct, e)}
-                                  title="Click to adjust Low Stock Alert Limit"
-                                  className="text-slate-700 dark:text-slate-200 tabular-nums font-bold hover:underline cursor-pointer"
+                                  onClick={(e) => handleInlineStockAdjust(inspectProduct, -1, e)}
+                                  disabled={inspectProduct.stockLevel <= 0}
+                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-25 transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
+                                  aria-label="Decrease stock"
                                 >
-                                  {inspectProduct.lowStockThreshold}
+                                  −
                                 </button>
-                                )
-                              </span>
+                                <span className={`px-2 sm:px-2.5 text-xs sm:text-base font-extrabold tabular-nums ${inspectStockState.textCls}`}>
+                                  {inspectProduct.stockLevel}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => handleInlineStockAdjust(inspectProduct, 1, e)}
+                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
+                                  aria-label="Increase stock"
+                                >
+                                  +
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1 sm:space-y-1.5">
+                              <div className="w-full h-1.5 sm:h-2 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-all duration-300 ${inspectStockState.barCls}`}
+                                  style={{ width: `${Math.max(6, inspectBarPct)}%` }}
+                                />
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400">
+                                <span>Held value: <strong className="text-slate-600 dark:text-slate-300 tabular-nums">₹{((inspectProduct.stockLevel || 0) * (inspectProduct.costPrice || inspectProduct.price || 0)).toLocaleString('en-IN')}</strong></span>
+                                <span>Max safe: {inspectBarMax} units</span>
+                              </div>
                             </div>
                           </div>
 
-                          <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                          {/* Right: Pricing & Margin Breakdown */}
+                          <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-col justify-between">
+                            <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">
+                              Financial Metrics
+                            </span>
+                            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+                              <div className="bg-white dark:bg-slate-800/80 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-center">
+                                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Price</span>
+                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
+                                  {inspectProduct.category === 'Retail'
+                                    ? `₹${inspectProduct.price.toLocaleString('en-IN')}`
+                                    : 'Internal'}
+                                </span>
+                              </div>
+                              <div className="bg-white dark:bg-slate-800/80 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-center">
+                                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Cost</span>
+                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
+                                  ₹{(inspectProduct.costPrice || 0).toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                              <div className="bg-white dark:bg-slate-800/80 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-center">
+                                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+                                  {inspectProduct.category === 'Retail' ? 'Margin' : 'Channel'}
+                                </span>
+                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
+                                  {inspectProduct.category === 'Retail'
+                                    ? `+₹${Math.max(0, inspectProduct.price - (inspectProduct.costPrice || 0)).toLocaleString('en-IN')}`
+                                    : channelSettings.backbarLabel || 'Backbar'}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Middle Row: Auto-Restock Configuration & Schedule Bar */}
+                        <div className="p-2.5 sm:p-3 sm:px-3.5 rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-bold text-xs text-slate-800 dark:text-slate-200">
+                                {inspectProduct.autoRestockEnabled
+                                  ? `Auto-Replenish (+${inspectProduct.autoRestockQuantity || 5} units)`
+                                  : `Manual Mode (Set batch: +${inspectProduct.autoRestockQuantity || 5})`}
+                              </span>
+                              {inspectProduct.autoRestockDate && (
+                                <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-1.5 py-0.5 rounded-md border border-indigo-200/50 dark:border-indigo-800/50">
+                                  <Calendar className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
+                                  <span>
+                                    Auto-stock on {new Date(inspectProduct.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
+                                    {inspectProduct.autoRestockInterval && inspectProduct.autoRestockInterval !== 'none'
+                                      ? ` (${inspectProduct.autoRestockInterval})`
+                                      : ''}
+                                  </span>
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                              {inspectProduct.autoRestockEnabled
+                                ? `Auto-replenishes +${inspectProduct.autoRestockQuantity || 5} units when stock ≤ ${inspectProduct.lowStockThreshold}.`
+                                : `Alerts & shortcuts restock +${inspectProduct.autoRestockQuantity || 5} units.`}
+                            </p>
+                          </div>
+
+                          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                             <button
                               type="button"
-                              onClick={(e) => handleInlineStockAdjust(inspectProduct, -1, e)}
+                              onClick={() =>
+                                handleToggleAutoRestock(inspectProduct, !inspectProduct.autoRestockEnabled)
+                              }
+                              className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-2xs transition cursor-pointer text-center"
+                            >
+                              {inspectProduct.autoRestockEnabled ? 'Switch to Manual' : 'Enable Auto'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => handleOpenBatchModal(inspectProduct, e)}
+                              className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-2xs text-[11px] sm:text-xs font-semibold cursor-pointer flex items-center justify-center gap-1 transition"
+                              title="Configure batch size & auto-restock schedule"
+                            >
+                              <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500" />
+                              <span>Configure</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Bottom Row: Action Buttons */}
+                        <div className="space-y-1.5 sm:space-y-2 pt-0.5">
+                          {onNavigateToPOS && inspectProduct.category === 'Retail' && (
+                            <button
+                              type="button"
                               disabled={inspectProduct.stockLevel <= 0}
-                              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-25 transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
-                              aria-label="Decrease stock"
+                              onClick={() => {
+                                const target = inspectProduct;
+                                setInspectProduct(null);
+                                onNavigateToPOS(target);
+                              }}
+                              className="w-full h-8 sm:h-9 px-3 sm:px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs transition"
+                            >
+                              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-300" />
+                              <span>Sell in POS Billing</span>
+                            </button>
+                          )}
+
+                          <div className="grid grid-cols-2 gap-2">
+                            {/* 1-Tap Restock Set Batch */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                const target = inspectProduct;
+                                handleInlineStockAdjust(target, target.autoRestockQuantity || 5, e);
+                              }}
+                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shadow-2xs cursor-pointer transition truncate"
+                            >
+                              <PlusCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
+                              <span className="truncate">Restock (+{inspectProduct.autoRestockQuantity || 5})</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                const target = inspectProduct;
+                                setInspectProduct(null);
+                                handleOpenAdjustModal(target, e);
+                              }}
+                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
+                            >
+                              <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
+                              <span className="truncate">Custom Adjust</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                const target = inspectProduct;
+                                setInspectProduct(null);
+                                handleOpenEditModal(target, e);
+                              }}
+                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
+                            >
+                              <Edit2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
+                              <span className="truncate">Edit SKU</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={(e) => handleDeleteProduct(inspectProduct, e)}
+                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-rose-200/80 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-700 dark:text-rose-400 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
+                            >
+                              <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                              <span className="truncate">Remove SKU</span>
+                            </button>
+                          </div>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="space-y-2.5">
+                        {isHistoryLoading ? (
+                          <div className="py-8 text-center text-xs text-slate-400 flex flex-col items-center gap-2">
+                            <RefreshCw className="w-5 h-5 animate-spin text-slate-500" />
+                            <span className="salon-active-shimmer">Loading stock ledger...</span>
+                          </div>
+                        ) : historyEntries.length === 0 ? (
+                          <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                            No stock adjustments or POS sales recorded yet for this SKU.
+                          </div>
+                        ) : (
+                          historyEntries.map((entry, idx) => {
+                            const badge = MOVEMENT_BADGE_MAP[entry.type] || MOVEMENT_BADGE_MAP.audit;
+                            const deltaPrefix = entry.delta > 0 ? `+${entry.delta}` : String(entry.delta);
+                            return (
+                              <div
+                                key={`${entry.date}_${idx}`}
+                                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-start justify-between gap-3 text-xs"
+                              >
+                                <div className="min-w-0 space-y-1">
+                                  <div className="flex items-center gap-1.5 flex-wrap">
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badge.cls}`}>
+                                      {badge.label}
+                                    </span>
+                                    <span className="font-semibold text-slate-800 dark:text-slate-200">{entry.reason}</span>
+                                  </div>
+                                  {entry.notes && (
+                                    <p className="text-[11px] text-slate-500 dark:text-slate-400">{entry.notes}</p>
+                                  )}
+                                  <p className="text-[10px] text-slate-400">
+                                    {new Date(entry.date).toLocaleString('en-IN', {
+                                      day: '2-digit',
+                                      month: 'short',
+                                      hour: '2-digit',
+                                      minute: '2-digit'
+                                    })}{' '}
+                                    • {entry.previousStock} → {entry.newStock} units
+                                  </p>
+                                </div>
+                                <span
+                                  className={`tabular-nums font-extrabold text-xs shrink-0 ${entry.delta > 0
+                                    ? 'text-slate-900 dark:text-white'
+                                    : entry.delta < 0
+                                      ? 'text-rose-700 dark:text-rose-400'
+                                      : 'text-slate-500'
+                                    }`}
+                                >
+                                  {deltaPrefix}
+                                </span>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })()}
+
+            {/* ── ADD / EDIT PRODUCT INSPECTOR / SHEET ── */}
+            {activeInspectorKey?.startsWith('product-') && isProductModalOpen && (
+              <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                      <Package className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                        {editingProduct ? 'Edit Inventory Product' : 'Add New Inventory Product'}
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        Configure SKU, pricing, supplier, and reorder thresholds
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsProductModalOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition shrink-0"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <SalonPagedForm
+                  resetKey={`product-${editingProduct?._id || 'new'}-${isProductModalOpen}`}
+                  onSubmit={handleSaveProduct}
+                  onCancel={() => {
+                    setIsProductModalOpen(false);
+                    playInventorySound('close', isSoundEnabled);
+                  }}
+                  submitLabel={editingProduct ? 'Save Changes' : 'Add to Inventory'}
+                  submittingLabel="Saving..."
+                  isSubmitting={actionLoading}
+                  submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                  blocks={[
+                    {
+                      id: 'product-name',
+                      content: (
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Product Name *
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={productForm.name}
+                            onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
+                            placeholder="e.g. Kerastase Bain Satin Hydrating Shampoo (250ml)"
+                            className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          />
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-channel-cat',
+                      content: (
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                              Channel *
+                            </label>
+                            <SalonSelect
+                              value={productForm.category}
+                              onChange={(e) => {
+                                const nextCat = e.target.value as 'Retail' | 'Professional_Supply';
+                                setProductForm((prev) => ({
+                                  ...prev,
+                                  category: nextCat,
+                                  price: !editingProduct && nextCat === 'Professional_Supply' ? 0 : prev.price,
+                                  commissionRate: nextCat === 'Professional_Supply' ? 0 : prev.commissionRate || 10
+                                }));
+                              }}
+                              className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
+                            >
+                              <option value="Retail">{channelSettings.retailLabel || 'Retail'} (POS Sale)</option>
+                              <option value="Professional_Supply">{channelSettings.backbarLabel || 'Backbar'} (In-Salon)</option>
+                            </SalonSelect>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                              Category *
+                            </label>
+                            <SalonSelect
+                              value={productForm.subCategory}
+                              onChange={(e) => {
+                                if (e.target.value === '__add_new__') {
+                                  handleOpenAddCategoryModal('');
+                                } else {
+                                  setProductForm((prev) => ({ ...prev, subCategory: e.target.value }));
+                                }
+                              }}
+                              className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
+                            >
+                              {availableSubCategories.map((c) => (
+                                <option key={c} value={c}>{c}</option>
+                              ))}
+                              <option value="__add_new__">+ Create New Category...</option>
+                            </SalonSelect>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-brand-supplier',
+                      content: (
+                        <div className="grid grid-cols-2 gap-3 items-end">
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
+                              Brand / Make
+                            </label>
+                            <input
+                              type="text"
+                              value={productForm.brand}
+                              onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
+                              placeholder="e.g. Moroccanoil, Olaplex"
+                              className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
+                              Supplier
+                            </label>
+                            <input
+                              type="text"
+                              value={productForm.supplierName}
+                              onChange={(e) => setProductForm({ ...productForm, supplierName: e.target.value })}
+                              placeholder="e.g. Nykaa Pro India"
+                              className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-sku-volume',
+                      content: (
+                        <div className="grid grid-cols-2 gap-3 items-end">
+                          <div className="flex flex-col justify-end">
+                            <div className="flex items-center justify-between mb-1">
+                              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">SKU Code *</label>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProductForm({ ...productForm, sku: `SKU-${Date.now().toString().slice(-6)}` })
+                                }
+                                className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                              >
+                                Generate
+                              </button>
+                            </div>
+                            <input
+                              type="text"
+                              required
+                              value={productForm.sku}
+                              onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
+                              placeholder="KER-SAT-250"
+                              className="w-full h-9 tabular-nums px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
+                              Volume / Pack Size
+                            </label>
+                            <input
+                              type="text"
+                              value={productForm.volume}
+                              onChange={(e) => setProductForm({ ...productForm, volume: e.target.value })}
+                              placeholder="e.g. 250ml, 500g"
+                              className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-stock-threshold',
+                      content: (
+                        <div className="grid grid-cols-2 gap-3 items-end">
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
+                              Current Stock
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              required
+                              value={productForm.stockLevel}
+                              onChange={(e) => setProductForm({ ...productForm, stockLevel: parseInt(e.target.value) || 0 })}
+                              className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+
+                          <div className="flex flex-col justify-end">
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
+                              Low Stock Limit
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              required
+                              value={productForm.lowStockThreshold}
+                              onChange={(e) =>
+                                setProductForm({ ...productForm, lowStockThreshold: parseInt(e.target.value) || 0 })
+                              }
+                              className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-pricing',
+                      content: (
+                        <div className="grid grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                              {productForm.category === 'Retail' ? 'Selling Price (₹) *' : 'Reference Value (₹)'}
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              required={productForm.category === 'Retail'}
+                              value={productForm.price}
+                              onChange={(e) => setProductForm({ ...productForm, price: parseFloat(e.target.value) || 0 })}
+                              className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-bold tabular-nums"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                              Cost Price (₹)
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              value={productForm.costPrice}
+                              onChange={(e) => setProductForm({ ...productForm, costPrice: parseFloat(e.target.value) || 0 })}
+                              className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-commission-or-channel-note',
+                      content:
+                        productForm.category === 'Retail' ? (
+                          <div className="grid grid-cols-2 gap-3 items-end">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
+                                Retail POS Commission (%)
+                              </label>
+                              <input
+                                type="number"
+                                min="0"
+                                max="100"
+                                value={productForm.commissionRate}
+                                onChange={(e) =>
+                                  setProductForm({ ...productForm, commissionRate: parseFloat(e.target.value) || 0 })
+                                }
+                                className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
+                              />
+                            </div>
+
+                            <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
+                              <span className="text-[11px] text-slate-500 dark:text-slate-400">Unit Margin</span>
+                              <span className="tabular-nums font-bold text-teal-700 dark:text-teal-300">
+                                +₹{Math.max(0, (productForm.price || 0) - (productForm.costPrice || 0)).toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>{channelSettings.backbarLabel || 'Backbar'} Supply</span>
+                            <span>Excluded from POS retail commission</span>
+                          </div>
+                        ),
+                    },
+                    {
+                      id: 'product-restock-mode',
+                      content: (
+                        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
+                                {productForm.autoRestockEnabled ? 'Auto Stock Replenishment' : 'Manual Restock Mode'}
+                              </div>
+                              <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                                {productForm.autoRestockEnabled
+                                  ? 'Auto-adds batch when stock reaches threshold'
+                                  : '1-click restock batch from Alerts & Watchlist'}
+                              </div>
+                            </div>
+
+                            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setProductForm({ ...productForm, autoRestockEnabled: false })}
+                                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${!productForm.autoRestockEnabled
+                                  ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                                  }`}
+                              >
+                                Manual
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setProductForm({ ...productForm, autoRestockEnabled: true })}
+                                className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${productForm.autoRestockEnabled
+                                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
+                                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                                  }`}
+                              >
+                                Auto
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
+                            <div className="flex items-center gap-2">
+                              <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                                Restock Batch
+                              </label>
+                              <input
+                                type="number"
+                                min="1"
+                                required
+                                value={productForm.autoRestockQuantity}
+                                onChange={(e) =>
+                                  setProductForm({
+                                    ...productForm,
+                                    autoRestockQuantity: Math.max(1, parseInt(e.target.value) || 1)
+                                  })
+                                }
+                                className="w-16 h-7 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums font-bold text-center focus:outline-none focus:ring-1 focus:ring-slate-400"
+                              />
+                            </div>
+                            <div className="flex items-center gap-1">
+                              {[3, 5, 10, 20].map((preset) => (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => setProductForm({ ...productForm, autoRestockQuantity: preset })}
+                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer tabular-nums ${productForm.autoRestockQuantity === preset
+                                    ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
+                                    : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
+                                    }`}
+                                >
+                                  +{preset}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-restock-schedule',
+                      content: (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                              Scheduled Restock Date <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
+                            </label>
+                            {productForm.autoRestockDate && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProductForm({
+                                    ...productForm,
+                                    autoRestockDate: '',
+                                    autoRestockInterval: 'none'
+                                  })
+                                }
+                                className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
+                              >
+                                Clear
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <SalonDatePicker
+                              value={productForm.autoRestockDate}
+                              onChange={(e) => setProductForm({ ...productForm, autoRestockDate: e.target.value })}
+                              className="w-full h-8 px-2.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer tabular-nums"
+                            />
+                            {productForm.autoRestockDate && (
+                              <SalonSelect
+                                value={productForm.autoRestockInterval}
+                                onChange={(e) =>
+                                  setProductForm({
+                                    ...productForm,
+                                    autoRestockInterval: e.target.value as any
+                                  })
+                                }
+                                className="w-full h-8 px-2 rounded-lg text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                              >
+                                <option value="none">One-time</option>
+                                <option value="weekly">Weekly</option>
+                                <option value="biweekly">Every 2 weeks</option>
+                                <option value="monthly">Monthly</option>
+                              </SalonSelect>
+                            )}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'product-notes',
+                      content: (
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Description &amp; Usage Notes
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={productForm.description}
+                            onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
+                            placeholder="Usage instructions, ingredient notes, or retail pitch"
+                            className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                          />
+                        </div>
+                      ),
+                    },
+                  ] satisfies SalonPagedFormBlock[]}
+                />
+              </div>
+            )}
+
+            {/* ── STOCK ADJUSTMENT INSPECTOR / SHEET ── */}
+            {activeInspectorKey?.startsWith('adjust-') && isAdjustModalOpen && adjustTargetProduct && (() => {
+              const resultingStock =
+                adjustMode === 'set'
+                  ? Math.max(0, adjustQuantity)
+                  : adjustMode === 'add'
+                    ? adjustTargetProduct.stockLevel + Math.max(0, adjustQuantity)
+                    : Math.max(0, adjustTargetProduct.stockLevel - Math.max(0, adjustQuantity));
+              const resultingStockState = getStockVisualState(
+                resultingStock,
+                adjustTargetProduct.lowStockThreshold
+              );
+
+              return (
+                <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                  <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
+                        <RotateCcw className="w-4 h-4" />
+                      </div>
+                      <div>
+                        <h3 className="text-sm font-bold text-slate-900 dark:text-white">Stock Adjustment</h3>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Restock shipments, deduct backbar consumption, or audit floor count.
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAdjustModalOpen(false);
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <SalonPagedForm
+                    resetKey={`adjust-${adjustTargetProduct._id}-${isAdjustModalOpen}`}
+                    onSubmit={handleSubmitStockAdjustment}
+                    onCancel={() => {
+                      setIsAdjustModalOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    submitLabel="Confirm Adjustment"
+                    submittingLabel="Updating..."
+                    isSubmitting={actionLoading}
+                    submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                    blocks={[
+                      {
+                        id: 'adjust-find-select',
+                        content: (
+                          <div className="space-y-2.5">
+                            <div>
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                Find / Scan Product
+                              </label>
+                              <div className="relative">
+                                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={adjustSearchQuery}
+                                  onChange={(e) => {
+                                    const q = e.target.value;
+                                    setAdjustSearchQuery(q);
+                                    const exactMatch = products.find(
+                                      (p) =>
+                                        p.sku.toLowerCase() === q.trim().toLowerCase() ||
+                                        p.barcode?.toLowerCase() === q.trim().toLowerCase()
+                                    );
+                                    if (exactMatch) {
+                                      setAdjustTargetProduct(exactMatch);
+                                      setAdjustUnitCost(exactMatch.costPrice || 0);
+                                      setAdjustSupplier(exactMatch.supplierName || exactMatch.brand || '');
+                                      setAdjustQuantity(exactMatch.autoRestockQuantity || 5);
+                                    }
+                                  }}
+                                  placeholder="Scan barcode or type SKU / product name..."
+                                  className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
+                                />
+                                {adjustSearchQuery && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setAdjustSearchQuery('')}
+                                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer text-xs p-1"
+                                    aria-label="Clear search"
+                                  >
+                                    ✕
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between mb-1">
+                                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                  Target Product SKU
+                                </label>
+                                {adjustSearchQuery && (
+                                  <span className="text-[10px] text-teal-700 dark:text-teal-400 font-semibold">
+                                    {filteredAdjustProducts.length} match{filteredAdjustProducts.length === 1 ? '' : 'es'}
+                                  </span>
+                                )}
+                              </div>
+                              <SalonSelect
+                                value={adjustTargetProduct._id}
+                                onChange={(e) => {
+                                  const found = products.find((p) => p._id === e.target.value);
+                                  if (found) {
+                                    setAdjustTargetProduct(found);
+                                    setAdjustUnitCost(found.costPrice || 0);
+                                    setAdjustSupplier(found.supplierName || found.brand || '');
+                                    setAdjustQuantity(found.autoRestockQuantity || 5);
+                                  }
+                                }}
+                                className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
+                              >
+                                {(filteredAdjustProducts.some((p) => p._id === adjustTargetProduct._id)
+                                  ? filteredAdjustProducts
+                                  : [adjustTargetProduct, ...filteredAdjustProducts]
+                                ).map((p) => (
+                                  <option key={p._id} value={p._id}>
+                                    {p.name} ({p.sku}) · Current: {p.stockLevel} units
+                                  </option>
+                                ))}
+                              </SalonSelect>
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        id: 'adjust-product-summary-card',
+                        content: (
+                          <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
+                                  {adjustTargetProduct.name}
+                                </div>
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                                  {adjustTargetProduct.sku} · {adjustTargetProduct.brand || 'Product'}
+                                </div>
+                              </div>
+                              <span className={`text-[11px] font-bold shrink-0 tabular-nums ${getStockVisualState(adjustTargetProduct.stockLevel, adjustTargetProduct.lowStockThreshold).textCls}`}>
+                                {adjustTargetProduct.stockLevel} units
+                              </span>
+                            </div>
+
+                            <div className="w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${adjustTargetProduct.stockLevel <= 0
+                                  ? 'bg-rose-500'
+                                  : adjustTargetProduct.stockLevel <= adjustTargetProduct.lowStockThreshold
+                                    ? 'bg-amber-500'
+                                    : 'bg-teal-600 dark:bg-teal-500'
+                                  }`}
+                                style={{
+                                  width: `${Math.min(100, Math.max(8, Math.round((adjustTargetProduct.stockLevel / Math.max(30, adjustTargetProduct.lowStockThreshold * 3)) * 100)))}%`
+                                }}
+                              />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleAutoRestock(adjustTargetProduct, !adjustTargetProduct.autoRestockEnabled)}
+                                className="font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                              >
+                                {adjustTargetProduct.autoRestockEnabled ? 'Auto-Restock On (Switch Manual)' : 'Manual (Switch Auto)'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAdjustMode('add');
+                                  setAdjustQuantity(adjustTargetProduct.autoRestockQuantity || 5);
+                                }}
+                                className="px-2.5 py-1 rounded-lg font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums"
+                              >
+                                Apply +{adjustTargetProduct.autoRestockQuantity || 5}
+                              </button>
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        id: 'adjust-mode-buttons',
+                        content: (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                              Adjustment Type
+                            </label>
+                            <div className="grid grid-cols-3 gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAdjustMode('add');
+                                  setAdjustReason('Shipment Received / PO Restock');
+                                }}
+                                className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${adjustMode === 'add'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                                  }`}
+                              >
+                                <PlusCircle className="w-4 h-4" />
+                                <span>Restock (+)</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAdjustMode('subtract');
+                                  setAdjustReason('Backbar Service Consumption');
+                                  setRecordPurchaseExpense(false);
+                                }}
+                                className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${adjustMode === 'subtract'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                                  }`}
+                              >
+                                <MinusCircle className="w-4 h-4" />
+                                <span>Deduct (-)</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setAdjustMode('set');
+                                  setAdjustReason('Physical Inventory Audit Correction');
+                                  setRecordPurchaseExpense(false);
+                                }}
+                                className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${adjustMode === 'set'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                                  }`}
+                              >
+                                <Boxes className="w-4 h-4" />
+                                <span>Set Exact (=)</span>
+                              </button>
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        id: 'adjust-qty-stepper',
+                        content: (
+                          <div>
+                            <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
+                              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                {adjustMode === 'set' ? 'New Target Stock Level' : 'Quantity to Adjust'}
+                              </label>
+                              {adjustMode !== 'set' && (
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {(adjustMode === 'add' ? [3, 5, 10, 20] : [1, 2, 5, 10]).map((qtyPreset) => (
+                                    <button
+                                      key={qtyPreset}
+                                      type="button"
+                                      onClick={() => setAdjustQuantity(qtyPreset)}
+                                      className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer tabular-nums ${adjustQuantity === qtyPreset
+                                        ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
+                                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                        }`}
+                                    >
+                                      {adjustMode === 'add' ? `+${qtyPreset}` : `-${qtyPreset}`}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="flex items-center h-11 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                              <button
+                                type="button"
+                                onClick={() => setAdjustQuantity((prev) => Math.max(0, prev - 1))}
+                                className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
+                                aria-label="Decrease quantity"
+                              >
+                                −
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                required
+                                value={adjustQuantity}
+                                onChange={(e) => setAdjustQuantity(Math.max(0, parseInt(e.target.value) || 0))}
+                                className="w-full text-center py-2 text-lg font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setAdjustQuantity((prev) => prev + 1)}
+                                className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
+                                aria-label="Increase quantity"
+                              >
+                                +
+                              </button>
+                            </div>
+
+                            <div className="mt-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
+                              <span className="font-semibold text-slate-700 dark:text-slate-300">Resulting Stock</span>
+                              <span className={`tabular-nums text-sm font-extrabold ${resultingStockState.textCls}`}>
+                                {resultingStock} units · {resultingStockState.label}
+                              </span>
+                            </div>
+                          </div>
+                        ),
+                      },
+                      {
+                        id: 'adjust-reason',
+                        content: (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Adjustment Reason
+                            </label>
+                            <SalonSelect
+                              value={adjustReason}
+                              onChange={(e) => setAdjustReason(e.target.value)}
+                              className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                            >
+                              <option value="Shipment Received / PO Restock">Shipment Received / PO Restock</option>
+                              <option value="Backbar Service Consumption">Backbar Service Consumption</option>
+                              <option value="Damaged / Broken / Spilled">Damaged / Broken / Spilled</option>
+                              <option value="Expired / Past Shelf Life">Expired / Past Shelf Life</option>
+                              <option value="Physical Inventory Audit Correction">Physical Inventory Audit Correction</option>
+                              <option value="Client Return / Exchange">Client Return / Exchange</option>
+                            </SalonSelect>
+                          </div>
+                        ),
+                      },
+                      ...(adjustMode === 'add'
+                        ? [
+                          {
+                            id: 'adjust-purchase-expense',
+                            content: (
+                              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
+                                <div
+                                  onClick={() => setRecordPurchaseExpense(!recordPurchaseExpense)}
+                                  className="flex items-center justify-between gap-3 cursor-pointer select-none"
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <Receipt className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
+                                    <div className="min-w-0">
+                                      <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
+                                        Record Purchase in Expenses
+                                      </span>
+                                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
+                                        Log shipment as salon expense
+                                      </span>
+                                    </div>
+                                  </div>
+                                  <div
+                                    className={`w-9 h-5 rounded-full transition-colors p-0.5 flex items-center shrink-0 ${recordPurchaseExpense ? 'bg-slate-900 dark:bg-white justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                                      }`}
+                                  >
+                                    <div className="w-4 h-4 rounded-full bg-white dark:bg-slate-900 shadow-2xs" />
+                                  </div>
+                                </div>
+
+                                {recordPurchaseExpense && (
+                                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">Unit Cost (₹)</label>
+                                      <input
+                                        type="number"
+                                        min="0"
+                                        value={adjustUnitCost}
+                                        onChange={(e) => setAdjustUnitCost(parseFloat(e.target.value) || 0)}
+                                        className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 tabular-nums"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">Vendor</label>
+                                      <input
+                                        type="text"
+                                        value={adjustSupplier}
+                                        onChange={(e) => setAdjustSupplier(e.target.value)}
+                                        placeholder="Supplier"
+                                        className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-[10px] font-semibold text-slate-500 mb-1">Payment</label>
+                                      <SalonSelect
+                                        value={adjustPaymentMethod}
+                                        onChange={(e) => setAdjustPaymentMethod(e.target.value as any)}
+                                        className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer"
+                                      >
+                                        <option value="bank_transfer">Bank Transfer</option>
+                                        <option value="upi">UPI</option>
+                                        <option value="cash">Cash</option>
+                                        <option value="card">Card</option>
+                                      </SalonSelect>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            ),
+                          },
+                        ]
+                        : []),
+                      {
+                        id: 'adjust-notes',
+                        content: (
+                          <div>
+                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                              Reference Notes / PO Number
+                            </label>
+                            <input
+                              type="text"
+                              value={adjustNotes}
+                              onChange={(e) => setAdjustNotes(e.target.value)}
+                              placeholder="e.g. PO-8891 from Wholesale Distributor"
+                              className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            />
+                          </div>
+                        ),
+                      },
+                    ] satisfies SalonPagedFormBlock[]}
+                  />
+                </div>
+              );
+            })()}
+
+            {/* ── QUICK BATCH LIMIT ADJUST INSPECTOR / SHEET ── */}
+            {activeInspectorKey?.startsWith('batch-') && batchModalProduct && (
+              <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-3 shrink-0">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                      Adjust Restock Batch & Low Stock Alert Limit
+                    </h3>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                      Configure the low stock threshold and restock batch for <strong>{batchModalProduct.name}</strong>.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBatchModalProduct(null);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+                  {/* Mode: Auto Set vs Without Auto */}
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Mode:
+                    </span>
+                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold">
+                      <button
+                        type="button"
+                        onClick={() => setBatchModalAuto(false)}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer border ${!batchModalAuto
+                          ? 'border-2 border-slate-800 dark:border-white bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                          : 'border-transparent text-slate-600 dark:text-slate-400'
+                          }`}
+                      >
+                        Without Auto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBatchModalAuto(true)}
+                        className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border ${batchModalAuto
+                          ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-bold'
+                          : 'border-transparent text-slate-600 dark:text-slate-400'
+                          }`}
+                      >
+                        <span>Auto Set</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Low Stock Alert Limit (Threshold) */}
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Low Stock Alert Limit (Threshold)
+                          </label>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/60">
+                            ≤ {batchModalThreshold} units
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          When stock drops to {batchModalThreshold} or below, it triggers the amber Low Stock badge & Watchlist alert.
+                        </p>
+                      </div>
+
+                      <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setBatchModalThreshold((prev) => Math.max(0, prev - 1))}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                          aria-label="Decrease low stock threshold"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min="0"
+                          value={batchModalThreshold}
+                          onChange={(e) => setBatchModalThreshold(Math.max(0, parseInt(e.target.value) || 0))}
+                          className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setBatchModalThreshold((prev) => prev + 1)}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                          aria-label="Increase low stock threshold"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Batch Quantity Stepper & Presets */}
+                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Restock Batch Quantity
+                          </label>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/60">
+                            +{batchModalQty} units
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          {batchModalAuto ? (
+                            <>When stock drops ≤ {batchModalThreshold}, auto-adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong>.</>
+                          ) : (
+                            <>1-click restock adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong> to stock.</>
+                          )}
+                        </p>
+                      </div>
+
+                      <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setBatchModalQty((prev) => Math.max(1, prev - 1))}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                          aria-label="Decrease batch quantity"
+                        >
+                          −
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          value={batchModalQty}
+                          onChange={(e) => setBatchModalQty(Math.max(1, parseInt(e.target.value) || 1))}
+                          className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setBatchModalQty((prev) => prev + 1)}
+                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                          aria-label="Increase batch quantity"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Presets */}
+                    <div className="flex items-center gap-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-800">
+                      <span className="text-[10px] text-slate-400 font-medium mr-0.5">Presets:</span>
+                      {[3, 5, 10, 15, 20].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => setBatchModalQty(preset)}
+                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${batchModalQty === preset
+                            ? 'border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold shadow-2xs'
+                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                            }`}
+                        >
+                          +{preset}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Optional Auto-Restock by Date (Not compulsory) */}
+                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Auto-Restock by Date <span className="text-[10px] font-normal text-slate-400">(Optional / Not Compulsory)</span>
+                        </label>
+                      </div>
+                      {batchModalDate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBatchModalDate('');
+                            setBatchModalInterval('none');
+                          }}
+                          className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
+                        >
+                          Clear Date
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <div>
+                        <span className="block text-[10px] text-slate-500 mb-0.5">Target Date:</span>
+                        <SalonDatePicker
+                          value={batchModalDate}
+                          onChange={(e) => setBatchModalDate(e.target.value)}
+                          className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                        />
+                      </div>
+                      {batchModalDate && (
+                        <div>
+                          <span className="block text-[10px] text-slate-500 mb-0.5">Repeat Interval:</span>
+                          <SalonSelect
+                            value={batchModalInterval}
+                            onChange={(e) => setBatchModalInterval(e.target.value as any)}
+                            className="w-full px-2 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          >
+                            <option value="none">One-time only</option>
+                            <option value="weekly">Every week</option>
+                            <option value="biweekly">Every 2 weeks</option>
+                            <option value="monthly">Every month</option>
+                          </SalonSelect>
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="text-[10px] text-slate-400">
+                      {batchModalDate ? (
+                        <>
+                          Auto-replenishes <strong className="text-indigo-600 dark:text-indigo-400">+{batchModalQty} units</strong> on{' '}
+                          <strong>{new Date(batchModalDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}</strong>
+                          {batchModalInterval !== 'none' ? ` (${batchModalInterval})` : ''}.
+                        </>
+                      ) : (
+                        'Not compulsory. If set, system will automatically restock on this date.'
+                      )}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="p-4 px-5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = batchModalProduct;
+                      setBatchModalProduct(null);
+                      handleOpenAdjustModal(target);
+                    }}
+                    className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-1.5"
+                    title="Open full Stock Adjustment modal with expense tracking"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
+                    <span>Open Stock Adjustment</span>
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBatchModalProduct(null);
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleSaveBatchModal}
+                      disabled={actionLoading}
+                      className="px-4 py-2 rounded-xl text-xs font-bold border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />}
+                      <span>Save Settings</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* ── BULK PRODUCT SETTINGS INSPECTOR / SHEET ── */}
+            {activeInspectorKey === 'bulk-threshold' && isBulkThresholdModalOpen && (
+              <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                {/* Header: Mode Switch Tabs (Left) + Close Button (Right) */}
+                <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-white/10 shrink-0 flex items-center justify-between gap-3">
+                  <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBulkModalTab('threshold');
+                        setIsBatchMoreOpen(false);
+                        playInventorySound('toggle', isSoundEnabled);
+                      }}
+                      className={`py-1.5 px-3 rounded-lg transition text-center cursor-pointer flex items-center gap-1.5 ${bulkModalTab === 'threshold'
+                        ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" />
+                      <span>Set Low Stock Limit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setBulkModalTab('batch');
+                        setIsBatchMoreOpen(false);
+                        playInventorySound('toggle', isSoundEnabled);
+                      }}
+                      className={`py-1.5 px-3 rounded-lg transition text-center cursor-pointer flex items-center gap-1.5 ${bulkModalTab === 'batch'
+                        ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
+                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                        }`}
+                    >
+                      <Boxes className="w-3.5 h-3.5" />
+                      <span>Set Restock Batch</span>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBulkThresholdModalOpen(false);
+                      setIsBatchMoreOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
+                    aria-label="Close dialog"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Body - Clean Proportional Layout */}
+                <div className="p-4 space-y-3 flex-1 flex flex-col min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                  {/* TAB 1: LOW STOCK LIMIT (Exact approved 2-row layout) */}
+                  {bulkModalTab === 'threshold' ? (
+                    <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 space-y-2 shrink-0">
+                      {/* Row 1: Target Scope Selector */}
+                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                        <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                          Apply To
+                        </span>
+                        <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 text-xs font-semibold">
+                          <button
+                            type="button"
+                            onClick={() => setBulkThresholdScope('all')}
+                            className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'all'
+                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                          >
+                            All ({products.length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBulkThresholdScope('retail')}
+                            className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'retail'
+                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                          >
+                            Retail ({products.filter((p) => p.category === 'Retail').length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBulkThresholdScope('backbar')}
+                            className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'backbar'
+                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                          >
+                            Backbar ({products.filter((p) => p.category !== 'Retail').length})
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setBulkThresholdScope('selected')}
+                            className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'selected'
+                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                              }`}
+                          >
+                            Selected ({selectedProductIds.length})
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Row 2: Value Stepper + Quick Presets */}
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                            Alert Limit
+                          </span>
+                          <div className="inline-flex items-center h-7 w-28 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs overflow-hidden shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setBulkThresholdValue((prev) => Math.max(0, prev - 1))}
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              aria-label="Decrease"
                             >
                               −
                             </button>
-                            <span className={`px-2 sm:px-2.5 text-xs sm:text-base font-extrabold tabular-nums ${inspectStockState.textCls}`}>
-                              {inspectProduct.stockLevel}
-                            </span>
+                            <input
+                              type="number"
+                              min={0}
+                              required
+                              value={bulkThresholdValue}
+                              onChange={(e) => setBulkThresholdValue(Math.max(0, parseInt(e.target.value) || 0))}
+                              className="w-14 text-center py-0.5 text-xs font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
                             <button
                               type="button"
-                              onClick={(e) => handleInlineStockAdjust(inspectProduct, 1, e)}
-                              className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
-                              aria-label="Increase stock"
+                              onClick={() => setBulkThresholdValue((prev) => prev + 1)}
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              aria-label="Increase"
                             >
                               +
                             </button>
                           </div>
+                          <span className="text-[11px] text-slate-400 font-medium select-none">units</span>
                         </div>
 
-                        <div className="space-y-1 sm:space-y-1.5">
-                          <div className="w-full h-1.5 sm:h-2 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${inspectStockState.barCls}`}
-                              style={{ width: `${Math.max(6, inspectBarPct)}%` }}
-                            />
-                          </div>
-                          <div className="flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400">
-                            <span>Held value: <strong className="text-slate-600 dark:text-slate-300 tabular-nums">₹{((inspectProduct.stockLevel || 0) * (inspectProduct.costPrice || inspectProduct.price || 0)).toLocaleString('en-IN')}</strong></span>
-                            <span>Max safe: {inspectBarMax} units</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Right: Pricing & Margin Breakdown */}
-                      <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 flex flex-col justify-between">
-                        <span className="text-[10px] sm:text-[11px] font-semibold text-slate-500 dark:text-slate-400 block mb-1">
-                          Financial Metrics
-                        </span>
-                        <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-                          <div className="bg-white dark:bg-slate-800/80 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-center">
-                            <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Price</span>
-                            <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
-                              {inspectProduct.category === 'Retail'
-                                ? `₹${inspectProduct.price.toLocaleString('en-IN')}`
-                                : 'Internal'}
-                            </span>
-                          </div>
-                          <div className="bg-white dark:bg-slate-800/80 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-center">
-                            <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Cost</span>
-                            <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
-                              ₹{(inspectProduct.costPrice || 0).toLocaleString('en-IN')}
-                            </span>
-                          </div>
-                          <div className="bg-white dark:bg-slate-800/80 p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/60 dark:border-slate-700/60 text-center">
-                            <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
-                              {inspectProduct.category === 'Retail' ? 'Margin' : 'Channel'}
-                            </span>
-                            <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
-                              {inspectProduct.category === 'Retail'
-                                ? `+₹${Math.max(0, inspectProduct.price - (inspectProduct.costPrice || 0)).toLocaleString('en-IN')}`
-                                : channelSettings.backbarLabel || 'Backbar'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Middle Row: Auto-Restock Configuration & Schedule Bar */}
-                    <div className="p-2.5 sm:p-3 sm:px-3.5 rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 sm:gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-bold text-xs text-slate-800 dark:text-slate-200">
-                            {inspectProduct.autoRestockEnabled
-                              ? `Auto-Replenish (+${inspectProduct.autoRestockQuantity || 5} units)`
-                              : `Manual Mode (Set batch: +${inspectProduct.autoRestockQuantity || 5})`}
-                          </span>
-                          {inspectProduct.autoRestockDate && (
-                            <span className="inline-flex items-center gap-1 text-[10px] sm:text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-1.5 py-0.5 rounded-md border border-indigo-200/50 dark:border-indigo-800/50">
-                              <Calendar className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                              <span>
-                                Auto-stock on {new Date(inspectProduct.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}
-                                {inspectProduct.autoRestockInterval && inspectProduct.autoRestockInterval !== 'none'
-                                  ? ` (${inspectProduct.autoRestockInterval})`
-                                  : ''}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                          {inspectProduct.autoRestockEnabled
-                            ? `Auto-replenishes +${inspectProduct.autoRestockQuantity || 5} units when stock ≤ ${inspectProduct.lowStockThreshold}.`
-                            : `Alerts & shortcuts restock +${inspectProduct.autoRestockQuantity || 5} units.`}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleToggleAutoRestock(inspectProduct, !inspectProduct.autoRestockEnabled)
-                          }
-                          className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-2xs transition cursor-pointer text-center"
-                        >
-                          {inspectProduct.autoRestockEnabled ? 'Switch to Manual' : 'Enable Auto'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={(e) => handleOpenBatchModal(inspectProduct, e)}
-                          className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-2xs text-[11px] sm:text-xs font-semibold cursor-pointer flex items-center justify-center gap-1 transition"
-                          title="Configure batch size & auto-restock schedule"
-                        >
-                          <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500" />
-                          <span>Configure</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Bottom Row: Action Buttons */}
-                    <div className="space-y-1.5 sm:space-y-2 pt-0.5">
-                      {onNavigateToPOS && inspectProduct.category === 'Retail' && (
-                        <button
-                          type="button"
-                          disabled={inspectProduct.stockLevel <= 0}
-                          onClick={() => {
-                            const target = inspectProduct;
-                            setInspectProduct(null);
-                            onNavigateToPOS(target);
-                          }}
-                          className="w-full h-8 sm:h-9 px-3 sm:px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs transition"
-                        >
-                          <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-300" />
-                          <span>Sell in POS Billing</span>
-                        </button>
-                      )}
-
-                      <div className="grid grid-cols-2 gap-2">
-                        {/* 1-Tap Restock Set Batch */}
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            const target = inspectProduct;
-                            handleInlineStockAdjust(target, target.autoRestockQuantity || 5, e);
-                          }}
-                          className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shadow-2xs cursor-pointer transition truncate"
-                        >
-                          <PlusCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
-                          <span className="truncate">Restock (+{inspectProduct.autoRestockQuantity || 5})</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            const target = inspectProduct;
-                            setInspectProduct(null);
-                            handleOpenAdjustModal(target, e);
-                          }}
-                          className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
-                        >
-                          <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
-                          <span className="truncate">Custom Adjust</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            const target = inspectProduct;
-                            setInspectProduct(null);
-                            handleOpenEditModal(target, e);
-                          }}
-                          className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
-                        >
-                          <Edit2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
-                          <span className="truncate">Edit SKU</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={(e) => handleDeleteProduct(inspectProduct, e)}
-                          className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-rose-200/80 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-700 dark:text-rose-400 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
-                        >
-                          <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                          <span className="truncate">Remove SKU</span>
-                        </button>
-                      </div>
-                    </div>
-                  </>
-                ) : (
-                  <div className="space-y-2.5">
-                    {isHistoryLoading ? (
-                      <div className="py-8 text-center text-xs text-slate-400 flex flex-col items-center gap-2">
-                        <RefreshCw className="w-5 h-5 animate-spin text-slate-500" />
-                        <span className="salon-active-shimmer">Loading stock ledger...</span>
-                      </div>
-                    ) : historyEntries.length === 0 ? (
-                      <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                        No stock adjustments or POS sales recorded yet for this SKU.
-                      </div>
-                    ) : (
-                      historyEntries.map((entry, idx) => {
-                        const badge = MOVEMENT_BADGE_MAP[entry.type] || MOVEMENT_BADGE_MAP.audit;
-                        const deltaPrefix = entry.delta > 0 ? `+${entry.delta}` : String(entry.delta);
-                        return (
-                          <div
-                            key={`${entry.date}_${idx}`}
-                            className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-start justify-between gap-3 text-xs"
-                          >
-                            <div className="min-w-0 space-y-1">
-                              <div className="flex items-center gap-1.5 flex-wrap">
-                                <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${badge.cls}`}>
-                                  {badge.label}
-                                </span>
-                                <span className="font-semibold text-slate-800 dark:text-slate-200">{entry.reason}</span>
-                              </div>
-                              {entry.notes && (
-                                <p className="text-[11px] text-slate-500 dark:text-slate-400">{entry.notes}</p>
-                              )}
-                              <p className="text-[10px] text-slate-400">
-                                {new Date(entry.date).toLocaleString('en-IN', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  hour: '2-digit',
-                                  minute: '2-digit'
-                                })}{' '}
-                                • {entry.previousStock} → {entry.newStock} units
-                              </p>
-                            </div>
-                            <span
-                              className={`tabular-nums font-extrabold text-xs shrink-0 ${
-                                entry.delta > 0
-                                  ? 'text-slate-900 dark:text-white'
-                                  : entry.delta < 0
-                                  ? 'text-rose-700 dark:text-rose-400'
-                                  : 'text-slate-500'
-                              }`}
+                        {/* Presets */}
+                        <div className="flex items-center gap-1">
+                          <span className="text-[10px] text-slate-400 font-medium mr-0.5">Presets:</span>
+                          {[2, 3, 4, 5, 10].map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setBulkThresholdValue(preset)}
+                              className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${bulkThresholdValue === preset
+                                ? 'border-slate-800 dark:border-white bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'
+                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                                }`}
                             >
-                              {deltaPrefix}
-                            </span>
-                          </div>
-                        );
-                      })
-                    )}
-                  </div>
-                )}
-              </div>
-          </div>
-        );
-      })()}
-
-      {/* ── ADD / EDIT PRODUCT INSPECTOR / SHEET ── */}
-      {activeInspectorKey?.startsWith('product-') && isProductModalOpen && (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
-                <Package className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                  {editingProduct ? 'Edit Inventory Product' : 'Add New Inventory Product'}
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                  Configure SKU, pricing, supplier, and reorder thresholds
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setIsProductModalOpen(false);
-                playInventorySound('close', isSoundEnabled);
-              }}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          <SalonPagedForm
-            resetKey={`product-${editingProduct?._id || 'new'}-${isProductModalOpen}`}
-            onSubmit={handleSaveProduct}
-            onCancel={() => {
-              setIsProductModalOpen(false);
-              playInventorySound('close', isSoundEnabled);
-            }}
-            submitLabel={editingProduct ? 'Save Changes' : 'Add to Inventory'}
-            submittingLabel="Saving..."
-            isSubmitting={actionLoading}
-            submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
-            blocks={[
-              {
-                id: 'product-name',
-                content: (
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Product Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={productForm.name}
-                      onChange={(e) => setProductForm({ ...productForm, name: e.target.value })}
-                      placeholder="e.g. Kerastase Bain Satin Hydrating Shampoo (250ml)"
-                      className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                    />
-                  </div>
-                ),
-              },
-              {
-                id: 'product-channel-cat',
-                content: (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                        Channel *
-                      </label>
-                      <SalonSelect
-                        value={productForm.category}
-                        onChange={(e) => {
-                          const nextCat = e.target.value as 'Retail' | 'Professional_Supply';
-                          setProductForm((prev) => ({
-                            ...prev,
-                            category: nextCat,
-                            price: !editingProduct && nextCat === 'Professional_Supply' ? 0 : prev.price,
-                            commissionRate: nextCat === 'Professional_Supply' ? 0 : prev.commissionRate || 10
-                          }));
-                        }}
-                        className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
-                      >
-                        <option value="Retail">{channelSettings.retailLabel || 'Retail'} (POS Sale)</option>
-                        <option value="Professional_Supply">{channelSettings.backbarLabel || 'Backbar'} (In-Salon)</option>
-                      </SalonSelect>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                        Category *
-                      </label>
-                      <SalonSelect
-                        value={productForm.subCategory}
-                        onChange={(e) => {
-                          if (e.target.value === '__add_new__') {
-                            handleOpenAddCategoryModal('');
-                          } else {
-                            setProductForm((prev) => ({ ...prev, subCategory: e.target.value }));
-                          }
-                        }}
-                        className="w-full h-9 px-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
-                      >
-                        {availableSubCategories.map((c) => (
-                          <option key={c} value={c}>{c}</option>
-                        ))}
-                        <option value="__add_new__">+ Create New Category...</option>
-                      </SalonSelect>
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                id: 'product-brand-supplier',
-                content: (
-                  <div className="grid grid-cols-2 gap-3 items-end">
-                    <div className="flex flex-col justify-end">
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
-                        Brand / Make
-                      </label>
-                      <input
-                        type="text"
-                        value={productForm.brand}
-                        onChange={(e) => setProductForm({ ...productForm, brand: e.target.value })}
-                        placeholder="e.g. Moroccanoil, Olaplex"
-                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-
-                    <div className="flex flex-col justify-end">
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
-                        Supplier
-                      </label>
-                      <input
-                        type="text"
-                        value={productForm.supplierName}
-                        onChange={(e) => setProductForm({ ...productForm, supplierName: e.target.value })}
-                        placeholder="e.g. Nykaa Pro India"
-                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                id: 'product-sku-volume',
-                content: (
-                  <div className="grid grid-cols-2 gap-3 items-end">
-                    <div className="flex flex-col justify-end">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">SKU Code *</label>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setProductForm({ ...productForm, sku: `SKU-${Date.now().toString().slice(-6)}` })
-                          }
-                          className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-                        >
-                          Generate
-                        </button>
-                      </div>
-                      <input
-                        type="text"
-                        required
-                        value={productForm.sku}
-                        onChange={(e) => setProductForm({ ...productForm, sku: e.target.value })}
-                        placeholder="KER-SAT-250"
-                        className="w-full h-9 tabular-nums px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-
-                    <div className="flex flex-col justify-end">
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
-                        Volume / Pack Size
-                      </label>
-                      <input
-                        type="text"
-                        value={productForm.volume}
-                        onChange={(e) => setProductForm({ ...productForm, volume: e.target.value })}
-                        placeholder="e.g. 250ml, 500g"
-                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                id: 'product-stock-threshold',
-                content: (
-                  <div className="grid grid-cols-2 gap-3 items-end">
-                    <div className="flex flex-col justify-end">
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
-                        Current Stock
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        required
-                        value={productForm.stockLevel}
-                        onChange={(e) => setProductForm({ ...productForm, stockLevel: parseInt(e.target.value) || 0 })}
-                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-
-                    <div className="flex flex-col justify-end">
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 leading-snug">
-                        Low Stock Limit
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        required
-                        value={productForm.lowStockThreshold}
-                        onChange={(e) =>
-                          setProductForm({ ...productForm, lowStockThreshold: parseInt(e.target.value) || 0 })
-                        }
-                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                id: 'product-pricing',
-                content: (
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                        {productForm.category === 'Retail' ? 'Selling Price (₹) *' : 'Reference Value (₹)'}
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        required={productForm.category === 'Retail'}
-                        value={productForm.price}
-                        onChange={(e) => setProductForm({ ...productForm, price: parseFloat(e.target.value) || 0 })}
-                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 font-bold tabular-nums"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                        Cost Price (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={productForm.costPrice}
-                        onChange={(e) => setProductForm({ ...productForm, costPrice: parseFloat(e.target.value) || 0 })}
-                        className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                id: 'product-commission-or-channel-note',
-                content:
-                  productForm.category === 'Retail' ? (
-                    <div className="grid grid-cols-2 gap-3 items-end">
-                      <div>
-                        <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                          Retail POS Commission (%)
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="100"
-                          value={productForm.commissionRate}
-                          onChange={(e) =>
-                            setProductForm({ ...productForm, commissionRate: parseFloat(e.target.value) || 0 })
-                          }
-                          className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
-                      </div>
-
-                      <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
-                        <span className="text-[11px] text-slate-500 dark:text-slate-400">Unit Margin</span>
-                        <span className="tabular-nums font-bold text-teal-700 dark:text-teal-300">
-                          +₹{Math.max(0, (productForm.price || 0) - (productForm.costPrice || 0)).toLocaleString('en-IN')}
-                        </span>
+                              {preset}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="h-9 px-3 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                      <span>{channelSettings.backbarLabel || 'Backbar'} Supply</span>
-                      <span>Excluded from POS retail commission</span>
-                    </div>
-                  ),
-              },
-              {
-                id: 'product-restock-mode',
-                content: (
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate">
-                          {productForm.autoRestockEnabled ? 'Auto Stock Replenishment' : 'Manual Restock Mode'}
-                        </div>
-                        <div className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
-                          {productForm.autoRestockEnabled
-                            ? 'Auto-adds batch when stock reaches threshold'
-                            : '1-click restock batch from Alerts & Watchlist'}
-                        </div>
-                      </div>
-
-                      <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setProductForm({ ...productForm, autoRestockEnabled: false })}
-                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                            !productForm.autoRestockEnabled
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                          }`}
-                        >
-                          Manual
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setProductForm({ ...productForm, autoRestockEnabled: true })}
-                          className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${
-                            productForm.autoRestockEnabled
-                              ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs font-bold'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
-                          }`}
-                        >
-                          Auto
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 flex-wrap">
-                      <div className="flex items-center gap-2">
-                        <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                          Restock Batch
-                        </label>
-                        <input
-                          type="number"
-                          min="1"
-                          required
-                          value={productForm.autoRestockQuantity}
-                          onChange={(e) =>
-                            setProductForm({
-                              ...productForm,
-                              autoRestockQuantity: Math.max(1, parseInt(e.target.value) || 1)
-                            })
-                          }
-                          className="w-16 h-7 px-2 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white tabular-nums font-bold text-center focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
-                      </div>
-                      <div className="flex items-center gap-1">
-                        {[3, 5, 10, 20].map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => setProductForm({ ...productForm, autoRestockQuantity: preset })}
-                            className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer tabular-nums ${
-                              productForm.autoRestockQuantity === preset
-                                ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400'
-                            }`}
-                          >
-                            +{preset}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                id: 'product-restock-schedule',
-                content: (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                        Scheduled Restock Date <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
-                      </label>
-                      {productForm.autoRestockDate && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setProductForm({
-                              ...productForm,
-                              autoRestockDate: '',
-                              autoRestockInterval: 'none'
-                            })
-                          }
-                          className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <SalonDatePicker
-                        value={productForm.autoRestockDate}
-                        onChange={(e) => setProductForm({ ...productForm, autoRestockDate: e.target.value })}
-                        className="w-full h-8 px-2.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer tabular-nums"
-                      />
-                      {productForm.autoRestockDate && (
-                        <SalonSelect
-                          value={productForm.autoRestockInterval}
-                          onChange={(e) =>
-                            setProductForm({
-                              ...productForm,
-                              autoRestockInterval: e.target.value as any
-                            })
-                          }
-                          className="w-full h-8 px-2 rounded-lg text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        >
-                          <option value="none">One-time</option>
-                          <option value="weekly">Weekly</option>
-                          <option value="biweekly">Every 2 weeks</option>
-                          <option value="monthly">Monthly</option>
-                        </SalonSelect>
-                      )}
-                    </div>
-                  </div>
-                ),
-              },
-              {
-                id: 'product-notes',
-                content: (
-                  <div>
-                    <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Description &amp; Usage Notes
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={productForm.description}
-                      onChange={(e) => setProductForm({ ...productForm, description: e.target.value })}
-                      placeholder="Usage instructions, ingredient notes, or retail pitch"
-                      className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
-                    />
-                  </div>
-                ),
-              },
-            ] satisfies SalonPagedFormBlock[]}
-          />
-        </div>
-      )}
-
-      {/* ── STOCK ADJUSTMENT INSPECTOR / SHEET ── */}
-      {activeInspectorKey?.startsWith('adjust-') && isAdjustModalOpen && adjustTargetProduct && (() => {
-        const resultingStock =
-          adjustMode === 'set'
-            ? Math.max(0, adjustQuantity)
-            : adjustMode === 'add'
-            ? adjustTargetProduct.stockLevel + Math.max(0, adjustQuantity)
-            : Math.max(0, adjustTargetProduct.stockLevel - Math.max(0, adjustQuantity));
-        const resultingStockState = getStockVisualState(
-          resultingStock,
-          adjustTargetProduct.lowStockThreshold
-        );
-
-        return (
-          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-              <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2.5">
-                  <div className="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0">
-                    <RotateCcw className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">Stock Adjustment</h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Restock shipments, deduct backbar consumption, or audit floor count.
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsAdjustModalOpen(false);
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <SalonPagedForm
-                resetKey={`adjust-${adjustTargetProduct._id}-${isAdjustModalOpen}`}
-                onSubmit={handleSubmitStockAdjustment}
-                onCancel={() => {
-                  setIsAdjustModalOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                submitLabel="Confirm Adjustment"
-                submittingLabel="Updating..."
-                isSubmitting={actionLoading}
-                submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
-                blocks={[
-                  {
-                    id: 'adjust-find-select',
-                    content: (
-                      <div className="space-y-2.5">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                            Find / Scan Product
-                          </label>
-                          <div className="relative">
-                            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                    /* TAB 2: RESTOCK BATCH (Ultra-compact row: Batch & Date side-by-side, presets removed, Apply To & Auto Restock in 3-dot) */
+                    <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                      <div className="flex items-center justify-between gap-2.5 flex-wrap">
+                        {/* Left: Restock Batch Stepper (Presets removed!) */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                            Batch
+                          </span>
+                          <div className="inline-flex items-center h-7 w-26 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs overflow-hidden shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => setBulkRestockBatchValue((prev) => Math.max(1, prev - 1))}
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              aria-label="Decrease"
+                            >
+                              −
+                            </button>
                             <input
-                              type="text"
-                              value={adjustSearchQuery}
-                              onChange={(e) => {
-                                const q = e.target.value;
-                                setAdjustSearchQuery(q);
-                                const exactMatch = products.find(
-                                  (p) =>
-                                    p.sku.toLowerCase() === q.trim().toLowerCase() ||
-                                    p.barcode?.toLowerCase() === q.trim().toLowerCase()
-                                );
-                                if (exactMatch) {
-                                  setAdjustTargetProduct(exactMatch);
-                                  setAdjustUnitCost(exactMatch.costPrice || 0);
-                                  setAdjustSupplier(exactMatch.supplierName || exactMatch.brand || '');
-                                  setAdjustQuantity(exactMatch.autoRestockQuantity || 5);
+                              type="number"
+                              min={1}
+                              required
+                              value={bulkRestockBatchValue}
+                              onChange={(e) => setBulkRestockBatchValue(Math.max(1, parseInt(e.target.value) || 0))}
+                              className="w-12 text-center py-0.5 text-xs font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => setBulkRestockBatchValue((prev) => prev + 1)}
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              aria-label="Increase"
+                            >
+                              +
+                            </button>
+                          </div>
+                          <span className="text-[11px] text-slate-400 font-medium select-none">units</span>
+                        </div>
+
+                        {/* Middle: Restock Date (Beside Restock Batch) */}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
+                            Date
+                          </span>
+                          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 text-xs font-semibold">
+                            <button
+                              type="button"
+                              onClick={() => { setBulkDateAction('keep'); setBulkRestockDate(''); }}
+                              className={`py-0.5 px-2 rounded-md transition cursor-pointer ${bulkDateAction === 'keep'
+                                ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                            >
+                              Keep
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBulkDateAction('set');
+                                if (!bulkRestockDate) {
+                                  const d = new Date();
+                                  d.setDate(d.getDate() + 7);
+                                  setBulkRestockDate(d.toISOString().split('T')[0]);
                                 }
                               }}
-                              placeholder="Scan barcode or type SKU / product name..."
-                              className="w-full pl-9 pr-8 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
+                              className={`py-0.5 px-2 rounded-md transition cursor-pointer flex items-center gap-1 ${bulkDateAction === 'set'
+                                ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                            >
+                              <Calendar className="w-3 h-3 text-slate-500" />
+                              <span>Set</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setBulkDateAction('clear'); setBulkRestockDate(''); }}
+                              className={`py-0.5 px-2 rounded-md transition cursor-pointer ${bulkDateAction === 'clear'
+                                ? 'bg-white dark:bg-[#0f172a] text-rose-600 font-bold shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                                }`}
+                            >
+                              Clear
+                            </button>
+                          </div>
+                          {bulkDateAction === 'set' && (
+                            <SalonDatePicker
+                              value={bulkRestockDate}
+                              onChange={(e) => setBulkRestockDate(e.target.value)}
+                              className="h-7 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] tabular-nums text-slate-800 dark:text-slate-200 focus:outline-none shadow-2xs cursor-pointer"
                             />
-                            {adjustSearchQuery && (
-                              <button
-                                type="button"
-                                onClick={() => setAdjustSearchQuery('')}
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer text-xs p-1"
-                                aria-label="Clear search"
-                              >
-                                ✕
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                              Target Product SKU
-                            </label>
-                            {adjustSearchQuery && (
-                              <span className="text-[10px] text-teal-700 dark:text-teal-400 font-semibold">
-                                {filteredAdjustProducts.length} match{filteredAdjustProducts.length === 1 ? '' : 'es'}
-                              </span>
-                            )}
-                          </div>
-                          <SalonSelect
-                            value={adjustTargetProduct._id}
-                            onChange={(e) => {
-                              const found = products.find((p) => p._id === e.target.value);
-                              if (found) {
-                                setAdjustTargetProduct(found);
-                                setAdjustUnitCost(found.costPrice || 0);
-                                setAdjustSupplier(found.supplierName || found.brand || '');
-                                setAdjustQuantity(found.autoRestockQuantity || 5);
-                              }
-                            }}
-                            className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
-                          >
-                            {(filteredAdjustProducts.some((p) => p._id === adjustTargetProduct._id)
-                              ? filteredAdjustProducts
-                              : [adjustTargetProduct, ...filteredAdjustProducts]
-                            ).map((p) => (
-                              <option key={p._id} value={p._id}>
-                                {p.name} ({p.sku}) · Current: {p.stockLevel} units
-                              </option>
-                            ))}
-                          </SalonSelect>
-                        </div>
-                      </div>
-                    ),
-                  },
-                  {
-                    id: 'adjust-product-summary-card',
-                    content: (
-                      <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-900 dark:text-white line-clamp-1">
-                              {adjustTargetProduct.name}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
-                              {adjustTargetProduct.sku} · {adjustTargetProduct.brand || 'Product'}
-                            </div>
-                          </div>
-                          <span className={`text-[11px] font-bold shrink-0 tabular-nums ${getStockVisualState(adjustTargetProduct.stockLevel, adjustTargetProduct.lowStockThreshold).textCls}`}>
-                            {adjustTargetProduct.stockLevel} units
-                          </span>
-                        </div>
-
-                        <div className="w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-300 ${
-                              adjustTargetProduct.stockLevel <= 0
-                                ? 'bg-rose-500'
-                                : adjustTargetProduct.stockLevel <= adjustTargetProduct.lowStockThreshold
-                                ? 'bg-amber-500'
-                                : 'bg-teal-600 dark:bg-teal-500'
-                            }`}
-                            style={{
-                              width: `${Math.min(100, Math.max(8, Math.round((adjustTargetProduct.stockLevel / Math.max(30, adjustTargetProduct.lowStockThreshold * 3)) * 100)))}%`
-                            }}
-                          />
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() => handleToggleAutoRestock(adjustTargetProduct, !adjustTargetProduct.autoRestockEnabled)}
-                            className="font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
-                          >
-                            {adjustTargetProduct.autoRestockEnabled ? 'Auto-Restock On (Switch Manual)' : 'Manual (Switch Auto)'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdjustMode('add');
-                              setAdjustQuantity(adjustTargetProduct.autoRestockQuantity || 5);
-                            }}
-                            className="px-2.5 py-1 rounded-lg font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums"
-                          >
-                            Apply +{adjustTargetProduct.autoRestockQuantity || 5}
-                          </button>
-                        </div>
-                      </div>
-                    ),
-                  },
-                  {
-                    id: 'adjust-mode-buttons',
-                    content: (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                          Adjustment Type
-                        </label>
-                        <div className="grid grid-cols-3 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdjustMode('add');
-                              setAdjustReason('Shipment Received / PO Restock');
-                            }}
-                            className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
-                              adjustMode === 'add'
-                                ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
-                            }`}
-                          >
-                            <PlusCircle className="w-4 h-4" />
-                            <span>Restock (+)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdjustMode('subtract');
-                              setAdjustReason('Backbar Service Consumption');
-                              setRecordPurchaseExpense(false);
-                            }}
-                            className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
-                              adjustMode === 'subtract'
-                                ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
-                            }`}
-                          >
-                            <MinusCircle className="w-4 h-4" />
-                            <span>Deduct (-)</span>
-                          </button>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setAdjustMode('set');
-                              setAdjustReason('Physical Inventory Audit Correction');
-                              setRecordPurchaseExpense(false);
-                            }}
-                            className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${
-                              adjustMode === 'set'
-                                ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
-                            }`}
-                          >
-                            <Boxes className="w-4 h-4" />
-                            <span>Set Exact (=)</span>
-                          </button>
-                        </div>
-                      </div>
-                    ),
-                  },
-                  {
-                    id: 'adjust-qty-stepper',
-                    content: (
-                      <div>
-                        <div className="flex items-center justify-between mb-1.5 flex-wrap gap-1">
-                          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            {adjustMode === 'set' ? 'New Target Stock Level' : 'Quantity to Adjust'}
-                          </label>
-                          {adjustMode !== 'set' && (
-                            <div className="flex items-center gap-1 flex-wrap">
-                              {(adjustMode === 'add' ? [3, 5, 10, 20] : [1, 2, 5, 10]).map((qtyPreset) => (
-                                <button
-                                  key={qtyPreset}
-                                  type="button"
-                                  onClick={() => setAdjustQuantity(qtyPreset)}
-                                  className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer tabular-nums ${
-                                    adjustQuantity === qtyPreset
-                                      ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                      : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
-                                  }`}
-                                >
-                                  {adjustMode === 'add' ? `+${qtyPreset}` : `-${qtyPreset}`}
-                                </button>
-                              ))}
-                            </div>
                           )}
                         </div>
 
-                        <div className="flex items-center h-11 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                        {/* Right: Three-Dot Popover (Apply Target Scope & Auto Restock Trigger) */}
+                        <div className="relative shrink-0 ml-auto">
                           <button
+                            ref={batchMoreBtnRef}
                             type="button"
-                            onClick={() => setAdjustQuantity((prev) => Math.max(0, prev - 1))}
-                            className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
-                            aria-label="Decrease quantity"
+                            onClick={() => {
+                              setIsBatchMoreOpen((prev) => {
+                                playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
+                                return !prev;
+                              });
+                            }}
+                            className={`h-7 px-2.5 rounded-lg border transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${isBatchMoreOpen || bulkAutoRestockToggle !== 'keep' || bulkThresholdScope !== 'all'
+                              ? 'border-teal-500/80 bg-teal-50/70 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 shadow-2xs font-bold'
+                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              }`}
+                            title="Configure Apply Scope & Auto Restock trigger"
                           >
-                            −
+                            <span className="text-[11px] capitalize">
+                              {bulkThresholdScope === 'selected' ? `Selected (${selectedProductIds.length})` : bulkThresholdScope}
+                              {bulkAutoRestockToggle === 'enable' ? ' • Auto' : bulkAutoRestockToggle === 'disable' ? ' • Manual' : ''}
+                            </span>
+                            <MoreHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
                           </button>
-                          <input
-                            type="number"
-                            min="0"
-                            required
-                            value={adjustQuantity}
-                            onChange={(e) => setAdjustQuantity(Math.max(0, parseInt(e.target.value) || 0))}
-                            className="w-full text-center py-2 text-lg font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => setAdjustQuantity((prev) => prev + 1)}
-                            className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
-                            aria-label="Increase quantity"
-                          >
-                            +
-                          </button>
-                        </div>
 
-                        <div className="mt-2 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between text-xs">
-                          <span className="font-semibold text-slate-700 dark:text-slate-300">Resulting Stock</span>
-                          <span className={`tabular-nums text-sm font-extrabold ${resultingStockState.textCls}`}>
-                            {resultingStock} units · {resultingStockState.label}
-                          </span>
-                        </div>
-                      </div>
-                    ),
-                  },
-                  {
-                    id: 'adjust-reason',
-                    content: (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                          Adjustment Reason
-                        </label>
-                        <SalonSelect
-                          value={adjustReason}
-                          onChange={(e) => setAdjustReason(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                        >
-                          <option value="Shipment Received / PO Restock">Shipment Received / PO Restock</option>
-                          <option value="Backbar Service Consumption">Backbar Service Consumption</option>
-                          <option value="Damaged / Broken / Spilled">Damaged / Broken / Spilled</option>
-                          <option value="Expired / Past Shelf Life">Expired / Past Shelf Life</option>
-                          <option value="Physical Inventory Audit Correction">Physical Inventory Audit Correction</option>
-                          <option value="Client Return / Exchange">Client Return / Exchange</option>
-                        </SalonSelect>
-                      </div>
-                    ),
-                  },
-                  ...(adjustMode === 'add'
-                    ? [
-                        {
-                          id: 'adjust-purchase-expense',
-                          content: (
-                            <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-2.5">
-                              <div
-                                onClick={() => setRecordPurchaseExpense(!recordPurchaseExpense)}
-                                className="flex items-center justify-between gap-3 cursor-pointer select-none"
-                              >
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <Receipt className="w-4 h-4 text-slate-600 dark:text-slate-300 shrink-0" />
-                                  <div className="min-w-0">
-                                    <span className="text-xs font-bold text-slate-900 dark:text-white block truncate">
-                                      Record Purchase in Expenses
-                                    </span>
-                                    <span className="text-[10px] text-slate-500 dark:text-slate-400 block truncate">
-                                      Log shipment as salon expense
-                                    </span>
-                                  </div>
-                                </div>
-                                <div
-                                  className={`w-9 h-5 rounded-full transition-colors p-0.5 flex items-center shrink-0 ${
-                                    recordPurchaseExpense ? 'bg-slate-900 dark:bg-white justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
-                                  }`}
+                          <TahoeAnchoredPopover
+                            open={isBatchMoreOpen}
+                            onClose={() => {
+                              setIsBatchMoreOpen(false);
+                              playInventorySound('close', isSoundEnabled);
+                            }}
+                            anchorEl={batchMoreBtnRef.current}
+                            preferredPlacement="bottom-end"
+                            width={264}
+                            maxHeight={380}
+                            mobileMode="popover"
+                            zIndex={275}
+                            ariaLabel="Restock Options"
+                          >
+                            <div className="p-3 space-y-3">
+                              {/* Header */}
+                              <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 pb-1.5">
+                                <span className="text-[11.5px] font-bold text-slate-800 dark:text-slate-200">
+                                  Restock Options
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsBatchMoreOpen(false);
+                                    playInventorySound('close', isSoundEnabled);
+                                  }}
+                                  className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                                  aria-label="Close menu"
                                 >
-                                  <div className="w-4 h-4 rounded-full bg-white dark:bg-slate-900 shadow-2xs" />
+                                  <X className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              {/* 1. Apply To Target */}
+                              <div>
+                                <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1.5">
+                                  Apply Target Scope
+                                </span>
+                                <div className="grid grid-cols-2 gap-1 text-xs font-semibold">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkThresholdScope('all');
+                                      playInventorySound('toggle', isSoundEnabled);
+                                    }}
+                                    className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${bulkThresholdScope === 'all'
+                                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
+                                      : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
+                                      }`}
+                                  >
+                                    All ({products.length})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkThresholdScope('retail');
+                                      playInventorySound('toggle', isSoundEnabled);
+                                    }}
+                                    className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${bulkThresholdScope === 'retail'
+                                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
+                                      : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
+                                      }`}
+                                  >
+                                    Retail ({products.filter((p) => p.category === 'Retail').length})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkThresholdScope('backbar');
+                                      playInventorySound('toggle', isSoundEnabled);
+                                    }}
+                                    className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${bulkThresholdScope === 'backbar'
+                                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
+                                      : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
+                                      }`}
+                                  >
+                                    Backbar ({products.filter((p) => p.category !== 'Retail').length})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkThresholdScope('selected');
+                                      playInventorySound('toggle', isSoundEnabled);
+                                    }}
+                                    className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${bulkThresholdScope === 'selected'
+                                      ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
+                                      : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
+                                      }`}
+                                  >
+                                    Selected ({selectedProductIds.length})
+                                  </button>
                                 </div>
                               </div>
 
-                              {recordPurchaseExpense && (
-                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                                  <div>
-                                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">Unit Cost (₹)</label>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      value={adjustUnitCost}
-                                      onChange={(e) => setAdjustUnitCost(parseFloat(e.target.value) || 0)}
-                                      className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 tabular-nums"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">Vendor</label>
-                                    <input
-                                      type="text"
-                                      value={adjustSupplier}
-                                      onChange={(e) => setAdjustSupplier(e.target.value)}
-                                      placeholder="Supplier"
-                                      className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700"
-                                    />
-                                  </div>
-                                  <div>
-                                    <label className="block text-[10px] font-semibold text-slate-500 mb-1">Payment</label>
-                                    <SalonSelect
-                                      value={adjustPaymentMethod}
-                                      onChange={(e) => setAdjustPaymentMethod(e.target.value as any)}
-                                      className="w-full px-2 py-1 rounded-lg text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 cursor-pointer"
-                                    >
-                                      <option value="bank_transfer">Bank Transfer</option>
-                                      <option value="upi">UPI</option>
-                                      <option value="cash">Cash</option>
-                                      <option value="card">Card</option>
-                                    </SalonSelect>
-                                  </div>
+                              {/* 2. Auto Restock Mode */}
+                              <div>
+                                <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1.5">
+                                  Auto Restock Trigger
+                                </span>
+                                <div className="inline-flex w-full p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.08] text-xs font-semibold">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkAutoRestockToggle('keep');
+                                      playInventorySound('toggle', isSoundEnabled);
+                                    }}
+                                    className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${bulkAutoRestockToggle === 'keep'
+                                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                                      }`}
+                                  >
+                                    Keep
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkAutoRestockToggle('enable');
+                                      playInventorySound('toggle', isSoundEnabled);
+                                    }}
+                                    className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${bulkAutoRestockToggle === 'enable'
+                                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                                      }`}
+                                  >
+                                    Auto
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setBulkAutoRestockToggle('disable');
+                                      playInventorySound('toggle', isSoundEnabled);
+                                    }}
+                                    className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${bulkAutoRestockToggle === 'disable'
+                                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                      : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
+                                      }`}
+                                  >
+                                    Manual
+                                  </button>
                                 </div>
-                              )}
-                            </div>
-                          ),
-                        },
-                      ]
-                    : []),
-                  {
-                    id: 'adjust-notes',
-                    content: (
-                      <div>
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                          Reference Notes / PO Number
-                        </label>
-                        <input
-                          type="text"
-                          value={adjustNotes}
-                          onChange={(e) => setAdjustNotes(e.target.value)}
-                          placeholder="e.g. PO-8891 from Wholesale Distributor"
-                          className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                        />
-                      </div>
-                    ),
-                  },
-                ] satisfies SalonPagedFormBlock[]}
-              />
-          </div>
-        );
-      })()}
-
-      {/* ── QUICK BATCH LIMIT ADJUST INSPECTOR / SHEET ── */}
-      {activeInspectorKey?.startsWith('batch-') && batchModalProduct && (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-3 shrink-0">
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  Adjust Restock Batch & Low Stock Alert Limit
-                </h3>
-                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                  Configure the low stock threshold and restock batch for <strong>{batchModalProduct.name}</strong>.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setBatchModalProduct(null);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              {/* Mode: Auto Set vs Without Auto */}
-              <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  Mode:
-                </span>
-                <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold">
-                  <button
-                    type="button"
-                    onClick={() => setBatchModalAuto(false)}
-                    className={`px-2.5 py-1 rounded-md transition cursor-pointer border ${
-                      !batchModalAuto
-                        ? 'border-2 border-slate-800 dark:border-white bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
-                        : 'border-transparent text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    Without Auto
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBatchModalAuto(true)}
-                    className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border ${
-                      batchModalAuto
-                        ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-bold'
-                        : 'border-transparent text-slate-600 dark:text-slate-400'
-                    }`}
-                  >
-                    <span>Auto Set</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Low Stock Alert Limit (Threshold) */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Low Stock Alert Limit (Threshold)
-                      </label>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/60">
-                        ≤ {batchModalThreshold} units
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      When stock drops to {batchModalThreshold} or below, it triggers the amber Low Stock badge & Watchlist alert.
-                    </p>
-                  </div>
-
-                  <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setBatchModalThreshold((prev) => Math.max(0, prev - 1))}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                      aria-label="Decrease low stock threshold"
-                    >
-                      −
-                    </button>
-                    <input
-                      type="number"
-                      min="0"
-                      value={batchModalThreshold}
-                      onChange={(e) => setBatchModalThreshold(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setBatchModalThreshold((prev) => prev + 1)}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                      aria-label="Increase low stock threshold"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Batch Quantity Stepper & Presets */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
-                <div className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                        Restock Batch Quantity
-                      </label>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/60">
-                        +{batchModalQty} units
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                      {batchModalAuto ? (
-                        <>When stock drops ≤ {batchModalThreshold}, auto-adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong>.</>
-                      ) : (
-                        <>1-click restock adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong> to stock.</>
-                      )}
-                    </p>
-                  </div>
-
-                  <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => setBatchModalQty((prev) => Math.max(1, prev - 1))}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                      aria-label="Decrease batch quantity"
-                    >
-                      −
-                    </button>
-                    <input
-                      type="number"
-                      min="1"
-                      value={batchModalQty}
-                      onChange={(e) => setBatchModalQty(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setBatchModalQty((prev) => prev + 1)}
-                      className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                      aria-label="Increase batch quantity"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-
-                {/* Presets */}
-                <div className="flex items-center gap-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-800">
-                  <span className="text-[10px] text-slate-400 font-medium mr-0.5">Presets:</span>
-                  {[3, 5, 10, 15, 20].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setBatchModalQty(preset)}
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${
-                        batchModalQty === preset
-                          ? 'border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold shadow-2xs'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
-                      }`}
-                    >
-                      +{preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-            {/* Optional Auto-Restock by Date (Not compulsory) */}
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                  <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Auto-Restock by Date <span className="text-[10px] font-normal text-slate-400">(Optional / Not Compulsory)</span>
-                  </label>
-                </div>
-                {batchModalDate && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setBatchModalDate('');
-                      setBatchModalInterval('none');
-                    }}
-                    className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
-                  >
-                    Clear Date
-                  </button>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div>
-                  <span className="block text-[10px] text-slate-500 mb-0.5">Target Date:</span>
-                  <SalonDatePicker
-                    value={batchModalDate}
-                    onChange={(e) => setBatchModalDate(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                  />
-                </div>
-                {batchModalDate && (
-                  <div>
-                    <span className="block text-[10px] text-slate-500 mb-0.5">Repeat Interval:</span>
-                    <SalonSelect
-                      value={batchModalInterval}
-                      onChange={(e) => setBatchModalInterval(e.target.value as any)}
-                      className="w-full px-2 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                    >
-                      <option value="none">One-time only</option>
-                      <option value="weekly">Every week</option>
-                      <option value="biweekly">Every 2 weeks</option>
-                      <option value="monthly">Every month</option>
-                    </SalonSelect>
-                  </div>
-                )}
-              </div>
-
-              <p className="text-[10px] text-slate-400">
-                {batchModalDate ? (
-                  <>
-                    Auto-replenishes <strong className="text-indigo-600 dark:text-indigo-400">+{batchModalQty} units</strong> on{' '}
-                    <strong>{new Date(batchModalDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}</strong>
-                    {batchModalInterval !== 'none' ? ` (${batchModalInterval})` : ''}.
-                  </>
-                ) : (
-                  'Not compulsory. If set, system will automatically restock on this date.'
-                )}
-              </p>
-            </div>
-          </div>
-
-          <div className="p-4 px-5 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
-            <button
-              type="button"
-              onClick={() => {
-                const target = batchModalProduct;
-                setBatchModalProduct(null);
-                handleOpenAdjustModal(target);
-              }}
-              className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer flex items-center gap-1.5"
-              title="Open full Stock Adjustment modal with expense tracking"
-            >
-              <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-              <span>Open Stock Adjustment</span>
-            </button>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setBatchModalProduct(null);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleSaveBatchModal}
-                disabled={actionLoading}
-                className="px-4 py-2 rounded-xl text-xs font-bold border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />}
-                <span>Save Settings</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── BULK PRODUCT SETTINGS INSPECTOR / SHEET ── */}
-      {activeInspectorKey === 'bulk-threshold' && isBulkThresholdModalOpen && (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            {/* Header: Mode Switch Tabs (Left) + Close Button (Right) */}
-            <div className="px-4 py-2.5 border-b border-slate-200/80 dark:border-white/10 shrink-0 flex items-center justify-between gap-3">
-              <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBulkModalTab('threshold');
-                    setIsBatchMoreOpen(false);
-                    playInventorySound('toggle', isSoundEnabled);
-                  }}
-                  className={`py-1.5 px-3 rounded-lg transition text-center cursor-pointer flex items-center gap-1.5 ${
-                    bulkModalTab === 'threshold'
-                      ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <SlidersHorizontal className="w-3.5 h-3.5" />
-                  <span>Set Low Stock Limit</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBulkModalTab('batch');
-                    setIsBatchMoreOpen(false);
-                    playInventorySound('toggle', isSoundEnabled);
-                  }}
-                  className={`py-1.5 px-3 rounded-lg transition text-center cursor-pointer flex items-center gap-1.5 ${
-                    bulkModalTab === 'batch'
-                      ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
-                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Boxes className="w-3.5 h-3.5" />
-                  <span>Set Restock Batch</span>
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setIsBulkThresholdModalOpen(false);
-                  setIsBatchMoreOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
-                aria-label="Close dialog"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Body - Clean Proportional Layout */}
-            <div className="p-4 space-y-3 flex-1 flex flex-col min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-              {/* TAB 1: LOW STOCK LIMIT (Exact approved 2-row layout) */}
-              {bulkModalTab === 'threshold' ? (
-                <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 space-y-2 shrink-0">
-                  {/* Row 1: Target Scope Selector */}
-                  <div className="flex items-center justify-between gap-2 flex-wrap">
-                    <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                      Apply To
-                    </span>
-                    <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 text-xs font-semibold">
-                      <button
-                        type="button"
-                        onClick={() => setBulkThresholdScope('all')}
-                        className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${
-                          bulkThresholdScope === 'all'
-                            ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        All ({products.length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBulkThresholdScope('retail')}
-                        className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${
-                          bulkThresholdScope === 'retail'
-                            ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Retail ({products.filter((p) => p.category === 'Retail').length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBulkThresholdScope('backbar')}
-                        className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${
-                          bulkThresholdScope === 'backbar'
-                            ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Backbar ({products.filter((p) => p.category !== 'Retail').length})
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBulkThresholdScope('selected')}
-                        className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${
-                          bulkThresholdScope === 'selected'
-                            ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                        }`}
-                      >
-                        Selected ({selectedProductIds.length})
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Row 2: Value Stepper + Quick Presets */}
-                  <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-200/60 dark:border-slate-800">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                        Alert Limit
-                      </span>
-                      <div className="inline-flex items-center h-7 w-28 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs overflow-hidden shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setBulkThresholdValue((prev) => Math.max(0, prev - 1))}
-                          className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
-                          aria-label="Decrease"
-                        >
-                          −
-                        </button>
-                        <input
-                          type="number"
-                          min={0}
-                          required
-                          value={bulkThresholdValue}
-                          onChange={(e) => setBulkThresholdValue(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="w-14 text-center py-0.5 text-xs font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setBulkThresholdValue((prev) => prev + 1)}
-                          className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
-                          aria-label="Increase"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <span className="text-[11px] text-slate-400 font-medium select-none">units</span>
-                    </div>
-
-                    {/* Presets */}
-                    <div className="flex items-center gap-1">
-                      <span className="text-[10px] text-slate-400 font-medium mr-0.5">Presets:</span>
-                      {[2, 3, 4, 5, 10].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setBulkThresholdValue(preset)}
-                          className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${
-                            bulkThresholdValue === preset
-                              ? 'border-slate-800 dark:border-white bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'
-                              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                /* TAB 2: RESTOCK BATCH (Ultra-compact row: Batch & Date side-by-side, presets removed, Apply To & Auto Restock in 3-dot) */
-                <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 shrink-0">
-                  <div className="flex items-center justify-between gap-2.5 flex-wrap">
-                    {/* Left: Restock Batch Stepper (Presets removed!) */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                        Batch
-                      </span>
-                      <div className="inline-flex items-center h-7 w-26 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs overflow-hidden shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setBulkRestockBatchValue((prev) => Math.max(1, prev - 1))}
-                          className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
-                          aria-label="Decrease"
-                        >
-                          −
-                        </button>
-                        <input
-                          type="number"
-                          min={1}
-                          required
-                          value={bulkRestockBatchValue}
-                          onChange={(e) => setBulkRestockBatchValue(Math.max(1, parseInt(e.target.value) || 0))}
-                          className="w-12 text-center py-0.5 text-xs font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setBulkRestockBatchValue((prev) => prev + 1)}
-                          className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
-                          aria-label="Increase"
-                        >
-                          +
-                        </button>
-                      </div>
-                      <span className="text-[11px] text-slate-400 font-medium select-none">units</span>
-                    </div>
-
-                    {/* Middle: Restock Date (Beside Restock Batch) */}
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
-                        Date
-                      </span>
-                      <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 text-xs font-semibold">
-                        <button
-                          type="button"
-                          onClick={() => { setBulkDateAction('keep'); setBulkRestockDate(''); }}
-                          className={`py-0.5 px-2 rounded-md transition cursor-pointer ${
-                            bulkDateAction === 'keep'
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          Keep
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBulkDateAction('set');
-                            if (!bulkRestockDate) {
-                              const d = new Date();
-                              d.setDate(d.getDate() + 7);
-                              setBulkRestockDate(d.toISOString().split('T')[0]);
-                            }
-                          }}
-                          className={`py-0.5 px-2 rounded-md transition cursor-pointer flex items-center gap-1 ${
-                            bulkDateAction === 'set'
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          <Calendar className="w-3 h-3 text-slate-500" />
-                          <span>Set</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => { setBulkDateAction('clear'); setBulkRestockDate(''); }}
-                          className={`py-0.5 px-2 rounded-md transition cursor-pointer ${
-                            bulkDateAction === 'clear'
-                              ? 'bg-white dark:bg-[#0f172a] text-rose-600 font-bold shadow-2xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
-                          }`}
-                        >
-                          Clear
-                        </button>
-                      </div>
-                      {bulkDateAction === 'set' && (
-                        <SalonDatePicker
-                          value={bulkRestockDate}
-                          onChange={(e) => setBulkRestockDate(e.target.value)}
-                          className="h-7 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] tabular-nums text-slate-800 dark:text-slate-200 focus:outline-none shadow-2xs cursor-pointer"
-                        />
-                      )}
-                    </div>
-
-                    {/* Right: Three-Dot Popover (Apply Target Scope & Auto Restock Trigger) */}
-                    <div className="relative shrink-0 ml-auto">
-                      <button
-                        ref={batchMoreBtnRef}
-                        type="button"
-                        onClick={() => {
-                          setIsBatchMoreOpen((prev) => {
-                            playInventorySound(prev ? 'close' : 'open', isSoundEnabled);
-                            return !prev;
-                          });
-                        }}
-                        className={`h-7 px-2.5 rounded-lg border transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
-                          isBatchMoreOpen || bulkAutoRestockToggle !== 'keep' || bulkThresholdScope !== 'all'
-                            ? 'border-teal-500/80 bg-teal-50/70 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 shadow-2xs font-bold'
-                            : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                        }`}
-                        title="Configure Apply Scope & Auto Restock trigger"
-                      >
-                        <span className="text-[11px] capitalize">
-                          {bulkThresholdScope === 'selected' ? `Selected (${selectedProductIds.length})` : bulkThresholdScope}
-                          {bulkAutoRestockToggle === 'enable' ? ' • Auto' : bulkAutoRestockToggle === 'disable' ? ' • Manual' : ''}
-                        </span>
-                        <MoreHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                      </button>
-
-                      <TahoeAnchoredPopover
-                        open={isBatchMoreOpen}
-                        onClose={() => {
-                          setIsBatchMoreOpen(false);
-                          playInventorySound('close', isSoundEnabled);
-                        }}
-                        anchorEl={batchMoreBtnRef.current}
-                        preferredPlacement="bottom-end"
-                        width={264}
-                        maxHeight={380}
-                        mobileMode="popover"
-                        zIndex={275}
-                        ariaLabel="Restock Options"
-                      >
-                        <div className="p-3 space-y-3">
-                          {/* Header */}
-                          <div className="flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 pb-1.5">
-                            <span className="text-[11.5px] font-bold text-slate-800 dark:text-slate-200">
-                              Restock Options
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsBatchMoreOpen(false);
-                                playInventorySound('close', isSoundEnabled);
-                              }}
-                              className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                              aria-label="Close menu"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-
-                          {/* 1. Apply To Target */}
-                          <div>
-                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1.5">
-                              Apply Target Scope
-                            </span>
-                            <div className="grid grid-cols-2 gap-1 text-xs font-semibold">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBulkThresholdScope('all');
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
-                                  bulkThresholdScope === 'all'
-                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
-                                }`}
-                              >
-                                All ({products.length})
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBulkThresholdScope('retail');
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
-                                  bulkThresholdScope === 'retail'
-                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
-                                }`}
-                              >
-                                Retail ({products.filter((p) => p.category === 'Retail').length})
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBulkThresholdScope('backbar');
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
-                                  bulkThresholdScope === 'backbar'
-                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
-                                }`}
-                              >
-                                Backbar ({products.filter((p) => p.category !== 'Retail').length})
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBulkThresholdScope('selected');
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`py-1 px-2 rounded-lg transition text-left text-[11px] cursor-pointer ${
-                                  bulkThresholdScope === 'selected'
-                                    ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold'
-                                    : 'bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-slate-200 dark:hover:bg-white/[0.14]'
-                                }`}
-                              >
-                                Selected ({selectedProductIds.length})
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* 2. Auto Restock Mode */}
-                          <div>
-                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400 block mb-1.5">
-                              Auto Restock Trigger
-                            </span>
-                            <div className="inline-flex w-full p-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.08] text-xs font-semibold">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBulkAutoRestockToggle('keep');
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${
-                                  bulkAutoRestockToggle === 'keep'
-                                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
-                                    : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                              >
-                                Keep
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBulkAutoRestockToggle('enable');
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${
-                                  bulkAutoRestockToggle === 'enable'
-                                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
-                                    : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                              >
-                                Auto
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setBulkAutoRestockToggle('disable');
-                                  playInventorySound('toggle', isSoundEnabled);
-                                }}
-                                className={`flex-1 py-1 rounded-md transition text-center text-[11px] cursor-pointer ${
-                                  bulkAutoRestockToggle === 'disable'
-                                    ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-bold shadow-2xs'
-                                    : 'text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white'
-                                }`}
-                              >
-                                Manual
-                              </button>
-                            </div>
-                          </div>
-
-                          {/* 3. Done Button to confirm both selections & close */}
-                          <div className="pt-1 border-t border-slate-200/70 dark:border-white/10">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setIsBatchMoreOpen(false);
-                                playInventorySound('close', isSoundEnabled);
-                              }}
-                              className="w-full py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-xs transition cursor-pointer shadow-2xs text-center active:scale-[0.98]"
-                            >
-                              Done
-                            </button>
-                          </div>
-                        </div>
-                      </TahoeAnchoredPopover>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* 2. PRODUCT CHECKLIST (WHEN SCOPE IS 'SELECTED') */}
-              {bulkThresholdScope === 'selected' && (
-                <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between gap-2 shrink-0">
-                    <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
-                      Pick Products ({selectedProductIds.length} of {products.length})
-                    </span>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProductIds(products.map((p) => p._id))}
-                        className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer"
-                      >
-                        Select All
-                      </button>
-                      <span className="text-slate-300 dark:text-slate-700">|</span>
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProductIds([])}
-                        className="text-xs font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                      >
-                        Clear
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="relative shrink-0">
-                    <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
-                    <input
-                      type="text"
-                      value={bulkSearchQuery}
-                      onChange={(e) => setBulkSearchQuery(e.target.value)}
-                      placeholder="Filter by product name, SKU, or category..."
-                      className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
-                    />
-                  </div>
-
-                  {/* Clean, comfortable list with ample height */}
-                  <div className="max-h-[260px] sm:max-h-[300px] overflow-y-auto space-y-1.5 pr-1">
-                    {products
-                      .filter((p) =>
-                        bulkSearchQuery
-                          ? p.name.toLowerCase().includes(bulkSearchQuery.toLowerCase()) ||
-                            p.sku.toLowerCase().includes(bulkSearchQuery.toLowerCase())
-                          : true
-                      )
-                      .map((p) => {
-                        const isChecked = selectedProductIds.includes(p._id);
-                        return (
-                          <label
-                            key={p._id}
-                            className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition select-none touch-manipulation ${
-                              isChecked
-                                ? 'bg-slate-100/90 dark:bg-slate-800/90 border-slate-400 dark:border-slate-500 shadow-2xs'
-                                : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-5 h-5 flex items-center justify-center shrink-0">
-                                <input
-                                  type="checkbox"
-                                  checked={isChecked}
-                                  onChange={() =>
-                                    setSelectedProductIds((prev) =>
-                                      prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
-                                    )
-                                  }
-                                  className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
-                                />
                               </div>
-                              <div className="min-w-0">
-                                <span className="font-semibold text-xs text-slate-900 dark:text-white block truncate">
-                                  {p.name}
-                                </span>
-                                <span className="text-[10px] text-slate-400 tabular-nums">
-                                  {p.sku} • {p.category}
-                                </span>
+
+                              {/* 3. Done Button to confirm both selections & close */}
+                              <div className="pt-1 border-t border-slate-200/70 dark:border-white/10">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setIsBatchMoreOpen(false);
+                                    playInventorySound('close', isSoundEnabled);
+                                  }}
+                                  className="w-full py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 font-bold text-xs transition cursor-pointer shadow-2xs text-center active:scale-[0.98]"
+                                >
+                                  Done
+                                </button>
                               </div>
                             </div>
-                            <div className="flex items-center gap-2 shrink-0 ml-2">
-                              <span className="text-[11px] tabular-nums font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
-                                {bulkModalTab === 'threshold'
-                                  ? `Min: ${p.lowStockThreshold}`
-                                  : `Batch: +${p.autoRestockQuantity || 5}`}
-                              </span>
-                              {bulkModalTab === 'batch' && p.autoRestockDate && (
-                                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
-                                  <Calendar className="w-3 h-3 text-slate-500" />
-                                  <span>{new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
-                                </span>
-                              )}
-                            </div>
-                          </label>
-                        );
-                      })}
-                  </div>
-                </div>
-              )}
-
-              {/* 3. PRODUCT PREVIEW (WHEN SCOPE IS 'ALL', 'RETAIL', OR 'BACKBAR') */}
-              {bulkThresholdScope !== 'selected' && (
-                <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 animate-in fade-in duration-150">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
-                      Products to Update ({
-                        bulkThresholdScope === 'all'
-                          ? products.length
-                          : bulkThresholdScope === 'retail'
-                          ? products.filter((p) => p.category === 'Retail').length
-                          : products.filter((p) => p.category !== 'Retail').length
-                      })
-                    </span>
-                    <span className="text-[11px] text-slate-400">
-                      {bulkThresholdScope === 'all'
-                        ? 'All catalog items'
-                        : bulkThresholdScope === 'retail'
-                        ? 'Retail products only'
-                        : 'Backbar supplies only'}
-                    </span>
-                  </div>
-                  <div className="max-h-[220px] sm:max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
-                    {products
-                      .filter((p) =>
-                        bulkThresholdScope === 'all'
-                          ? true
-                          : bulkThresholdScope === 'retail'
-                          ? p.category === 'Retail'
-                          : p.category !== 'Retail'
-                      )
-                      .map((p) => (
-                        <div
-                          key={p._id}
-                          className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/70 dark:border-slate-800 text-xs"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <span className="font-semibold text-slate-800 dark:text-slate-200 block truncate">
-                              {p.name}
-                            </span>
-                            <span className="text-[10px] text-slate-400 tabular-nums">
-                              {p.sku} • {p.category}
-                            </span>
-                          </div>
-                          <span className="text-[11px] tabular-nums px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200/60 dark:border-slate-700/60 shrink-0 ml-2">
-                            Current: {bulkModalTab === 'threshold' ? `Min ${p.lowStockThreshold}` : `+${p.autoRestockQuantity || 5}`}
-                          </span>
+                          </TahoeAnchoredPopover>
                         </div>
-                      ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="p-3.5 px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsBulkThresholdModalOpen(false);
-                  setIsBatchMoreOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={bulkModalTab === 'threshold' ? handleApplyBulkThreshold : handleApplyBulkRestockBatch}
-                disabled={actionLoading || (bulkThresholdScope === 'selected' && selectedProductIds.length === 0)}
-                className="px-4 py-2 rounded-xl text-xs font-bold border border-teal-500 dark:border-teal-400 bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 hover:bg-teal-50/60 dark:hover:bg-teal-950/40 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
-              >
-                {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />}
-                <span>
-                  {bulkModalTab === 'threshold' ? 'Apply Limit to ' : 'Apply Batch to '}
-                  {bulkThresholdScope === 'all'
-                    ? `${products.length} Products`
-                    : bulkThresholdScope === 'retail'
-                    ? `${products.filter((p) => p.category === 'Retail').length} Retail Products`
-                    : bulkThresholdScope === 'backbar'
-                    ? `${products.filter((p) => p.category !== 'Retail').length} Backbar Products`
-                    : `${selectedProductIds.length} Selected`}
-                </span>
-              </button>
-            </div>
-        </div>
-      )}
-
-      {/* ── BULK DELETE CONFIRMATION INSPECTOR / SHEET ── */}
-      {activeInspectorKey === 'bulk-delete' && isBulkDeleteModalOpen && (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            {/* Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900/60 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
-                  <Trash2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                    Delete Selected Products
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Remove {selectedProductIds.length} {selectedProductIds.length === 1 ? 'product' : 'products'} from active inventory
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsBulkDeleteModalOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Body */}
-            <div className="p-5 space-y-3">
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Are you sure you want to delete <strong className="text-slate-900 dark:text-white">{selectedProductIds.length} {selectedProductIds.length === 1 ? 'product' : 'products'}</strong>? They will be removed from your catalog and stock ledger.
-              </p>
-
-              {/* Product preview list */}
-              <div className="max-h-36 overflow-y-auto space-y-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
-                {products
-                  .filter((p) => selectedProductIds.includes(p._id))
-                  .map((p) => (
-                    <div key={p._id} className="flex items-center justify-between text-xs py-1 px-1.5">
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">{p.name}</span>
-                      <span className="tabular-nums text-[10px] text-slate-400 shrink-0 ml-2">{p.sku}</span>
-                    </div>
-                  ))}
-              </div>
-            </div>
-
-            {/* Footer */}
-            <div className="p-3.5 px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
-              <button
-                type="button"
-                onClick={() => {
-                  setIsBulkDeleteModalOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmBulkDelete}
-                disabled={actionLoading}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-              >
-                {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                <span>Delete {selectedProductIds.length} {selectedProductIds.length === 1 ? 'Product' : 'Products'}</span>
-              </button>
-            </div>
-        </div>
-      )}
-
-      {/* ── CHANNELS & CATEGORIES CUSTOMIZATION INSPECTOR / SHEET ── */}
-      {activeInspectorKey === 'category-settings' && isCategorySettingsModalOpen && (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            {/* Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
-                  <Tag className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
-                    Channels &amp; Product Categories
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Customize your channel labels and organize salon departments
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCategorySettingsModalOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {/* Scrollable Form Body */}
-            <form noValidate onSubmit={handleSaveChannelSettings} className="flex-1 overflow-hidden flex flex-col min-h-0">
-              <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-                {/* Section 1: Operational Channel Display Names */}
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                        Operational Channel Names
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Rename how these two inventory channels appear across your salon operations
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setChannelForm((prev) => ({
-                          ...prev,
-                          retailLabel: 'Retail',
-                          backbarLabel: 'Backbar'
-                        }));
-                        playInventorySound('toggle', isSoundEnabled);
-                      }}
-                      className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
-                    >
-                      Reset Names
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Retail Channel Label
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={channelForm.retailLabel}
-                        onChange={(e) => setChannelForm({ ...channelForm, retailLabel: e.target.value })}
-                        placeholder="e.g. Retail, Boutique, Take-Home"
-                        className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                      <span className="block text-[10px] text-slate-400 mt-1">
-                        Used for items sold at POS checkout to clients
-                      </span>
-                    </div>
-
-                    <div>
-                      <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                        Backbar Channel Label
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={channelForm.backbarLabel}
-                        onChange={(e) => setChannelForm({ ...channelForm, backbarLabel: e.target.value })}
-                        placeholder="e.g. Backbar, In-Salon Use, Supplies"
-                        className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
-                      />
-                      <span className="block text-[10px] text-slate-400 mt-1">
-                        Used for consumables used by stylists during services
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Live Tab Preview */}
-                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-                      Live Tab Preview:
-                    </span>
-                    <div className="inline-flex items-center rounded-xl bg-slate-200/70 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
-                      <span className="px-2.5 py-1 text-slate-500">All (16)</span>
-                      <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold">
-                        {channelForm.retailLabel.trim() || 'Retail'} (10)
-                      </span>
-                      <span className="px-2.5 py-1 text-slate-500">
-                        {channelForm.backbarLabel.trim() || 'Backbar'} (6)
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Section 2: Department / Product Categories */}
-                <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                        Department &amp; Product Categories ({channelForm.customCategories.length})
-                      </h4>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                        Used to categorize products into filterable salon departments
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={handleResetCategoriesToDefault}
-                      className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
-                    >
-                      Reset Defaults
-                    </button>
-                  </div>
-
-                  {/* Add New Category Input */}
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={newCategoryInput}
-                      onChange={(e) => setNewCategoryInput(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleAddCategoryToForm();
-                        }
-                      }}
-                      placeholder="e.g. Beard & Shave, Extensions, Pedicure..."
-                      className="flex-1 px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
-                    />
-                    <button
-                      type="button"
-                      onClick={handleAddCategoryToForm}
-                      className="px-3.5 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:bg-slate-800 text-xs font-bold shadow-2xs active:scale-95 transition cursor-pointer flex items-center gap-1.5 shrink-0"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add</span>
-                    </button>
-                  </div>
-
-                  {/* Categories Chip Flow List */}
-                  <div className="flex flex-wrap gap-1.5 pt-1">
-                    {channelForm.customCategories.map((cat) => {
-                      const itemCount = products.filter((p) => (p.subCategory || 'Hair Care') === cat).length;
-                      return (
-                        <div
-                          key={cat}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-2xs"
-                        >
-                          <span>{cat}</span>
-                          <span className="text-[10px] tabular-nums px-1 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">
-                            {itemCount}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleRemoveCategoryFromForm(cat)}
-                            title={`Remove category "${cat}"`}
-                            className="w-4 h-4 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer ml-0.5"
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer */}
-              <div className="p-3.5 px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsCategorySettingsModalOpen(false);
-                    playInventorySound('close', isSoundEnabled);
-                  }}
-                  className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={actionLoading}
-                  className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                >
-                  {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                  <span>Save Settings</span>
-                </button>
-              </div>
-            </form>
-        </div>
-      )}
-
-      {/* ── SMART ADD CATEGORY & PRODUCT ASSIGNMENT INSPECTOR / SHEET ── */}
-      {activeInspectorKey === 'add-category' && isAddCategoryModalOpen && (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            {/* Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-center text-[#008069] dark:text-emerald-400 shrink-0">
-                  <Sparkles className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                    <span>Add Category &amp; Assign Products</span>
-                  </h3>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    Smart auto-detection or interactive selection for salon inventory
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setIsAddCategoryModalOpen(false);
-                  playInventorySound('close', isSoundEnabled);
-                }}
-                className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <SalonPagedForm
-              resetKey={`add-category-${isAddCategoryModalOpen}`}
-              onSubmit={handleCreateCategoryWithProducts}
-              onCancel={() => {
-                setIsAddCategoryModalOpen(false);
-                playInventorySound('close', isSoundEnabled);
-              }}
-              submitLabel={`Create Category (${categoryModalSelectedProductIds.length})`}
-              submittingLabel="Creating..."
-              isSubmitting={isCreatingCategory}
-              submitDisabled={isCreatingCategory || !newCategoryModalName.trim()}
-              submitIcon={<Plus className="w-3.5 h-3.5" />}
-              blocks={[
-                {
-                  id: 'cat-name-input',
-                  content: (
-                    <div className="space-y-1.5">
-                      <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
-                        <span>Category Name *</span>
-                        <span className="text-[11px] font-normal text-slate-400">Auto-detects products</span>
-                      </label>
-                      <div className="relative">
-                        <input
-                          type="text"
-                          required
-                          value={newCategoryModalName}
-                          onChange={(e) => handleCategoryNameChange(e.target.value)}
-                          placeholder="e.g. Skin & Facial, Hair Care, Hair Color..."
-                          className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
-                        />
-                        {newCategoryModalName && (
-                          <button
-                            type="button"
-                            onClick={() => handleCategoryNameChange('')}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                        <span className="text-[10.5px] font-medium text-slate-400 mr-1">Suggestions:</span>
-                        {SUGGESTED_CATEGORY_PRESETS.map((preset) => (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() => handleApplyPresetCategory(preset)}
-                            className={`text-[11px] px-2 py-0.5 rounded-lg border transition cursor-pointer ${
-                              newCategoryModalName.toLowerCase() === preset.toLowerCase()
-                                ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300 font-bold'
-                                : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
-                            }`}
-                          >
-                            {preset}
-                          </button>
-                        ))}
                       </div>
                     </div>
-                  ),
-                },
-                ...(newCategoryModalName.trim().length >= 2
-                  ? [
-                      {
-                        id: 'cat-match-banner',
-                        content: (
-                          <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0 text-xs text-slate-800 dark:text-slate-200 truncate">
-                              <Sparkles className="w-3.5 h-3.5 text-[#008069] shrink-0" />
-                              <span className="truncate">
-                                {matchedProductIds.length > 0
-                                  ? `Matched ${matchedProductIds.length} products`
-                                  : 'No keyword match yet'}
-                              </span>
-                            </div>
-                            {matchedProductIds.length > 0 && (
-                              <button
-                                type="button"
-                                onClick={handleSelectAllMatched}
-                                className="px-2 py-1 rounded-lg bg-[#008069] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
-                              >
-                                Select ({matchedProductIds.length})
-                              </button>
-                            )}
-                          </div>
-                        ),
-                      },
-                    ]
-                  : []),
-                {
-                  id: 'cat-product-search-tabs',
-                  content: (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">
-                          Assign Products ({categoryModalSelectedProductIds.length}/{products.length})
+                  )}
+
+                  {/* 2. PRODUCT CHECKLIST (WHEN SCOPE IS 'SELECTED') */}
+                  {bulkThresholdScope === 'selected' && (
+                    <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 animate-in fade-in duration-150">
+                      <div className="flex items-center justify-between gap-2 shrink-0">
+                        <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
+                          Pick Products ({selectedProductIds.length} of {products.length})
                         </span>
-                        <div className="flex items-center gap-2 text-[11px]">
+                        <div className="flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={handleSelectAllFiltered}
-                            className="font-semibold text-[#008069] hover:underline cursor-pointer"
+                            onClick={() => setSelectedProductIds(products.map((p) => p._id))}
+                            className="text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:underline cursor-pointer"
                           >
-                            Select Filtered
+                            Select All
                           </button>
+                          <span className="text-slate-300 dark:text-slate-700">|</span>
                           <button
                             type="button"
-                            onClick={handleDeselectAll}
-                            className="text-slate-500 hover:underline cursor-pointer"
+                            onClick={() => setSelectedProductIds([])}
+                            className="text-xs font-semibold text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
                           >
                             Clear
                           </button>
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <div className="relative flex-1">
-                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                      <div className="relative shrink-0">
+                        <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input
+                          type="text"
+                          value={bulkSearchQuery}
+                          onChange={(e) => setBulkSearchQuery(e.target.value)}
+                          placeholder="Filter by product name, SKU, or category..."
+                          className="w-full pl-8 pr-3 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none"
+                        />
+                      </div>
+
+                      {/* Clean, comfortable list with ample height */}
+                      <div className="max-h-[260px] sm:max-h-[300px] overflow-y-auto space-y-1.5 pr-1">
+                        {products
+                          .filter((p) =>
+                            bulkSearchQuery
+                              ? p.name.toLowerCase().includes(bulkSearchQuery.toLowerCase()) ||
+                              p.sku.toLowerCase().includes(bulkSearchQuery.toLowerCase())
+                              : true
+                          )
+                          .map((p) => {
+                            const isChecked = selectedProductIds.includes(p._id);
+                            return (
+                              <label
+                                key={p._id}
+                                className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition select-none touch-manipulation ${isChecked
+                                  ? 'bg-slate-100/90 dark:bg-slate-800/90 border-slate-400 dark:border-slate-500 shadow-2xs'
+                                  : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                                  }`}
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <div className="w-5 h-5 flex items-center justify-center shrink-0">
+                                    <input
+                                      type="checkbox"
+                                      checked={isChecked}
+                                      onChange={() =>
+                                        setSelectedProductIds((prev) =>
+                                          prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
+                                        )
+                                      }
+                                      className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                    />
+                                  </div>
+                                  <div className="min-w-0">
+                                    <span className="font-semibold text-xs text-slate-900 dark:text-white block truncate">
+                                      {p.name}
+                                    </span>
+                                    <span className="text-[10px] text-slate-400 tabular-nums">
+                                      {p.sku} • {p.category}
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0 ml-2">
+                                  <span className="text-[11px] tabular-nums font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                    {bulkModalTab === 'threshold'
+                                      ? `Min: ${p.lowStockThreshold}`
+                                      : `Batch: +${p.autoRestockQuantity || 5}`}
+                                  </span>
+                                  {bulkModalTab === 'batch' && p.autoRestockDate && (
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                                      <Calendar className="w-3 h-3 text-slate-500" />
+                                      <span>{new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
+                                    </span>
+                                  )}
+                                </div>
+                              </label>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 3. PRODUCT PREVIEW (WHEN SCOPE IS 'ALL', 'RETAIL', OR 'BACKBAR') */}
+                  {bulkThresholdScope !== 'selected' && (
+                    <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 animate-in fade-in duration-150">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-slate-800 dark:text-slate-200">
+                          Products to Update ({
+                            bulkThresholdScope === 'all'
+                              ? products.length
+                              : bulkThresholdScope === 'retail'
+                                ? products.filter((p) => p.category === 'Retail').length
+                                : products.filter((p) => p.category !== 'Retail').length
+                          })
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {bulkThresholdScope === 'all'
+                            ? 'All catalog items'
+                            : bulkThresholdScope === 'retail'
+                              ? 'Retail products only'
+                              : 'Backbar supplies only'}
+                        </span>
+                      </div>
+                      <div className="max-h-[220px] sm:max-h-[260px] overflow-y-auto space-y-1.5 pr-1">
+                        {products
+                          .filter((p) =>
+                            bulkThresholdScope === 'all'
+                              ? true
+                              : bulkThresholdScope === 'retail'
+                                ? p.category === 'Retail'
+                                : p.category !== 'Retail'
+                          )
+                          .map((p) => (
+                            <div
+                              key={p._id}
+                              className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/70 dark:border-slate-800 text-xs"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <span className="font-semibold text-slate-800 dark:text-slate-200 block truncate">
+                                  {p.name}
+                                </span>
+                                <span className="text-[10px] text-slate-400 tabular-nums">
+                                  {p.sku} • {p.category}
+                                </span>
+                              </div>
+                              <span className="text-[11px] tabular-nums px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200/60 dark:border-slate-700/60 shrink-0 ml-2">
+                                Current: {bulkModalTab === 'threshold' ? `Min ${p.lowStockThreshold}` : `+${p.autoRestockQuantity || 5}`}
+                              </span>
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Footer */}
+                <div className="p-3.5 px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBulkThresholdModalOpen(false);
+                      setIsBatchMoreOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={bulkModalTab === 'threshold' ? handleApplyBulkThreshold : handleApplyBulkRestockBatch}
+                    disabled={actionLoading || (bulkThresholdScope === 'selected' && selectedProductIds.length === 0)}
+                    className="px-4 py-2 rounded-xl text-xs font-bold border border-teal-500 dark:border-teal-400 bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 hover:bg-teal-50/60 dark:hover:bg-teal-950/40 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                  >
+                    {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />}
+                    <span>
+                      {bulkModalTab === 'threshold' ? 'Apply Limit to ' : 'Apply Batch to '}
+                      {bulkThresholdScope === 'all'
+                        ? `${products.length} Products`
+                        : bulkThresholdScope === 'retail'
+                          ? `${products.filter((p) => p.category === 'Retail').length} Retail Products`
+                          : bulkThresholdScope === 'backbar'
+                            ? `${products.filter((p) => p.category !== 'Retail').length} Backbar Products`
+                            : `${selectedProductIds.length} Selected`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ── BULK DELETE CONFIRMATION INSPECTOR / SHEET ── */}
+            {activeInspectorKey === 'bulk-delete' && isBulkDeleteModalOpen && (
+              <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                {/* Header */}
+                <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900/60 flex items-center justify-center text-rose-600 dark:text-rose-400 shrink-0">
+                      <Trash2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                        Delete Selected Products
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Remove {selectedProductIds.length} {selectedProductIds.length === 1 ? 'product' : 'products'} from active inventory
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBulkDeleteModalOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Body */}
+                <div className="p-5 space-y-3">
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Are you sure you want to delete <strong className="text-slate-900 dark:text-white">{selectedProductIds.length} {selectedProductIds.length === 1 ? 'product' : 'products'}</strong>? They will be removed from your catalog and stock ledger.
+                  </p>
+
+                  {/* Product preview list */}
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800">
+                    {products
+                      .filter((p) => selectedProductIds.includes(p._id))
+                      .map((p) => (
+                        <div key={p._id} className="flex items-center justify-between text-xs py-1 px-1.5">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">{p.name}</span>
+                          <span className="tabular-nums text-[10px] text-slate-400 shrink-0 ml-2">{p.sku}</span>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+
+                {/* Footer */}
+                <div className="p-3.5 px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsBulkDeleteModalOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmBulkDelete}
+                    disabled={actionLoading}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                    <span>Delete {selectedProductIds.length} {selectedProductIds.length === 1 ? 'Product' : 'Products'}</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* ── CHANNELS & CATEGORIES CUSTOMIZATION INSPECTOR / SHEET ── */}
+            {activeInspectorKey === 'category-settings' && isCategorySettingsModalOpen && (
+              <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                {/* Header */}
+                <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
+                      <Tag className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                        Channels &amp; Product Categories
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Customize your channel labels and organize salon departments
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCategorySettingsModalOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Scrollable Form Body */}
+                <form noValidate onSubmit={handleSaveChannelSettings} className="flex-1 overflow-hidden flex flex-col min-h-0">
+                  <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+                    {/* Section 1: Operational Channel Display Names */}
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                            Operational Channel Names
+                          </h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Rename how these two inventory channels appear across your salon operations
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setChannelForm((prev) => ({
+                              ...prev,
+                              retailLabel: 'Retail',
+                              backbarLabel: 'Backbar'
+                            }));
+                            playInventorySound('toggle', isSoundEnabled);
+                          }}
+                          className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
+                        >
+                          Reset Names
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Retail Channel Label
+                          </label>
                           <input
                             type="text"
-                            value={categoryModalSearch}
-                            onChange={(e) => setCategoryModalSearch(e.target.value)}
-                            placeholder="Filter products..."
-                            className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                            required
+                            value={channelForm.retailLabel}
+                            onChange={(e) => setChannelForm({ ...channelForm, retailLabel: e.target.value })}
+                            placeholder="e.g. Retail, Boutique, Take-Home"
+                            className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
                           />
+                          <span className="block text-[10px] text-slate-400 mt-1">
+                            Used for items sold at POS checkout to clients
+                          </span>
                         </div>
-                        <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-medium shrink-0">
-                          {(['all', 'matched', 'selected'] as const).map((tab) => (
-                            <button
-                              key={tab}
-                              type="button"
-                              onClick={() => setCategoryModalFilterTab(tab)}
-                              className={`px-2 py-1 rounded-lg capitalize cursor-pointer ${
-                                categoryModalFilterTab === tab
-                                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-bold shadow-2xs'
-                                  : 'text-slate-500'
-                              }`}
-                            >
-                              {tab}
-                            </button>
-                          ))}
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                            Backbar Channel Label
+                          </label>
+                          <input
+                            type="text"
+                            required
+                            value={channelForm.backbarLabel}
+                            onChange={(e) => setChannelForm({ ...channelForm, backbarLabel: e.target.value })}
+                            placeholder="e.g. Backbar, In-Salon Use, Supplies"
+                            className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          />
+                          <span className="block text-[10px] text-slate-400 mt-1">
+                            Used for consumables used by stylists during services
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Live Tab Preview */}
+                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800">
+                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
+                          Live Tab Preview:
+                        </span>
+                        <div className="inline-flex items-center rounded-xl bg-slate-200/70 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
+                          <span className="px-2.5 py-1 text-slate-500">All (16)</span>
+                          <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold">
+                            {channelForm.retailLabel.trim() || 'Retail'} (10)
+                          </span>
+                          <span className="px-2.5 py-1 text-slate-500">
+                            {channelForm.backbarLabel.trim() || 'Backbar'} (6)
+                          </span>
                         </div>
                       </div>
                     </div>
-                  ),
-                },
-                {
-                  id: 'cat-product-list',
-                  content: (
-                    <div className="max-h-44 overflow-y-auto space-y-1 p-1 rounded-xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
-                      {modalFilteredProducts.length === 0 ? (
-                        <div className="py-5 text-center text-xs text-slate-400">No products match your search.</div>
-                      ) : (
-                        modalFilteredProducts.map((p) => {
-                          const isChecked = categoryModalSelectedProductIds.includes(p._id);
+
+                    {/* Section 2: Department / Product Categories */}
+                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                            Department &amp; Product Categories ({channelForm.customCategories.length})
+                          </h4>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                            Used to categorize products into filterable salon departments
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleResetCategoriesToDefault}
+                          className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
+                        >
+                          Reset Defaults
+                        </button>
+                      </div>
+
+                      {/* Add New Category Input */}
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={newCategoryInput}
+                          onChange={(e) => setNewCategoryInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddCategoryToForm();
+                            }
+                          }}
+                          placeholder="e.g. Beard & Shave, Extensions, Pedicure..."
+                          className="flex-1 px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleAddCategoryToForm}
+                          className="px-3.5 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:bg-slate-800 text-xs font-bold shadow-2xs active:scale-95 transition cursor-pointer flex items-center gap-1.5 shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Add</span>
+                        </button>
+                      </div>
+
+                      {/* Categories Chip Flow List */}
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {channelForm.customCategories.map((cat) => {
+                          const itemCount = products.filter((p) => (p.subCategory || 'Hair Care') === cat).length;
                           return (
                             <div
-                              key={p._id}
-                              onClick={() => handleToggleProductSelection(p._id)}
-                              className={`p-2 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${
-                                isChecked
-                                  ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
-                                  : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
-                              }`}
+                              key={cat}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-2xs"
                             >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div
-                                  className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
-                                    isChecked ? 'bg-[#008069] border-[#008069] text-white' : 'border-slate-300 dark:border-slate-600'
-                                  }`}
-                                >
-                                  {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">{p.name}</div>
-                                  <div className="text-[10px] text-slate-500 truncate">{p.sku} · {p.subCategory || 'Hair Care'}</div>
-                                </div>
-                              </div>
-                              <span className="text-[10.5px] text-slate-500 tabular-nums shrink-0">{p.stockLevel}u</span>
+                              <span>{cat}</span>
+                              <span className="text-[10px] tabular-nums px-1 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">
+                                {itemCount}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveCategoryFromForm(cat)}
+                                title={`Remove category "${cat}"`}
+                                className="w-4 h-4 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer ml-0.5"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
                             </div>
                           );
-                        })
-                      )}
+                        })}
+                      </div>
                     </div>
-                  ),
-                },
-              ] satisfies SalonPagedFormBlock[]}
-            />
+                  </div>
+
+                  {/* Footer */}
+                  <div className="p-3.5 px-5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0 bg-slate-50/80 dark:bg-slate-900/60">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCategorySettingsModalOpen(false);
+                        playInventorySound('close', isSoundEnabled);
+                      }}
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 active:scale-95 transition cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={actionLoading}
+                      className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                      <span>Save Settings</span>
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
+
+            {/* ── SMART ADD CATEGORY & PRODUCT ASSIGNMENT INSPECTOR / SHEET ── */}
+            {activeInspectorKey === 'add-category' && isAddCategoryModalOpen && (
+              <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+                {/* Header */}
+                <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-center text-[#008069] dark:text-emerald-400 shrink-0">
+                      <Sparkles className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                        <span>Add Category &amp; Assign Products</span>
+                      </h3>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Smart auto-detection or interactive selection for salon inventory
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsAddCategoryModalOpen(false);
+                      playInventorySound('close', isSoundEnabled);
+                    }}
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <SalonPagedForm
+                  resetKey={`add-category-${isAddCategoryModalOpen}`}
+                  onSubmit={handleCreateCategoryWithProducts}
+                  onCancel={() => {
+                    setIsAddCategoryModalOpen(false);
+                    playInventorySound('close', isSoundEnabled);
+                  }}
+                  submitLabel={`Create Category (${categoryModalSelectedProductIds.length})`}
+                  submittingLabel="Creating..."
+                  isSubmitting={isCreatingCategory}
+                  submitDisabled={isCreatingCategory || !newCategoryModalName.trim()}
+                  submitIcon={<Plus className="w-3.5 h-3.5" />}
+                  blocks={[
+                    {
+                      id: 'cat-name-input',
+                      content: (
+                        <div className="space-y-1.5">
+                          <label className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center justify-between">
+                            <span>Category Name *</span>
+                            <span className="text-[11px] font-normal text-slate-400">Auto-detects products</span>
+                          </label>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              required
+                              value={newCategoryModalName}
+                              onChange={(e) => handleCategoryNameChange(e.target.value)}
+                              placeholder="e.g. Skin & Facial, Hair Care, Hair Color..."
+                              className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
+                            />
+                            {newCategoryModalName && (
+                              <button
+                                type="button"
+                                onClick={() => handleCategoryNameChange('')}
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                            <span className="text-[10.5px] font-medium text-slate-400 mr-1">Suggestions:</span>
+                            {SUGGESTED_CATEGORY_PRESETS.map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => handleApplyPresetCategory(preset)}
+                                className={`text-[11px] px-2 py-0.5 rounded-lg border transition cursor-pointer ${newCategoryModalName.toLowerCase() === preset.toLowerCase()
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300 font-bold'
+                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                                  }`}
+                              >
+                                {preset}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ),
+                    },
+                    ...(newCategoryModalName.trim().length >= 2
+                      ? [
+                        {
+                          id: 'cat-match-banner',
+                          content: (
+                            <div className="p-2.5 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200/80 dark:border-emerald-800/60 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0 text-xs text-slate-800 dark:text-slate-200 truncate">
+                                <Sparkles className="w-3.5 h-3.5 text-[#008069] shrink-0" />
+                                <span className="truncate">
+                                  {matchedProductIds.length > 0
+                                    ? `Matched ${matchedProductIds.length} products`
+                                    : 'No keyword match yet'}
+                                </span>
+                              </div>
+                              {matchedProductIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={handleSelectAllMatched}
+                                  className="px-2 py-1 rounded-lg bg-[#008069] text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+                                >
+                                  Select ({matchedProductIds.length})
+                                </button>
+                              )}
+                            </div>
+                          ),
+                        },
+                      ]
+                      : []),
+                    {
+                      id: 'cat-product-search-tabs',
+                      content: (
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              Assign Products ({categoryModalSelectedProductIds.length}/{products.length})
+                            </span>
+                            <div className="flex items-center gap-2 text-[11px]">
+                              <button
+                                type="button"
+                                onClick={handleSelectAllFiltered}
+                                className="font-semibold text-[#008069] hover:underline cursor-pointer"
+                              >
+                                Select Filtered
+                              </button>
+                              <button
+                                type="button"
+                                onClick={handleDeselectAll}
+                                className="text-slate-500 hover:underline cursor-pointer"
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative flex-1">
+                              <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                              <input
+                                type="text"
+                                value={categoryModalSearch}
+                                onChange={(e) => setCategoryModalSearch(e.target.value)}
+                                placeholder="Filter products..."
+                                className="w-full pl-8 pr-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                              />
+                            </div>
+                            <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-medium shrink-0">
+                              {(['all', 'matched', 'selected'] as const).map((tab) => (
+                                <button
+                                  key={tab}
+                                  type="button"
+                                  onClick={() => setCategoryModalFilterTab(tab)}
+                                  className={`px-2 py-1 rounded-lg capitalize cursor-pointer ${categoryModalFilterTab === tab
+                                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-bold shadow-2xs'
+                                    : 'text-slate-500'
+                                    }`}
+                                >
+                                  {tab}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'cat-product-list',
+                      content: (
+                        <div className="max-h-44 overflow-y-auto space-y-1 p-1 rounded-xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
+                          {modalFilteredProducts.length === 0 ? (
+                            <div className="py-5 text-center text-xs text-slate-400">No products match your search.</div>
+                          ) : (
+                            modalFilteredProducts.map((p) => {
+                              const isChecked = categoryModalSelectedProductIds.includes(p._id);
+                              return (
+                                <div
+                                  key={p._id}
+                                  onClick={() => handleToggleProductSelection(p._id)}
+                                  className={`p-2 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${isChecked
+                                    ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
+                                    }`}
+                                >
+                                  <div className="flex items-center gap-2 min-w-0">
+                                    <div
+                                      className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${isChecked ? 'bg-[#008069] border-[#008069] text-white' : 'border-slate-300 dark:border-slate-600'
+                                        }`}
+                                    >
+                                      {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
+                                    </div>
+                                    <div className="min-w-0">
+                                      <div className="text-xs font-semibold text-slate-900 dark:text-white truncate">{p.name}</div>
+                                      <div className="text-[10px] text-slate-500 truncate">{p.sku} · {p.subCategory || 'Hair Care'}</div>
+                                    </div>
+                                  </div>
+                                  <span className="text-[10.5px] text-slate-500 tabular-nums shrink-0">{p.stockLevel}u</span>
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      ),
+                    },
+                  ] satisfies SalonPagedFormBlock[]}
+                />
+              </div>
+            )}
+          </InventoryPanelContainer>
         </div>
-      )}
-      </InventoryPanelContainer>
+
+        {/* ── FLOATING SELECTION BAR (When Products Selected via Checkboxes) - Refined Minimal & Professional ── */}
+        {selectedProductIds.length > 0 && !isAnyModalActive && isMounted && typeof document !== 'undefined' && createPortal(
+          <div
+            className={`fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#0f172a]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800 animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] ${activeFontClass}`}
+            style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
+          >
+            {/* Selected Count */}
+            <div className="flex items-center gap-1.5 pl-0.5 shrink-0">
+              <span className="px-2 py-0.5 rounded-lg text-xs font-bold tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-700">
+                {selectedProductIds.length}
+              </span>
+              <span className="hidden sm:inline text-xs font-semibold text-slate-600 dark:text-slate-300">
+                selected
+              </span>
+            </div>
+
+            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+
+            {/* Action 1: Set Low Stock Limit */}
+            <button
+              type="button"
+              onClick={() => {
+                closeAllInventoryPanels();
+                setBulkModalTab('threshold');
+                setBulkThresholdScope('selected');
+                setIsBatchMoreOpen(false);
+                setIsBulkThresholdModalOpen(true);
+                playInventorySound('open', isSoundEnabled);
+              }}
+              className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-xl text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
+              title="Set low stock alert limit for selected products"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span><span className="hidden sm:inline">Low Stock </span>Limit</span>
+            </button>
+
+            {/* Action 2: Set Restock Batch */}
+            <button
+              type="button"
+              onClick={() => {
+                closeAllInventoryPanels();
+                setBulkModalTab('batch');
+                setBulkThresholdScope('selected');
+                setIsBatchMoreOpen(false);
+                setIsBulkThresholdModalOpen(true);
+                playInventorySound('open', isSoundEnabled);
+              }}
+              className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
+              title="Set restock batch size for selected products"
+            >
+              <Boxes className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
+              <span><span className="hidden sm:inline">Set </span>Restock</span>
+            </button>
+
+            {/* Action 3: Delete Selected Products */}
+            <button
+              type="button"
+              onClick={() => {
+                closeAllInventoryPanels();
+                setIsBulkDeleteModalOpen(true);
+                playInventorySound('open', isSoundEnabled);
+              }}
+              className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 active:scale-95 transition cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0"
+              title="Delete selected products"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Delete</span>
+            </button>
+
+            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+
+            {/* Dismiss / Clear Selection */}
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedProductIds([]);
+                playInventorySound('close', isSoundEnabled);
+              }}
+              className="w-7 h-7 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center cursor-pointer shrink-0"
+              title="Clear selection"
+              aria-label="Clear selection"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>,
+          document.body
+        )}
       </div>
-
-      {/* ── FLOATING SELECTION BAR (When Products Selected via Checkboxes) - Refined Minimal & Professional ── */}
-      {selectedProductIds.length > 0 && !isAnyModalActive && isMounted && typeof document !== 'undefined' && createPortal(
-        <div
-          className={`fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#0f172a]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800 animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] ${activeFontClass}`}
-          style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
-        >
-          {/* Selected Count */}
-          <div className="flex items-center gap-1.5 pl-0.5 shrink-0">
-            <span className="px-2 py-0.5 rounded-lg text-xs font-bold tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-700">
-              {selectedProductIds.length}
-            </span>
-            <span className="hidden sm:inline text-xs font-semibold text-slate-600 dark:text-slate-300">
-              selected
-            </span>
-          </div>
-
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-
-          {/* Action 1: Set Low Stock Limit */}
-          <button
-            type="button"
-            onClick={() => {
-              closeAllInventoryPanels();
-              setBulkModalTab('threshold');
-              setBulkThresholdScope('selected');
-              setIsBatchMoreOpen(false);
-              setIsBulkThresholdModalOpen(true);
-              playInventorySound('open', isSoundEnabled);
-            }}
-            className="h-7 sm:h-8 px-2.5 sm:px-3 rounded-xl text-xs font-bold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
-            title="Set low stock alert limit for selected products"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span><span className="hidden sm:inline">Low Stock </span>Limit</span>
-          </button>
-
-          {/* Action 2: Set Restock Batch */}
-          <button
-            type="button"
-            onClick={() => {
-              closeAllInventoryPanels();
-              setBulkModalTab('batch');
-              setBulkThresholdScope('selected');
-              setIsBatchMoreOpen(false);
-              setIsBulkThresholdModalOpen(true);
-              playInventorySound('open', isSoundEnabled);
-            }}
-            className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
-            title="Set restock batch size for selected products"
-          >
-            <Boxes className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-            <span><span className="hidden sm:inline">Set </span>Restock</span>
-          </button>
-
-          {/* Action 3: Delete Selected Products */}
-          <button
-            type="button"
-            onClick={() => {
-              closeAllInventoryPanels();
-              setIsBulkDeleteModalOpen(true);
-              playInventorySound('open', isSoundEnabled);
-            }}
-            className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 active:scale-95 transition cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0"
-            title="Delete selected products"
-          >
-            <Trash2 className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Delete</span>
-          </button>
-
-          <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
-
-          {/* Dismiss / Clear Selection */}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedProductIds([]);
-              playInventorySound('close', isSoundEnabled);
-            }}
-            className="w-7 h-7 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center cursor-pointer shrink-0"
-            title="Clear selection"
-            aria-label="Clear selection"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        </div>,
-        document.body
-      )}
-    </div>
     </MotionConfig>
   );
 };

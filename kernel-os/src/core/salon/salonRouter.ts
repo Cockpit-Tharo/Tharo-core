@@ -3819,8 +3819,20 @@ router.get('/staff', async (req: Request, res: Response) => {
 
     const baseFilter = await buildSalonFilter(tenantId, { branchId });
     const allStaff = await SalonStaff.find(baseFilter);
+    const ABBREV_FALLBACK_NAMES = new Set(['Rahul M.', 'Simran K.', 'Arjun P.', 'Meera T.', 'Priya N.', 'Ananya S.']);
+    const hasFullSeedStylists = allStaff.some((s) =>
+      ['Ananya Sengupta', 'Meera Thomas', 'Priya Nair', 'Rahul Verma'].includes(s.name)
+    );
+    if (hasFullSeedStylists) {
+      const abbrevIds = allStaff.filter((s) => ABBREV_FALLBACK_NAMES.has(s.name)).map((s) => s._id);
+      if (abbrevIds.length > 0) {
+        await SalonStaff.deleteMany({ _id: { $in: abbrevIds } });
+        await SalonAttendance.deleteMany({ staffName: { $in: Array.from(ABBREV_FALLBACK_NAMES) } });
+      }
+    }
     const seen = new Set<string>();
     for (const s of allStaff) {
+      if (hasFullSeedStylists && ABBREV_FALLBACK_NAMES.has(s.name)) continue;
       if (seen.has(s.phone)) {
         await SalonStaff.deleteOne({ _id: s._id });
       } else {
@@ -4153,6 +4165,14 @@ router.get('/attendance', async (req: Request, res: Response) => {
     const includeAll = req.query.includeAll === 'true' || req.query.mode === 'all';
 
     if (await isDemoTenantId(tenantId)) {
+      const ABBREV_FALLBACK_NAMES = ['Rahul M.', 'Simran K.', 'Arjun P.', 'Meera T.', 'Priya N.', 'Ananya S.'];
+      const fullStylistCount = await SalonStaff.countDocuments({
+        name: { $in: ['Ananya Sengupta', 'Meera Thomas', 'Priya Nair', 'Rahul Verma'] }
+      });
+      if (fullStylistCount > 0) {
+        await SalonStaff.deleteMany({ name: { $in: ABBREV_FALLBACK_NAMES } });
+        await SalonAttendance.deleteMany({ staffName: { $in: ABBREV_FALLBACK_NAMES } });
+      }
       await seedAttendanceIfEmpty(tenantId, todayStr);
       if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr) && dateStr !== todayStr) {
         await seedAttendanceIfEmpty(tenantId, dateStr);
@@ -4180,8 +4200,36 @@ router.get('/attendance', async (req: Request, res: Response) => {
     }
 
     const attendanceFilter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
-    const records = await SalonAttendance.find(attendanceFilter).sort({ date: -1, staffName: 1 });
-    return res.status(200).json({ success: true, date: dateStr, records });
+    const rawRecords = await SalonAttendance.find(attendanceFilter).sort({ date: -1, updatedAt: -1, staffName: 1 });
+    const seenAttendanceKeys = new Set<string>();
+    const duplicateAttendanceIds: any[] = [];
+    const records: any[] = [];
+    for (const rec of rawRecords) {
+      const key = `${rec.date}::${String(rec.staffName || '').trim().toLowerCase()}`;
+      if (seenAttendanceKeys.has(key)) {
+        duplicateAttendanceIds.push(rec._id);
+      } else {
+        seenAttendanceKeys.add(key);
+        records.push(rec);
+      }
+    }
+    if (duplicateAttendanceIds.length > 0) {
+      await SalonAttendance.deleteMany({ _id: { $in: duplicateAttendanceIds } });
+    }
+    records.sort((a, b) => b.date.localeCompare(a.date) || String(a.staffName || '').localeCompare(String(b.staffName || '')));
+    const summary = {
+      present: records.filter((r: any) => r.status === 'Present').length,
+      late: records.filter((r: any) => r.status === 'Late').length,
+      halfDay: records.filter((r: any) => r.status === 'Half_Day').length,
+      onLeave: records.filter((r: any) => r.status === 'On_Leave').length,
+      absent: records.filter((r: any) => r.status === 'Absent').length,
+      total: records.length,
+      totalWorkingHours:
+        Math.round(
+          records.reduce((acc: number, r: any) => acc + (Number(r.workingHours) || 0), 0) * 10
+        ) / 10,
+    };
+    return res.status(200).json({ success: true, date: dateStr, summary, records });
   } catch (err: any) {
     console.error('[SalonRouter] GET /attendance error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -4196,18 +4244,31 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { staffId, date: customDate } = req.body;
+    const { staffId, staffName, date: customDate } = req.body;
     const dateStr = customDate || new Date().toISOString().slice(0, 10);
     const tenantScope = await getTenantQueryValue(tenantId);
+    const isDemo = await isDemoTenantId(tenantId);
 
-    const staff = await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope });
+    let staff = staffId && mongoose.Types.ObjectId.isValid(staffId)
+      ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
+      : null;
+    if (!staff && isDemo && staffId && mongoose.Types.ObjectId.isValid(staffId)) {
+      staff = await SalonStaff.findById(staffId);
+    }
+    if (!staff && staffName) {
+      staff = await SalonStaff.findOne({ name: String(staffName).trim(), tenantId: tenantScope });
+      if (!staff && isDemo) {
+        staff = await SalonStaff.findOne({ name: String(staffName).trim() });
+      }
+    }
     if (!staff) {
       return res.status(404).json({ success: false, error: 'Staff member not found.' });
     }
 
+    const effectiveStaffId = String(staff._id);
     const now = new Date();
     const record = await SalonAttendance.findOneAndUpdate(
-      { tenantId: staff.tenantId, staffId, date: dateStr },
+      { tenantId: staff.tenantId, staffId: effectiveStaffId, date: dateStr },
       {
         $set: {
           branchId: staff.branchId || branchId,
@@ -4215,13 +4276,17 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
           staffRole: staff.role,
           checkInTime: now,
           status: 'Present',
-          workingHours: 8.0
-        }
+          workingHours: 8.0,
+          notes: 'Clocked in on shift roster',
+        },
+        $unset: {
+          checkOutTime: 1,
+        },
       },
       { upsert: true, new: true }
     );
 
-    await SalonStaff.updateOne({ _id: staffId, tenantId: tenantScope }, { status: 'available' });
+    await SalonStaff.updateOne({ _id: staff._id }, { status: 'available' });
 
     return res.status(200).json({ success: true, record });
   } catch (err: any) {
@@ -4237,11 +4302,36 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
 router.post('/attendance/clock-out', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const { staffId, date: customDate } = req.body;
+    const branchId = extractBranchId(req);
+    const { staffId, staffName, date: customDate } = req.body;
     const dateStr = customDate || new Date().toISOString().slice(0, 10);
     const tenantScope = await getTenantQueryValue(tenantId);
+    const isDemo = await isDemoTenantId(tenantId);
 
-    const existing = await SalonAttendance.findOne({ tenantId: tenantScope, staffId, date: dateStr });
+    let staff = staffId && mongoose.Types.ObjectId.isValid(staffId)
+      ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
+      : null;
+    if (!staff && isDemo && staffId && mongoose.Types.ObjectId.isValid(staffId)) {
+      staff = await SalonStaff.findById(staffId);
+    }
+    if (!staff && staffName) {
+      staff = await SalonStaff.findOne({ name: String(staffName).trim(), tenantId: tenantScope });
+      if (!staff && isDemo) {
+        staff = await SalonStaff.findOne({ name: String(staffName).trim() });
+      }
+    }
+
+    const effectiveStaffId = staff ? String(staff._id) : String(staffId || '');
+    let existing = effectiveStaffId
+      ? await SalonAttendance.findOne({ tenantId: tenantScope, staffId: effectiveStaffId, date: dateStr })
+      : null;
+    if (!existing && staffName) {
+      existing = await SalonAttendance.findOne({ tenantId: tenantScope, staffName: String(staffName).trim(), date: dateStr });
+      if (!existing && isDemo) {
+        existing = await SalonAttendance.findOne({ staffName: String(staffName).trim(), date: dateStr });
+      }
+    }
+
     const checkOut = new Date();
     let hours = 8.0;
 
@@ -4250,18 +4340,29 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
       hours = Math.max(0.5, Math.round((diffMs / (1000 * 60 * 60)) * 10) / 10);
     }
 
+    const defaultCheckIn = new Date(checkOut.getTime() - 8 * 60 * 60 * 1000);
     const record = await SalonAttendance.findOneAndUpdate(
-      { tenantId: tenantScope, staffId, date: dateStr },
+      existing ? { _id: existing._id } : { tenantId: staff?.tenantId || tenantId, staffId: effectiveStaffId, date: dateStr },
       {
         $set: {
+          branchId: existing?.branchId || staff?.branchId || branchId,
+          staffName: existing?.staffName || staff?.name || String(staffName || 'Stylist'),
+          staffRole: existing?.staffRole || staff?.role || 'Stylist',
+          status:
+            existing?.status && existing.status !== 'Absent' && existing.status !== 'On_Leave'
+              ? existing.status
+              : 'Present',
+          checkInTime: existing?.checkInTime || defaultCheckIn,
           checkOutTime: checkOut,
-          workingHours: hours
-        }
+          workingHours: hours,
+        },
       },
-      { new: true }
+      { upsert: true, new: true }
     );
 
-    await SalonStaff.updateOne({ _id: staffId, tenantId: tenantScope }, { status: 'off_duty' });
+    if (staff) {
+      await SalonStaff.updateOne({ _id: staff._id }, { status: 'off_duty' });
+    }
 
     return res.status(200).json({ success: true, record });
   } catch (err: any) {
@@ -4277,20 +4378,101 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
 router.put('/attendance/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+    const branchId = extractBranchId(req);
+    const { status, notes, workingHours, staffId, staffName, date } = req.body;
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const isDemo = await isDemoTenantId(tenantId);
+    const targetDate = typeof date === 'string' && date.trim() ? date.trim() : new Date().toISOString().split('T')[0];
+
+    let existing = mongoose.Types.ObjectId.isValid(req.params.id)
+      ? await SalonAttendance.findOne({ _id: req.params.id, tenantId: tenantScope })
+      : null;
+
+    if (!existing && isDemo && mongoose.Types.ObjectId.isValid(req.params.id)) {
+      existing = await SalonAttendance.findById(req.params.id);
+    }
+
+    if (!existing && (staffId || staffName)) {
+      if (staffId) {
+        existing = await SalonAttendance.findOne({ tenantId: tenantScope, staffId: String(staffId), date: targetDate });
+      }
+      if (!existing && staffName) {
+        existing = await SalonAttendance.findOne({ tenantId: tenantScope, staffName: String(staffName).trim(), date: targetDate });
+      }
+      if (!existing && isDemo && staffName) {
+        existing = await SalonAttendance.findOne({ staffName: String(staffName).trim(), date: targetDate });
+      }
+      if (!existing) {
+        let staff = staffId && mongoose.Types.ObjectId.isValid(staffId)
+          ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
+          : null;
+        if (!staff && staffName) {
+          staff = await SalonStaff.findOne({ name: String(staffName).trim(), tenantId: tenantScope });
+          if (!staff && isDemo) {
+            staff = await SalonStaff.findOne({ name: String(staffName).trim() });
+          }
+        }
+        if (staff) {
+          existing = await SalonAttendance.create({
+            tenantId: staff.tenantId || tenantId,
+            branchId: staff.branchId || branchId,
+            staffId: String(staff._id),
+            staffName: staff.name,
+            staffRole: staff.role,
+            date: targetDate,
+            status: status || 'Present',
+            workingHours: status === 'Absent' || status === 'On_Leave' ? 0 : status === 'Half_Day' ? 4.5 : 8.5,
+          });
+        }
+      }
+    }
+
+    if (!existing) {
       return res.status(404).json({ success: false, error: 'Attendance record not found.' });
     }
-    const { status, notes, workingHours } = req.body;
-    const tenantScope = await getTenantQueryValue(tenantId);
+
+    const nextStatus = status || existing.status;
+    const isOffStatus = nextStatus === 'Absent' || nextStatus === 'On_Leave';
+    const setFields: Record<string, any> = { status: nextStatus };
+    const unsetFields: Record<string, any> = {};
+
+    if (notes !== undefined) {
+      setFields.notes = notes;
+    }
+    if (workingHours !== undefined) {
+      setFields.workingHours = Number(workingHours);
+    } else if (isOffStatus) {
+      setFields.workingHours = 0;
+    } else if (nextStatus === 'Half_Day') {
+      setFields.workingHours = 4.5;
+    } else if (!existing.workingHours || existing.workingHours === 0) {
+      setFields.workingHours = nextStatus === 'Late' ? 7.8 : 8.5;
+    }
+
+    if (isOffStatus) {
+      unsetFields.checkInTime = 1;
+      unsetFields.checkOutTime = 1;
+    } else if (!existing.checkInTime) {
+      setFields.checkInTime = new Date();
+    }
+
+    const updateDoc: Record<string, any> = { $set: setFields };
+    if (Object.keys(unsetFields).length > 0) {
+      updateDoc.$unset = unsetFields;
+    }
 
     const record = await SalonAttendance.findOneAndUpdate(
-      { _id: req.params.id, tenantId: tenantScope },
-      { $set: { status, notes, workingHours } },
+      { _id: existing._id },
+      updateDoc,
       { new: true }
     );
 
-    if (!record) {
-      return res.status(404).json({ success: false, error: 'Attendance record not found.' });
+    const todayStr = new Date().toISOString().slice(0, 10);
+    if (record && record.date === todayStr && record.staffId && mongoose.Types.ObjectId.isValid(record.staffId)) {
+      await SalonStaff.updateOne(
+        { _id: record.staffId },
+        { $set: { status: isOffStatus ? 'off_duty' : 'available' } }
+      );
     }
 
     return res.status(200).json({ success: true, record });
