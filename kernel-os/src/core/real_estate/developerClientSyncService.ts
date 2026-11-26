@@ -180,7 +180,7 @@ export async function findCustomerByPhoneOrId(
 
 export async function syncDeveloperLeadToCustomer(
   lead: IRealEstateLead,
-  options: { createIfMissing?: boolean; syncTagsReplace?: boolean } = {}
+  options: { createIfMissing?: boolean; syncTagsReplace?: boolean; skipBroadcast?: boolean } = {}
 ): Promise<ICustomer | null> {
   const tenantIdStr = String(lead.tenantId);
   if (!mongoose.Types.ObjectId.isValid(tenantIdStr)) return null;
@@ -274,10 +274,12 @@ export async function syncDeveloperLeadToCustomer(
     await lead.save();
   }
 
-  await broadcastRealtimeEvent(tenantIdStr, 'customer:updated', {
-    customerId: custIdStr,
-    customer
-  });
+  if (!options.skipBroadcast) {
+    await broadcastRealtimeEvent(tenantIdStr, 'customer:updated', {
+      customerId: custIdStr,
+      customer
+    });
+  }
 
   return customer;
 }

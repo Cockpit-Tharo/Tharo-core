@@ -3776,6 +3776,26 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 142. Client Dossier SSE Feedback-Loop Fix & `inContacts` State Stability (`kernel-os` & `web`)
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 26 November 2026
+* **What was added / modified**:
+  * **Read-Only Dossier Sync & Payload Serialization (`kernel-os/src/core/real_estate/developerClientSyncService.ts`, `kernel-os/src/core/real_estate/developerClientsRouter.ts`)**:
+    * Added `skipBroadcast?: boolean` option to `syncDeveloperLeadToCustomer` and gated the `'customer:updated'` real-time SSE emission on `!options.skipBroadcast`.
+    * Updated `GET /api/real-estate/leads/:id/dossier` to pass `{ createIfMissing: false, syncTagsReplace: false, skipBroadcast: true }` and serialize `inContacts: Boolean(customer)` on the returned `lead` object so reading a client dossier never emits an SSE loop or drops `inContacts`.
+  * **Silent Background Dossier Sync & State Merge (`web/src/components/real_estate/clients/ClientLeadDossierDrawer.tsx`, `web/src/components/real_estate/clients/DeveloperClientsView.tsx`)**:
+    * Added `silent = false` support to `loadDossier` so only initial open displays the loading spinner while `tharo:metadata_updated` background refreshes update silently, normalized `inContacts` from `Boolean(res?.customer)`, and preserved existing `inContacts` state in `onLeadUpdated` when payloads omit the flag.
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npm run build` -> Passed (`0` errors).
+  * `cd web && npx tsc --noEmit && npx eslint --max-warnings=0 src/components/real_estate/clients/ClientLeadDossierDrawer.tsx src/components/real_estate/clients/DeveloperClientsView.tsx && npm run build` -> Passed (`0` errors, `0` warnings; Next.js `16.4.6` Turbopack compiled in `2.0s`, `10/10` static pages).
+* **Why it was added**:
+  * Eliminates continuous table/drawer jitter on Channel Partner OS and Developer OS Clients when clicking `<ListChecks />`, where read-only dossier fetches triggered repeated `'customer:updated'` SSE -> `tharo:metadata_updated` refresh loops and flipped `inContacts` between `true` and `undefined` (showing/hiding `<UserPlus />` in `Actions`).
+* **Decision Rationale**:
+  * Passing `skipBroadcast: true` on read-only dossier syncs rather than dropping SSE listeners preserves genuine cross-tab live updates (Twilio calls, Chats, assignments) while stopping self-triggered read loops cleanly at the source.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

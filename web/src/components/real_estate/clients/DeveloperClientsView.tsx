@@ -1931,8 +1931,30 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
                 staffList={staffList}
                 onClose={closeRightInspector}
                 onLeadUpdated={(updated) => {
-                  setDossierLead(updated);
-                  setRecords((prev) => prev.map((r) => (r._id === updated._id ? updated : r)));
+                  setDossierLead((prev) =>
+                    prev && prev._id === updated._id
+                      ? {
+                          ...updated,
+                          inContacts:
+                            typeof updated.inContacts === 'boolean'
+                              ? updated.inContacts
+                              : prev.inContacts,
+                        }
+                      : updated
+                  );
+                  setRecords((prev) =>
+                    prev.map((r) =>
+                      r._id === updated._id
+                        ? {
+                            ...updated,
+                            inContacts:
+                              typeof updated.inContacts === 'boolean'
+                                ? updated.inContacts
+                                : r.inContacts,
+                          }
+                        : r
+                    )
+                  );
                 }}
                 onOpenCallModal={(lead, mode) => setFloatingCallState({ mode, lead })}
                 onOpenQuickSiteVisit={(lead) => setQuickVisitLead(lead)}

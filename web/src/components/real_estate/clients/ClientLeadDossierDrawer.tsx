@@ -119,17 +119,26 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
     onLeadUpdatedRef.current = onLeadUpdated;
   }, [onLeadUpdated]);
 
-  const loadDossier = useCallback(async () => {
+  const loadDossier = useCallback(async (silent = false) => {
     if (!leadId) return;
-    setIsLoadingDossier(true);
+    if (!silent) {
+      setIsLoadingDossier(true);
+    }
     try {
       const res = await apiClient(`/api/real-estate/leads/${leadId}/dossier?vertical=${vertical}`, {
         headers: { 'x-active-vertical': vertical },
       });
       if (res?.lead) {
-        onLeadUpdatedRef.current(res.lead);
-        setNotesEdit(res.lead.notes || '');
-        const split = splitIsoDateTime(res.lead.nextFollowUpAt);
+        const normalizedLead: RealEstateLead = {
+          ...res.lead,
+          inContacts:
+            typeof res.lead.inContacts === 'boolean'
+              ? res.lead.inContacts
+              : Boolean(res?.customer),
+        };
+        onLeadUpdatedRef.current(normalizedLead);
+        setNotesEdit(normalizedLead.notes || '');
+        const split = splitIsoDateTime(normalizedLead.nextFollowUpAt);
         setFollowUpDate(split.date);
         setFollowUpTime(split.time);
       }
@@ -139,14 +148,16 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
     } catch {
       // Preserve loaded lead snapshot if refresh fails
     } finally {
-      setIsLoadingDossier(false);
+      if (!silent) {
+        setIsLoadingDossier(false);
+      }
     }
   }, [leadId, vertical]);
 
   useEffect(() => {
     if (!leadId) return;
     const t = setTimeout(() => {
-      void loadDossier();
+      void loadDossier(false);
     }, 0);
     return () => clearTimeout(t);
   }, [leadId, loadDossier]);
@@ -154,7 +165,7 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
   useEffect(() => {
     if (!leadId) return;
     const onUpdated = () => {
-      void loadDossier();
+      void loadDossier(true);
     };
     window.addEventListener('tharo:metadata_updated', onUpdated);
     return () => window.removeEventListener('tharo:metadata_updated', onUpdated);

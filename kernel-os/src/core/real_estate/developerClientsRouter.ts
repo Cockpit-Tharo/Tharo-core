@@ -1975,7 +1975,8 @@ router.get('/leads/:id/dossier', async (req: Request, res: Response) => {
 
     const customer = await syncDeveloperLeadToCustomer(lead, {
       createIfMissing: false,
-      syncTagsReplace: false
+      syncTagsReplace: false,
+      skipBroadcast: true
     });
 
     const cleanPhone = normalizeClientPhone(lead.phone);
@@ -2010,9 +2011,15 @@ router.get('/leads/:id/dossier', async (req: Request, res: Response) => {
           ).reverse()
         : [];
 
+    const serializedLead =
+      typeof (lead as any).toObject === 'function' ? (lead as any).toObject() : lead;
+
     res.json({
       success: true,
-      lead,
+      lead: {
+        ...serializedLead,
+        inContacts: Boolean(customer)
+      },
       customer,
       calls,
       recentMessages
