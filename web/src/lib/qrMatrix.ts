@@ -1,6 +1,6 @@
 /**
- * Lightweight zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level L)
- * supporting Versions 1 through 10 (up to ~271 UTF-8 bytes) for crisp scannable SVG QRs.
+ * Lightweight zero-dependency ISO/IEC 18004 QR Code encoder (Byte mode, ECC Level M)
+ * supporting Versions 1 through 12 (up to 287 UTF-8 bytes) for crisp scannable SVG QRs.
  */
 
 const GF_EXP = new Uint8Array(512);
@@ -65,18 +65,20 @@ interface QrVersionSpec {
   alignmentCenters: number[];
 }
 
-// ISO/IEC 18004 ECC Level L specs for Versions 1..10
-const QR_SPECS_L: QrVersionSpec[] = [
-  { version: 1, size: 21, totalDataBytes: 19, eccPerBlock: 7, blocksGroup1: 1, dataBytesGroup1: 19, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [] },
-  { version: 2, size: 25, totalDataBytes: 34, eccPerBlock: 10, blocksGroup1: 1, dataBytesGroup1: 34, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 18] },
-  { version: 3, size: 29, totalDataBytes: 55, eccPerBlock: 15, blocksGroup1: 1, dataBytesGroup1: 55, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 22] },
-  { version: 4, size: 33, totalDataBytes: 80, eccPerBlock: 20, blocksGroup1: 1, dataBytesGroup1: 80, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 26] },
-  { version: 5, size: 37, totalDataBytes: 108, eccPerBlock: 26, blocksGroup1: 1, dataBytesGroup1: 108, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 30] },
-  { version: 6, size: 41, totalDataBytes: 136, eccPerBlock: 18, blocksGroup1: 2, dataBytesGroup1: 68, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 34] },
-  { version: 7, size: 45, totalDataBytes: 156, eccPerBlock: 20, blocksGroup1: 2, dataBytesGroup1: 78, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 22, 38] },
-  { version: 8, size: 49, totalDataBytes: 194, eccPerBlock: 24, blocksGroup1: 2, dataBytesGroup1: 97, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 24, 42] },
-  { version: 9, size: 53, totalDataBytes: 232, eccPerBlock: 30, blocksGroup1: 2, dataBytesGroup1: 116, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 26, 46] },
-  { version: 10, size: 57, totalDataBytes: 274, eccPerBlock: 18, blocksGroup1: 2, dataBytesGroup1: 68, blocksGroup2: 2, dataBytesGroup2: 69, alignmentCenters: [6, 28, 50] },
+// ISO/IEC 18004 ECC Level M (ecLevelBits = 0b00) specs for Versions 1..12
+const QR_SPECS_M: QrVersionSpec[] = [
+  { version: 1, size: 21, totalDataBytes: 16, eccPerBlock: 10, blocksGroup1: 1, dataBytesGroup1: 16, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [] },
+  { version: 2, size: 25, totalDataBytes: 28, eccPerBlock: 16, blocksGroup1: 1, dataBytesGroup1: 28, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 18] },
+  { version: 3, size: 29, totalDataBytes: 44, eccPerBlock: 26, blocksGroup1: 1, dataBytesGroup1: 44, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 22] },
+  { version: 4, size: 33, totalDataBytes: 64, eccPerBlock: 18, blocksGroup1: 2, dataBytesGroup1: 32, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 26] },
+  { version: 5, size: 37, totalDataBytes: 86, eccPerBlock: 24, blocksGroup1: 2, dataBytesGroup1: 43, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 30] },
+  { version: 6, size: 41, totalDataBytes: 108, eccPerBlock: 16, blocksGroup1: 4, dataBytesGroup1: 27, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 34] },
+  { version: 7, size: 45, totalDataBytes: 124, eccPerBlock: 18, blocksGroup1: 4, dataBytesGroup1: 31, blocksGroup2: 0, dataBytesGroup2: 0, alignmentCenters: [6, 22, 38] },
+  { version: 8, size: 49, totalDataBytes: 154, eccPerBlock: 22, blocksGroup1: 2, dataBytesGroup1: 38, blocksGroup2: 2, dataBytesGroup2: 39, alignmentCenters: [6, 24, 42] },
+  { version: 9, size: 53, totalDataBytes: 182, eccPerBlock: 22, blocksGroup1: 3, dataBytesGroup1: 36, blocksGroup2: 2, dataBytesGroup2: 37, alignmentCenters: [6, 26, 46] },
+  { version: 10, size: 57, totalDataBytes: 216, eccPerBlock: 26, blocksGroup1: 4, dataBytesGroup1: 43, blocksGroup2: 1, dataBytesGroup2: 44, alignmentCenters: [6, 28, 50] },
+  { version: 11, size: 61, totalDataBytes: 254, eccPerBlock: 30, blocksGroup1: 1, dataBytesGroup1: 50, blocksGroup2: 4, dataBytesGroup2: 51, alignmentCenters: [6, 30, 54] },
+  { version: 12, size: 65, totalDataBytes: 290, eccPerBlock: 22, blocksGroup1: 6, dataBytesGroup1: 36, blocksGroup2: 2, dataBytesGroup2: 37, alignmentCenters: [6, 32, 58] },
 ];
 
 function computeFormatBits(ecLevelBits: number, maskPattern: number): number {
@@ -125,16 +127,48 @@ function drawAlignmentPattern(modules: number[][], reserved: boolean[][], r: num
   }
 }
 
+/** Places 15-bit ISO/IEC 18004 format information (MSB bit 14 -> LSB bit 0). */
+function writeFormatBits(grid: number[][], fmt: number) {
+  const n = grid.length;
+  const bit = (shift: number) => (fmt >> shift) & 1;
+
+  // Copy 1 around top-left finder
+  grid[8][0] = bit(14);
+  grid[8][1] = bit(13);
+  grid[8][2] = bit(12);
+  grid[8][3] = bit(11);
+  grid[8][4] = bit(10);
+  grid[8][5] = bit(9);
+  grid[8][7] = bit(8);
+  grid[8][8] = bit(7);
+  grid[7][8] = bit(6);
+  grid[5][8] = bit(5);
+  grid[4][8] = bit(4);
+  grid[3][8] = bit(3);
+  grid[2][8] = bit(2);
+  grid[1][8] = bit(1);
+  grid[0][8] = bit(0);
+
+  // Copy 2 split across bottom-left vertical (bits 14..8) and top-right horizontal (bits 7..0)
+  for (let i = 0; i < 7; i++) {
+    grid[n - 1 - i][8] = bit(14 - i);
+  }
+  for (let i = 0; i < 8; i++) {
+    grid[8][n - 8 + i] = bit(7 - i);
+  }
+}
+
 export function generateQrMatrix(value: string): boolean[][] {
   const bytes = Array.from(new TextEncoder().encode(value || 'https://tharo.in'));
   const spec =
-    QR_SPECS_L.find((s) => {
+    QR_SPECS_M.find((s) => {
       const lenBits = s.version <= 9 ? 8 : 16;
       const neededBits = 4 + lenBits + bytes.length * 8;
       return Math.ceil(neededBits / 8) <= s.totalDataBytes;
-    }) || QR_SPECS_L[QR_SPECS_L.length - 1];
+    }) || QR_SPECS_M[QR_SPECS_M.length - 1];
 
-  const maxPayloadBytes = Math.min(bytes.length, spec.totalDataBytes - 3);
+  const charCountBytes = spec.version <= 9 ? 2 : 3;
+  const maxPayloadBytes = Math.min(bytes.length, spec.totalDataBytes - charCountBytes);
   const payload = bytes.slice(0, maxPayloadBytes);
 
   const bitBuffer: number[] = [];
@@ -284,17 +318,9 @@ export function generateQrMatrix(value: string): boolean[][] {
       }
     }
 
-    // Write Format Information (EC Level L = 0b01)
-    const fmt = computeFormatBits(0b01, m);
-    for (let i = 0; i <= 5; i++) grid[8][i] = (fmt >> i) & 1;
-    grid[8][7] = (fmt >> 6) & 1;
-    grid[8][8] = (fmt >> 7) & 1;
-    grid[7][8] = (fmt >> 8) & 1;
-    for (let i = 9; i < 15; i++) grid[14 - i][8] = (fmt >> i) & 1;
-    for (let i = 0; i <= 7; i++) grid[n - 1 - i][8] = (fmt >> i) & 1;
-    for (let i = 8; i < 15; i++) grid[8][n - 15 + i] = (fmt >> i) & 1;
+    // Write Format Information (EC Level M = 0b00)
+    writeFormatBits(grid, computeFormatBits(0b00, m));
 
-    // Simple penalty estimation (run lengths + 2x2 blocks)
     let penalty = 0;
     for (let r = 0; r < n; r++) {
       let run = 1;

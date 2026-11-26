@@ -6,6 +6,13 @@ import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { getVerticalWhatsAppProfile } from './verticalWhatsAppPresets';
+import { CallRecord } from '@/types/realEstate';
+import { CallWorkflowModal } from '../real_estate/clients/CallWorkflowModal';
+import {
+  formatCallDuration,
+  formatSentimentLabel,
+  formatShortDateTime
+} from '../real_estate/clients/clientHelpers';
 import styles from './ChatsView.module.css';
 import {
   X,
@@ -18,7 +25,10 @@ import {
   Activity,
   FileSpreadsheet,
   Play,
-  Megaphone
+  Megaphone,
+  ChevronDown,
+  ChevronUp,
+  Volume2
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
 
@@ -58,9 +68,35 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [customerRuns, setCustomerRuns] = useState<Array<{ _id: string; workflowName: string; status: string; startedAt: string }>>([]);
   const [campaignHistory, setCampaignHistory] = useState<Array<{ id: string; campaignName: string; templateName: string; status: string; executedAt: string }>>([]);
   const [isEnrollingWorkflow, setIsEnrollingWorkflow] = useState(false);
+  const [callHistory, setCallHistory] = useState<CallRecord[]>([]);
+  const [expandedCallIds, setExpandedCallIds] = useState<Record<string, boolean>>({});
+  const [callModalState, setCallModalState] = useState<{ open: boolean; mode: 'twilio' | 'manual' }>({
+    open: false,
+    mode: 'twilio'
+  });
+
+  const fetchCallHistory = React.useCallback(() => {
+    if (!customer._id) return;
+    apiClient(
+      `/api/telephony/calls?customerId=${encodeURIComponent(
+        customer._id
+      )}&phone=${encodeURIComponent(customer.phone || '')}`
+    )
+      .then((res) => {
+        setCallHistory(Array.isArray(res?.calls) ? res.calls : []);
+      })
+      .catch(() => {});
+  }, [customer._id, customer.phone]);
 
   useEffect(() => {
     let active = true;
+    fetchCallHistory();
+
+    const onMetaUpdate = () => {
+      if (active) fetchCallHistory();
+    };
+    window.addEventListener('tharo:metadata_updated', onMetaUpdate);
+
     apiClient('/api/workflows')
       .then((res) => {
         if (!active) return;
@@ -86,8 +122,9 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
 
     return () => {
       active = false;
+      window.removeEventListener('tharo:metadata_updated', onMetaUpdate);
     };
-  }, [customer._id]);
+  }, [customer._id, fetchCallHistory]);
 
   const handleRunWorkflowForCustomer = async () => {
     if (!selectedWorkflowId) return;
@@ -346,18 +383,46 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
           <div className="space-y-1.5 text-[11.5px]">
             <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
               <span className="text-slate-500 dark:text-slate-400">{verticalProfile.ltvLabel}:</span>
-              <span className="font-semibold text-slate-900 dark:text-white tabular-nums">{verticalProfile.sampleLtv}</span>
+              <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
+                {customer.customFields?.budgetRange || verticalProfile.sampleLtv}
+              </span>
             </div>
 
             <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
               <span className="text-slate-500 dark:text-slate-400">{verticalProfile.staffRoleLabel}:</span>
-              <span className="font-semibold text-[#008069] dark:text-emerald-400">{verticalProfile.sampleStaffName}</span>
+              <span className="font-semibold text-[#008069] dark:text-emerald-400">
+                {customer.customFields?.assignedStaffName ||
+                  (typeof customer.assignedTo === 'object' && customer.assignedTo?.name
+                    ? customer.assignedTo.name
+                    : '') ||
+                  verticalProfile.sampleStaffName}
+              </span>
             </div>
 
+            {customer.customFields?.interestedProject && (
+              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+                <span className="text-slate-500 dark:text-slate-400">Interested Project:</span>
+                <span className="font-medium text-slate-900 dark:text-white truncate max-w-[175px]">
+                  {customer.customFields.interestedProject}
+                </span>
+              </div>
+            )}
+
             <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
-              <span className="text-slate-500 dark:text-slate-400">Acquisition Channel:</span>
-              <span className="font-medium text-slate-900 dark:text-white">Click-to-WhatsApp Ads</span>
+              <span className="text-slate-500 dark:text-slate-400">Source Channel:</span>
+              <span className="font-medium text-slate-900 dark:text-white">
+                {customer.customFields?.source || 'Click-to-WhatsApp Ads'}
+              </span>
             </div>
+
+            {customer.customFields?.batchName && (
+              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+                <span className="text-slate-500 dark:text-slate-400">Client Batch:</span>
+                <span className="font-medium text-slate-900 dark:text-white truncate max-w-[175px]">
+                  {customer.customFields.batchName}
+                </span>
+              </div>
+            )}
 
             <div className="flex justify-between py-1">
               <span className="text-slate-500 dark:text-slate-400">24h Care Window:</span>
@@ -366,6 +431,109 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               </span>
             </div>
           </div>
+        </div>
+
+        {/* Calls & Transcript Summaries (Synced with Developer Clients) */}
+        <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-white/10 pb-2">
+            <span className="text-xs font-semibold text-slate-900 dark:text-white">
+              Calls &amp; Summaries ({callHistory.length})
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCallModalState({ open: true, mode: 'twilio' })}
+                className="px-2 py-1 rounded-lg bg-[#008069] text-white text-[10.5px] font-semibold hover:bg-[#00725c] cursor-pointer"
+              >
+                Twilio Call
+              </button>
+              <button
+                type="button"
+                onClick={() => setCallModalState({ open: true, mode: 'manual' })}
+                className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/15 text-slate-700 dark:text-slate-200 text-[10.5px] font-medium hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
+              >
+                Manual Log
+              </button>
+            </div>
+          </div>
+
+          {callHistory.length === 0 ? (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              No Twilio or manual calls logged yet.
+            </p>
+          ) : (
+            <div className="space-y-2">
+              {callHistory.slice(0, 5).map((call) => {
+                const isExpanded = Boolean(expandedCallIds[call._id]);
+                return (
+                  <div
+                    key={call._id}
+                    className="p-2.5 rounded-xl bg-white/90 dark:bg-black/25 border border-slate-200/60 dark:border-white/10 space-y-1 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        {call.mode === 'twilio' ? 'Twilio' : 'Manual'} · {call.outcome || call.status}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 tabular-nums">
+                        {formatCallDuration(call.durationSeconds)} · {formatShortDateTime(call.createdAt)}
+                      </span>
+                    </div>
+
+                    {call.summary && (
+                      <p className="text-slate-700 dark:text-slate-300 leading-relaxed">
+                        {call.summary}
+                      </p>
+                    )}
+
+                    <div className="flex items-center justify-between gap-2 pt-0.5">
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {formatSentimentLabel(call.sentiment)}
+                        {call.agentName ? ` · ${call.agentName}` : ''}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        {call.recordingUrl && (
+                          <a
+                            href={call.recordingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[10px] font-medium text-[#008069] dark:text-emerald-400 hover:underline"
+                          >
+                            <Volume2 className="w-3 h-3" />
+                            <span>Audio</span>
+                          </a>
+                        )}
+                        {call.transcript && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedCallIds((prev) => ({
+                                ...prev,
+                                [call._id]: !prev[call._id]
+                              }))
+                            }
+                            className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                          >
+                            {isExpanded ? (
+                              <ChevronUp className="w-3 h-3" />
+                            ) : (
+                              <ChevronDown className="w-3 h-3" />
+                            )}
+                            <span>{isExpanded ? 'Hide Transcript' : 'Transcript'}</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {isExpanded && call.transcript && (
+                      <pre className="whitespace-pre-wrap font-sans text-[10.5px] leading-relaxed p-2 rounded-lg bg-slate-50 dark:bg-black/30 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-300 mt-1">
+                        {call.transcript}
+                      </pre>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* SLA & Status Notice */}
@@ -630,13 +798,48 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         </div>
 
         {/* Custom Fields */}
-        {customer.customFields && Object.keys(customer.customFields).length > 0 && (
+        {customer.customFields &&
+          Object.entries(customer.customFields).filter(
+            ([k]) =>
+              ![
+                'leadId',
+                'vertical',
+                'recordType',
+                'lastCallSummary',
+                'lastCallMode',
+                'lastCallOutcome',
+                'assignedStaffName',
+                'budgetRange',
+                'interestedProject',
+                'source',
+                'stage',
+                'batchName'
+              ].includes(k)
+          ).length > 0 && (
           <div className="pt-3 border-t border-slate-200/60 dark:border-white/10">
             <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
               Custom Attributes
             </label>
             <div className="space-y-1.5 text-xs">
-              {Object.entries(customer.customFields).map(([key, val]) => (
+              {Object.entries(customer.customFields)
+                .filter(
+                  ([k]) =>
+                    ![
+                      'leadId',
+                      'vertical',
+                      'recordType',
+                      'lastCallSummary',
+                      'lastCallMode',
+                      'lastCallOutcome',
+                      'assignedStaffName',
+                      'budgetRange',
+                      'interestedProject',
+                      'source',
+                      'stage',
+                      'batchName'
+                    ].includes(k)
+                )
+                .map(([key, val]) => (
                 <div key={key} className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
                   <span className="text-slate-500 dark:text-slate-400">{key}:</span>
                   <span className="font-medium text-slate-900 dark:text-white">{val}</span>
@@ -647,6 +850,20 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
         )}
       </div>
     </motion.aside>
+    <CallWorkflowModal
+      open={callModalState.open}
+      initialMode={callModalState.mode}
+      customerId={customer._id}
+      leadId={customer.customFields?.leadId}
+      phone={customer.phone}
+      contactName={customer.name}
+      project={customer.customFields?.interestedProject}
+      agentName={customer.customFields?.assignedStaffName}
+      onClose={() => setCallModalState((prev) => ({ ...prev, open: false }))}
+      onCallSaved={() => {
+        fetchCallHistory();
+      }}
+    />
   </>
 );
 };

@@ -32,6 +32,9 @@ import RealEstateSnag from '../../models/real_estate/RealEstateSnag';
 import RealEstateChannelPartner from '../../models/real_estate/RealEstateChannelPartner';
 import RealEstateDemand from '../../models/real_estate/RealEstateDemand';
 import RealEstateCampaign from '../../models/real_estate/RealEstateCampaign';
+import RealEstateMandate from '../../models/real_estate/RealEstateMandate';
+import RealEstateSubBroker from '../../models/real_estate/RealEstateSubBroker';
+import RealEstateManagedAsset from '../../models/real_estate/RealEstateManagedAsset';
 import RealEstateSettings, {
   DEFAULT_LEGAL_DOCUMENT_TEMPLATES,
   DEFAULT_PARKING_TYPES,
@@ -42,7 +45,21 @@ import RealEstateSettings, {
   IndianStateTaxPresetCode
 } from '../../models/real_estate/RealEstateSettings';
 import developerModulesRouter from './developerModulesRouter';
+import developerClientsRouter from './developerClientsRouter';
+import channelPartnerWorkspaceRouter from './channelPartnerWorkspaceRouter';
+import { publicPortalRouter, authenticatedPortalRouter } from './portalIntegrationRouter';
 import { createVastuRouter } from './vastuRouter';
+import {
+  allocateRoundRobinStaff,
+  normalizeClientPhone,
+  normalizeSegmentsList,
+  softDeleteLinkedContactsForLeads,
+  syncDeveloperLeadToCustomer,
+  syncLeadFromDeal,
+  syncLeadFromSiteVisit,
+  syncUnlinkedContactsToDeveloperDatabase
+} from './developerClientSyncService';
+import User from '../auth/User';
 import { ensureDeveloperModulesSeeded } from './developerDefaults';
 import { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
 import { seedDeveloperDataset } from '../seed/developerSeed';
@@ -858,12 +875,14 @@ router.get('/public/media/:filename', async (req: Request, res: Response) => {
 });
 
 router.use('/', publicDirectoryRouter);
+router.use('/', publicPortalRouter);
 
 // ── ZERO-TRUST AUTH & TENANT ISOLATION FIREWALL ─────────────────────────────
 router.use(requireAuth);
 router.use(enforceTenantScope);
 router.use('/', developerModulesRouter);
 router.use('/', authenticatedDirectoryRouter);
+router.use('/', authenticatedPortalRouter);
 
 router.post('/media/upload', mediaUpload.single('file'), async (req: Request, res: Response) => {
   try {
@@ -1923,7 +1942,7 @@ const ensureSeeded = async (tenantId: string) => {
     const [smallDev, smallBrk, projCount, propCount] = await Promise.all([
       isSmallSeedMode(tenantId, 'developer_os'),
       isSmallSeedMode(tenantId, 'broker_os'),
-      RealEstateProject.countDocuments({ tenantId }),
+      RealEstateProject.countDocuments({ tenantId, vertical: { $ne: 'broker_os' } }),
       RealEstateProperty.countDocuments({ tenantId })
     ]);
 
@@ -1960,11 +1979,11 @@ router.get('/kpis', async (req: Request, res: Response) => {
 
     const [leads, units, deals, visits, demands, snags, cps] = await Promise.all([
       RealEstateLead.find({ tenantId, ...vertFilter }),
-      RealEstateUnit.find({ tenantId }),
+      RealEstateUnit.find({ tenantId, ...vertFilter }),
       RealEstateDeal.find({ tenantId, ...vertFilter }),
       RealEstateSiteVisit.find({ tenantId, ...vertFilter }),
-      RealEstateDemand.find({ tenantId }),
-      RealEstateSnag.find({ tenantId, status: { $ne: 'Verified Closed' } }),
+      RealEstateDemand.find({ tenantId, ...vertFilter }),
+      RealEstateSnag.find({ tenantId, ...vertFilter, status: { $ne: 'Verified Closed' } }),
       RealEstateChannelPartner.countDocuments({ tenantId, verificationStatus: 'Verified' })
     ]);
 
@@ -1996,10 +2015,15 @@ router.get('/kpis', async (req: Request, res: Response) => {
   }
 });
 
-// ── 2. LEADS CRUD & PIPELINE ─────────────────────────────────────────────────
+// ── 2. LEADS / DEVELOPER CLIENTS CRUD & PIPELINE ─────────────────────────────
 
 const ALLOWED_LEAD_FIELDS = [
   'vertical',
+  'recordType',
+  'customerId',
+  'segments',
+  'batchId',
+  'batchName',
   'name',
   'fullName',
   'phone',
@@ -2023,13 +2047,18 @@ const ALLOWED_LEAD_FIELDS = [
   'eoiAmount',
   'eoiReceiptNumber',
   'assignedAgent',
+  'assignedAgentId',
   'assignedAgentName',
   'slaStatus',
   'slaDueAt',
+  'nextFollowUpAt',
   'pipoInsight',
   'notes',
   'lastContactedAt'
 ] as const;
+
+router.use('/', developerClientsRouter);
+router.use('/', channelPartnerWorkspaceRouter);
 
 router.get('/leads', async (req: Request, res: Response) => {
   try {
@@ -2037,11 +2066,70 @@ router.get('/leads', async (req: Request, res: Response) => {
     if (!tenantId) return;
     await ensureSeeded(tenantId);
 
-    const { search, stage, country, source } = req.query;
+    const {
+      search,
+      stage,
+      country,
+      source,
+      recordType,
+      leadStatus,
+      contactStatus,
+      segment,
+      assignedAgent,
+      callMode,
+      batchName,
+      rating,
+      deskScope
+    } = req.query;
     const activeVertical = resolveReVertical(req);
+    let activeContactLookup: { activeCustomerIds: Set<string>; activePhones: Set<string> } = {
+      activeCustomerIds: new Set<string>(),
+      activePhones: new Set<string>()
+    };
+    if (activeVertical === 'developer_os' || activeVertical === 'broker_os') {
+      activeContactLookup = await syncUnlinkedContactsToDeveloperDatabase(tenantId, activeVertical).catch(() => ({
+        activeCustomerIds: new Set<string>(),
+        activePhones: new Set<string>()
+      }));
+    }
+
     const andClauses: any[] = [];
     if (activeVertical) {
       andClauses.push(buildVerticalMatch(activeVertical));
+    }
+
+    // Universal Database semantics:
+    // - recordType === 'database' shows ALL clients (both not-in-leads & already-in-leads) for this vertical,
+    //   optionally narrowed by `leadStatus` ('not_in_leads' | 'in_leads').
+    // - recordType === 'lead' shows active Leads only.
+    if (recordType === 'database') {
+      if (leadStatus === 'not_in_leads') {
+        andClauses.push({ recordType: 'database' });
+      } else if (leadStatus === 'in_leads') {
+        andClauses.push({ $or: [{ recordType: 'lead' }, { recordType: { $exists: false } }] });
+      }
+    } else if (recordType === 'lead' || (!recordType && activeVertical === 'developer_os')) {
+      andClauses.push({ $or: [{ recordType: 'lead' }, { recordType: { $exists: false } }] });
+    }
+
+    if ((activeVertical === 'developer_os' || activeVertical === 'broker_os') && contactStatus && contactStatus !== 'all') {
+      const activeIdsArr = Array.from(activeContactLookup.activeCustomerIds);
+      const activePhonesArr = Array.from(activeContactLookup.activePhones);
+      if (contactStatus === 'in_contacts') {
+        andClauses.push({
+          $or: [
+            { customerId: { $in: activeIdsArr } },
+            { phone: { $in: activePhonesArr } }
+          ]
+        });
+      } else if (contactStatus === 'not_in_contacts') {
+        andClauses.push({
+          $and: [
+            { $or: [{ customerId: { $exists: false } }, { customerId: null }, { customerId: '' }, { customerId: { $nin: activeIdsArr } }] },
+            { phone: { $nin: activePhonesArr } }
+          ]
+        });
+      }
     }
 
     const query: Record<string, any> = { tenantId };
@@ -2049,6 +2137,64 @@ router.get('/leads', async (req: Request, res: Response) => {
     if (stage && stage !== 'all') query.stage = String(stage).slice(0, 40);
     if (country && country !== 'all') query.country = String(country).slice(0, 10);
     if (source && source !== 'all') query.source = String(source).slice(0, 40);
+    if (segment && segment !== 'all') query.segments = String(segment).slice(0, 60);
+    if (batchName && batchName !== 'all') query.batchName = String(batchName).slice(0, 100);
+    if (rating && rating !== 'all') query.rating = String(rating).slice(0, 20);
+
+    if (deskScope === 'my' && req.user) {
+      const currentUser =
+        req.user.userId && mongoose.Types.ObjectId.isValid(req.user.userId)
+          ? await User.findById(req.user.userId).select('name email').lean()
+          : null;
+      const myClauses: any[] = [
+        { assignedAgentName: { $exists: false } },
+        { assignedAgentName: '' },
+        { assignedAgentName: null }
+      ];
+      if (req.user.userId) myClauses.push({ assignedAgentId: String(req.user.userId) });
+      if (currentUser?.name) myClauses.push({ assignedAgentName: String(currentUser.name).trim() });
+      if (req.user.email) myClauses.push({ assignedAgentName: String(req.user.email).trim() });
+      andClauses.push({ $or: myClauses });
+    } else if (assignedAgent && assignedAgent !== 'all') {
+      if (assignedAgent === 'unassigned') {
+        andClauses.push({
+          $or: [
+            { assignedAgentName: { $exists: false } },
+            { assignedAgentName: '' },
+            { assignedAgentName: null }
+          ]
+        });
+      } else {
+        const safeAgent = String(assignedAgent).slice(0, 80);
+        andClauses.push({
+          $or: [{ assignedAgentName: safeAgent }, { assignedAgentId: safeAgent }]
+        });
+      }
+    }
+
+    if (callMode && callMode !== 'all') {
+      if (callMode === 'twilio') {
+        query.lastCallMode = 'twilio';
+      } else if (callMode === 'manual') {
+        query.lastCallMode = 'manual';
+      } else if (callMode === 'called') {
+        query.callCount = { $gt: 0 };
+      } else if (callMode === 'uncalled') {
+        andClauses.push({ $or: [{ callCount: { $exists: false } }, { callCount: 0 }] });
+      } else if (callMode === 'overdue') {
+        andClauses.push({
+          nextFollowUpAt: { $lt: new Date() },
+          stage: { $nin: ['Booked', 'Lost'] }
+        });
+      } else if (callMode === 'tat_breached') {
+        andClauses.push({
+          $or: [{ callCount: { $exists: false } }, { callCount: 0 }],
+          createdAt: { $lt: new Date(Date.now() - 15 * 60000) },
+          stage: { $nin: ['Booked', 'Lost'] }
+        });
+      }
+    }
+
     if (search) {
       const safeSearch = escapeRegex(search);
       andClauses.push({
@@ -2058,7 +2204,9 @@ router.get('/leads', async (req: Request, res: Response) => {
           { phone: { $regex: safeSearch, $options: 'i' } },
           { email: { $regex: safeSearch, $options: 'i' } },
           { interestedProject: { $regex: safeSearch, $options: 'i' } },
-          { preferredCommunity: { $regex: safeSearch, $options: 'i' } }
+          { preferredCommunity: { $regex: safeSearch, $options: 'i' } },
+          { batchName: { $regex: safeSearch, $options: 'i' } },
+          { lastCallSummary: { $regex: safeSearch, $options: 'i' } }
         ]
       });
     }
@@ -2067,8 +2215,126 @@ router.get('/leads', async (req: Request, res: Response) => {
       query.$and = andClauses;
     }
 
-    const leads = await RealEstateLead.find(query).sort({ updatedAt: -1 });
-    res.json({ success: true, leads });
+    const baseScope: Record<string, any> = { tenantId };
+    if (activeVertical) {
+      Object.assign(baseScope, buildVerticalMatch(activeVertical));
+    }
+
+    const rawPage = Number(req.query.page || 1);
+    const page = Number.isFinite(rawPage) && rawPage > 0 ? Math.floor(rawPage) : 1;
+    const rawLimit = req.query.limit;
+    const paginate = rawLimit !== undefined && rawLimit !== 'all';
+    const limit = paginate
+      ? Math.min(200, Math.max(1, Math.floor(Number(rawLimit) || 50)))
+      : 0;
+
+    const leadsQuery = RealEstateLead.find(query).sort({ updatedAt: -1 });
+    if (paginate) {
+      leadsQuery.skip((page - 1) * limit).limit(limit);
+    }
+
+    const [leads, totalMatching, allScopeDocs] = await Promise.all([
+      leadsQuery,
+      RealEstateLead.countDocuments(query),
+      RealEstateLead.find(baseScope)
+        .select('recordType customerId phone segments batchName assignedAgentName lastCallMode callCount nextFollowUpAt stage createdAt')
+        .lean()
+    ]);
+
+    const isLeadInContacts = (doc: { customerId?: string; phone?: string }): boolean => {
+      if (doc.customerId && activeContactLookup.activeCustomerIds.has(String(doc.customerId))) {
+        return true;
+      }
+      const norm = normalizeClientPhone(doc.phone);
+      return Boolean(norm && activeContactLookup.activePhones.has(norm));
+    };
+
+    const nowTs = Date.now();
+    const tatCutoffTs = nowTs - 15 * 60000;
+    let notInLeadsCount = 0;
+    let notInContactsCount = 0;
+    let leadsCount = 0;
+    let unassignedLeadsCount = 0;
+    let twilioCalledCount = 0;
+    let manualCalledCount = 0;
+    let overdueFollowUpsCount = 0;
+    let tatBreachedCount = 0;
+    const segmentCounts = new Map<string, number>();
+    const batchSet = new Set<string>();
+
+    for (const d of allScopeDocs as any[]) {
+      const isDbOnly = d.recordType === 'database';
+      if (isDbOnly) {
+        notInLeadsCount++;
+      } else {
+        leadsCount++;
+        if (!d.assignedAgentName) unassignedLeadsCount++;
+        if (
+          d.nextFollowUpAt &&
+          new Date(d.nextFollowUpAt).getTime() < nowTs &&
+          d.stage !== 'Booked' &&
+          d.stage !== 'Lost'
+        ) {
+          overdueFollowUpsCount++;
+        }
+        if (
+          Number(d.callCount || 0) === 0 &&
+          d.stage !== 'Booked' &&
+          d.stage !== 'Lost' &&
+          d.createdAt &&
+          new Date(d.createdAt).getTime() < tatCutoffTs
+        ) {
+          tatBreachedCount++;
+        }
+      }
+      if ((activeVertical === 'developer_os' || activeVertical === 'broker_os') && !isLeadInContacts(d)) {
+        notInContactsCount++;
+      }
+      if (d.lastCallMode === 'twilio') twilioCalledCount++;
+      if (d.lastCallMode === 'manual') manualCalledCount++;
+      if (d.batchName) batchSet.add(d.batchName);
+      if (Array.isArray(d.segments)) {
+        for (const seg of d.segments) {
+          const clean = String(seg || '').trim();
+          if (clean) segmentCounts.set(clean, (segmentCounts.get(clean) || 0) + 1);
+        }
+      }
+    }
+
+    const databaseCount = allScopeDocs.length; // Universal Database includes every client
+    const enrichedLeads =
+      activeVertical === 'developer_os' || activeVertical === 'broker_os'
+        ? leads.map((l: any) => {
+            const plain = typeof l.toObject === 'function' ? l.toObject() : l;
+            return { ...plain, inContacts: isLeadInContacts(plain) };
+          })
+        : leads;
+
+    res.json({
+      success: true,
+      leads: enrichedLeads,
+      pagination: {
+        page,
+        limit: paginate ? limit : totalMatching || leads.length,
+        total: totalMatching,
+        totalPages: paginate ? Math.max(1, Math.ceil(totalMatching / limit)) : 1
+      },
+      summary: {
+        databaseCount,
+        notInLeadsCount,
+        notInContactsCount,
+        leadsCount,
+        unassignedLeadsCount,
+        twilioCalledCount,
+        manualCalledCount,
+        overdueFollowUpsCount,
+        tatBreachedCount,
+        segments: Array.from(segmentCounts.entries())
+          .map(([name, count]) => ({ name, count }))
+          .sort((a, b) => b.count - a.count),
+        batches: Array.from(batchSet).sort()
+      }
+    });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
   }
@@ -2081,8 +2347,15 @@ router.post('/leads', async (req: Request, res: Response) => {
 
     const clean = pickFields<any>(req.body, ALLOWED_LEAD_FIELDS);
     clean.vertical = clean.vertical || resolveReVertical(req) || 'developer_os';
+    clean.recordType = clean.recordType === 'database' ? 'database' : 'lead';
     if (!clean.name && clean.fullName) clean.name = clean.fullName;
     if (!clean.fullName && clean.name) clean.fullName = clean.name;
+    if (clean.phone) {
+      clean.phone = normalizeClientPhone(clean.phone) || clean.phone;
+    }
+    if (clean.segments !== undefined) {
+      clean.segments = normalizeSegmentsList(clean.segments);
+    }
     clean.score = clampNumber(clean.score, 0, 100, 75);
     clean.budgetMin = clampNumber(clean.budgetMin, 0, 100000000000, 0);
     clean.budgetMax = clampNumber(clean.budgetMax, clean.budgetMin, 100000000000, clean.budgetMin);
@@ -2090,8 +2363,120 @@ router.post('/leads', async (req: Request, res: Response) => {
       clean.eoiAmount = clampNumber(clean.eoiAmount, 0, 1000000000, 0);
     }
 
+    // Duplicate phone guard for Developer OS & Channel Partner OS clients
+    const duplicateStrategy = req.body?.duplicateStrategy === 'merge' ? 'merge' : 'reject';
+    const isClientsVertical = clean.vertical === 'developer_os' || clean.vertical === 'broker_os';
+    if (isClientsVertical && clean.phone) {
+      const digits = String(clean.phone).replace(/[^0-9]/g, '');
+      const tail10 = digits.length >= 10 ? digits.slice(-10) : digits;
+      const existing = await RealEstateLead.findOne({
+        tenantId,
+        ...buildVerticalMatch(clean.vertical),
+        $and: [
+          {
+            $or: [
+              { phone: clean.phone },
+              ...(tail10 ? [{ phone: { $regex: `${tail10}$` } }] : [])
+            ]
+          }
+        ]
+      });
+
+      if (existing) {
+        if (duplicateStrategy === 'merge') {
+          if (clean.name) {
+            existing.name = clean.name;
+            existing.fullName = clean.name;
+          }
+          if (clean.email) existing.email = clean.email;
+          if (clean.interestedProject) existing.interestedProject = clean.interestedProject;
+          if (clean.notes) existing.notes = clean.notes;
+          if (clean.recordType === 'lead') existing.recordType = 'lead';
+          if (clean.assignedAgentName) existing.assignedAgentName = clean.assignedAgentName;
+          if (clean.assignedAgentId) existing.assignedAgentId = clean.assignedAgentId;
+          if (Array.isArray(clean.segments) && clean.segments.length > 0) {
+            existing.segments = normalizeSegmentsList([...(existing.segments || []), ...clean.segments]);
+          }
+          await existing.save();
+          await syncDeveloperLeadToCustomer(existing, {
+            createIfMissing: true,
+            syncTagsReplace: false
+          }).catch(() => null);
+          await broadcastRealtimeEvent(tenantId, 'clients:updated', {
+            action: 'merged',
+            leadId: existing._id.toString()
+          });
+          return res.status(200).json({ success: true, merged: true, lead: existing });
+        }
+
+        return res.status(409).json({
+          success: false,
+          code: 'DUPLICATE_CLIENT',
+          error: `A client with phone ${clean.phone} already exists (${existing.name} in ${
+            existing.recordType === 'database' ? 'Database' : 'Leads'
+          }).`,
+          existingLead: existing
+        });
+      }
+    }
+
+    // Optional atomic Round-Robin auto-assign for newly created leads
+    if (
+      isClientsVertical &&
+      clean.recordType === 'lead' &&
+      !clean.assignedAgentName &&
+      req.body?.autoAssignRoundRobin
+    ) {
+      const users = mongoose.Types.ObjectId.isValid(tenantId)
+        ? await User.find({
+            tenantId: new mongoose.Types.ObjectId(tenantId),
+            isActive: true,
+            role: { $in: ['TENANT_ADMIN', 'AGENT'] }
+          })
+            .select('name email isOnline')
+            .sort({ name: 1 })
+            .lean()
+        : [];
+      const roster =
+        users.length > 0
+          ? users.map((u) => ({
+              id: String(u._id),
+              name: String(u.name || u.email || 'Sales Advisor').trim(),
+              isOnline: Boolean(u.isOnline)
+            }))
+          : [
+              { id: 'roster:Arjun Deshmukh', name: 'Arjun Deshmukh', isOnline: true },
+              { id: 'roster:Priya Sethi', name: 'Priya Sethi', isOnline: true },
+              { id: 'roster:Tariq Al-Sayed', name: 'Tariq Al-Sayed', isOnline: true }
+            ];
+      const [allocated] = await allocateRoundRobinStaff(tenantId, roster, 1, {
+        onlineOnly: Boolean(req.body?.roundRobinOnlineOnly)
+      });
+      if (allocated) {
+        clean.assignedAgentName = allocated.name;
+        if (allocated.id && mongoose.Types.ObjectId.isValid(allocated.id)) {
+          clean.assignedAgentId = allocated.id;
+        }
+      }
+    }
+
     const lead = new RealEstateLead({ ...clean, tenantId });
     await lead.save();
+
+    // Sync to Contacts unless caller explicitly opted into Database-only (`addToContacts: false`)
+    const shouldAddToContacts = req.body?.addToContacts !== false || lead.recordType !== 'database';
+    if (isClientsVertical && shouldAddToContacts) {
+      await syncDeveloperLeadToCustomer(lead, {
+        createIfMissing: true,
+        syncTagsReplace: true
+      }).catch(() => null);
+    }
+
+    await broadcastRealtimeEvent(tenantId, 'clients:updated', {
+      action: 'created',
+      leadId: lead._id.toString()
+    });
+
     res.status(201).json({ success: true, lead });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -2105,6 +2490,8 @@ router.put('/leads/:id', async (req: Request, res: Response) => {
     if (!requireValidObjectId(req.params.id, res, 'lead ID')) return;
 
     const clean = pickFields<any>(req.body, ALLOWED_LEAD_FIELDS);
+    if (clean.phone) clean.phone = normalizeClientPhone(clean.phone) || clean.phone;
+    if (clean.segments !== undefined) clean.segments = normalizeSegmentsList(clean.segments);
     if (clean.score !== undefined) clean.score = clampNumber(clean.score, 0, 100, 75);
     if (clean.budgetMin !== undefined) clean.budgetMin = clampNumber(clean.budgetMin, 0, 100000000000, 0);
     if (clean.budgetMax !== undefined) clean.budgetMax = clampNumber(clean.budgetMax, 0, 100000000000, 0);
@@ -2116,6 +2503,14 @@ router.put('/leads/:id', async (req: Request, res: Response) => {
       { new: true, runValidators: true }
     );
     if (!lead) return res.status(404).json({ success: false, error: 'Lead not found' });
+
+    if (lead.vertical === 'developer_os' || lead.vertical === 'broker_os') {
+      await syncDeveloperLeadToCustomer(lead, {
+        createIfMissing: false,
+        syncTagsReplace: clean.segments !== undefined
+      }).catch(() => null);
+    }
+
     res.json({ success: true, lead });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -2173,6 +2568,12 @@ router.delete('/leads/:id', async (req: Request, res: Response) => {
 
     const deleted = await RealEstateLead.findOneAndDelete({ _id: req.params.id, tenantId });
     if (!deleted) return res.status(404).json({ success: false, error: 'Lead not found' });
+
+    // One-way cascade: deleting from Developer Database also removes from Contacts
+    if (deleted.vertical === 'developer_os' || !deleted.vertical) {
+      await softDeleteLinkedContactsForLeads(tenantId, [deleted]).catch(() => 0);
+    }
+
     res.json({ success: true, message: 'Lead deleted successfully' });
   } catch (error: any) {
     res.status(500).json({ success: false, error: error.message });
@@ -2203,6 +2604,7 @@ const ALLOWED_PROPERTY_FIELDS = [
   'permitNumber',
   'furnishingStatus',
   'featured',
+  'portalSyndication',
   'inventoryCategory',
   'ownerDetails',
   'developerDetails',
@@ -2281,6 +2683,15 @@ router.put('/properties/:id', async (req: Request, res: Response) => {
 
     const clean = pickFields<any>(req.body, ALLOWED_PROPERTY_FIELDS);
     if (clean.price !== undefined) clean.price = clampNumber(clean.price, 0, 100000000000, 0);
+    if (clean.portalSyndication && typeof clean.portalSyndication === 'object' && !Array.isArray(clean.portalSyndication)) {
+      const synd = clean.portalSyndication as Record<string, unknown>;
+      delete clean.portalSyndication;
+      for (const flagKey of ['ninetyNineAcres', 'magicBricks', 'propertyFinder', 'bayut'] as const) {
+        if (typeof synd[flagKey] === 'boolean') {
+          clean[`portalSyndication.${flagKey}`] = synd[flagKey];
+        }
+      }
+    }
 
     const updateDoc: Record<string, any> = {};
     if (req.body?.vastu === null) {
@@ -2366,7 +2777,8 @@ router.get('/projects', async (req: Request, res: Response) => {
     await ensureSeeded(tenantId);
 
     const { country, status, search } = req.query;
-    const query: Record<string, any> = { tenantId };
+    const vertical = resolveReVertical(req) || 'developer_os';
+    const query: Record<string, any> = { tenantId, ...buildVerticalMatch(vertical) };
     if (country && country !== 'all') query.country = String(country).slice(0, 10);
     if (status && status !== 'all') query.status = String(status).slice(0, 40);
     if (search) {
@@ -2405,12 +2817,13 @@ router.post('/projects', async (req: Request, res: Response) => {
         .replace(/^-|-$/g, '');
     }
 
-    const project = new RealEstateProject({ ...clean, tenantId });
+    const vertical = req.body?.vertical === 'broker_os' ? 'broker_os' : 'developer_os';
+    const project = new RealEstateProject({ ...clean, tenantId, vertical });
     await project.save();
-    await ensureDirectoriesSynced(tenantId, 'developer');
+    await ensureDirectoriesSynced(tenantId, vertical === 'broker_os' ? 'broker' : 'developer');
     systemLogService.logInfo('REAL_ESTATE', 'PROJECT_CREATED', `Created RERA project "${project.name}" (${project.totalUnits} units).`, {
       tenantId,
-      vertical: 'developer_os',
+      vertical,
       req,
       target: { type: 'project', id: project._id.toString(), name: project.name }
     });
@@ -2444,10 +2857,23 @@ router.put('/projects/:id', async (req: Request, res: Response) => {
       { new: true, runValidators: true }
     );
     if (!project) return res.status(404).json({ success: false, error: 'Project not found' });
-    await ensureDirectoriesSynced(tenantId, 'developer');
+    const projScope = project.vertical === 'broker_os' ? 'broker' : 'developer';
+    if (project.vertical === 'broker_os') {
+      await RealEstateMandate.updateMany(
+        { tenantId, vertical: 'broker_os', projectId: project._id.toString() },
+        {
+          $set: {
+            projectName: project.name,
+            developerName: project.developerName,
+            reraNumber: project.reraNumber
+          }
+        }
+      );
+    }
+    await ensureDirectoriesSynced(tenantId, projScope);
     systemLogService.logInfo('REAL_ESTATE', 'PROJECT_UPDATED', `Updated RERA project "${project.name}".`, {
       tenantId,
-      vertical: 'developer_os',
+      vertical: project.vertical === 'broker_os' ? 'broker_os' : 'developer_os',
       req,
       target: { type: 'project', id: project._id.toString(), name: project.name }
     });
@@ -2467,6 +2893,9 @@ router.delete('/projects/:id', async (req: Request, res: Response) => {
     if (!deleted) return res.status(404).json({ success: false, error: 'Project not found' });
     await Promise.all([
       RealEstateDirectory.deleteMany({ tenantId, projectId: deleted._id.toString() }),
+      ...(deleted.vertical === 'broker_os'
+        ? [RealEstateMandate.deleteMany({ tenantId, vertical: 'broker_os', projectId: deleted._id.toString() })]
+        : []),
       RealEstateUnit.updateMany(
         { tenantId, $or: [{ projectId: deleted._id.toString() }, { projectId: deleted.projectCode }] },
         { $set: { folderId: null } }
@@ -2474,7 +2903,7 @@ router.delete('/projects/:id', async (req: Request, res: Response) => {
     ]);
     systemLogService.logWarn('REAL_ESTATE', 'PROJECT_DELETED', `Archived/removed project "${deleted.name || req.params.id}".`, {
       tenantId,
-      vertical: 'developer_os',
+      vertical: deleted.vertical === 'broker_os' ? 'broker_os' : 'developer_os',
       req,
       target: { type: 'project', id: req.params.id, name: deleted.name }
     });
@@ -2621,12 +3050,12 @@ router.get('/inventory', async (req: Request, res: Response) => {
 
     // Lazily expire stale timed holds in DB so grid reflects true live availability
     await RealEstateUnit.updateMany(
-      { tenantId, status: 'Held', holdExpiresAt: { $lte: new Date() } },
+      { tenantId, vertical: { $ne: 'broker_os' }, status: 'Held', holdExpiresAt: { $lte: new Date() } },
       { $set: { status: 'Available' }, $unset: { heldByBuyerName: '', heldByAgentName: '', holdExpiresAt: '' } }
     );
 
     const { projectId, projectName, tower, status, search } = req.query;
-    const query: Record<string, any> = { tenantId };
+    const query: Record<string, any> = { tenantId, vertical: { $ne: 'broker_os' } };
 
     if (projectId && projectId !== 'all') query.projectId = String(projectId).slice(0, 60);
     if (projectName && projectName !== 'all') query.projectName = String(projectName).slice(0, 120);
@@ -2672,11 +3101,15 @@ router.post('/inventory', async (req: Request, res: Response) => {
       clean.slug = `unit-${String(clean.unitNumber).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
     }
 
-    const unit = new RealEstateUnit({ ...clean, tenantId });
+    const unitVertical = req.body?.vertical === 'broker_os' ? 'broker_os' : 'developer_os';
+    const unit = new RealEstateUnit({ ...clean, tenantId, vertical: unitVertical });
     await unit.save();
+    if (unitVertical === 'broker_os') {
+      await ensureDirectoriesSynced(tenantId, 'broker');
+    }
     systemLogService.logInfo('REAL_ESTATE', 'UNIT_CREATED', `Added inventory unit ${unit.unitNumber} in ${unit.projectName || 'Project'}.`, {
       tenantId,
-      vertical: 'developer_os',
+      vertical: unitVertical,
       req,
       target: { type: 'unit', id: unit._id.toString(), name: unit.unitNumber }
     });
@@ -3298,6 +3731,24 @@ router.post('/deals', async (req: Request, res: Response) => {
 
     const deal = new RealEstateDeal({ ...clean, tenantId });
     await deal.save();
+
+    if (!deal.vertical || deal.vertical === 'developer_os' || deal.vertical === 'broker_os') {
+      await syncLeadFromDeal({
+        tenantId,
+        vertical: deal.vertical === 'broker_os' ? 'broker_os' : 'developer_os',
+        leadId: typeof req.body?.leadId === 'string' ? req.body.leadId : undefined,
+        clientPhone: deal.clientPhone,
+        dealNumber: deal.dealNumber,
+        propertyOrUnitTitle: deal.propertyOrUnitTitle,
+        projectName: deal.projectName,
+        dealStage: deal.stage,
+        dealValue: deal.dealValue,
+        tokenAmount: deal.tokenAmount,
+        agentName: deal.agentName,
+        actor: req.user?.email || deal.agentName
+      }).catch(() => null);
+    }
+
     res.status(201).json({ success: true, deal, complianceWarnings });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
@@ -3373,6 +3824,23 @@ router.put('/deals/:id', async (req: Request, res: Response) => {
           { $set: { status: 'Booked', heldByBuyerName: deal.clientName, heldByAgentName: deal.agentName } }
         );
       }
+    }
+
+    if (!deal.vertical || deal.vertical === 'developer_os' || deal.vertical === 'broker_os') {
+      await syncLeadFromDeal({
+        tenantId,
+        vertical: deal.vertical === 'broker_os' ? 'broker_os' : 'developer_os',
+        leadId: typeof req.body?.leadId === 'string' ? req.body.leadId : undefined,
+        clientPhone: deal.clientPhone,
+        dealNumber: deal.dealNumber,
+        propertyOrUnitTitle: deal.propertyOrUnitTitle,
+        projectName: deal.projectName,
+        dealStage: deal.stage,
+        dealValue: deal.dealValue,
+        tokenAmount: deal.tokenAmount,
+        agentName: deal.agentName,
+        actor: req.user?.email || deal.agentName
+      }).catch(() => null);
     }
 
     res.json({ success: true, deal, complianceWarnings });
@@ -3475,6 +3943,8 @@ const ALLOWED_VISIT_FIELDS = [
   'feedbackNotes',
   'nextStep',
   'completionAction',
+  'channelPartnerName',
+  'registrationCode',
   'notes'
 ] as const;
 
@@ -3635,9 +4105,25 @@ router.post('/site-visits', async (req: Request, res: Response) => {
       clean.feedbackRating = clampNumber(clean.feedbackRating, 1, 5, 5);
     }
     if (!clean.status) clean.status = 'Booked';
+    clean.visitProofOtp = String(Math.floor(1000 + Math.random() * 9000));
 
     const visit = new RealEstateSiteVisit({ ...clean, tenantId });
     await visit.save();
+
+    if (!visit.vertical || visit.vertical === 'developer_os' || visit.vertical === 'broker_os') {
+      await syncLeadFromSiteVisit({
+        tenantId,
+        vertical: visit.vertical === 'broker_os' ? 'broker_os' : 'developer_os',
+        leadId: typeof req.body?.leadId === 'string' ? req.body.leadId : undefined,
+        clientPhone: visit.clientPhone,
+        clientName: visit.clientName,
+        projectNameOrProperty: visit.projectNameOrProperty,
+        agentName: visit.agentName,
+        scheduledAt: visit.scheduledAt,
+        status: visit.status,
+        actor: req.user?.email || visit.agentName
+      }).catch(() => null);
+    }
 
     let whatsappConfirmation: any = { dispatchedLive: false };
     try {
@@ -3661,7 +4147,7 @@ router.post('/site-visits', async (req: Request, res: Response) => {
         tenantId,
         clientName: visit.clientName,
         clientPhone: visit.clientPhone,
-        text: `Hello ${visit.clientName}, your site visit for ${visit.projectNameOrProperty} with ${visit.agentName} is booked for ${dateStr} at ${timeStr}.${cabInfo} Reply here anytime if you need directions.`,
+        text: `Hello ${visit.clientName}, your site visit for ${visit.projectNameOrProperty} with ${visit.agentName} is booked for ${dateStr} at ${timeStr}.${cabInfo} Site Visit Check-In OTP: ${visit.visitProofOtp}. Reply here anytime if you need directions.`,
         ...tplOptions,
         sourceTag: 'Site Visit Booked'
       });
@@ -3691,7 +4177,7 @@ router.post('/site-visits', async (req: Request, res: Response) => {
 
     systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_SCHEDULED', `Scheduled site walkthrough for ${(visit as any).clientName || 'Buyer'} at ${(visit as any).projectNameOrProperty || 'Property'}.`, {
       tenantId,
-      vertical: 'broker_os',
+      vertical: (visit.vertical || 'developer_os') as any,
       req,
       target: { type: 'site_visit', id: visit._id.toString() }
     });
@@ -3741,14 +4227,72 @@ router.patch('/site-visits/:id/status', async (req: Request, res: Response) => {
       followUpBooking
     });
 
+    if (status === 'Completed' && (!existing.vertical || existing.vertical === 'developer_os' || existing.vertical === 'broker_os')) {
+      await syncLeadFromSiteVisit({
+        tenantId,
+        vertical: existing.vertical === 'broker_os' ? 'broker_os' : 'developer_os',
+        clientPhone: existing.clientPhone,
+        clientName: existing.clientName,
+        projectNameOrProperty: existing.projectNameOrProperty,
+        agentName: existing.agentName,
+        status: 'Completed',
+        feedbackNotes: existing.feedbackNotes,
+        actor: req.user?.email || existing.agentName
+      }).catch(() => null);
+    }
+
     systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_STATUS_UPDATED', `Updated site visit for ${existing.clientName} from ${prevStatus} to ${status}.`, {
       tenantId,
-      vertical: 'broker_os',
+      vertical: (existing.vertical || 'developer_os') as any,
       req,
       target: { type: 'site_visit', id: existing._id.toString() }
     });
 
     res.json({ success: true, visit: existing, followUpVisit, whatsappDispatch });
+  } catch (error: any) {
+    res.status(400).json({ success: false, error: error.message });
+  }
+});
+
+router.post('/site-visits/:id/verify-otp', async (req: Request, res: Response) => {
+  try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+    if (!requireValidObjectId(req.params.id, res, 'site visit ID')) return;
+
+    const visit = await RealEstateSiteVisit.findOne({ _id: req.params.id, tenantId });
+    if (!visit) return res.status(404).json({ success: false, error: 'Site visit not found' });
+
+    const submittedOtp = String(req.body?.otp || '').trim();
+    if (!submittedOtp) {
+      return res.status(400).json({ success: false, error: 'Enter the 4-digit site visit OTP.' });
+    }
+    if (visit.visitProofOtp && submittedOtp !== String(visit.visitProofOtp).trim()) {
+      return res.status(400).json({ success: false, error: 'Invalid site visit OTP. Check with the buyer or CP pass.' });
+    }
+
+    visit.otpVerifiedAt = new Date();
+    visit.otpVerifiedBy = req.user?.email || String(req.body?.verifiedBy || 'Site Desk');
+    if (['Scheduled', 'Booked', 'Confirmed'].includes(visit.status)) {
+      visit.status = 'On Site';
+      visit.checkInTime = visit.checkInTime || new Date();
+      visit.tourStartTime = visit.tourStartTime || new Date();
+    }
+    await visit.save();
+
+    systemLogService.logInfo('REAL_ESTATE', 'SITE_VISIT_OTP_VERIFIED', `Verified check-in OTP for ${visit.clientName} at ${visit.projectNameOrProperty}.`, {
+      tenantId,
+      vertical: (visit.vertical || 'developer_os') as any,
+      req,
+      target: { type: 'site_visit', id: visit._id.toString() }
+    });
+
+    await broadcastRealtimeEvent(tenantId, 'clients:updated', {
+      action: 'site_visit_otp_verified',
+      visitId: visit._id.toString()
+    });
+
+    res.json({ success: true, visit });
   } catch (error: any) {
     res.status(400).json({ success: false, error: error.message });
   }
@@ -4135,12 +4679,30 @@ router.get('/broker/cockpit-summary', async (req: Request, res: Response) => {
     if (!tenantId) return;
     await ensureSeeded(tenantId);
 
-    const [commissions, leases, properties, deals, leads] = await Promise.all([
+    const [
+      commissions,
+      leases,
+      properties,
+      deals,
+      leads,
+      mandates,
+      mandateUnits,
+      cpDemands,
+      subBrokers,
+      cpSnags,
+      managedAssets
+    ] = await Promise.all([
       RealEstateCommission.find({ tenantId }),
       RealEstateLease.find({ tenantId }),
       RealEstateProperty.find({ tenantId }),
       RealEstateDeal.find({ tenantId, vertical: 'broker_os' }),
-      RealEstateLead.find({ tenantId, vertical: 'broker_os' })
+      RealEstateLead.find({ tenantId, vertical: 'broker_os' }),
+      RealEstateMandate.find({ tenantId, vertical: 'broker_os' }).lean(),
+      RealEstateUnit.find({ tenantId, vertical: 'broker_os' }).select('status').lean(),
+      RealEstateDemand.find({ tenantId, vertical: 'broker_os' }).select('totalDue paidAmount status').lean(),
+      RealEstateSubBroker.countDocuments({ tenantId, vertical: 'broker_os', active: true }),
+      RealEstateSnag.countDocuments({ tenantId, vertical: 'broker_os', status: { $ne: 'Verified Closed' } }),
+      RealEstateManagedAsset.find({ tenantId, vertical: 'broker_os' }).select('mandateStatus maintenanceTickets').lean()
     ]);
 
     // Financial aggregates
@@ -4215,9 +4777,37 @@ router.get('/broker/cockpit-summary', async (req: Request, res: Response) => {
     // Co-brokered active deals
     const coBrokeredDealsCount = deals.filter(d => d.coBroker?.isCoBrokered).length;
 
+    const pendingCollectionsAmount = cpDemands.reduce(
+      (sum: number, d: any) => sum + Math.max(0, (d.totalDue || 0) - (d.paidAmount || 0)),
+      0
+    );
+    const loansInProgressCount = deals.filter(
+      (d: any) =>
+        d.homeLoan?.required &&
+        d.homeLoan?.stage &&
+        d.homeLoan.stage !== 'Disbursed'
+    ).length;
+    const openMaintenanceTicketsCount = managedAssets.reduce(
+      (sum: number, asset: any) =>
+        sum +
+        (asset.maintenanceTickets || []).filter((t: any) => t.status !== 'Completed').length,
+      0
+    );
+
     res.json({
       success: true,
       summary: {
+        postDevelopment: {
+          activeMandatesCount: mandates.filter((m: any) => m.status === 'Active').length,
+          mandateUnitsAvailable: mandateUnits.filter((u: any) => u.status === 'Available').length,
+          mandateUnitsTotal: mandateUnits.length,
+          pendingCollectionsAmount,
+          loansInProgressCount,
+          subBrokersCount: subBrokers,
+          managedAssetsCount: managedAssets.length,
+          openSnagsCount: cpSnags,
+          openMaintenanceTicketsCount
+        },
         financials: {
           totalGrossBrokerage,
           totalReceived,

@@ -16,6 +16,8 @@ import { sendWhatsAppSmartMessage } from './smartInterceptor';
 import Snippet from './Snippet';
 import { checkWhatsAppNumberExists } from './numberVerifier';
 import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
+import RealEstateLead from '../../models/real_estate/RealEstateLead';
+import { syncCustomerToDeveloperDatabase } from '../real_estate/developerClientSyncService';
 
 const router = Router();
 
@@ -296,6 +298,13 @@ router.post('/', async (req: Request, res: Response) => {
       }
     }
 
+    const rawVert = String(req.headers['x-active-vertical'] || req.body?.vertical || '')
+      .trim()
+      .toLowerCase();
+    const isReClientsOs = rawVert === 'developer_os' || rawVert === 'broker_os';
+    const reClientsVert: 'developer_os' | 'broker_os' =
+      rawVert === 'broker_os' ? 'broker_os' : 'developer_os';
+
     const existing = await Customer.findOne({ tenantId, phone });
     if (existing) {
       if (existing.isDeleted) {
@@ -304,7 +313,18 @@ router.post('/', async (req: Request, res: Response) => {
         existing.name = parse.data.name.trim();
         if (parse.data.email) existing.email = parse.data.email;
         existing.tags = Array.from(new Set([...(existing.tags || []), ...cleanTags]));
+        if (isReClientsOs) {
+          if (!existing.customFields) existing.customFields = new Map();
+          existing.customFields.set('vertical', reClientsVert);
+        }
         await existing.save();
+        if (isReClientsOs) {
+          await syncCustomerToDeveloperDatabase(existing, {
+            batchName: 'Contacts Sync',
+            vertical: reClientsVert
+          }).catch(() => null);
+          await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contact_restored' });
+        }
         await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: existing._id, customer: existing });
         return res.status(200).json({ message: 'Contact restored.', customer: existing });
       }
@@ -319,8 +339,19 @@ router.post('/', async (req: Request, res: Response) => {
       tags: cleanTags,
       chatStatus: 'open',
       leadStage: 'new_lead',
-      lastInteraction: new Date()
+      lastInteraction: new Date(),
+      ...(isReClientsOs
+        ? { customFields: new Map([['vertical', reClientsVert], ['recordType', 'database']]) }
+        : {})
     });
+
+    if (isReClientsOs) {
+      await syncCustomerToDeveloperDatabase(customer, {
+        batchName: 'Contacts Sync',
+        vertical: reClientsVert
+      }).catch(() => null);
+      await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contact_created' });
+    }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
     return res.status(201).json({ message: 'Contact created.', customer });
@@ -459,19 +490,29 @@ router.post('/bulk-tags', async (req: Request, res: Response) => {
         : { $pullAll: { tags: cleanTags } };
 
     const result = await Customer.updateMany(query, update);
-    await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
 
-    if (parse.data.action === 'add') {
-      Customer.find(query)
-        .then((docs) => {
-          docs.forEach((doc) => {
+    // Reflect bulk tag edits from Contacts back into Developer OS Universal Database
+    Customer.find(query)
+      .then(async (docs) => {
+        for (const doc of docs) {
+          const linkedLeadId = doc.customFields?.get('leadId');
+          if (linkedLeadId && typeof linkedLeadId === 'string' && mongoose.Types.ObjectId.isValid(linkedLeadId)) {
+            await RealEstateLead.updateOne(
+              { _id: linkedLeadId, tenantId },
+              { $set: { segments: Array.from(new Set(doc.tags || [])).slice(0, 20) } }
+            ).catch(() => {});
+          }
+          if (parse.data.action === 'add') {
             triggerWorkflowsForEvent(tenantId, 'tag_added', doc, { addedTags: cleanTags }).catch((err) =>
               console.warn('[Workflow bulk tag_added error]', err.message)
             );
-          });
-        })
-        .catch(() => {});
-    }
+          }
+        }
+      })
+      .catch(() => {});
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
+    await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contact_bulk_tags' });
 
     return res.status(200).json({
       message: `${parse.data.action === 'add' ? 'Applied' : 'Removed'} labels on ${result.modifiedCount} contact(s).`,
@@ -555,7 +596,14 @@ router.post('/bulk-action', async (req: Request, res: Response) => {
       { customerId: { $in: targetIds }, tenantId: new mongoose.Types.ObjectId(tenantId), isDeleted: { $ne: true } },
       { $set: { isDeleted: true, deletedAt: now } }
     );
+    // Deleting from Contacts does NOT delete from Developer Universal Database:
+    // unlink `customerId` so Database records show "Not in Contacts" with an "Add to Contacts" option.
+    await RealEstateLead.updateMany(
+      { tenantId, customerId: { $in: targetIds.map(String) } },
+      { $unset: { customerId: 1 } }
+    ).catch(() => {});
     await broadcastRealtimeEvent(tenantId, 'customer:deleted', { bulk: true });
+    await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contacts_deleted' });
     return res.status(200).json({ updatedCount: delResult.modifiedCount, message: `Deleted ${delResult.modifiedCount} contact(s).` });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -757,6 +805,31 @@ router.put('/:id', async (req: Request, res: Response) => {
 
     await customer.save();
 
+    // Bi-directional sync: reflect updated Chats/Contacts name, email & tags back to linked Developer Client
+    const linkedLeadId = customer.customFields?.get('leadId');
+    if (linkedLeadId && typeof linkedLeadId === 'string' && mongoose.Types.ObjectId.isValid(linkedLeadId)) {
+      const leadUpdate: Record<string, any> = {};
+      if (data.name !== undefined) {
+        leadUpdate.name = data.name;
+        leadUpdate.fullName = data.name;
+      }
+      if (data.email !== undefined) {
+        leadUpdate.email = data.email || undefined;
+      }
+      if (data.tags !== undefined) {
+        leadUpdate.segments = Array.from(
+          new Set((data.tags || []).map((t) => String(t).trim()).filter(Boolean))
+        ).slice(0, 20);
+      }
+      if (Object.keys(leadUpdate).length > 0) {
+        await RealEstateLead.findOneAndUpdate(
+          { _id: linkedLeadId, tenantId },
+          { $set: leadUpdate }
+        ).catch(() => {});
+        await broadcastRealtimeEvent(tenantId, 'clients:updated', { leadId: linkedLeadId });
+      }
+    }
+
     await broadcastRealtimeEvent(tenantId, 'customer:updated', {
       customerId: customer._id,
       customer
@@ -841,7 +914,24 @@ router.delete('/:id', async (req: Request, res: Response) => {
       { $set: { isDeleted: true, deletedAt: new Date() } }
     );
 
+    // Deleting from Contacts does NOT delete from Developer Universal Database:
+    // clear linked customerId so Database shows "Add to Contacts" option.
+    const linkedLeadId = customer.customFields?.get('leadId');
+    await RealEstateLead.updateMany(
+      {
+        tenantId,
+        $or: [
+          { customerId: customer._id.toString() },
+          ...(linkedLeadId && mongoose.Types.ObjectId.isValid(String(linkedLeadId))
+            ? [{ _id: linkedLeadId }]
+            : [])
+        ]
+      },
+      { $unset: { customerId: 1 } }
+    ).catch(() => {});
+
     await broadcastRealtimeEvent(tenantId, 'customer:deleted', { customerId: customer._id });
+    await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contact_deleted' });
 
     return res.status(200).json({ message: `Customer ${customer.phone} soft deleted.` });
   } catch (err: any) {
@@ -1089,9 +1179,17 @@ router.post('/import', async (req: Request, res: Response) => {
       ? (await Tenant.findById(tenantId))?.channels?.[0]
       : undefined;
 
+    const rawImportVert = String(req.headers['x-active-vertical'] || req.body?.vertical || '')
+      .trim()
+      .toLowerCase();
+    const isReClientsImport = rawImportVert === 'developer_os' || rawImportVert === 'broker_os';
+    const importClientsVert: 'developer_os' | 'broker_os' =
+      rawImportVert === 'broker_os' ? 'broker_os' : 'developer_os';
+
     let createdCount = 0;
     let updatedCount = 0;
     const errors: any[] = [];
+    const devCustomersToSync: any[] = [];
 
     for (let i = 0; i < records.length; i++) {
       const row = records[i];
@@ -1128,10 +1226,15 @@ router.post('/import', async (req: Request, res: Response) => {
             existing.isDeleted = false;
             existing.deletedAt = undefined;
           }
+          if (isReClientsImport) {
+            if (!existing.customFields) existing.customFields = new Map();
+            existing.customFields.set('vertical', importClientsVert);
+          }
           await existing.save();
+          if (isReClientsImport) devCustomersToSync.push(existing);
           updatedCount++;
         } else {
-          await Customer.create({
+          const createdDoc = await Customer.create({
             tenantId,
             phone,
             name,
@@ -1139,13 +1242,33 @@ router.post('/import', async (req: Request, res: Response) => {
             tags,
             chatStatus: 'open',
             leadStage: 'new_lead',
-            lastInteraction: new Date()
+            lastInteraction: new Date(),
+            ...(isReClientsImport
+              ? { customFields: new Map([['vertical', importClientsVert], ['recordType', 'database']]) }
+              : {})
           });
+          if (isReClientsImport) devCustomersToSync.push(createdDoc);
           createdCount++;
         }
       } catch (rowErr: any) {
         errors.push({ row: i + 1, phone, error: rowErr.message });
       }
+    }
+
+    if (isReClientsImport && devCustomersToSync.length > 0) {
+      for (let i = 0; i < devCustomersToSync.length; i += 20) {
+        await Promise.all(
+          devCustomersToSync
+            .slice(i, i + 20)
+            .map((c) =>
+              syncCustomerToDeveloperDatabase(c, {
+                batchName: 'Contacts CSV Import',
+                vertical: importClientsVert
+              }).catch(() => null)
+            )
+        );
+      }
+      await broadcastRealtimeEvent(tenantId, 'clients:updated', { action: 'contacts_csv_import' });
     }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { bulk: true });
@@ -1383,6 +1506,19 @@ router.post('/:id/tags', async (req: Request, res: Response) => {
       tagNewlyAdded = true;
     }
 
+    const linkedLeadIdForAdd = customer.customFields?.get('leadId');
+    if (
+      tagNewlyAdded &&
+      linkedLeadIdForAdd &&
+      typeof linkedLeadIdForAdd === 'string' &&
+      mongoose.Types.ObjectId.isValid(linkedLeadIdForAdd)
+    ) {
+      await RealEstateLead.findOneAndUpdate(
+        { _id: linkedLeadIdForAdd, tenantId },
+        { $set: { segments: customer.tags } }
+      ).catch(() => {});
+    }
+
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
     if (tagNewlyAdded) {
       triggerWorkflowsForEvent(tenantId, 'tag_added', customer, { addedTags: [cleanTag] }).catch((err) =>
@@ -1411,6 +1547,21 @@ router.delete('/:id/tags/:tag', async (req: Request, res: Response) => {
 
     customer.tags = customer.tags.filter(t => t.toLowerCase() !== targetTag);
     await customer.save();
+
+    // Bi-directional sync: reflect updated Chats tags back to linked Developer Lead
+    const linkedLeadId = customer.customFields?.get('leadId');
+    if (linkedLeadId && typeof linkedLeadId === 'string' && mongoose.Types.ObjectId.isValid(linkedLeadId)) {
+      await RealEstateLead.findOneAndUpdate(
+        { _id: linkedLeadId, tenantId },
+        {
+          $set: {
+            segments: Array.from(
+              new Set((customer.tags || []).map((t) => String(t).trim()).filter(Boolean))
+            ).slice(0, 20)
+          }
+        }
+      ).catch(() => {});
+    }
 
     await broadcastRealtimeEvent(tenantId, 'customer:updated', { customerId: customer._id, customer });
     return res.status(200).json({ message: 'Tag removed.', tags: customer.tags });

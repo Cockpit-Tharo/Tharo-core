@@ -9,6 +9,8 @@ import RealEstateDirectory, {
 import RealEstateProject from '../../models/real_estate/RealEstateProject';
 import RealEstateUnit from '../../models/real_estate/RealEstateUnit';
 import RealEstateProperty from '../../models/real_estate/RealEstateProperty';
+import RealEstateMandate from '../../models/real_estate/RealEstateMandate';
+import RealEstateDeal from '../../models/real_estate/RealEstateDeal';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
 import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
 import { getOrCreateRealEstateSettings } from '../../models/real_estate/RealEstateSettings';
@@ -238,12 +240,13 @@ export function applyVisibilityPolicyToProject<T extends Record<string, any>>(
 }
 
 export async function ensureDirectoriesSynced(tenantId: string, scope: DirectoryScope): Promise<void> {
-  if (scope !== 'developer') return;
+  const verticalFilter =
+    scope === 'broker' ? { vertical: 'broker_os' } : { vertical: { $ne: 'broker_os' } };
 
   const [projects, units, existingDirs, settings] = await Promise.all([
-    RealEstateProject.find({ tenantId }),
-    RealEstateUnit.find({ tenantId }),
-    RealEstateDirectory.find({ tenantId, scope: 'developer' }),
+    RealEstateProject.find({ tenantId, ...verticalFilter }),
+    RealEstateUnit.find({ tenantId, ...verticalFilter }),
+    RealEstateDirectory.find({ tenantId, scope }),
     getOrCreateRealEstateSettings(tenantId)
   ]);
 
@@ -270,7 +273,7 @@ export async function ensureDirectoriesSynced(tenantId: string, scope: Directory
       const shareSlug = await generateUniqueShareSlug(proj.slug || proj.name);
       const createdRoot = (await RealEstateDirectory.create({
         tenantId,
-        scope: 'developer',
+        scope,
         name: proj.name,
         slug: slugifyText(proj.slug || proj.name),
         kind: 'project_root',
@@ -350,7 +353,7 @@ export async function ensureDirectoriesSynced(tenantId: string, scope: Directory
         const towerShareSlug = await generateUniqueShareSlug(`${proj.name}-${towerName}`);
         const towerDir = await RealEstateDirectory.create({
           tenantId,
-          scope: 'developer',
+          scope,
           name: towerName,
           slug: slugifyText(towerName),
           kind: 'tower',
@@ -494,9 +497,7 @@ export function createDirectoryRouters(ensureSeededFn?: (tenantId: string) => Pr
         return res.status(403).json({ success: false, error: 'Public sharing is disabled for this directory.' });
       }
 
-      if (dir.scope === 'developer') {
-        await ensureDirectoriesSynced(dir.tenantId, 'developer');
-      }
+      await ensureDirectoriesSynced(dir.tenantId, dir.scope);
 
       const allScopeDirs = await RealEstateDirectory.find({
         tenantId: dir.tenantId,
@@ -564,7 +565,12 @@ export function createDirectoryRouters(ensureSeededFn?: (tenantId: string) => Pr
       const items: Array<{ itemType: 'unit' | 'property'; data: Record<string, any> }> = [];
 
       const shouldQueryUnits =
-        dir.scope === 'developer' || (Array.isArray(activeFolder.linkedUnitIds) && activeFolder.linkedUnitIds.length > 0);
+        dir.scope === 'developer' ||
+        Boolean(dir.projectId) ||
+        Boolean(activeFolder.projectId) ||
+        activeFolder.kind === 'project_root' ||
+        activeFolder.kind === 'tower' ||
+        (Array.isArray(activeFolder.linkedUnitIds) && activeFolder.linkedUnitIds.length > 0);
       const shouldQueryProperties =
         dir.scope === 'broker' ||
         (Array.isArray(activeFolder.linkedPropertyIds) && activeFolder.linkedPropertyIds.length > 0);
@@ -583,10 +589,13 @@ export function createDirectoryRouters(ensureSeededFn?: (tenantId: string) => Pr
       }
 
       if (shouldQueryUnits) {
+        const unitVerticalFilter =
+          dir.scope === 'broker' ? { vertical: 'broker_os' } : { vertical: { $ne: 'broker_os' } };
         let unitQuery: Record<string, any>;
         if (activeFolder.kind === 'collection') {
           unitQuery = {
             tenantId: dir.tenantId,
+            ...unitVerticalFilter,
             _id: { $in: activeFolder.linkedUnitIds || [] },
             isPublicHidden: { $ne: true }
           };
@@ -604,6 +613,7 @@ export function createDirectoryRouters(ensureSeededFn?: (tenantId: string) => Pr
           }
           unitQuery = {
             tenantId: dir.tenantId,
+            ...unitVerticalFilter,
             isPublicHidden: { $ne: true },
             $or: orBranches
           };
@@ -781,10 +791,17 @@ export function createDirectoryRouters(ensureSeededFn?: (tenantId: string) => Pr
         createdAt: 1
       });
 
+      const dealProjection =
+        '_id dealNumber stage dealType dealValue totalPaid clientName clientPhone agentName mandateId projectId projectName unitId unitNumber propertyOrUnitTitle dealCategory coBroker homeLoan possessionStatus createdAt updatedAt';
+
       if (scope === 'developer') {
-        const [projects, units] = await Promise.all([
-          RealEstateProject.find({ tenantId }).sort({ createdAt: -1 }),
-          RealEstateUnit.find({ tenantId }).sort({ floor: -1, unitNumber: 1 })
+        const [projects, units, deals] = await Promise.all([
+          RealEstateProject.find({ tenantId, vertical: { $ne: 'broker_os' } }).sort({ createdAt: -1 }),
+          RealEstateUnit.find({ tenantId, vertical: { $ne: 'broker_os' } }).sort({ floor: -1, unitNumber: 1 }),
+          RealEstateDeal.find({ tenantId, vertical: { $ne: 'broker_os' } })
+            .select(dealProjection)
+            .sort({ updatedAt: -1 })
+            .lean()
         ]);
         return res.json({
           success: true,
@@ -793,18 +810,30 @@ export function createDirectoryRouters(ensureSeededFn?: (tenantId: string) => Pr
           projects,
           units,
           properties: [],
+          deals,
           publicShareDefaults: settings.publicShareDefaults
         });
       }
 
-      const properties = await RealEstateProperty.find({ tenantId }).sort({ createdAt: -1 });
+      const [projects, mandates, units, properties, deals] = await Promise.all([
+        RealEstateProject.find({ tenantId, vertical: 'broker_os' }).sort({ createdAt: -1 }),
+        RealEstateMandate.find({ tenantId, vertical: 'broker_os' }).sort({ createdAt: -1 }),
+        RealEstateUnit.find({ tenantId, vertical: 'broker_os' }).sort({ floor: -1, unitNumber: 1 }),
+        RealEstateProperty.find({ tenantId }).sort({ createdAt: -1 }),
+        RealEstateDeal.find({ tenantId, vertical: 'broker_os' })
+          .select(dealProjection)
+          .sort({ updatedAt: -1 })
+          .lean()
+      ]);
       return res.json({
         success: true,
         scope,
         directories,
-        projects: [],
-        units: [],
+        projects,
+        mandates,
+        units,
         properties,
+        deals,
         publicShareDefaults: settings.publicShareDefaults
       });
     } catch (error: any) {
@@ -987,7 +1016,8 @@ export function createDirectoryRouters(ensureSeededFn?: (tenantId: string) => Pr
         if (targetDir?.projectId) {
           const targetProj = await RealEstateProject.findOne({ _id: targetDir.projectId, tenantId });
           if (targetProj) {
-            unitSet.projectId = targetProj.projectCode;
+            unitSet.projectId =
+              targetProj.vertical === 'broker_os' ? targetProj._id.toString() : targetProj.projectCode;
             unitSet.projectName = targetProj.name;
             unitSet.projectSlug = targetProj.slug;
           }

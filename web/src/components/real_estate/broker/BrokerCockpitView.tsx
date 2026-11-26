@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { motion } from 'framer-motion';
 import {
   Building2,
   ShieldCheck,
@@ -17,7 +16,17 @@ import { useBranch } from '@/context/BranchContext';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import { formatINR } from './BrokerInspectorPanels';
 import { useBrokerInspector } from './BrokerInspectorContext';
-import styles from './BrokerOS.module.css';
+import {
+  BrokerIconButton,
+  BrokerKpiCard,
+  BrokerKpiStrip,
+  BrokerSegmentedControl,
+  BrokerTahoeToolbar,
+  BrokerWorkspaceShell,
+  CP_CONTENT_SURFACE,
+  CP_PRIMARY_BTN,
+  CP_SUBTLE_PANEL,
+} from './BrokerTahoePrimitives';
 
 type BrokerTimeScope = 'day' | 'week' | 'month' | 'quarter' | 'year';
 
@@ -45,7 +54,20 @@ interface BrokerOverdueTrancheItem {
   dealNumber?: string;
 }
 
+interface BrokerPostDevelopmentSummary {
+  activeMandatesCount?: number;
+  mandateUnitsAvailable?: number;
+  mandateUnitsTotal?: number;
+  pendingCollectionsAmount?: number;
+  loansInProgressCount?: number;
+  subBrokersCount?: number;
+  managedAssetsCount?: number;
+  openSnagsCount?: number;
+  openMaintenanceTicketsCount?: number;
+}
+
 interface BrokerCockpitSummary {
+  postDevelopment?: BrokerPostDevelopmentSummary;
   financials?: BrokerFinancials;
   rentalRenewals?: {
     expiringCount?: number;
@@ -145,100 +167,52 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({ onNavigate
   }, [brokerTelemetry, fin, data, renewals]);
 
   return (
-    <div className="relative flex-1 flex flex-col h-full overflow-y-auto p-6 space-y-6">
-      {/* Sibling DOM Layer 1 Outer Mist Tray */}
-      <div
-        className={`pointer-events-none absolute -inset-2 rounded-[34px] z-0 hidden dark:block ${styles.trayGlassDark}`}
-        aria-hidden="true"
-      />
-      <div
-        className={`pointer-events-none absolute -inset-2 rounded-[34px] z-0 block dark:hidden ${styles.trayGlassLight}`}
-        aria-hidden="true"
-      />
-
-      {/* Relative z-10 content container */}
-      <div className="relative z-10 space-y-6">
-        {/* Unboxed Header & Quick Action Bar */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 pt-1 pb-2">
-          <div>
-            <h2 className="text-[20px] font-semibold text-slate-900 dark:text-zinc-100">
-              Brokerage Cockpit & ERP
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Real-time pipeline, builder tranche receivables, co-broking MLS, and Indian tax controls
-            </p>
-          </div>
-
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 text-xs font-semibold">
-              {(['day', 'week', 'month', 'quarter', 'year'] as const).map((scope) => {
-                const active = timeScope === scope;
-                return (
-                  <button
-                    key={scope}
-                    type="button"
-                    onClick={() => setTimeScope(scope)}
-                    className={`relative px-2.5 py-1 rounded-lg capitalize transition-colors cursor-pointer ${
-                      active
-                        ? 'text-slate-900 dark:text-white'
-                        : 'text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white'
-                    }`}
-                  >
-                    {active && (
-                      <motion.span
-                        layoutId="broker-os-time-scope"
-                        transition={{ type: 'spring', stiffness: 500, damping: 36 }}
-                        className="absolute inset-0 rounded-lg bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 shadow-xs"
-                      />
-                    )}
-                    <span className="relative z-10">{scope}</span>
-                  </button>
-                );
-              })}
-            </div>
+    <BrokerWorkspaceShell>
+      {/* Top Floating Liquid Glass Toolbar */}
+      <BrokerTahoeToolbar
+        title="Brokerage Cockpit & ERP"
+        center={
+          <BrokerSegmentedControl
+            layoutId="broker-os-time-scope"
+            ariaLabel="Cockpit time scope"
+            value={timeScope}
+            onChange={setTimeScope}
+            options={[
+              { value: 'day', label: 'Day' },
+              { value: 'week', label: 'Week' },
+              { value: 'month', label: 'Month' },
+              { value: 'quarter', label: 'Quarter' },
+              { value: 'year', label: 'Year' },
+            ]}
+          />
+        }
+        trailing={
+          <div className="flex items-center gap-1.5">
+            <BrokerIconButton label="Branded Brochure" onClick={() => openInspector('brochure')}>
+              <Building2 className="w-3.5 h-3.5" />
+            </BrokerIconButton>
+            <BrokerIconButton label="Split Lock" onClick={() => openInspector('split_lock')}>
+              <ShieldCheck className="w-3.5 h-3.5" />
+            </BrokerIconButton>
+            <BrokerIconButton label="Tally XML" onClick={() => openInspector('tally')}>
+              <FileText className="w-3.5 h-3.5" />
+            </BrokerIconButton>
+            <BrokerIconButton label="Refresh Cockpit" onClick={fetchCockpit} disabled={loading}>
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            </BrokerIconButton>
             <button
               type="button"
               onClick={() => openInspector('parser')}
-              className={`px-3 py-1.5 bg-slate-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-medium rounded-lg hover:opacity-90 flex items-center gap-1.5 transition-opacity ${styles.stationaryHover}`}
+              className={CP_PRIMARY_BTN}
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Parse WhatsApp
-            </button>
-            <button
-              type="button"
-              onClick={() => openInspector('brochure')}
-              className={`px-3 py-1.5 border border-slate-200/90 dark:border-white/15 bg-white/70 dark:bg-white/5 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-1.5 transition-colors ${styles.stationaryHover}`}
-            >
-              <Building2 className="w-3.5 h-3.5" />
-              Branded Brochure
-            </button>
-            <button
-              type="button"
-              onClick={() => openInspector('split_lock')}
-              className={`px-3 py-1.5 border border-slate-200/90 dark:border-white/15 bg-white/70 dark:bg-white/5 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-1.5 transition-colors ${styles.stationaryHover}`}
-            >
-              <ShieldCheck className="w-3.5 h-3.5" />
-              Split Lock
-            </button>
-            <button
-              type="button"
-              onClick={() => openInspector('tally')}
-              className={`px-3 py-1.5 border border-slate-200/90 dark:border-white/15 bg-white/70 dark:bg-white/5 text-slate-700 dark:text-zinc-200 text-xs font-medium rounded-lg hover:bg-black/5 dark:hover:bg-white/10 flex items-center gap-1.5 transition-colors ${styles.stationaryHover}`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              Tally XML
-            </button>
-            <button
-              type="button"
-              onClick={fetchCockpit}
-              className={`p-1.5 border border-slate-200/90 dark:border-white/15 bg-white/70 dark:bg-white/5 text-slate-500 dark:text-zinc-400 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${styles.hitTarget}`}
-              title="Refresh Cockpit"
-              aria-label="Refresh Cockpit"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Parse WhatsApp</span>
             </button>
           </div>
-        </div>
+        }
+      />
+
+      <div className="space-y-4">
 
         {/* Overdue Builder Tranche Warning Callout (if any) */}
         {overdueList.length > 0 && (
@@ -260,13 +234,44 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({ onNavigate
                 const url = `https://wa.me/?text=${encodeURIComponent(`Gentle reminder regarding pending Tranche 2 brokerage receivable of ${formatINR(overdueList[0]?.amount || 0)} for deal ${overdueList[0]?.dealNumber || ''}. Registration certificate attached.`)}`;
                 window.open(url, '_blank');
               }}
-              className={`px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs rounded-lg flex items-center gap-1.5 shrink-0 transition-colors ${styles.stationaryHover}`}
+              className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs rounded-xl flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
               Send Builder Nudge
             </button>
           </div>
         )}
+
+        {/* Mandate & Post-Development Operations Strip */}
+        <BrokerKpiStrip columns={4}>
+          <BrokerKpiCard
+            label="Mandated Stock"
+            value={`${data?.postDevelopment?.mandateUnitsAvailable ?? 0} available`}
+            subtext={`${data?.postDevelopment?.activeMandatesCount ?? 0} active builder mandates`}
+            subtextClassName="text-amber-600 dark:text-amber-400"
+            onClick={() => onNavigateSubTab?.('properties')}
+          />
+          <BrokerKpiCard
+            label="Pending Collections & Loans"
+            value={formatINR(data?.postDevelopment?.pendingCollectionsAmount ?? 0)}
+            subtext={`${data?.postDevelopment?.loansInProgressCount ?? 0} home loans in progress`}
+            subtextClassName="text-sky-600 dark:text-sky-400"
+            onClick={() => onNavigateSubTab?.('deals')}
+          />
+          <BrokerKpiCard
+            label="Handover Snags"
+            value={`${data?.postDevelopment?.openSnagsCount ?? 0} open`}
+            subtext="Walkthrough & key readiness"
+            onClick={() => onNavigateSubTab?.('rental_mgmt')}
+          />
+          <BrokerKpiCard
+            label="Managed Owner Assets"
+            value={`${data?.postDevelopment?.managedAssetsCount ?? 0} assets`}
+            subtext={`${data?.postDevelopment?.openMaintenanceTicketsCount ?? 0} open service tickets`}
+            subtextClassName="text-emerald-600 dark:text-emerald-400"
+            onClick={() => onNavigateSubTab?.('rental_mgmt')}
+          />
+        </BrokerKpiStrip>
 
         {/* Modular macOS Tahoe / Golden Gate Broker OS Dashboard Widgets */}
         <DashboardWidgetGrid
@@ -278,58 +283,76 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({ onNavigate
         />
 
         {/* Indian Tax & Ancillary Revenue Ledger */}
-        <div className={`p-5 rounded-2xl ${styles.cardGlassLight} dark:${styles.cardGlassDark} space-y-4`}>
-          <div className="flex items-center justify-between">
+        <div className={`${CP_CONTENT_SURFACE} p-5 space-y-4`}>
+          <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="font-semibold text-sm text-slate-900 dark:text-zinc-100">
                 Taxation, TDS 194H and Ancillary Revenue Ledger
               </h3>
-              <p className="text-xs text-slate-500 dark:text-zinc-400">
+              <p className="text-xs text-slate-600 dark:text-zinc-400">
                 Matches Form 26AS TDS credits and captures Home Loan DSA and Legal referral income
               </p>
             </div>
             <button
               type="button"
               onClick={() => onNavigateSubTab?.('commissions')}
-              className="text-xs text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 font-medium"
+              className="text-xs text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 font-medium shrink-0 cursor-pointer"
             >
               Full Ledger <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-xs">
-            <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-              <span className="text-slate-500 dark:text-zinc-400 block">GST 18% Output Liability</span>
-              <span className="text-base font-bold text-slate-900 dark:text-zinc-100">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+            <div className={`${CP_SUBTLE_PANEL} p-3.5 space-y-1`}>
+              <span className="text-[11.5px] font-medium text-slate-600 dark:text-zinc-400 block">
+                GST 18% Output Liability
+              </span>
+              <span className="text-base font-bold text-slate-900 dark:text-zinc-100 tabular-nums block">
                 {formatINR(fin.totalGstLiability || 194850)}
               </span>
-              <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">CGST 9% + SGST 9% Split</span>
+              <span className="text-[11.5px] text-slate-600 dark:text-zinc-400 block">
+                CGST 9% + SGST 9% Split
+              </span>
             </div>
 
-            <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-              <span className="text-slate-500 dark:text-zinc-400 block">TDS Section 194H (5%)</span>
-              <span className="text-base font-bold text-slate-900 dark:text-zinc-100">
+            <div className={`${CP_SUBTLE_PANEL} p-3.5 space-y-1`}>
+              <span className="text-[11.5px] font-medium text-slate-600 dark:text-zinc-400 block">
+                TDS Section 194H (5%)
+              </span>
+              <span className="text-base font-bold text-slate-900 dark:text-zinc-100 tabular-nums block">
                 {formatINR(fin.totalTdsDeducted || 54125)}
               </span>
-              <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold block">Form 26AS Matched</span>
+              <span className="text-[11.5px] text-emerald-600 dark:text-emerald-400 font-semibold block">
+                Form 26AS Matched
+              </span>
             </div>
 
-            <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-              <span className="text-slate-500 dark:text-zinc-400 block">Ancillary DSA Income</span>
-              <span className="text-base font-bold text-emerald-600 dark:text-emerald-400">
+            <div className={`${CP_SUBTLE_PANEL} p-3.5 space-y-1`}>
+              <span className="text-[11.5px] font-medium text-slate-600 dark:text-zinc-400 block">
+                Ancillary DSA Income
+              </span>
+              <span className="text-base font-bold text-emerald-600 dark:text-emerald-400 tabular-nums block">
                 {formatINR(fin.totalAncillaryRevenue || 85000)}
               </span>
-              <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">Home Loan &amp; Legal Referrals</span>
+              <span className="text-[11.5px] text-slate-600 dark:text-zinc-400 block">
+                Home Loan &amp; Legal Referrals
+              </span>
             </div>
 
-            <div className="p-3 bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-white/10 rounded-xl space-y-1">
-              <span className="text-slate-500 dark:text-zinc-400 block">Accounting Status</span>
-              <span className="text-base font-bold text-slate-900 dark:text-zinc-100">Tally Prime XML</span>
-              <span className="text-[11px] text-slate-400 dark:text-zinc-500 block">Dual Entry Sales/Journal</span>
+            <div className={`${CP_SUBTLE_PANEL} p-3.5 space-y-1`}>
+              <span className="text-[11.5px] font-medium text-slate-600 dark:text-zinc-400 block">
+                Accounting Status
+              </span>
+              <span className="text-base font-bold text-slate-900 dark:text-zinc-100 block">
+                Tally Prime XML
+              </span>
+              <span className="text-[11.5px] text-slate-600 dark:text-zinc-400 block">
+                Dual Entry Sales/Journal
+              </span>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </BrokerWorkspaceShell>
   );
 };

@@ -2,7 +2,11 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api';
-import { RealEstateChannelPartner, RealEstateProject } from '@/types/realEstate';
+import {
+  DeveloperRegistration,
+  RealEstateChannelPartner,
+  RealEstateProject
+} from '@/types/realEstate';
 import {
   Award,
   CheckCircle2,
@@ -44,6 +48,8 @@ export function DeveloperChannelPartnersView() {
   const { toast, showToast, clearToast } = useReToast();
   const [partners, setPartners] = useState<RealEstateChannelPartner[]>([]);
   const [projects, setProjects] = useState<RealEstateProject[]>([]);
+  const [cpRegistrations, setCpRegistrations] = useState<DeveloperRegistration[]>([]);
+  const [activeTab, setActiveTab] = useState<'directory' | 'registrations'>('directory');
   const [loading, setLoading] = useState(true);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -90,15 +96,22 @@ export function DeveloperChannelPartnersView() {
   const fetchData = useCallback(async (showSpinner = true) => {
     try {
       if (showSpinner) setLoading(true);
-      const [cpRes, prjRes] = await Promise.all([
+      const [cpRes, prjRes, regRes] = await Promise.all([
         apiClient<{ success: boolean; partners: RealEstateChannelPartner[] }>('/api/real-estate/channel-partners'),
         apiClient<{ success: boolean; projects: RealEstateProject[] }>('/api/real-estate/projects').catch(() => ({
           success: true,
           projects: [] as RealEstateProject[]
+        })),
+        apiClient<{ success: boolean; registrations?: DeveloperRegistration[] }>(
+          '/api/real-estate/cp-registrations'
+        ).catch(() => ({
+          success: true,
+          registrations: [] as DeveloperRegistration[]
         }))
       ]);
       if (cpRes?.partners) setPartners(cpRes.partners);
       if (prjRes?.projects) setProjects(prjRes.projects);
+      if (Array.isArray(regRes?.registrations)) setCpRegistrations(regRes.registrations);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to load channel partners.'), 'error');
     } finally {
@@ -296,6 +309,30 @@ export function DeveloperChannelPartnersView() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-xl border border-slate-200 dark:border-white/[0.1] p-1 bg-slate-100/80 dark:bg-white/[0.04]">
+            <button
+              type="button"
+              onClick={() => setActiveTab('directory')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                activeTab === 'directory'
+                  ? 'bg-white dark:bg-[#222229] text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-500 dark:text-zinc-400'
+              }`}
+            >
+              Partner Directory ({partners.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('registrations')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${
+                activeTab === 'registrations'
+                  ? 'bg-white dark:bg-[#222229] text-slate-900 dark:text-white shadow-2xs'
+                  : 'text-slate-500 dark:text-zinc-400'
+              }`}
+            >
+              Lead Registrations ({cpRegistrations.length})
+            </button>
+          </div>
           <button type="button" onClick={handleExport} className={RE_BTN_SECONDARY}>
             <Download className="w-3.5 h-3.5" />
             Export CSV
@@ -362,6 +399,120 @@ export function DeveloperChannelPartnersView() {
         </div>
       </div>
 
+      {/* Filters or Registrations Queue */}
+      {activeTab === 'registrations' ? (
+        <div className={`${RE_CARD} overflow-hidden`}>
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50/90 dark:bg-white/[0.03] border-b border-slate-200/80 dark:border-white/[0.08] text-slate-600 dark:text-zinc-400">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Buyer &amp; Reg Code</th>
+                  <th className="px-3 py-3 font-semibold">Developer &amp; Project</th>
+                  <th className="px-3 py-3 font-semibold">Channel Partner</th>
+                  <th className="px-3 py-3 font-semibold">Validity</th>
+                  <th className="px-3 py-3 font-semibold">Status</th>
+                  <th className="px-4 py-3 font-semibold text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
+                {cpRegistrations.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="px-4 py-8 text-center text-slate-400">
+                      No CP buyer registrations submitted yet
+                    </td>
+                  </tr>
+                ) : (
+                  cpRegistrations.map((reg) => (
+                    <tr key={`${reg.leadId}-${reg.registrationCode}`}>
+                      <td className="px-4 py-3">
+                        <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                          {reg.leadName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                          {reg.leadPhone} · {reg.registrationCode}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3">
+                        <div className="font-medium text-slate-800 dark:text-zinc-200">
+                          {reg.developerName}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                          {reg.projectName}
+                        </div>
+                      </td>
+                      <td className="px-3 py-3 text-slate-700 dark:text-zinc-300">
+                        {reg.channelPartnerName || reg.registeredBy || 'Partner'}
+                      </td>
+                      <td className="px-3 py-3 tabular-nums text-slate-600 dark:text-zinc-300">
+                        {typeof reg.daysLeft === 'number'
+                          ? reg.daysLeft < 0
+                            ? `Expired ${Math.abs(reg.daysLeft)}d ago`
+                            : `${reg.daysLeft}d left`
+                          : `${reg.validityDays}d`}
+                      </td>
+                      <td className="px-3 py-3">
+                        <span
+                          className={`font-semibold ${
+                            reg.status === 'Rejected - Duplicate' || reg.status === 'Expired'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {reg.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right">
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!reg.leadId) return;
+                              await apiClient(
+                                `/api/real-estate/leads/${reg.leadId}/registrations/${reg.registrationCode}`,
+                                {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({ status: 'Accepted' })
+                                }
+                              );
+                              showToast(`Accepted ${reg.registrationCode}.`);
+                              void fetchData(false);
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!reg.leadId) return;
+                              await apiClient(
+                                `/api/real-estate/leads/${reg.leadId}/registrations/${reg.registrationCode}`,
+                                {
+                                  method: 'PATCH',
+                                  body: JSON.stringify({
+                                    status: 'Rejected - Duplicate',
+                                    conflictReason: 'Marked duplicate by Developer desk'
+                                  })
+                                }
+                              );
+                              showToast(`Marked ${reg.registrationCode} duplicate.`, 'info');
+                              void fetchData(false);
+                            }}
+                            className={RE_BTN_SECONDARY}
+                          >
+                            Duplicate
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <>
       {/* Filters */}
       <div className={`${RE_SURFACE} p-3.5 flex flex-col xl:flex-row items-stretch xl:items-center gap-3`}>
         <div className="relative flex-1 min-w-[200px]">
@@ -537,6 +688,8 @@ export function DeveloperChannelPartnersView() {
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {/* Register / Edit CP Modal */}

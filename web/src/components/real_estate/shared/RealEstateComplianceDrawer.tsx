@@ -1139,7 +1139,7 @@ export const RealEstateComplianceDrawer: React.FC<RealEstateComplianceDrawerProp
                 {/* Footer */}
                 <div className="px-5 py-3.5 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-3 shrink-0 bg-slate-50/70 dark:bg-[#121216]/80">
                   <span className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    Applies to Developer OS &amp; Broker OS in India (INR ₹)
+                    Applies to Developer OS &amp; Channel Partner OS in India (INR ₹)
                   </span>
                   <div className="flex items-center gap-2 shrink-0">
                     <button

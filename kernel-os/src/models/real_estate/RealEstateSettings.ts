@@ -1,4 +1,5 @@
 import mongoose, { Schema, Document } from 'mongoose';
+import crypto from 'crypto';
 
 export type IndianStateTaxPresetCode =
   | 'MH'
@@ -384,6 +385,58 @@ export const DEFAULT_UNIT_TYPES: string[] = [
   'Warehouse / Shed'
 ];
 
+export type PortalChannelKey = 'ninetyNineAcres' | 'magicBricks' | 'housing';
+
+export interface IPortalChannelConfig {
+  enabled: boolean;
+  accountId?: string;
+  username?: string;
+  apiKey?: string;
+  apiSecret?: string;
+  pullEndpointUrl?: string;
+  autoAssignRoundRobin: boolean;
+  lastSyncedAt?: Date | null;
+  lastSyncStatus: 'never' | 'ok' | 'pending_credentials' | 'error';
+  lastSyncMessage?: string;
+  leadsImportedCount: number;
+}
+
+export interface IPortalIntegrationsConfig {
+  webhookSecret: string;
+  feedToken: string;
+  defaultVertical: 'broker_os' | 'developer_os';
+  ninetyNineAcres: IPortalChannelConfig;
+  magicBricks: IPortalChannelConfig;
+  housing: IPortalChannelConfig;
+}
+
+export function createDefaultPortalChannelConfig(): IPortalChannelConfig {
+  return {
+    enabled: false,
+    accountId: '',
+    username: '',
+    apiKey: '',
+    apiSecret: '',
+    pullEndpointUrl: '',
+    autoAssignRoundRobin: true,
+    lastSyncedAt: null,
+    lastSyncStatus: 'never',
+    lastSyncMessage: '',
+    leadsImportedCount: 0
+  };
+}
+
+export function createDefaultPortalIntegrations(): IPortalIntegrationsConfig {
+  return {
+    webhookSecret: crypto.randomBytes(20).toString('hex'),
+    feedToken: crypto.randomBytes(20).toString('hex'),
+    defaultVertical: 'broker_os',
+    ninetyNineAcres: createDefaultPortalChannelConfig(),
+    magicBricks: createDefaultPortalChannelConfig(),
+    housing: createDefaultPortalChannelConfig()
+  };
+}
+
 export interface IRealEstateSettings extends Document {
   tenantId: string;
   taxProfile: {
@@ -425,9 +478,31 @@ export interface IRealEstateSettings extends Document {
     hideContactOwner: boolean;
     defaultExpiryDays: number;
   };
+  portalIntegrations?: IPortalIntegrationsConfig;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const PortalChannelSchema = new Schema<IPortalChannelConfig>(
+  {
+    enabled: { type: Boolean, default: false },
+    accountId: { type: String, trim: true, default: '' },
+    username: { type: String, trim: true, default: '' },
+    apiKey: { type: String, trim: true, default: '' },
+    apiSecret: { type: String, trim: true, default: '' },
+    pullEndpointUrl: { type: String, trim: true, default: '' },
+    autoAssignRoundRobin: { type: Boolean, default: true },
+    lastSyncedAt: { type: Date, default: null },
+    lastSyncStatus: {
+      type: String,
+      enum: ['never', 'ok', 'pending_credentials', 'error'],
+      default: 'never'
+    },
+    lastSyncMessage: { type: String, trim: true, default: '' },
+    leadsImportedCount: { type: Number, default: 0, min: 0 }
+  },
+  { _id: false }
+);
 
 const RealEstateSettingsSchema = new Schema<IRealEstateSettings>(
   {
@@ -492,6 +567,18 @@ const RealEstateSettingsSchema = new Schema<IRealEstateSettings>(
       hideLegalDocs: { type: Boolean, default: false },
       hideContactOwner: { type: Boolean, default: false },
       defaultExpiryDays: { type: Number, default: 0, min: 0, max: 365 }
+    },
+    portalIntegrations: {
+      webhookSecret: { type: String, trim: true, default: '' },
+      feedToken: { type: String, trim: true, default: '' },
+      defaultVertical: {
+        type: String,
+        enum: ['broker_os', 'developer_os'],
+        default: 'broker_os'
+      },
+      ninetyNineAcres: { type: PortalChannelSchema, default: () => createDefaultPortalChannelConfig() },
+      magicBricks: { type: PortalChannelSchema, default: () => createDefaultPortalChannelConfig() },
+      housing: { type: PortalChannelSchema, default: () => createDefaultPortalChannelConfig() }
     }
   },
   { timestamps: true }
@@ -525,6 +612,18 @@ export async function getOrCreateRealEstateSettings(tenantId: string): Promise<I
         hideLegalDocs: false,
         hideContactOwner: false,
         defaultExpiryDays: 0
+      };
+      changed = true;
+    }
+    if (!existing.portalIntegrations?.webhookSecret || !existing.portalIntegrations?.feedToken) {
+      const defaults = createDefaultPortalIntegrations();
+      existing.portalIntegrations = {
+        webhookSecret: existing.portalIntegrations?.webhookSecret || defaults.webhookSecret,
+        feedToken: existing.portalIntegrations?.feedToken || defaults.feedToken,
+        defaultVertical: existing.portalIntegrations?.defaultVertical || 'broker_os',
+        ninetyNineAcres: existing.portalIntegrations?.ninetyNineAcres || defaults.ninetyNineAcres,
+        magicBricks: existing.portalIntegrations?.magicBricks || defaults.magicBricks,
+        housing: existing.portalIntegrations?.housing || defaults.housing
       };
       changed = true;
     }
@@ -572,7 +671,8 @@ export async function getOrCreateRealEstateSettings(tenantId: string): Promise<I
       hideLegalDocs: false,
       hideContactOwner: false,
       defaultExpiryDays: 0
-    }
+    },
+    portalIntegrations: createDefaultPortalIntegrations()
   });
 }
 

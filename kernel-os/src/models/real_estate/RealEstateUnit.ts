@@ -92,6 +92,7 @@ export interface ISalesContact {
 
 export interface IRealEstateUnit extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
   projectId: string;
   projectName: string;
   projectSlug?: string;
@@ -286,6 +287,7 @@ const SalesContactSchema = new Schema<ISalesContact>(
 const RealEstateUnitSchema = new Schema<IRealEstateUnit>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'developer_os', index: true },
     projectId: { type: String, required: true, index: true },
     projectName: { type: String, required: true },
     projectSlug: { type: String, trim: true, index: true },

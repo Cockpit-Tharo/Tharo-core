@@ -306,7 +306,7 @@ const PROFILES: Record<string, VerticalWhatsAppProfile> = {
   },
   broker_os: {
     vertical: 'broker_os',
-    osDisplayName: 'Broker OS',
+    osDisplayName: 'Channel Partner OS',
     contactNoun: 'Client',
     emptyChatHeading: 'Select a Buyer or Owner Thread',
     emptyChatDescription:

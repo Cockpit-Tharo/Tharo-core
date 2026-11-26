@@ -87,7 +87,11 @@ export function VastuWorkspaceShell({
   const backUrl =
     safeReturnTo ||
     (isDeveloperOs ? '/?vertical=developer_os&tab=developer_os' : '/?vertical=broker_os&tab=broker_os');
-  const backLabel = safeReturnTo ? 'Listing Form' : isDeveloperOs ? 'Developer OS' : 'Broker OS';
+  const backLabel = safeReturnTo
+    ? 'Listing Form'
+    : isDeveloperOs
+    ? 'Developer OS'
+    : 'Channel Partner OS';
   const targetNoun = isDeveloperOs ? 'Unit' : 'Property';
 
   // Inherit system or app theme seamlessly (zero internal theme switch)

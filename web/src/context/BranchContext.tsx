@@ -240,6 +240,24 @@ function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBra
             localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(defaults));
             return defaults;
           }
+          if (
+            verticalId === 'broker_os' &&
+            parsed.some(
+              (b: { name?: string }) =>
+                b?.name === 'Apex Realty Advisory Worli (Mumbai)' ||
+                b?.name === 'Apex Real Estate Marina Plaza (Dubai)'
+            )
+          ) {
+            const migrated = parsed.map((b: DentalBranch) =>
+              b.name === 'Apex Realty Advisory Worli (Mumbai)'
+                ? { ...b, name: 'Channel Partner OS', code: 'CP-BOM' }
+                : b.name === 'Apex Real Estate Marina Plaza (Dubai)'
+                  ? { ...b, name: 'Channel Partner OS (Dubai)', code: 'CP-DXB' }
+                  : b
+            );
+            localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(migrated));
+            return migrated;
+          }
           return parsed;
         }
       }

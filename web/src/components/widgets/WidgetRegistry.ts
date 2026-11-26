@@ -1032,7 +1032,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    targetSubTab: 'intelligence',
+    targetSubTab: 'leads',
     description: 'Synthesize inventory absorption, buyer SLA latency, and RERA snag health in one view.',
     sizeSummaries: {
       md: 'Key Pipo AI headline takeaway plus top 2 operational signals',
@@ -1232,26 +1232,26 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   },
   broker_marketing_lead_roi: {
     id: 'broker_marketing_lead_roi',
-    title: 'Lead Acquisition ROI',
-    sublabel: 'Cost per lead & portal rank',
+    title: 'Portal Feed Syndication',
+    sublabel: '99acres, MagicBricks & flyers',
     category: 'analytics',
     vertical: 'broker_os',
-    iconName: 'Target',
+    iconName: 'Globe',
     supportedSizes: ['sm', 'md'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'marketing',
-    description: 'Compare buyer conversion rate and acquisition cost across portals and Meta ads.',
+    description: 'Track live portal listings syndicated across 99acres and MagicBricks alongside auto-branded flyers.',
     sizeSummaries: {
-      sm: 'Lead-to-visit conversion rate and blended cost per lead',
-      md: 'Conversion metric alongside top performing ad channel and cost per lead'
+      sm: 'Live syndicated portal listings and branded flyer collateral count',
+      md: 'Conversion metric alongside top performing property portal feed'
     }
   },
   broker_pipo_ai_insights: {
     id: 'broker_pipo_ai_insights',
     title: 'Pipo AI Closer Insights',
-    sublabel: 'Buyer matching & deal radar',
+    sublabel: 'Buyer matching & pipeline radar',
     category: 'analytics',
     vertical: 'broker_os',
     iconName: 'Sparkles',
@@ -1259,11 +1259,11 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    targetSubTab: 'intelligence',
-    description: 'Daily Pipo AI summary of high-probability buyer matches, token closings, and portal ROI.',
+    targetSubTab: 'leads',
+    description: 'Daily Pipo AI summary of high-probability buyer matches, token closings, and portal conversion.',
     sizeSummaries: {
       md: 'Match headline summary plus top 2 brokerage AI recommendations',
-      lg: 'Three actionable closer insights covering Buyer Match, Velocity, and Portal ROI'
+      lg: 'Three actionable closer insights covering Buyer Match, Velocity, and Portal Feeds'
     }
   },
   broker_rental_renewals: {

@@ -3132,7 +3132,9 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
     const settings = await getOrCreateSalonSettings(tenantId, branchId);
     const { mongoTenantId } = await resolveMongoTenantId(tenantId);
     const tenantDoc: any = mongoTenantId
-      ? await Tenant.findById(mongoTenantId).select('settings.holidays settings.weeklyOffDays settings.businessHours').lean()
+      ? await Tenant.findById(mongoTenantId)
+          .select('settings.holidays settings.weeklyOffDays settings.businessHours paymentGateways.upiDirect')
+          .lean()
       : null;
     const holidays =
       settings.holidays && settings.holidays.length > 0
@@ -3144,6 +3146,10 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
         : Array.isArray(tenantDoc?.settings?.weeklyOffDays)
           ? tenantDoc.settings.weeklyOffDays
           : [];
+    const upiVpa =
+      settings.upiVpa ||
+      tenantDoc?.paymentGateways?.upiDirect?.vpa ||
+      '';
     return res.status(200).json({
       success: true,
       settings: {
@@ -3151,6 +3157,7 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
         branchName: settings.branchName,
         gstin: settings.gstin,
         address: settings.address,
+        upiVpa,
         holidays,
         weeklyOffDays,
         holidayWorkOverrides: settings.holidayWorkOverrides || [],
@@ -3173,7 +3180,7 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const settings = await getOrCreateSalonSettings(tenantId, branchId);
-    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address, reviewUrl, mapsUrl } = req.body;
+    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address, upiVpa, reviewUrl, mapsUrl } = req.body;
 
     if (Array.isArray(holidays)) {
       settings.holidays = normalizeHolidaysInput(holidays);
@@ -3191,6 +3198,7 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
     if (branchName !== undefined) settings.branchName = String(branchName).trim();
     if (gstin !== undefined) settings.gstin = String(gstin).trim();
     if (address !== undefined) settings.address = String(address).trim();
+    if (upiVpa !== undefined) settings.upiVpa = String(upiVpa).trim();
     if (reviewUrl !== undefined || mapsUrl !== undefined) {
       settings.googleProfile = {
         businessName: settings.googleProfile?.businessName || settings.branchName || 'Tharo Salon & Spa',
@@ -3206,12 +3214,13 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
 
     await settings.save();
 
-    // Sync holidays & weekly off days back to Tenant.settings so Settings modal stays in lockstep
+    // Sync holidays, weekly off days & UPI VPA back to Tenant settings so Settings modal stays in lockstep
     const { mongoTenantId } = await resolveMongoTenantId(tenantId);
-    if (mongoTenantId && (Array.isArray(holidays) || Array.isArray(weeklyOffDays))) {
+    if (mongoTenantId && (Array.isArray(holidays) || Array.isArray(weeklyOffDays) || upiVpa !== undefined)) {
       const tenantSet: Record<string, any> = {};
       if (Array.isArray(holidays)) tenantSet['settings.holidays'] = settings.holidays;
       if (Array.isArray(weeklyOffDays)) tenantSet['settings.weeklyOffDays'] = settings.weeklyOffDays;
+      if (upiVpa !== undefined) tenantSet['paymentGateways.upiDirect.vpa'] = settings.upiVpa;
       await Tenant.updateOne({ _id: mongoTenantId }, { $set: tenantSet });
     }
 

@@ -73,6 +73,15 @@ export interface IRealEstateCommission extends Document {
     payoutAmount?: number;
     agreementHash?: string;
   };
+  subBrokerSplit?: {
+    subBrokerId?: string;
+    subBrokerName?: string;
+    splitPercentage?: number;
+    grossShare?: number;
+    tdsDeducted?: number;
+    netPayable?: number;
+    status?: 'Pending' | 'Released';
+  };
 
   createdAt: Date;
   updatedAt: Date;
@@ -173,6 +182,15 @@ const RealEstateCommissionSchema = new Schema<IRealEstateCommission>(
       splitPercentage: { type: Number, default: 0 },
       payoutAmount: { type: Number, default: 0 },
       agreementHash: { type: String }
+    },
+    subBrokerSplit: {
+      subBrokerId: { type: String, trim: true },
+      subBrokerName: { type: String, trim: true },
+      splitPercentage: { type: Number, default: 0 },
+      grossShare: { type: Number, default: 0 },
+      tdsDeducted: { type: Number, default: 0 },
+      netPayable: { type: Number, default: 0 },
+      status: { type: String, enum: ['Pending', 'Released'], default: 'Pending' }
     }
   },
   { timestamps: true }

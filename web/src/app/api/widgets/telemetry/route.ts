@@ -774,10 +774,10 @@ export async function POST(req: NextRequest) {
         : null,
       broker_marketing_lead_roi: isSuperAdmin
         ? {
-            conversionRate: '12.4%',
-            formatted: '12.4%',
-            costPerLead: '₹840 CPL',
-            bestChannel: 'WhatsApp Click-to-Chat Ads'
+            conversionRate: '99acres + MB',
+            formatted: 'Synced',
+            costPerLead: 'Portal Feed',
+            bestChannel: '99acres Featured Feed'
           }
         : null,
       broker_pipo_ai_insights: {
@@ -786,7 +786,7 @@ export async function POST(req: NextRequest) {
         insights: [
           { label: 'Buyer Requirement Match', detail: 'Karan Singhal matches 96% with Skyline Elysium Penthouse mandate (₹6.5 Cr bracket).' },
           { label: 'Closing Momentum', detail: '2 negotiations approaching agreement clearance representing ₹12.1 L brokerage.' },
-          { label: 'Portal Ad Efficiency', detail: 'WhatsApp Click-to-Chat leads convert at 12.4% with ₹840 blended CPL.' }
+          { label: 'Portal Syndication', detail: '99acres & MagicBricks portal feeds live with masked developer flyers.' }
         ]
       },
       broker_rental_renewals: {

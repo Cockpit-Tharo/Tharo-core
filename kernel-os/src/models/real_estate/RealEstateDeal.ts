@@ -87,6 +87,38 @@ export interface IRealEstateDeal extends Document {
     status: 'Pending' | 'Due' | 'Disbursed';
   }>;
 
+  // ── Channel Partner Post-Booking & Asset Conversion Fields ──
+  mandateId?: string;
+  subBrokerId?: string;
+  subBrokerName?: string;
+  subBrokerSplitPct?: number;
+  homeLoan?: {
+    required?: boolean;
+    bankName?: string;
+    dsaName?: string;
+    dsaPhone?: string;
+    stage?: 'Not Started' | 'Docs Collected' | 'Bank Logged In' | 'Sanctioned' | 'Legal & Tech Done' | 'Disbursed';
+    sanctionedAmount?: number;
+    applicationRef?: string;
+    updatedAt?: Date;
+  };
+  registrationMilestone?: {
+    allotmentIssuedAt?: Date;
+    bbaExecutedAt?: Date;
+    stampDutyPaid?: boolean;
+    stampDutyAmount?: number;
+    subRegistrarSlotAt?: Date;
+    registeredAt?: Date;
+    registrationNumber?: string;
+  };
+  possessionStatus?:
+    | 'Pre-Handover'
+    | 'Snagging Scheduled'
+    | 'Snagging Cleared'
+    | 'Keys Handed Over'
+    | 'Converted to Managed Asset';
+  managedAssetId?: string;
+
   createdAt: Date;
   updatedAt: Date;
 }
@@ -209,7 +241,40 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
         amount: { type: Number },
         status: { type: String, enum: ['Pending', 'Due', 'Disbursed'], default: 'Pending' }
       }
-    ]
+    ],
+    mandateId: { type: String, trim: true, index: true },
+    subBrokerId: { type: String, trim: true, index: true },
+    subBrokerName: { type: String, trim: true },
+    subBrokerSplitPct: { type: Number, min: 0, max: 100 },
+    homeLoan: {
+      required: { type: Boolean, default: false },
+      bankName: { type: String, trim: true },
+      dsaName: { type: String, trim: true },
+      dsaPhone: { type: String, trim: true },
+      stage: {
+        type: String,
+        enum: ['Not Started', 'Docs Collected', 'Bank Logged In', 'Sanctioned', 'Legal & Tech Done', 'Disbursed'],
+        default: 'Not Started'
+      },
+      sanctionedAmount: { type: Number, min: 0 },
+      applicationRef: { type: String, trim: true },
+      updatedAt: { type: Date }
+    },
+    registrationMilestone: {
+      allotmentIssuedAt: { type: Date },
+      bbaExecutedAt: { type: Date },
+      stampDutyPaid: { type: Boolean, default: false },
+      stampDutyAmount: { type: Number, min: 0 },
+      subRegistrarSlotAt: { type: Date },
+      registeredAt: { type: Date },
+      registrationNumber: { type: String, trim: true }
+    },
+    possessionStatus: {
+      type: String,
+      enum: ['Pre-Handover', 'Snagging Scheduled', 'Snagging Cleared', 'Keys Handed Over', 'Converted to Managed Asset'],
+      default: 'Pre-Handover'
+    },
+    managedAssetId: { type: String, trim: true }
   },
   { timestamps: true }
 );

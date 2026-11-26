@@ -33,6 +33,7 @@ export interface ISalonSettings extends Document {
   branchName: string;
   gstin: string;
   address: string;
+  upiVpa: string;
   holidays: ISalonHoliday[];
   weeklyOffDays: number[];
   holidayWorkOverrides: string[];
@@ -69,6 +70,7 @@ const SalonSettingsSchema = new Schema<ISalonSettings>(
     branchName: { type: String, trim: true, default: 'Main Studio' },
     gstin: { type: String, trim: true, default: '' },
     address: { type: String, trim: true, default: '' },
+    upiVpa: { type: String, trim: true, default: '' },
     holidays: [
       {
         date: { type: String, required: true },

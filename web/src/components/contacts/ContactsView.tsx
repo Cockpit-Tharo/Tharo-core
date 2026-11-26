@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
+import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
@@ -63,6 +64,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 }) => {
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
+  useTenantRealtimeEvents(tenant?.id);
 
   const [availableTags, setAvailableTags] = useState<TenantTagSummary[]>([]);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);

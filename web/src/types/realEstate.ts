@@ -221,10 +221,41 @@ export interface RealEstateLeadActivity {
   createdAt: string;
 }
 
+export interface DeveloperRegistration {
+  registrationCode: string;
+  developerName: string;
+  projectName: string;
+  submittedAt: string;
+  validityDays: number;
+  expiresAt: string;
+  status: 'Submitted' | 'Accepted' | 'Rejected - Duplicate' | 'Expired' | 'Converted';
+  conflictReason?: string;
+  acknowledgementRef?: string;
+  registeredBy?: string;
+  channelPartnerName?: string;
+  submittedVia?: 'Tharo Developer Portal' | 'WhatsApp' | 'Email / Portal';
+  notes?: string;
+  daysLeft?: number;
+  leadId?: string;
+  leadName?: string;
+  leadPhone?: string;
+  assignedAgentName?: string;
+}
+
 export interface RealEstateLead {
   _id: string;
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
+  recordType?: 'database' | 'lead';
+  customerId?: string;
+  inContacts?: boolean;
+  segments?: string[];
+  batchId?: string;
+  batchName?: string;
+  promotedToLeadAt?: string;
+  promotedBy?: string;
   name: string;
+  fullName?: string;
   phone: string;
   email?: string;
   country: CountryCode;
@@ -234,12 +265,15 @@ export interface RealEstateLead {
     | 'PropertyFinder'
     | '99acres'
     | 'MagicBricks'
+    | 'Housing.com'
     | 'Bayut'
     | 'Walk-in'
     | 'Referral'
     | 'Channel Partner'
     | 'Dynamic Micro-Listing'
-    | 'Website';
+    | 'Website'
+    | 'Database Import'
+    | 'CSV Import';
   stage: 'New' | 'Contacted' | 'Site Visit Scheduled' | 'Visited' | 'Negotiation' | 'Booked' | 'Lost';
   score: number; // 0 - 100
   budgetMin: number;
@@ -247,20 +281,207 @@ export interface RealEstateLead {
   currency: 'AED' | 'INR';
   preferredType: 'Apartment' | 'Villa' | 'Penthouse' | 'Commercial Office' | 'Retail Shop' | 'Plot';
   preferredLocations: string[];
+  preferredCity?: string;
+  rating?: 'Hot' | 'Warm' | 'Cold';
   interestedProject?: string;
   channelPartnerName?: string;
   eoiAmount?: number;
   eoiReceiptNumber?: string;
   assignedAgent?: string;
+  assignedAgentId?: string;
   assignedAgentName?: string;
   slaStatus: 'healthy' | 'warning' | 'breached';
   slaDueAt?: string;
+  nextFollowUpAt?: string;
+  lastCallAt?: string;
+  lastCallMode?: 'twilio' | 'manual';
+  lastCallOutcome?: string;
+  lastCallSummary?: string;
+  lastCallSentiment?: string;
+  callCount?: number;
+  firstCallAt?: string;
+  firstCallTatMinutes?: number;
+  developerRegistrations?: DeveloperRegistration[];
   pipoInsight?: string;
   notes?: string;
   activities?: RealEstateLeadActivity[];
   lastContactedAt?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface CallRecord {
+  _id: string;
+  tenantId: string;
+  vertical?: string;
+  leadId?: string;
+  customerId?: string;
+  phone: string;
+  contactName?: string;
+  mode: 'twilio' | 'manual';
+  channel: 'TWILIO_PSTN' | 'WHATSAPP_CALLING' | 'MANUAL_PHONE';
+  direction: 'inbound' | 'outbound';
+  callSid?: string;
+  recordingUrl?: string;
+  status: string;
+  outcome?: string;
+  durationSeconds: number;
+  billedMinutes?: number;
+  cost?: number;
+  transcriptionStatus: 'none' | 'pending' | 'processing' | 'completed' | 'failed';
+  transcript?: string;
+  summary?: string;
+  summaryBullets: string[];
+  sentiment: 'POSITIVE' | 'NEUTRAL' | 'FRUSTRATED' | 'HIGH_BUYING_INTENT' | 'URGENT_ESCALATION';
+  suggestedStage?: string;
+  suggestedSegments: string[];
+  detectedBudget?: string;
+  detectedProject?: string;
+  actionItems: string[];
+  notes?: string;
+  nextFollowUpAt?: string;
+  agentId?: string;
+  agentName?: string;
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface DeveloperStaffMember {
+  id: string;
+  name: string;
+  email?: string;
+  role?: string;
+  isOnline?: boolean;
+}
+
+export interface DeveloperClientsSummary {
+  databaseCount: number;
+  notInLeadsCount?: number;
+  notInContactsCount?: number;
+  leadsCount: number;
+  unassignedLeadsCount: number;
+  twilioCalledCount: number;
+  manualCalledCount: number;
+  overdueFollowUpsCount?: number;
+  tatBreachedCount?: number;
+  segments: Array<{ name: string; count: number }>;
+  batches: string[];
+}
+
+export type CallQueueBucket =
+  | 'selected'
+  | 'overdue_followup'
+  | 'tat_breached'
+  | 'due_today'
+  | 'new_uncalled'
+  | 'followup_needed';
+
+export interface CallQueueItem extends RealEstateLead {
+  queueBucket: CallQueueBucket;
+  queueReason: string;
+  priorityRank: number;
+}
+
+export interface SalesRepMetric {
+  name: string;
+  assignedLeads: number;
+  uncalledLeads: number;
+  overdueFollowUps: number;
+  totalCalls: number;
+  twilioCalls: number;
+  manualCalls: number;
+  connectedCalls: number;
+  connectRatePct: number;
+  totalTalkSeconds: number;
+  avgTalkSeconds: number;
+  siteVisitsCount: number;
+  dealsCount: number;
+  bookedValue: number;
+}
+
+export interface SalesSourceBatchRoi {
+  name: string;
+  leadsCount: number;
+  calledCount: number;
+  calledPct: number;
+  siteVisitsCount: number;
+  bookedCount: number;
+  conversionRatePct: number;
+}
+
+export interface SalesRadarLead {
+  _id: string;
+  name: string;
+  phone: string;
+  interestedProject?: string;
+  stage: RealEstateLead['stage'];
+  source?: string;
+  assignedAgentName?: string;
+  nextFollowUpAt?: string;
+  lastCallSummary?: string;
+  callCount: number;
+  createdAt?: string;
+}
+
+export interface SalesAnalyticsResponse {
+  range: 'today' | '7d' | '30d' | 'all';
+  funnel: {
+    universalDatabase: number;
+    activeLeads: number;
+    calledLeads: number;
+    totalCalls: number;
+    twilioCalls: number;
+    manualCalls: number;
+    connectedCalls: number;
+    connectRatePct: number;
+    totalTalkSeconds: number;
+    avgTalkSeconds: number;
+    siteVisitsBooked: number;
+    siteVisitsCompleted: number;
+    dealsBooked: number;
+    totalValue: number;
+  };
+  repLeaderboard: SalesRepMetric[];
+  sourceRoi: SalesSourceBatchRoi[];
+  batchRoi: SalesSourceBatchRoi[];
+  tatStats?: {
+    tatTargetMinutes: number;
+    calledWithinTatCount: number;
+    totalFirstCalledCount: number;
+    tatCompliancePct: number;
+    avgFirstCallTatMinutes: number;
+    currentlyBreachedCount: number;
+  };
+  developerRegistrations?: {
+    total: number;
+    accepted: number;
+    rejected: number;
+    expiringSoonCount: number;
+    acceptanceRatePct: number;
+    byDeveloper: Array<{
+      developerName: string;
+      total: number;
+      accepted: number;
+      rejected: number;
+      acceptanceRatePct: number;
+    }>;
+    expiringList: Array<{
+      leadId: string;
+      leadName: string;
+      phone: string;
+      registrationCode: string;
+      developerName: string;
+      projectName: string;
+      expiresAt: string;
+      daysLeft: number;
+      status: string;
+    }>;
+  };
+  slaRadar: {
+    overdueFollowUps: SalesRadarLead[];
+    uncalledNewLeads: SalesRadarLead[];
+    callbacksDueToday: SalesRadarLead[];
+  };
 }
 
 export interface RealEstateProperty {
@@ -711,6 +932,37 @@ export interface CostSheetBreakdown {
   }[];
 }
 
+export interface DealHomeLoan {
+  required?: boolean;
+  bankName?: string;
+  dsaName?: string;
+  dsaPhone?: string;
+  stage?: 'Not Started' | 'Docs Collected' | 'Bank Logged In' | 'Sanctioned' | 'Legal & Tech Done' | 'Disbursed';
+  sanctionedAmount?: number;
+  applicationRef?: string;
+  updatedAt?: string;
+}
+
+export interface DealRegistrationMilestone {
+  allotmentIssuedAt?: string;
+  bbaExecutedAt?: string;
+  stampDutyPaid?: boolean;
+  stampDutyAmount?: number;
+  subRegistrarSlotAt?: string;
+  registeredAt?: string;
+  registrationNumber?: string;
+}
+
+export interface CommissionSubBrokerSplit {
+  subBrokerId?: string;
+  subBrokerName?: string;
+  splitPercentage?: number;
+  grossShare?: number;
+  tdsDeducted?: number;
+  netPayable?: number;
+  status?: 'Pending' | 'Released';
+}
+
 export interface RealEstateDeal {
   _id: string;
   tenantId: string;
@@ -757,6 +1009,19 @@ export interface RealEstateDeal {
   }[];
   expectedCloseDate: string;
   notes?: string;
+  mandateId?: string;
+  subBrokerId?: string;
+  subBrokerName?: string;
+  subBrokerSplitPct?: number;
+  homeLoan?: DealHomeLoan;
+  registrationMilestone?: DealRegistrationMilestone;
+  possessionStatus?:
+    | 'Pre-Handover'
+    | 'Snagging Scheduled'
+    | 'Snagging Cleared'
+    | 'Keys Handed Over'
+    | 'Converted to Managed Asset';
+  managedAssetId?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -780,10 +1045,16 @@ export interface RealEstateSiteVisit {
   tourStartTime?: string;
   completedAt?: string;
   followUpVisitId?: string;
+  visitProofOtp?: string;
+  otpVerifiedAt?: string;
+  otpVerifiedBy?: string;
+  channelPartnerName?: string;
+  registrationCode?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;
 }
+
 
 export interface RealEstateCommission {
   _id: string;
@@ -802,6 +1073,7 @@ export interface RealEstateCommission {
   currency: 'AED' | 'INR';
   payoutStatus: 'Pending Approval' | 'Approved' | 'Disbursed';
   disbursedAt?: string;
+  subBrokerSplit?: CommissionSubBrokerSplit;
   createdAt: string;
 }
 
@@ -900,6 +1172,7 @@ export interface RealEstateMilestone {
   updatedAt: string;
 }
 
+
 export interface RealEstateSnag {
   _id: string;
   tenantId: string;
@@ -912,12 +1185,16 @@ export interface RealEstateSnag {
   severity: 'Critical' | 'Major' | 'Minor';
   status: 'Open' | 'In Remediation' | 'Verified Closed';
   assignedContractor: string;
+  managedAssetId?: string;
+  reportedByName?: string;
+  buyerSignedOffAt?: string;
   dueDate?: string;
   resolvedAt?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;
 }
+
 
 export interface RealEstateChannelPartner {
   _id: string;
@@ -943,6 +1220,7 @@ export interface RealEstateChannelPartner {
   updatedAt: string;
 }
 
+
 export interface RealEstatePaymentDemand {
   _id: string;
   tenantId: string;
@@ -967,10 +1245,13 @@ export interface RealEstatePaymentDemand {
   paymentMode?: string;
   transactionRef?: string;
   paidAt?: string;
+  mandateId?: string;
+  lastReminderSentAt?: string;
   notes?: string;
   createdAt: string;
   updatedAt: string;
 }
+
 
 export interface RealEstateEscrowSummary {
   totalBilled: number;
@@ -1045,4 +1326,184 @@ export interface RealEstateIntelligenceSummary {
   overdueDemandsCount: number;
   openSnagsCount: number;
   avgConstructionProgressPct: number;
+}
+
+export interface RealEstateMandate {
+  _id: string;
+  tenantId: string;
+  vertical: 'broker_os';
+  mandateCode: string;
+  projectId: string;
+  projectName: string;
+  developerName: string;
+  developerContactName?: string;
+  developerContactPhone?: string;
+  reraNumber?: string;
+  mandateType: 'Sole Selling' | 'Exclusive Post-OC' | 'Co-Mandate' | 'Managed Leasing Desk';
+  status: 'Active' | 'Paused' | 'Expired' | 'Closed';
+  commissionSlabPct: number;
+  volumeAcceleratorPct?: number;
+  subBrokerDefaultSplitPct?: number;
+  leadProtectionDays: number;
+  targetUnits: number;
+  unitsSoldCount: number;
+  validFrom: string;
+  validTo: string;
+  notes?: string;
+  project?: RealEstateProject | null;
+  unitStats?: {
+    total: number;
+    available: number;
+    held: number;
+    booked: number;
+    ocReady: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface RealEstateSubBroker {
+  _id: string;
+  tenantId: string;
+  vertical: 'broker_os';
+  subBrokerCode: string;
+  agencyName: string;
+  contactPerson: string;
+  phone: string;
+  email?: string;
+  reraNumber?: string;
+  panNumber?: string;
+  gstin?: string;
+  tdsSection: '194H' | '194M';
+  defaultSplitPct: number;
+  kycStatus: 'Verified' | 'Pending Review' | 'Suspended';
+  active: boolean;
+  notes?: string;
+  stats?: {
+    attributedDealsCount: number;
+    attributedVolume: number;
+    grossShare: number;
+    tdsDeducted: number;
+    netPayable: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ManagedAssetRentEntry {
+  monthKey: string;
+  rentDue: number;
+  maintenanceDue: number;
+  collectedAmount: number;
+  managementFeeDeducted: number;
+  netOwnerPayout: number;
+  status: 'Due' | 'Collected' | 'Disbursed to Owner' | 'Overdue';
+  collectedAt?: string;
+  payoutRef?: string;
+}
+
+export interface ManagedAssetTicket {
+  ticketId: string;
+  title: string;
+  category: 'Plumbing' | 'Electrical' | 'AC & Appliances' | 'Painting & Civil' | 'Society & Common Area';
+  reportedBy: 'Tenant' | 'Owner' | 'CP Inspector';
+  vendorName?: string;
+  estimatedCost: number;
+  ownerApproved: boolean;
+  status: 'Open' | 'Awaiting Owner Approval' | 'In Progress' | 'Completed';
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export interface RealEstateManagedAsset {
+  _id: string;
+  tenantId: string;
+  vertical: 'broker_os';
+  assetCode: string;
+  sourceDealId?: string;
+  projectId?: string;
+  projectName?: string;
+  tower?: string;
+  unitNumber: string;
+  propertyTitle: string;
+  ownerName: string;
+  ownerPhone: string;
+  ownerEmail?: string;
+  ownerType: 'End-User' | 'Domestic Investor' | 'NRI Investor';
+  mandateStatus: 'Handover In Progress' | 'Ready to Occupy' | 'Managed Leasing' | 'Self-Occupied' | 'Resale Watch';
+  leaseId?: string;
+  managementFeePct: number;
+  keyCustody: {
+    keysHeldCount: number;
+    accessCardsCount: number;
+    parkingStickersCount: number;
+    lockerSlot?: string;
+    custodianName?: string;
+    handedOverToOwnerAt?: string;
+  };
+  snagClearanceStatus: 'Not Started' | 'Inspection Pending' | 'Open Snags' | 'Cleared';
+  societyNocStatus: 'Not Applicable' | 'Pending Developer NOC' | 'Society Formed' | 'Share Certificate Issued';
+  rentLedger: ManagedAssetRentEntry[];
+  maintenanceTickets: ManagedAssetTicket[];
+  resaleWatch?: {
+    purchasePrice?: number;
+    targetExitPrice?: number;
+    holdSinceDate?: string;
+    targetExitDate?: string;
+    resaleMandateSigned?: boolean;
+  };
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type PortalChannelKey = 'ninetyNineAcres' | 'magicBricks' | 'housing';
+
+export interface PortalChannelConfig {
+  enabled: boolean;
+  accountId: string;
+  username: string;
+  hasApiKey: boolean;
+  apiKeyMasked: string;
+  hasApiSecret: boolean;
+  apiSecretMasked: string;
+  pullEndpointUrl: string;
+  autoAssignRoundRobin: boolean;
+  lastSyncedAt: string | null;
+  lastSyncStatus: 'never' | 'ok' | 'pending_credentials' | 'error';
+  lastSyncMessage: string;
+  leadsImportedCount: number;
+}
+
+export interface PortalIntegrationsConfig {
+  webhookSecret: string;
+  feedToken: string;
+  defaultVertical: 'broker_os' | 'developer_os';
+  ninetyNineAcres: PortalChannelConfig;
+  magicBricks: PortalChannelConfig;
+  housing: PortalChannelConfig;
+  webhookUrls: {
+    ninetyNineAcres: string;
+    magicBricks: string;
+    housing: string;
+  };
+  xmlFeedUrls: {
+    ninetyNineAcres: string;
+    magicBricks: string;
+    all: string;
+  };
+  syndicatedCounts: {
+    ninetyNineAcres: number;
+    magicBricks: number;
+    totalActive: number;
+  };
+}
+
+export interface PortalPullSyncResult {
+  portal: PortalChannelKey;
+  displayName: string;
+  status: 'ok' | 'pending_credentials' | 'disabled' | 'error';
+  createdCount: number;
+  deduplicatedCount: number;
+  message: string;
 }

@@ -92,14 +92,14 @@ export const OS_CATALOG: OSDefinition[] = [
   {
     id: 'broker_os',
     tabKey: 'broker_os',
-    name: 'Broker OS',
-    shortName: 'Broker',
-    tagline: 'Real Estate Brokerage, Agencies & Mandates',
-    categoryLabel: 'Agency',
+    name: 'Channel Partner OS',
+    shortName: 'Partner',
+    tagline: 'Channel Partners, Brokerages & Developer Mandates',
+    categoryLabel: 'Partner',
     accentBg: 'bg-amber-500/12 dark:bg-amber-500/15',
     accentText: 'text-amber-600 dark:text-amber-400',
     icon: (cls = 'w-4 h-4') => <Building2 className={cls} />,
-    keywords: ['broker', 'brokerage', 'agency', 'realty', 'listings', 'resale', 'buyers', 'tenants', 'viewing', 'site visit', 'commissions', 'splits', 'rental', 'portals', 'mandate']
+    keywords: ['channel partner', 'cp', 'partner', 'broker', 'brokerage', 'agency', 'realty', 'listings', 'resale', 'buyers', 'tenants', 'viewing', 'site visit', 'commissions', 'splits', 'rental', 'portals', 'mandate']
   },
   {
     id: 'dental',

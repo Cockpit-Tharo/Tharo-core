@@ -43,9 +43,13 @@ import {
   ArrowRight,
   Table as TableIcon,
   LayoutGrid,
+  Copy,
+  Check,
+  Settings2,
 } from 'lucide-react';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonQrSvg } from '../shared/SalonQrSvg';
+import { generateUpiUri } from '@/lib/qrCode';
 import {
   SalonValidationError,
   SalonValidationPopover,
@@ -115,11 +119,48 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [couponValidationError, setCouponValidationError] = useState<SalonValidationError | null>(null);
   const [customDiscountType, setCustomDiscountType] = useState<'percentage' | 'fixed'>('fixed');
   const [customDiscountValue, setCustomDiscountValue] = useState<number>(0);
-  const [salonMeta, setSalonMeta] = useState<{ branchName: string; gstin: string; address: string }>({
+  const tenantTyped = tenant as unknown as {
+    upiVpa?: string;
+    paymentGateways?: { upiDirect?: { vpa?: string } };
+  } | null;
+  const posConfigStorageKey = `tharo_salon_pos_config_${tenant?.id || tenant?.slug || 'default'}`;
+  const [salonMeta, setSalonMeta] = useState<{
+    branchName: string;
+    gstin: string;
+    address: string;
+    upiVpa: string;
+  }>(() => {
+    let cachedUpi = '';
+    if (typeof window !== 'undefined') {
+      try {
+        const raw = window.localStorage.getItem(`tharo_salon_pos_config_${tenant?.id || tenant?.slug || 'default'}`);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { upiVpa?: string };
+          if (typeof parsed.upiVpa === 'string') cachedUpi = parsed.upiVpa.trim();
+        }
+      } catch {}
+    }
+    return {
+      branchName: tenant?.name || 'Tharo Salon & Spa',
+      gstin: '',
+      address: '',
+      upiVpa: cachedUpi || tenantTyped?.paymentGateways?.upiDirect?.vpa || tenantTyped?.upiVpa || ''
+    };
+  });
+  const [isConfigOpen, setIsConfigOpen] = useState(false);
+  const [configDraft, setConfigDraft] = useState<{
+    upiVpa: string;
+    branchName: string;
+    gstin: string;
+    address: string;
+  }>({
+    upiVpa: '',
     branchName: tenant?.name || 'Tharo Salon & Spa',
     gstin: '',
-    address: ''
+    address: '',
   });
+  const [isSavingConfig, setIsSavingConfig] = useState(false);
+  const [upiUriCopied, setUpiUriCopied] = useState(false);
 
   // Payment Method
   const [paymentMethod, setPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'wallet' | 'split'>('upi');
@@ -148,14 +189,32 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products').catch(() => null),
         apiClient<{ success: boolean; clients: SalonClient[] }>('/api/salon/clients').catch(() => null),
         apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff').catch(() => null),
-        apiClient<{ success: boolean; settings?: { branchName?: string; gstin?: string; address?: string } }>('/api/salon/schedule/settings').catch(() => null),
+        apiClient<{
+          success: boolean;
+          settings?: { branchName?: string; gstin?: string; address?: string; upiVpa?: string };
+        }>('/api/salon/schedule/settings').catch(() => null),
       ]);
 
       if (settingsData?.settings) {
+        let localFallback: Partial<{ upiVpa: string; branchName: string; gstin: string; address: string }> = {};
+        if (typeof window !== 'undefined') {
+          try {
+            const raw = window.localStorage.getItem(posConfigStorageKey);
+            if (raw) localFallback = JSON.parse(raw);
+          } catch {}
+        }
+        const resolvedUpiVpa =
+          settingsData.settings.upiVpa !== undefined
+            ? settingsData.settings.upiVpa
+            : localFallback.upiVpa ??
+              tenantTyped?.paymentGateways?.upiDirect?.vpa ??
+              tenantTyped?.upiVpa ??
+              '';
         setSalonMeta({
-          branchName: settingsData.settings.branchName || tenant?.name || 'Tharo Salon & Spa',
-          gstin: settingsData.settings.gstin || '',
-          address: settingsData.settings.address || '',
+          branchName: settingsData.settings.branchName || localFallback.branchName || tenant?.name || 'Tharo Salon & Spa',
+          gstin: settingsData.settings.gstin || localFallback.gstin || '',
+          address: settingsData.settings.address || localFallback.address || '',
+          upiVpa: resolvedUpiVpa.trim(),
         });
       }
 
@@ -240,7 +299,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     [products]
   );
 
-  const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen;
+  const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen || isConfigOpen;
   const posLayout = useAdaptiveWorkspaceLayout('salon-os-workspace', {
     isRightInspectorOpen: isPosInspectorOpen,
   });
@@ -566,13 +625,101 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const posPanelKey =
     isReceiptModalOpen && completedInvoice
       ? `pos-receipt-${completedInvoice._id}`
+      : isConfigOpen
+      ? 'pos-configure'
       : isUPIModalOpen
       ? 'pos-upi'
       : null;
 
+  const activeUpiVpa = salonMeta.upiVpa.trim();
+  const activeUpiPayeeName = salonMeta.branchName || tenant?.name || 'Tharo Salon & Spa';
+  const dynamicUpiUri = useMemo(() => {
+    if (!activeUpiVpa) return '';
+    return generateUpiUri({
+      pa: activeUpiVpa,
+      pn: activeUpiPayeeName,
+      am: totalAmount > 0 ? totalAmount : undefined,
+      tn: 'Salon Checkout',
+      cu: 'INR',
+    });
+  }, [activeUpiVpa, activeUpiPayeeName, totalAmount]);
+
+  const handleOpenPosConfigure = () => {
+    setConfigDraft({
+      upiVpa: salonMeta.upiVpa,
+      branchName: salonMeta.branchName,
+      gstin: salonMeta.gstin,
+      address: salonMeta.address,
+    });
+    setIsUPIModalOpen(false);
+    setIsReceiptModalOpen(false);
+    setIsConfigOpen(true);
+  };
+
+  const handleTogglePosConfigure = () => {
+    if (isConfigOpen) {
+      setIsConfigOpen(false);
+      return;
+    }
+    handleOpenPosConfigure();
+  };
+
+  const handleOpenUpiQr = () => {
+    setIsConfigOpen(false);
+    setIsReceiptModalOpen(false);
+    setIsUPIModalOpen(true);
+  };
+
+  const handleSavePosConfig = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    const nextMeta = {
+      upiVpa: configDraft.upiVpa.trim(),
+      branchName: configDraft.branchName.trim() || tenant?.name || 'Tharo Salon & Spa',
+      gstin: configDraft.gstin.trim().toUpperCase(),
+      address: configDraft.address.trim(),
+    };
+    setIsSavingConfig(true);
+    try {
+      if (typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(posConfigStorageKey, JSON.stringify(nextMeta));
+        } catch {}
+      }
+      await apiClient<{ success: boolean }>('/api/salon/schedule/settings', {
+        method: 'PUT',
+        body: JSON.stringify(nextMeta),
+      });
+      setSalonMeta(nextMeta);
+      setIsConfigOpen(false);
+      showNotification(
+        nextMeta.upiVpa
+          ? `POS configured with UPI ID ${nextMeta.upiVpa}`
+          : 'POS configuration updated'
+      );
+    } catch {
+      setSalonMeta(nextMeta);
+      setIsConfigOpen(false);
+      showNotification('POS configuration saved for this counter');
+    } finally {
+      setIsSavingConfig(false);
+    }
+  };
+
+  const handleCopyUpiUri = async () => {
+    if (!dynamicUpiUri) return;
+    try {
+      await navigator.clipboard.writeText(dynamicUpiUri);
+      setUpiUriCopied(true);
+      setTimeout(() => setUpiUriCopied(false), 2000);
+    } catch {
+      showNotification('Unable to copy UPI link');
+    }
+  };
+
   const handleClosePosInspector = () => {
     setIsReceiptModalOpen(false);
     setIsUPIModalOpen(false);
+    setIsConfigOpen(false);
   };
 
   return (
@@ -635,7 +782,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           onClick={() => {
             setMobilePosTab('cart');
             if (totalAmount > 0 && paymentMethod === 'upi') {
-              setIsUPIModalOpen(true);
+              handleOpenUpiQr();
             }
           }}
         />
@@ -716,9 +863,33 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 pageSize={dynamicPosPageSize}
                 onPageChange={setCatalogPage}
               />
+              <button
+                type="button"
+                onClick={handleTogglePosConfigure}
+                aria-label="Configure POS"
+                data-tahoe-tooltip={isPosToolbarCompact ? 'Configure POS' : undefined}
+                className={`h-8 rounded-full border text-xs font-medium transition cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 ${
+                  isPosToolbarCompact ? 'w-8 px-0' : 'px-3'
+                } ${
+                  isConfigOpen
+                    ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-500/70 text-teal-700 dark:text-teal-300 shadow-2xs'
+                    : 'bg-white/80 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/[0.1]'
+                }`}
+              >
+                <Settings2 className="w-3.5 h-3.5 shrink-0" />
+                {!isPosToolbarCompact && <span>Configure</span>}
+              </button>
               <SalonToolbarOverflowMenu
                 compact={isPosToolbarCompact ? true : undefined}
                 items={[
+                  {
+                    id: 'configure-pos',
+                    label: 'Configure POS',
+                    title: 'Configure POS',
+                    icon: <Settings2 className="w-4 h-4 shrink-0" />,
+                    isActive: isConfigOpen,
+                    onClick: handleTogglePosConfigure,
+                  },
                   {
                     id: 'refresh-pos-catalog',
                     label: 'Refresh Catalog',
@@ -1251,19 +1422,35 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
               {/* Dynamic QR Code Modal trigger if UPI selected */}
               {paymentMethod === 'upi' && (
-                <div className="p-2 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/60 dark:border-teal-800/60 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-1.5 text-teal-800 dark:text-teal-200 font-semibold">
-                    <QrCode className="w-4 h-4 text-teal-600" />
-                    <span>Dynamic UPI Soundbox QR</span>
+                activeUpiVpa ? (
+                  <div className="p-2.5 rounded-xl bg-teal-50/70 dark:bg-teal-950/40 border border-teal-200/60 dark:border-teal-800/60 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 text-teal-800 dark:text-teal-200 font-semibold min-w-0">
+                      <QrCode className="w-4 h-4 text-teal-600 shrink-0" />
+                      <span className="truncate">Dynamic UPI · {activeUpiVpa}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenUpiQr}
+                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11.5px] cursor-pointer shrink-0 transition"
+                    >
+                      Display QR
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsUPIModalOpen(true)}
-                    className="px-2 py-0.5 rounded-lg bg-teal-600 text-white font-bold text-[10.5px] cursor-pointer"
-                  >
-                    Display QR
-                  </button>
-                </div>
+                ) : (
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 text-slate-600 dark:text-slate-300 font-medium min-w-0">
+                      <QrCode className="w-4 h-4 text-slate-400 shrink-0" />
+                      <span className="truncate">UPI ID not configured</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenPosConfigure}
+                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11.5px] cursor-pointer shrink-0 transition"
+                    >
+                      Configure
+                    </button>
+                  </div>
+                )
               )}
 
               {/* Split Payment Auto-Balancing Inputs */}
@@ -1476,18 +1663,144 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
-          DYNAMIC UPI QR INSPECTOR
+          CONFIGURE POS INSPECTOR
           ───────────────────────────────────────────────────────────────────────────── */}
-      {isUPIModalOpen && !isReceiptModalOpen && (
+      {isConfigOpen && !isReceiptModalOpen && (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
-            <div className="min-w-0">
-              <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">Scan & Pay via Any UPI App</h3>
-              <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">Google Pay · PhonePe · Paytm · BHIM</p>
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
+                <Settings2 className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">Configure POS</h3>
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
+                  Set UPI collection and receipt details
+                </p>
+              </div>
             </div>
             <button
               type="button"
               onClick={handleClosePosInspector}
+              aria-label="Close POS configuration"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          <form onSubmit={handleSavePosConfig} className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+              <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                    UPI QR Collection
+                  </h4>
+                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Generate dynamic amount-locked UPI QR codes with 0% gateway fees
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    UPI ID (VPA)
+                  </label>
+                  <input
+                    type="text"
+                    value={configDraft.upiVpa}
+                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, upiVpa: e.target.value }))}
+                    placeholder="e.g. salon@okaxis or merchant@icici"
+                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Payee Display Name
+                  </label>
+                  <input
+                    type="text"
+                    value={configDraft.branchName}
+                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, branchName: e.target.value }))}
+                    placeholder="e.g. Aura Salon & Spa"
+                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                <div>
+                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                    Receipt &amp; Tax Header
+                  </h4>
+                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    Printed on thermal bills and WhatsApp invoices
+                  </p>
+                </div>
+
+                <div>
+                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    GSTIN
+                  </label>
+                  <input
+                    type="text"
+                    value={configDraft.gstin}
+                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, gstin: e.target.value }))}
+                    placeholder="e.g. 29AABCA1234F1Z5"
+                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Branch Address
+                  </label>
+                  <input
+                    type="text"
+                    value={configDraft.address}
+                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, address: e.target.value }))}
+                    placeholder="Street, city, state"
+                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="p-3.5 px-4 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-white/60 dark:bg-transparent rounded-b-2xl">
+              <button
+                type="button"
+                onClick={handleClosePosInspector}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingConfig}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+              >
+                {isSavingConfig ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                <span>Save Settings</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* ─────────────────────────────────────────────────────────────────────────────
+          DYNAMIC UPI QR INSPECTOR
+          ───────────────────────────────────────────────────────────────────────────── */}
+      {isUPIModalOpen && !isReceiptModalOpen && !isConfigOpen && (
+        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="min-w-0">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">Scan &amp; Pay via Any UPI App</h3>
+              <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">Google Pay · PhonePe · Paytm · BHIM</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleClosePosInspector}
+              aria-label="Close QR inspector"
               className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -1495,27 +1808,75 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           </div>
 
           <div className="p-5 flex-1 flex flex-col items-center justify-center text-center space-y-4 overflow-y-auto overscroll-contain scrollbar-none">
-            <div className="w-52 h-52 mx-auto bg-white p-3 rounded-2xl border border-slate-200 flex flex-col items-center justify-center shadow-inner">
-              <SalonQrSvg
-                value={`upi://pay?pa=tharosalon@icici&pn=${encodeURIComponent(salonMeta.branchName || tenant?.name || 'Tharo Salon')}&am=${totalAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent('Salon Checkout')}`}
-                size={156}
-                fgColor="#0f172a"
-                bgColor="#ffffff"
-                accentColor="#0f766e"
-                ariaLabel={`UPI Payment QR for ₹${totalAmount}`}
-              />
-              <span className="text-[10.5px] tabular-nums font-bold text-teal-700 mt-1.5">
-                Amount: ₹{totalAmount.toLocaleString('en-IN')}
-              </span>
-            </div>
+            {activeUpiVpa && dynamicUpiUri ? (
+              <>
+                <div className="bg-white p-3.5 rounded-2xl border border-slate-200 flex flex-col items-center justify-center shadow-inner">
+                  <SalonQrSvg
+                    value={dynamicUpiUri}
+                    size={176}
+                    fgColor="#0f172a"
+                    bgColor="#ffffff"
+                    accentColor="#0f766e"
+                    ariaLabel={`UPI Payment QR for ${activeUpiVpa}`}
+                  />
+                  <span className="text-xs tabular-nums font-bold text-teal-700 mt-2">
+                    {totalAmount > 0 ? `Amount: ₹${totalAmount.toLocaleString('en-IN')}` : 'Open Amount (enter in UPI app)'}
+                  </span>
+                  <span className="text-[11.5px] text-slate-500 mt-0.5 truncate max-w-[210px]">
+                    {activeUpiVpa}
+                  </span>
+                </div>
 
-            <button
-              type="button"
-              onClick={handleClosePosInspector}
-              className="w-full max-w-xs py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
-            >
-              Close
-            </button>
+                <div className="w-full max-w-xs grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleCopyUpiUri}
+                    className="py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    {upiUriCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>{upiUriCopied ? 'Copied Link' : 'Copy UPI Link'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenPosConfigure}
+                    className="py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                    <span>Configure</span>
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleClosePosInspector}
+                  className="w-full max-w-xs py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
+                >
+                  Close
+                </button>
+              </>
+            ) : (
+              <div className="max-w-xs space-y-3 py-4">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-500">
+                  <QrCode className="w-6 h-6" />
+                </div>
+                <div className="space-y-1">
+                  <h4 className="text-sm font-bold text-slate-900 dark:text-white">
+                    UPI ID Not Configured
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Add your salon or business UPI ID in Configure POS to display dynamic checkout QRs.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleOpenPosConfigure}
+                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                >
+                  <Settings2 className="w-3.5 h-3.5" />
+                  <span>Configure UPI ID</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

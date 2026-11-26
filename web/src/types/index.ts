@@ -43,6 +43,7 @@ export interface Customer {
   lastMessageReceivedAt?: string;
   lastInteraction?: string;
   customFields?: Record<string, string>;
+  assignedTo?: string | { _id: string; name?: string; email?: string };
   unreadCount?: number;
   lastMessagePreview?: {
     content: string;
@@ -64,6 +65,8 @@ export interface Message {
   messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'template' | 'interactive' | 'button';
   status: 'received' | 'sent' | 'delivered' | 'read' | 'failed';
   content: string;
+  transcription?: string;
+  interactiveData?: Record<string, any>;
   whatsappMessageId?: string;
   contextMessageId?: string;
   replyTo?: {

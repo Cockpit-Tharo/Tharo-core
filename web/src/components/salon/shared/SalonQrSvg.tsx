@@ -27,7 +27,7 @@ export const SalonQrSvg: React.FC<SalonQrSvgProps> = ({
 }) => {
   const matrix = useMemo(() => generateQrMatrix(value), [value]);
   const n = matrix.length;
-  const quietZone = 2;
+  const quietZone = 4;
   const total = n + quietZone * 2;
 
   return (

@@ -222,7 +222,7 @@ export const AutoBrandedBrochurePanel: React.FC<AutoBrandedBrochurePanelProps> =
   property,
   onClose
 }) => {
-  const [brokerFirm, setBrokerFirm] = useState('Apex Realty Advisory LLC');
+  const [brokerFirm, setBrokerFirm] = useState('Channel Partner Advisory LLP');
   const [brokerPhone, setBrokerPhone] = useState('+91 98200 12345');
   const [brokerRera, setBrokerRera] = useState('MH-RERA-A51800012345');
   const [copied, setCopied] = useState(false);

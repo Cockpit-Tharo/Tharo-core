@@ -52,6 +52,7 @@ import salonRouter from './core/salon/salonRouter';
 import { getOrCreateSalonSettings, normalizeHolidaysInput } from './core/salon/salonHelpers';
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
+import realtimeEventRouter from './core/events/realtimeEventHub';
 
 // Tenant, Adapters & Wallet
 import Tenant, { invalidateTenantCache } from './core/tenant/Tenant';
@@ -204,6 +205,9 @@ app.use('/api/salon', tenantApiLimiter, salonRouter);
 
 // ── 17E. REAL ESTATE OPERATING SYSTEM & ENTERPRISE ERP ────────────────────────
 app.use('/api/real-estate', tenantApiLimiter, realEstateRouter);
+
+// ── 17F. REAL-TIME TENANT SSE EVENT STREAM ────────────────────────────────────
+app.use('/api/events', realtimeEventRouter);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {
@@ -1141,12 +1145,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         }
       }
 
-      if (invoicing?.gstin !== undefined || settings?.weeklyOffDays !== undefined || settings?.holidays !== undefined) {
+      if (invoicing?.gstin !== undefined || paymentGateways?.upiDirect?.vpa !== undefined || settings?.weeklyOffDays !== undefined || settings?.holidays !== undefined) {
         const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : String(branchId);
         const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
         for (const tid of targetIds) {
           const salonSettingsDoc = await getOrCreateSalonSettings(tid, effectiveSalonBranch);
           if (invoicing?.gstin !== undefined) salonSettingsDoc.gstin = invoicing.gstin;
+          if (paymentGateways?.upiDirect?.vpa !== undefined) salonSettingsDoc.upiVpa = String(paymentGateways.upiDirect.vpa).trim();
           if (Array.isArray(settings?.weeklyOffDays)) {
             salonSettingsDoc.weeklyOffDays = tenant.settings.weeklyOffDays || [];
           }

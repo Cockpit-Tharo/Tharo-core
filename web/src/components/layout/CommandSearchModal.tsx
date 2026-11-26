@@ -460,17 +460,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       action: () => navigateToView('developer_os', 'society_land')
     },
     {
-      id: 'feat-dev-marketing',
-      category: 'Navigation & Tools',
-      title: 'Ads',
-      badge: 'Marketing',
-      subtitle: 'Meta, Google ads and lead cost tracking',
-      icon: <Megaphone className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
-      iconContainerClass: 'bg-sky-50/80 dark:bg-sky-950/50 border border-sky-200/60 dark:border-sky-800/60',
-      tags: ['ads', 'marketing', 'meta', 'google', 'campaigns', 'leads', 'cpl'],
-      action: () => navigateToView('developer_os', 'marketing')
-    },
-    {
       id: 'feat-dev-deal-room',
       category: 'Navigation & Tools',
       title: 'Documents & Escrow',
@@ -480,17 +469,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       iconContainerClass: 'bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60',
       tags: ['documents', 'rera', 'deal room', 'escrow', 'compliance', 'legal', 'approvals'],
       action: () => navigateToView('developer_os', 'deal_room')
-    },
-    {
-      id: 'feat-dev-pipo',
-      category: 'Navigation & Tools',
-      title: 'Smart Insights',
-      badge: 'Insights',
-      subtitle: 'Demand trends, pricing tips and recovery suggestions',
-      icon: <Sparkles className="w-4 h-4 text-violet-600 dark:text-violet-400" />,
-      iconContainerClass: 'bg-violet-50/80 dark:bg-violet-950/50 border border-violet-200/60 dark:border-violet-800/60',
-      tags: ['insights', 'pipo', 'ai', 'pricing', 'absorption', 'prediction'],
-      action: () => navigateToView('developer_os', 'intelligence')
     }
     ] as SearchItem[] : []),
 
@@ -886,15 +864,6 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         icon: <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
         iconContainerClass: 'bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60',
         action: () => navigateToView('chats')
-      },
-      {
-        id: 'rec-pipo',
-        category: 'Recommended Features',
-        title: 'Smart Insights',
-        subtitle: 'Pricing suggestions and demand forecasts',
-        icon: <Sparkles className="w-4 h-4 text-purple-600 dark:text-purple-400" />,
-        iconContainerClass: 'bg-purple-50/80 dark:bg-purple-950/50 border border-purple-200/60 dark:border-purple-800/60',
-        action: () => navigateToView('developer_os', 'intelligence')
       }
     ];
   }, [isDental, onClose, onTabChange, onNavigateSubTab]);

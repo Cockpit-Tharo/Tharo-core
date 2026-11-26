@@ -2,6 +2,9 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IRealEstateDemand extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
+  mandateId?: string;
+  lastReminderSentAt?: Date;
   demandNumber: string;
   dealId?: string;
   dealNumber?: string;
@@ -31,6 +34,9 @@ export interface IRealEstateDemand extends Document {
 const RealEstateDemandSchema = new Schema<IRealEstateDemand>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'developer_os', index: true },
+    mandateId: { type: String, trim: true, index: true },
+    lastReminderSentAt: { type: Date },
     demandNumber: { type: String, required: true, trim: true, index: true },
     dealId: { type: String, trim: true },
     dealNumber: { type: String, trim: true },

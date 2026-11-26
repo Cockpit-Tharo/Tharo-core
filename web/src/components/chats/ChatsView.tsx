@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Customer, Message, Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
+import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
@@ -24,6 +25,8 @@ import {
   Sparkles,
   User,
   Phone,
+  PhoneCall,
+  Volume2,
   Info,
   CheckCircle2,
   ChevronDown,
@@ -232,6 +235,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [forwardingMessages, setForwardingMessages] = useState<Message[] | null>(null);
   const [isForwardingLoading, setIsForwardingLoading] = useState<boolean>(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
+  const [expandedCallTranscriptIds, setExpandedCallTranscriptIds] = useState<Record<string, boolean>>({});
 
   // Touch Swipe & Long-Press State (Mobile phone browser swipe-to-reply & touch-and-hold reaction)
   const [swipingMessageId, setSwipingMessageId] = useState<string | null>(null);
@@ -635,6 +639,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
+  useTenantRealtimeEvents(tenant?.id);
+
   useEffect(() => {
     fetchCustomers();
     fetchTemplates();
@@ -644,6 +650,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       fetchCustomers();
       fetchTemplates();
       fetchLabels();
+      if (activeCustomer?._id) {
+        fetchMessages(activeCustomer._id);
+      }
     };
     window.addEventListener('tharo:metadata_updated', handleSync);
     window.addEventListener('tharo:vertical_changed', handleSync);
@@ -651,7 +660,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       window.removeEventListener('tharo:metadata_updated', handleSync);
       window.removeEventListener('tharo:vertical_changed', handleSync);
     };
-  }, [tenant, selectedQueue, selectedLabel, debouncedSearch]);
+  }, [tenant, selectedQueue, selectedLabel, debouncedSearch, activeCustomer?._id]);
 
   useEffect(() => {
     if (activeCustomer) {
@@ -1336,32 +1345,135 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     )}
 
                     {isInternal ? (
-                      <div className="max-w-md mx-auto p-3.5 bg-amber-50/95 dark:bg-amber-950/45 border border-amber-200/80 dark:border-amber-700/50 rounded-2xl shadow-xs text-xs">
-                        {m.replyTo && (
-                          <div
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              scrollToQuotedMessage(m.replyTo!.messageId);
-                            }}
-                            className="mb-1.5 p-2 rounded-xl border-l-4 border-amber-600 bg-amber-100/70 dark:bg-amber-900/40 text-[11px] leading-tight cursor-pointer"
-                          >
-                            <div className="font-semibold text-amber-800 dark:text-amber-200">
-                              {m.replyTo.senderName || 'Staff Agent'}
+                      m.interactiveData?.kind === 'call_summary' ? (
+                        <div className="max-w-lg mx-auto p-3.5 bg-white/95 dark:bg-[#1a2228] border border-slate-200/80 dark:border-white/10 rounded-xl shadow-xs text-xs space-y-2">
+                          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-white/10">
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
+                              {m.interactiveData.mode === 'twilio' ? (
+                                <PhoneCall className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                              ) : (
+                                <Phone className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                              )}
+                              <span>
+                                {m.interactiveData.mode === 'twilio'
+                                  ? 'Twilio Call Summary'
+                                  : 'Manual Call Summary'}
+                              </span>
+                              {m.interactiveData.outcome && (
+                                <span className="font-normal text-slate-500 dark:text-slate-400">
+                                  · {m.interactiveData.outcome}
+                                </span>
+                              )}
                             </div>
-                            <div className="truncate text-amber-900/80 dark:text-amber-300">
-                              {m.replyTo.content}
-                            </div>
+                            <span className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums shrink-0">
+                              {m.interactiveData.durationSeconds
+                                ? `${Math.floor(Number(m.interactiveData.durationSeconds) / 60)}m ${
+                                    Number(m.interactiveData.durationSeconds) % 60
+                                  }s · `
+                                : ''}
+                              {new Date(m.createdAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit'
+                              })}
+                            </span>
                           </div>
-                        )}
-                        <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200 mb-1">
-                          <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
-                          <span>Internal Note (Team Only)</span>
-                          <span className="text-[10px] text-amber-700 dark:text-amber-400 tabular-nums ml-auto">
-                            {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                          </span>
+
+                          {m.interactiveData.summary ? (
+                            <p className="text-slate-800 dark:text-slate-200 leading-relaxed">
+                              {m.interactiveData.summary}
+                            </p>
+                          ) : (
+                            <p className="text-slate-800 dark:text-slate-200 whitespace-pre-wrap">
+                              {m.content}
+                            </p>
+                          )}
+
+                          {Array.isArray(m.interactiveData.summaryBullets) &&
+                            m.interactiveData.summaryBullets.length > 0 && (
+                              <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-slate-300">
+                                {m.interactiveData.summaryBullets.map((b: string, bIdx: number) => (
+                                  <li key={bIdx}>{b}</li>
+                                ))}
+                              </ul>
+                            )}
+
+                          {Array.isArray(m.interactiveData.actionItems) &&
+                            m.interactiveData.actionItems.length > 0 && (
+                              <div className="text-[11px] text-slate-600 dark:text-slate-300 pt-0.5">
+                                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                                  Action Items:{' '}
+                                </span>
+                                {m.interactiveData.actionItems.join(' · ')}
+                              </div>
+                            )}
+
+                          {(m.interactiveData.transcript || m.transcription || m.interactiveData.recordingUrl) && (
+                            <div className="pt-1.5 border-t border-slate-100 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                              {(m.interactiveData.transcript || m.transcription) && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedCallTranscriptIds((prev) => ({
+                                      ...prev,
+                                      [m._id]: !prev[m._id]
+                                    }))
+                                  }
+                                  className="font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                                >
+                                  {expandedCallTranscriptIds[m._id]
+                                    ? 'Hide Full Transcript'
+                                    : 'View Full Transcript'}
+                                </button>
+                              )}
+                              {m.interactiveData.recordingUrl && (
+                                <a
+                                  href={m.interactiveData.recordingUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-slate-300 hover:underline"
+                                >
+                                  <Volume2 className="w-3 h-3" />
+                                  <span>Recording</span>
+                                </a>
+                              )}
+                            </div>
+                          )}
+
+                          {expandedCallTranscriptIds[m._id] &&
+                            (m.interactiveData.transcript || m.transcription) && (
+                              <pre className="whitespace-pre-wrap font-sans text-[11px] leading-relaxed p-2.5 rounded-lg bg-slate-50 dark:bg-black/30 border border-slate-200/70 dark:border-white/10 text-slate-700 dark:text-slate-300">
+                                {m.interactiveData.transcript || m.transcription}
+                              </pre>
+                            )}
                         </div>
-                        <p className="text-amber-950 dark:text-amber-100 whitespace-pre-wrap">{m.content}</p>
-                      </div>
+                      ) : (
+                        <div className="max-w-md mx-auto p-3.5 bg-amber-50/95 dark:bg-amber-950/45 border border-amber-200/80 dark:border-amber-700/50 rounded-2xl shadow-xs text-xs">
+                          {m.replyTo && (
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                scrollToQuotedMessage(m.replyTo!.messageId);
+                              }}
+                              className="mb-1.5 p-2 rounded-xl border-l-4 border-amber-600 bg-amber-100/70 dark:bg-amber-900/40 text-[11px] leading-tight cursor-pointer"
+                            >
+                              <div className="font-semibold text-amber-800 dark:text-amber-200">
+                                {m.replyTo.senderName || 'Staff Agent'}
+                              </div>
+                              <div className="truncate text-amber-900/80 dark:text-amber-300">
+                                {m.replyTo.content}
+                              </div>
+                            </div>
+                          )}
+                          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200 mb-1">
+                            <Lock className="w-3 h-3 text-amber-700 dark:text-amber-400" />
+                            <span>Internal Note (Team Only)</span>
+                            <span className="text-[10px] text-amber-700 dark:text-amber-400 tabular-nums ml-auto">
+                              {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          </div>
+                          <p className="text-amber-950 dark:text-amber-100 whitespace-pre-wrap">{m.content}</p>
+                        </div>
+                      )
                     ) : (
                       <div
                         id={`msg-${m._id}`}

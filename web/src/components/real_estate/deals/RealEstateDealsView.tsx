@@ -2,7 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api';
-import { RealEstateDeal, RealEstatePaymentDemand } from '@/types/realEstate';
+import {
+  DeveloperStaffMember,
+  RealEstateDeal,
+  RealEstateLead,
+  RealEstatePaymentDemand
+} from '@/types/realEstate';
 import {
   ArrowRight,
   Briefcase,
@@ -56,6 +61,9 @@ const STAGES: RealEstateDeal['stage'][] = [
 export const RealEstateDealsView: React.FC = () => {
   const { toast, showToast, clearToast } = useReToast();
   const [deals, setDeals] = useState<RealEstateDeal[]>([]);
+  const [staffList, setStaffList] = useState<DeveloperStaffMember[]>([]);
+  const [clientOptions, setClientOptions] = useState<RealEstateLead[]>([]);
+  const [selectedLeadId, setSelectedLeadId] = useState('');
   const [loading, setLoading] = useState(true);
 
   const [viewMode, setViewMode] = useState<'kanban' | 'ledger'>('kanban');
@@ -71,7 +79,7 @@ export const RealEstateDealsView: React.FC = () => {
     clientName: '',
     clientPhone: '',
     clientEmail: '',
-    agentName: 'Aarav Mehta',
+    agentName: '',
     channelPartnerName: '',
     projectName: 'Skyline Elysium Towers',
     unitNumber: '',
@@ -82,7 +90,7 @@ export const RealEstateDealsView: React.FC = () => {
     commissionPercentage: 2.0,
     country: 'IN' as 'IN' | 'AE' | 'GLOBAL',
     stage: 'Negotiation' as RealEstateDeal['stage'],
-    bbaStatus: 'Pending' as NonNullable<RealEstateDeal['bbaStatus']>,
+    bbaStatus: 'Draft' as NonNullable<RealEstateDeal['bbaStatus']>,
     tokenAmount: 500000,
     tokenExpiresAt: '',
     expectedCloseDate: '',
@@ -112,8 +120,22 @@ export const RealEstateDealsView: React.FC = () => {
   const fetchDeals = useCallback(async (showSpinner = true) => {
     try {
       if (showSpinner) setLoading(true);
-      const res = await apiClient<{ success: boolean; deals: RealEstateDeal[] }>('/api/real-estate/deals');
+      const [res, staffRes, leadsRes] = await Promise.all([
+        apiClient<{ success: boolean; deals: RealEstateDeal[] }>('/api/real-estate/deals'),
+        apiClient<{ success: boolean; staff: DeveloperStaffMember[] }>('/api/real-estate/leads/staff').catch(() => ({
+          success: true,
+          staff: [] as DeveloperStaffMember[]
+        })),
+        apiClient<{ success: boolean; leads: RealEstateLead[] }>(
+          '/api/real-estate/leads?vertical=developer_os&recordType=database&limit=100'
+        ).catch(() => ({
+          success: true,
+          leads: [] as RealEstateLead[]
+        }))
+      ]);
       if (res?.deals) setDeals(res.deals);
+      if (staffRes?.staff) setStaffList(staffRes.staff);
+      if (leadsRes?.leads) setClientOptions(leadsRes.leads);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to load deals pipeline.'), 'error');
     } finally {
@@ -139,12 +161,13 @@ export const RealEstateDealsView: React.FC = () => {
 
   const openCreateModal = () => {
     setEditingDeal(null);
+    setSelectedLeadId('');
     setDealForm({
       dealNumber: `DL-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`,
       clientName: '',
       clientPhone: '',
       clientEmail: '',
-      agentName: 'Aarav Mehta',
+      agentName: staffList[0]?.name || '',
       channelPartnerName: '',
       projectName: 'Skyline Elysium Towers',
       unitNumber: '',
@@ -155,7 +178,7 @@ export const RealEstateDealsView: React.FC = () => {
       commissionPercentage: 2.0,
       country: 'IN',
       stage: 'Token Received',
-      bbaStatus: 'Pending',
+      bbaStatus: 'Draft',
       tokenAmount: 500000,
       tokenExpiresAt: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
       expectedCloseDate: new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10),
@@ -166,6 +189,7 @@ export const RealEstateDealsView: React.FC = () => {
 
   const openEditModal = (d: RealEstateDeal) => {
     setEditingDeal(d);
+    setSelectedLeadId('');
     setDealForm({
       dealNumber: d.dealNumber,
       clientName: d.clientName,
@@ -182,7 +206,7 @@ export const RealEstateDealsView: React.FC = () => {
       commissionPercentage: d.commissionPercentage,
       country: d.country,
       stage: d.stage,
-      bbaStatus: d.bbaStatus || 'Pending',
+      bbaStatus: d.bbaStatus || 'Draft',
       tokenAmount: d.tokenAmount ?? 500000,
       tokenExpiresAt: d.tokenExpiresAt ? new Date(d.tokenExpiresAt).toISOString().slice(0, 10) : '',
       expectedCloseDate: d.expectedCloseDate ? new Date(d.expectedCloseDate).toISOString().slice(0, 10) : '',
@@ -196,6 +220,7 @@ export const RealEstateDealsView: React.FC = () => {
     const currency = dealForm.country === 'AE' ? 'AED' : 'INR';
     const payload = {
       ...dealForm,
+      leadId: selectedLeadId || undefined,
       currency,
       tokenExpiresAt: dealForm.tokenExpiresAt || undefined,
       grossCommission: Math.round(dealForm.dealValue * (dealForm.commissionPercentage / 100)),
@@ -766,6 +791,42 @@ export const RealEstateDealsView: React.FC = () => {
         }
       >
         <form id="deal-form" onSubmit={handleSaveDeal} className="space-y-3">
+          {!editingDeal && clientOptions.length > 0 && (
+            <div>
+              <label className={RE_LABEL}>Pick from Existing Client (Optional)</label>
+              <select
+                value={selectedLeadId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedLeadId(id);
+                  const match = clientOptions.find((c) => c._id === id);
+                  if (match) {
+                    const proj = match.interestedProject || dealForm.projectName;
+                    setDealForm((prev) => ({
+                      ...prev,
+                      clientName: match.name,
+                      clientPhone: match.phone,
+                      clientEmail: match.email || '',
+                      projectName: proj,
+                      propertyOrUnitTitle: `${proj} · ${match.preferredType || 'Unit'}`,
+                      dealValue: match.budgetMax || match.budgetMin || prev.dealValue,
+                      tokenAmount: match.eoiAmount || prev.tokenAmount,
+                      agentName: match.assignedAgentName || prev.agentName
+                    }));
+                  }
+                }}
+                className={RE_INPUT}
+              >
+                <option value="">Manual entry or pick client...</option>
+                {clientOptions.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.name} ({c.phone}){c.interestedProject ? ` · ${c.interestedProject}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className={RE_LABEL}>Deal Reference #</label>
@@ -900,10 +961,16 @@ export const RealEstateDealsView: React.FC = () => {
               <label className={RE_LABEL}>Closing RM Name</label>
               <input
                 type="text"
+                list="deal-staff-list"
                 value={dealForm.agentName}
                 onChange={(e) => setDealForm({ ...dealForm, agentName: e.target.value })}
                 className={RE_INPUT}
               />
+              <datalist id="deal-staff-list">
+                {staffList.map((s) => (
+                  <option key={s.id} value={s.name} />
+                ))}
+              </datalist>
             </div>
             <div>
               <label className={RE_LABEL}>Channel Partner (Optional)</label>

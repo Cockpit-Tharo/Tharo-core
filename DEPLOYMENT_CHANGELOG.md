@@ -3662,6 +3662,95 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 137. AI Telephony & Calling Bridge, Whisper Audio Transcription, Atomic Wallet Billing, Chats Sync, Real-Time SSE Stream & Direct UPI QR Engine (`SalonPOSView` / `PointOfSaleView`)
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 26 November 2026
+* **What was added / modified**:
+  * **Telephony Connector, Call Recording & AI Call Intelligence (`kernel-os/src/models/telephony/CallRecord.ts`, `kernel-os/src/connectors/telephony/callProcessor.ts`, `telephonyRouter.ts`, `twilioService.ts`, `types.ts`, `kernel-os/src/core/voice/whisperService.ts`)**:
+    * Created dedicated `CallRecord` Mongoose schema capturing Twilio PSTN, WhatsApp Calling, and Manual Phone logs, call direction/duration, billing minutes/cost, Groq Whisper transcription status, structured AI sentiment (`POSITIVE`, `NEUTRAL`, `FRUSTRATED`, `HIGH_BUYING_INTENT`, `URGENT_ESCALATION`), action items, detected budget/project, and suggested CRM stage.
+    * Added HMAC signature verification (`verifyTwilioSignature`), retry-resilient `downloadTwilioRecording`, Groq Whisper transcription updates, atomic idempotent wallet deduction in `processEndedCall`, and new routes in `telephonyRouter.ts` (`GET /calls`, `POST /manual-call/assist`, `POST /manual-call`, `POST /calls/process-transcript`, `PUT /calls/:id`, `POST /calls/:id/retry-transcription`) plus bi-directional sync into `RealEstateLead` and customer chat timelines.
+  * **Real-Time Tenant SSE Event Hub & Messaging Sync (`kernel-os/src/core/events/realtimeEventHub.ts`, `pusherService.ts`, `customerRouter.ts`, `web/src/hooks/useTenantRealtimeEvents.ts`, `ChatsView.tsx`, `CustomerDrawer.tsx`, `ContactsView.tsx`, `verticalWhatsAppPresets.ts`)**:
+    * Added `emitTenantEvent` and JWT-authenticated `/api/events/stream` SSE hub alongside Pusher broadcasts for live `call:completed`, `message:new`, `customer:updated`, `clients:updated`, and `lead:created` updates without polling.
+    * Upgraded `ChatsView.tsx` and `CustomerDrawer.tsx` to render call recording summaries, linked lead dossiers via `customFields.leadId`, and one-click `CallWorkflowModal` follow-ups directly inside WhatsApp conversation drawers, plus synced customer/database CRUD enhancements in `customerRouter.ts`.
+  * **Shared ISO/IEC 18004 QR Code & Direct Merchant UPI Flow (`web/src/lib/qrMatrix.ts`, `qrCode.ts`, `SalonQrSvg.tsx`, `SalonPOSView.tsx`, `PointOfSaleView.tsx`, `salonRouter.ts`, `SalonSettings.ts`, `BranchContext.tsx`)**:
+    * Refactored QR matrix generation into shared `qrMatrix.ts` + NPCI `generateUpiUri` builder in `qrCode.ts`.
+    * Added branch/tenant `upiVpa` configuration sync (`GET/PUT /api/salon/schedule/settings` -> `Tenant.paymentGateways.upiDirect.vpa`), live dynamic UPI QR code modal, VPA copy/URI support, and print/WhatsApp receipt updates in `SalonPOSView.tsx` and `PointOfSaleView.tsx`.
+* **Verification**:
+  * Verified end-to-end Twilio recording retry, atomic wallet deduction (`₹5.4` / `₹1.8` idempotent debits), manual call logging/editing, customer sync, and SSE event broadcasts inside `testDeveloperClientsWorkflow.ts`.
+  * `cd kernel-os && npm run type-check && npm run build` -> **`0` errors**.
+* **Why it was added**:
+  * Unifies voice calling (Twilio + manual log/transcript upload), Whisper AI summaries, WhatsApp chats, and zero-commission direct UPI checkout so every buyer/patient call and payment lands automatically in the CRM timeline.
+* **Decision Rationale**:
+  * Using SSE (`realtimeEventHub.ts`) alongside Pusher ensures live UI refreshes work seamlessly in single-node or self-hosted deployments even when Pusher keys are unset, while centralizing QR matrix math avoids diverging Salon/Dental/Real Estate QR components.
+
+---
+
+### 138. Unified `Clients` CRM, Bulk Database Retention & Promotion, Call Queue Runner, Sales Team Pulse Analytics & Developer-CP Lead Registration Engine
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 26 November 2026
+* **What was added / modified**:
+  * **Backend Unified Clients & Sync Engine (`kernel-os/src/core/real_estate/developerClientsRouter.ts`, `developerClientSyncService.ts`, `developerModulesRouter.ts`, `developerSeed.ts`, `Tenant.ts`, `RealEstateLead.ts`, `RealEstateSiteVisit.ts`, `RealEstateDemand.ts`)**:
+    * Built high-volume CSV/JSON bulk import (`POST /leads/bulk-import`), safe formula-neutralized CSV export (`GET /leads/export`), atomic round-robin cursor allocation (`allocateRoundRobinStaff` via `Tenant.settings.developerRoundRobinCursor`), batch database promotion/demotion/assignment/segment tagging (`/leads/batch-promote`, `/batch-assign`, `/batch-segment`, `/batch-demote`, `/batch-delete`, `/batch-add-to-contacts`), prioritized Call Queue ordering (`/leads/call-queue`), Sales Analytics (`/sales-analytics`), and `RealEstateLead` <-> `Customer` bi-directional sync (`syncDeveloperLeadToCustomer`, `syncLeadFromSiteVisit`, `syncLeadFromDeal`).
+    * Added Developer ↔ Channel Partner lead protection & deduplication endpoints (`GET /cp-registrations`, `POST /leads/:id/registrations`, `PATCH /leads/:id/registrations/:regCode`), Buyer Dossier aggregator (`GET /leads/:id/dossier`), chat sync (`POST /leads/:id/sync-chat`), and automated WhatsApp follow-ups (`POST /leads/:id/followup-whatsapp`), strictly isolated across `developer_os` and `broker_os` verticals.
+  * **Frontend Clients Workspace, Call Queue & Pulse UI (`web/src/components/real_estate/clients/`, `DeveloperChannelPartnersView.tsx`, `RealEstateDealsView.tsx`, `RealEstateSiteVisitsView.tsx`, `useSuggestionsEngine.ts`)**:
+    * Implemented `DeveloperClientsView.tsx`, `DatabaseBulkImportModal.tsx`, `BatchPromoteAssignModal.tsx`, `CallQueueRunner.tsx`, `CallWorkflowModal.tsx`, `FloatingCallBar.tsx`, `ClientLeadDossierDrawer.tsx`, `DeveloperRegistrationModal.tsx`, `QuickHandoffModals.tsx`, and `SalesTeamPulseView.tsx` for queue-driven calling, TAT monitoring, and team rep performance leaderboards.
+    * Added CP Lead Registration review tab & actions inside `DeveloperChannelPartnersView.tsx`.
+* **Verification**:
+  * `cd kernel-os && npx ts-node --files src/scripts/testDeveloperClientsWorkflow.ts` -> **All 11 assertion suites passed** (`MongoMemoryServer`), including 500-row bulk insert (`81ms`), atomic 4-way round-robin rotation, bi-directional Contacts retention/restore, prioritized call queue ordering, first-to-register duplicate protection, and strict `developer_os` vs `broker_os` isolation.
+* **Why it was added**:
+  * Replaces scattered spreadsheet/manual dialing workflows with a unified intake database, prioritized SLA queue runner, and conflict-proof developer buyer protection desk across both Developer OS and Channel Partner OS.
+* **Decision Rationale**:
+  * Storing both retained database records and active leads under `RealEstateLead` with `recordType` and vertical discrimination plus an atomic cursor on `Tenant.settings` preserves referential links to calls, site visits, deals, and WhatsApp contacts without race conditions.
+
+---
+
+### 139. Channel Partner OS Full Workspace Overhaul, Mandate Vault, Sub-Broker Ledger, Post-Booking & Assets Consolidation, Tahoe Properties Explorer & Navigation Cleanup
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 26 November 2026
+* **What was added / modified**:
+  * **Channel Partner Backend Domain APIs (`kernel-os/src/core/real_estate/channelPartnerWorkspaceRouter.ts`, `directoryRouter.ts`, `brokerSeed.ts`, `RealEstateMandate.ts`, `RealEstateSubBroker.ts`, `RealEstateManagedAsset.ts`, `RealEstateDeal.ts`, `RealEstateCommission.ts`, `RealEstateSnag.ts`, `RealEstateProject.ts`, `RealEstateUnit.ts`)**:
+    * Added full Channel Partner routes (`/cp/mandates`, `/cp/mandates/:id/units`, `/bulk-generate`, `/cp/units/:unitId/status`, `/cp/demands`, `/record-payment`, `/remind`, `/cp/deals/:id/post-booking`, `/cp/sub-brokers`, `/cp/snags`, `/cp/managed-assets`, `/from-deal/:dealId`, `/rent-ledger`, `/tickets`) covering mandate inventory locking, TDS 194H sub-broker splits, Home Loan DSA / post-booking milestones, demand schedules, snagging sign-offs, and NRI managed asset rent ledgers.
+    * Added asset vertical grouping (`Residential` / `Corporate` / `Agricultural`) and share visibility policies across `directoryRouter.ts`.
+  * **Channel Partner OS Tahoe Workspace & Consolidated Menu (`web/src/components/real_estate/broker/`, `DesktopFolderExplorer.tsx`, `ExplorerInspectorPane.tsx`, `ExplorerModals.tsx`, `RealEstateComplianceDrawer.tsx`, `VastuWorkspaceShell.tsx`, `brokerConfig.tsx`, `developerConfig.tsx`, `realEstateConfig.tsx`, `BrokerOSHubView.tsx`, `DeveloperOSHubView.tsx`, `RealEstateHubView.tsx`, `FloatingNavRail.tsx`, `UtilitySidePanels.tsx`, `CommandSearchModal.tsx`, `EditWidgetsModal.tsx`, `WidgetRegistry.ts`, `SystemLogsModal.tsx`, `useAdaptiveWorkspaceLayout.ts`, `pagedFormLayout.ts`)**:
+    * Rebuilt Channel Partner OS around `#broker-os-workspace` Tahoe primitives (`BrokerTahoePrimitives.tsx`, `BrokerFilterPrimitives.tsx`, `BrokerPropertiesFilterPanel.tsx`, `BrokerExplorerPagedPanels.tsx`, `BrokerExplorerModals.tsx`), structured project-grouped inventory tables (`Folders` vs `All Inventory`), and matte `surface="slate"` right inspector drawers (`BrokerSplitInspector`).
+    * Delivered dedicated CP modules (`BrokerMandatesWorkspace.tsx`, `BrokerDealsView.tsx`, `BrokerCommissionsView.tsx`, `BrokerPostBookingDrawer.tsx`, `BrokerSubBrokersView.tsx`, `BrokerCollectionsView.tsx`, `BrokerCockpitView.tsx`), unified **Assets & Leases** (`BrokerRentalsView.tsx`, `BrokerManagedAssetsView.tsx`, `BrokerSnaggingView.tsx`) with 11-month escalation calculator & ticket workflows, and synced brand naming from Broker OS -> **Channel Partner OS**.
+    * Removed standalone `Ads` and `Smart Insights` tabs/items across `brokerConfig.tsx`, `developerConfig.tsx`, `realEstateConfig.tsx`, `CommandSearchModal.tsx`, `WidgetRegistry.ts`, and `api/widgets/telemetry/route.ts`, consolidating portal marketing into **Portals**.
+* **Verification**:
+  * `cd kernel-os && npx ts-node --files src/scripts/testChannelPartnerWorkspace.ts` -> **All 4 assertion groups passed** (`MongoMemoryServer`: vertical isolation, mandate bulk units & 60m atomic hold, sub-broker 194H TDS splits & demand collections, snagging sign-off & deal-to-asset conversion).
+* **Why it was added**:
+  * Elevates Channel Partner OS from prototype screens into a production-ready brokerage operating workspace covering mandates, co-broking, post-booking demands, and NRI asset management while adhering to macOS Tahoe layout and calm-UI standards.
+* **Decision Rationale**:
+  * Consolidating Managed Assets, Snagging, and Leases under one segmented workspace (`Assets & Leases`) and removing redundant Ads/Smart Insights tabs reduces sidebar clutter while keeping post-booking and NRI leasing workflows two clicks away.
+
+---
+
+### 140. Real Estate Portals Integration (`99acres`, `MagicBricks`, `Housing.com`), Encrypted Credentials, Token-Secured Webhooks & XML Feeds, CSV Export & Documentation
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 26 November 2026
+* **What was added / modified**:
+  * **Encrypted Backend Portal Service & Endpoints (`kernel-os/src/core/real_estate/portalIntegrationService.ts`, `portalIntegrationRouter.ts`, `RealEstateSettings.ts`, `RealEstateLead.ts`, `developerClientsRouter.ts`, `realEstateRouter.ts`)**:
+    * Added `portalIntegrations` config on `RealEstateSettings` storing AES-256-GCM encrypted `apiKey` / `apiSecret`, channel metadata (`ninetyNineAcres`, `magicBricks`, `housing`), SSRF-validated pull endpoint URLs, and auto-generated per-tenant `webhookSecret` / `feedToken` (never exposed unmasked on public GETs).
+    * Added token-verified public webhook ingestion (`POST /api/real-estate/portals/webhook/:portal`), escaped XML syndication feeds (`GET /api/real-estate/portals/feed/:portal.xml`), authenticated management endpoints (`GET/PUT /cp/portals/config`, `POST /cp/portals/sync`, `POST /cp/portals/test-webhook`, `GET /cp/portals/export.csv` with formula neutralization), and partial boolean merge support for `portalSyndication` on `PUT /api/real-estate/properties/:id`.
+    * Added idempotent lead deduplication (`(externalPortal, externalLeadId)` and 7-day phone match), round-robin assignee routing, `15m` SLA windows, `'Housing.com'` lead source support, and `lead:created` real-time events.
+  * **Portals UI Workspace & Connect Drawer (`web/src/components/real_estate/broker/BrokerMarketingView.tsx`, `BrokerPortalsConnectDrawer.tsx`, `web/src/types/realEstate.ts`)**:
+    * Rebuilt `BrokerMarketingView.tsx` with one-click per-property `99acres` / `MagicBricks` syndication toggles, KPI counters, CSV export download, branded flyer/WhatsApp parser drawer triggers, and a `surface="slate"` `BrokerSplitInspector` (`BrokerPortalsConnectDrawer.tsx`) with **API Keys**, **Webhooks & XML** (plus **Test Lead** simulator & token rotation confirmation), and **Setup Guide** tabs.
+  * **Integration Playbook (`docs/REAL_ESTATE_PORTALS_INTEGRATION.md`)**:
+    * Documented no-key XML/CSV/webhook workflows, portal onboarding instructions for account-manager-gated keys, webhook field aliases, `curl` test payloads, security controls, and test commands.
+* **Verification**:
+  * `cd kernel-os && npx ts-node --files src/scripts/testRealEstatePortals.ts` -> **19 Passed, 0 Failed** (`MongoMemoryServer`: credential encryption & masking, SSRF guard, XML entity escaping & auth, webhook ingestion/dedupe/round-robin, live pull sync, formula-safe CSV export, tenant isolation).
+  * `cd kernel-os && npm run type-check && npm run build` -> **`0` errors**.
+  * `cd web && npx tsc --noEmit && npx eslint --max-warnings=0 src/components/real_estate/broker/BrokerMarketingView.tsx src/components/real_estate/broker/BrokerPortalsConnectDrawer.tsx src/types/realEstate.ts && npm run build` -> **`0` errors, `0` warnings** (`Next.js 16.4.6` Turbopack, `10/10` routes built cleanly).
+* **Why it was added**:
+  * Enables brokers and developers to syndicate active inventory out to 99acres and MagicBricks via XML/CSV immediately and capture portal leads automatically into Clients today—while staying ready to paste official partner API keys as soon as portal account managers issue them.
+* **Decision Rationale**:
+  * Supporting push webhooks, configurable credentialed pull URLs, XML feeds, and CSV export with encrypted secret storage accommodates portal vendor-gated onboarding without hardcoding unverified external endpoints or ever resorting to web scraping.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

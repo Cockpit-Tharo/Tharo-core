@@ -528,7 +528,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                         {isSuperAdmin && (activeVertical === 'developer_os' || activeVertical === 'broker_os') && (
                           <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mt-1">
                             <div className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
-                              Studio Modules ({activeVertical === 'developer_os' ? 'Developer OS' : 'Broker OS'})
+                              Studio Modules ({activeVertical === 'developer_os' ? 'Developer OS' : 'Channel Partner OS'})
                             </div>
                             <button
                               type="button"

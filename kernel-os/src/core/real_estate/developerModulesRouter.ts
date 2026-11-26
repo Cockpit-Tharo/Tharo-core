@@ -363,7 +363,10 @@ router.get('/snags', async (req: Request, res: Response) => {
     await ensureDeveloperModulesSeeded(tenantId);
 
     const { projectName, status, severity } = req.query;
-    const query: Record<string, any> = { tenantId };
+    const query: Record<string, any> = {
+      tenantId,
+      $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }]
+    };
     if (projectName && projectName !== 'all') query.projectName = String(projectName).slice(0, 120);
     if (status && status !== 'all') query.status = String(status).slice(0, 40);
     if (severity && severity !== 'all') query.severity = String(severity).slice(0, 40);
@@ -685,15 +688,16 @@ router.get('/demands', async (req: Request, res: Response) => {
     await ensureDeveloperModulesSeeded(tenantId);
 
     const { status, projectName, dealNumber } = req.query;
-    const query: Record<string, any> = { tenantId };
+    const devVerticalFilter = { $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] };
+    const query: Record<string, any> = { tenantId, ...devVerticalFilter };
     if (status && status !== 'all') query.status = String(status).slice(0, 40);
     if (projectName && projectName !== 'all') query.projectName = String(projectName).slice(0, 120);
     if (dealNumber) query.dealNumber = String(dealNumber).slice(0, 40);
 
     const demands = await RealEstateDemand.find(query).sort({ dueDate: 1, createdAt: -1 });
 
-    // Compute live escrow vault breakdown across all tenant demands
-    const allDemands = Object.keys(query).length === 1 ? demands : await RealEstateDemand.find({ tenantId });
+    // Compute live escrow vault breakdown across all developer demands
+    const allDemands = Object.keys(query).length === 2 ? demands : await RealEstateDemand.find({ tenantId, ...devVerticalFilter });
     let totalBilled = 0;
     let totalCollected = 0;
     let totalOutstanding = 0;
@@ -749,6 +753,7 @@ router.post('/demands', async (req: Request, res: Response) => {
     const projectNameStr = String(clean.projectName || 'Skyline Elysium Towers');
     const matchingProject = await RealEstateProject.findOne({
       tenantId,
+      vertical: { $ne: 'broker_os' },
       $or: [{ projectCode: String(clean.projectId || '') }, { name: projectNameStr }]
     });
     const isOcExempt = Boolean(matchingProject?.statutoryApprovals?.ocVerified || matchingProject?.status === 'Ready to Move');
@@ -1155,11 +1160,11 @@ router.get('/intelligence/summary', async (req: Request, res: Response) => {
 
     const [leads, units, deals, demands, milestones, snags] = await Promise.all([
       RealEstateLead.find({ tenantId, ...vertFilter }),
-      RealEstateUnit.find({ tenantId }),
+      RealEstateUnit.find({ tenantId, ...vertFilter }),
       RealEstateDeal.find({ tenantId, ...vertFilter }),
-      RealEstateDemand.find({ tenantId }),
+      RealEstateDemand.find({ tenantId, ...vertFilter }),
       RealEstateMilestone.find({ tenantId }),
-      RealEstateSnag.find({ tenantId })
+      RealEstateSnag.find({ tenantId, ...vertFilter })
     ]);
 
     const availableUnits = units.filter((u) => u.status === 'Available');
@@ -1329,14 +1334,14 @@ router.get('/telemetry', async (req: Request, res: Response) => {
       campaigns
     ] = await Promise.all([
       RealEstateLead.find({ tenantId, ...vertFilter }).lean(),
-      RealEstateUnit.find({ tenantId }).lean(),
+      RealEstateUnit.find({ tenantId, ...vertFilter }).lean(),
       RealEstateDeal.find({ tenantId, ...vertFilter }).lean(),
       RealEstateSiteVisit.find({ tenantId, ...vertFilter }).lean(),
-      RealEstateProject.find({ tenantId }).lean(),
+      RealEstateProject.find({ tenantId, ...vertFilter }).lean(),
       RealEstateMilestone.find({ tenantId }).lean(),
-      RealEstateDemand.find({ tenantId }).lean(),
+      RealEstateDemand.find({ tenantId, ...vertFilter }).lean(),
       RealEstateChannelPartner.find({ tenantId }).lean(),
-      RealEstateSnag.find({ tenantId }).lean(),
+      RealEstateSnag.find({ tenantId, ...vertFilter }).lean(),
       RealEstateCommission.find({ tenantId }).lean(),
       RealEstateLease.find({ tenantId }).lean(),
       RealEstateProperty.find({ tenantId }).lean(),

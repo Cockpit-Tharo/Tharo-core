@@ -14,9 +14,7 @@ import { RealEstateSiteVisitsView } from './site_visits/RealEstateSiteVisitsView
 import { RealEstateCommissionsView } from './commissions/RealEstateCommissionsView';
 import { RealEstateManagementView } from './management/RealEstateManagementView';
 import { RealEstateRedevelopmentView } from './redevelopment/RealEstateRedevelopmentView';
-import { RealEstateMarketingView } from './marketing/RealEstateMarketingView';
 import { RealEstateDealRoomView } from './deal_room/RealEstateDealRoomView';
-import { RealEstateIntelligenceView } from './intelligence/RealEstateIntelligenceView';
 
 interface RealEstateHubViewProps {
   tenant: Tenant | null;
@@ -69,9 +67,7 @@ export const RealEstateHubView: React.FC<RealEstateHubViewProps> = ({
         {currentSubTab === 'commissions' && <RealEstateCommissionsView />}
         {currentSubTab === 'management' && <RealEstateManagementView />}
         {currentSubTab === 'redevelopment' && <RealEstateRedevelopmentView />}
-        {currentSubTab === 'marketing' && <RealEstateMarketingView />}
         {currentSubTab === 'deal_room' && <RealEstateDealRoomView />}
-        {currentSubTab === 'intelligence' && <RealEstateIntelligenceView />}
       </main>
     </div>
   );

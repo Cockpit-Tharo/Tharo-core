@@ -1,8 +1,14 @@
+import mongoose from 'mongoose';
 import { DemoDatasetSize, normalizeDemoSize } from '../tenant/Tenant';
 import { seedSharedOsMessaging } from './sharedOsSeed';
 import RealEstateProject from '../../models/real_estate/RealEstateProject';
 import RealEstateUnit from '../../models/real_estate/RealEstateUnit';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
+import CallRecord from '../../models/telephony/CallRecord';
+import {
+  appendCallToLeadAndChat,
+  syncDeveloperLeadToCustomer
+} from '../real_estate/developerClientSyncService';
 import RealEstateDeal from '../../models/real_estate/RealEstateDeal';
 import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
 import RealEstateMilestone from '../../models/real_estate/RealEstateMilestone';
@@ -63,17 +69,20 @@ export async function seedDeveloperDataset(
 
   if (reset) {
     await Promise.all([
-      RealEstateProject.deleteMany({ tenantId }),
-      RealEstateUnit.deleteMany({ tenantId }),
+      RealEstateProject.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] }),
+      RealEstateUnit.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] }),
       RealEstateMilestone.deleteMany({ tenantId }),
-      RealEstateSnag.deleteMany({ tenantId }),
+      RealEstateSnag.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] }),
       RealEstateChannelPartner.deleteMany({ tenantId }),
-      RealEstateDemand.deleteMany({ tenantId }),
+      RealEstateDemand.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] }),
       RealEstateCampaign.deleteMany({ tenantId }),
       RealEstateSociety.deleteMany({ tenantId }),
       RealEstateLead.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] }),
       RealEstateDeal.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] }),
-      RealEstateSiteVisit.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] })
+      RealEstateSiteVisit.deleteMany({ tenantId, $or: [{ vertical: 'developer_os' }, { vertical: { $exists: false } }] }),
+      ...(mongoose.Types.ObjectId.isValid(tenantId)
+        ? [CallRecord.deleteMany({ tenantId: new mongoose.Types.ObjectId(tenantId), vertical: 'developer_os' })]
+        : [])
     ]);
   }
 
@@ -321,28 +330,41 @@ export async function seedDeveloperDataset(
   }
   const insertedUnits = await RealEstateUnit.insertMany(unitDocs);
 
-  // 3. Developer Leads: 10 in medium, 100 in large
+  // 3. Developer Clients (Active Leads + Raw Database Prospects)
   const leadCount = targetCount;
   const leadSources: Array<'Meta Ads' | 'Google Ads' | 'Walk-in' | 'Referral' | 'Channel Partner' | 'Dynamic Micro-Listing' | 'Website'> = ['Meta Ads', 'Google Ads', 'Walk-in', 'Referral', 'Channel Partner', 'Dynamic Micro-Listing', 'Website'];
   const leadStages: Array<'New' | 'Contacted' | 'Site Visit Scheduled' | 'Visited' | 'Negotiation' | 'Booked' | 'Lost'> = ['New', 'Contacted', 'Site Visit Scheduled', 'Visited', 'Negotiation', 'Booked', 'Lost'];
   const prefTypes: Array<'Apartment' | 'Villa' | 'Penthouse' | 'Commercial Office' | 'Retail Shop' | 'Plot'> = ['Apartment', 'Penthouse', 'Commercial Office', 'Retail Shop', 'Villa', 'Plot'];
   const slaStates: Array<'healthy' | 'warning' | 'breached'> = ['healthy', 'healthy', 'warning', 'breached'];
+  const segmentPresets = [
+    ['High Budget', 'Site Visit Ready'],
+    ['NRI Buyer', 'Investor'],
+    ['Hot Prospect', 'Penthouse'],
+    ['Callback Requested'],
+    ['Loan Needed', '3BHK Buyer']
+  ];
 
   const devLeadDocs = Array.from({ length: leadCount }, (_, i) => {
     const prj = insertedProjects[i % insertedProjects.length];
     const isAed = prj.country === 'AE';
     const stage = leadStages[i % leadStages.length];
     const name = i === 0 ? 'Rajeshwari Deshmukh' : i === 1 ? 'Al-Mansoor Holdings' : `Developer Prospect #${i + 1}`;
+    const rating: 'Hot' | 'Warm' | 'Cold' = i % 3 === 0 ? 'Hot' : i % 3 === 1 ? 'Warm' : 'Cold';
     return {
       tenantId,
       vertical: 'developer_os' as const,
+      recordType: 'lead' as const,
+      segments: segmentPresets[i % segmentPresets.length],
+      batchName: i < 4 ? 'Direct Launch Pipeline' : 'Q4 Tower Interest',
       name,
+      fullName: name,
       phone: `+91983000${String(3001 + i).padStart(4, '0')}`,
       email: `dev.lead${i + 1}@example.in`,
       country: prj.country,
       source: leadSources[i % leadSources.length],
       ...(leadSources[i % leadSources.length] === 'Channel Partner' ? { channelPartnerName: 'Knight Frank India Pvt Ltd' } : {}),
       stage,
+      rating,
       score: Math.min(99, 45 + (i * 7) % 54),
       budgetMin: isAed ? 2000000 : 40000000,
       budgetMax: isAed ? 12000000 : 120000000,
@@ -352,12 +374,139 @@ export async function seedDeveloperDataset(
       interestedProject: prj.name,
       eoiAmount: stage === 'Booked' ? (isAed ? 150000 : 1000000) : 0,
       eoiReceiptNumber: stage === 'Booked' ? `EOI-DEV-${2026}-${100 + i}` : undefined,
-      assignedAgentName: i % 2 === 0 ? 'Arjun Deshmukh' : 'Priya Sethi',
+      assignedAgentName: i % 5 === 4 ? undefined : i % 2 === 0 ? 'Arjun Deshmukh' : 'Priya Sethi',
       slaStatus: slaStates[i % slaStates.length],
       pipoInsight: `Matched to ${prj.name} (${prj.country})`
     };
   });
-  await RealEstateLead.insertMany(devLeadDocs);
+  const insertedLeads = await RealEstateLead.insertMany(devLeadDocs);
+
+  // 3b. Raw Database Prospects (for Batch Promote -> Leads flow)
+  const dbCount = size === 'large' ? 25 : 6;
+  const dbDocs = Array.from({ length: dbCount }, (_, i) => {
+    const prj = insertedProjects[i % insertedProjects.length];
+    const isAed = prj.country === 'AE';
+    return {
+      tenantId,
+      vertical: 'developer_os' as const,
+      recordType: 'database' as const,
+      batchId: i % 2 === 0 ? 'BATCH-MUM-EXPO-01' : 'BATCH-DXB-SHOW-02',
+      batchName: i % 2 === 0 ? 'Q4 Mumbai Expo Import' : 'Dubai Property Show Batch',
+      segments: i % 2 === 0 ? ['Expo Database', 'South Mumbai'] : ['NRI Pool', 'Off-Plan'],
+      name: `Database Contact #${i + 1}`,
+      fullName: `Database Contact #${i + 1}`,
+      phone: `+91984000${String(4101 + i).padStart(4, '0')}`,
+      email: `db.prospect${i + 1}@example.in`,
+      country: prj.country,
+      source: 'Database Import' as const,
+      stage: 'New' as const,
+      rating: i % 2 === 0 ? ('Warm' as const) : ('Cold' as const),
+      score: 55 + (i * 5) % 35,
+      budgetMin: isAed ? 1800000 : 35000000,
+      budgetMax: isAed ? 6500000 : 85000000,
+      currency: isAed ? 'AED' : 'INR',
+      preferredType: prefTypes[i % prefTypes.length],
+      preferredLocations: [prj.city],
+      interestedProject: prj.name,
+      slaStatus: 'healthy' as const
+    };
+  });
+  const insertedDbDocs = await RealEstateLead.insertMany(dbDocs);
+
+  // 3c. Sync all seeded Leads & Database contacts to Contacts/Chats + seed sample Twilio & Manual Call Intelligence records
+  if (mongoose.Types.ObjectId.isValid(tenantId) && insertedLeads.length > 0) {
+    const tenantObjId = new mongoose.Types.ObjectId(tenantId);
+    for (const leadDoc of [...insertedLeads.slice(0, 4), ...insertedDbDocs.slice(0, 6)]) {
+      await syncDeveloperLeadToCustomer(leadDoc, { createIfMissing: true, syncTagsReplace: false }).catch(
+        () => null
+      );
+    }
+
+    const firstLead = insertedLeads[0];
+    const twilioCall = await CallRecord.create({
+      tenantId: tenantObjId,
+      vertical: 'developer_os',
+      leadId: firstLead._id,
+      phone: firstLead.phone,
+      contactName: firstLead.name,
+      mode: 'twilio',
+      channel: 'TWILIO_PSTN',
+      direction: 'outbound',
+      callSid: `CA_SEED_TWILIO_${Date.now()}`,
+      status: 'completed',
+      outcome: 'Site Visit Booked',
+      durationSeconds: 214,
+      billedMinutes: 4,
+      cost: 7.2,
+      walletDebited: true,
+      transcriptionStatus: 'completed',
+      transcript:
+        'Agent: Hello Rajeshwari, calling from Skyline Elysium Towers regarding your inquiry for sea-facing 3BHK residences on Floor 14.\nClient: Hi Arjun, yes we liked Unit A-1404 in the brochure. Our budget is around 8 Crore to 9.5 Crore INR.\nAgent: Wonderful, A-1404 has a clear sea view and Vastu Grade A alignment. Would Saturday morning work for a private lounge visit?\nClient: Yes, Saturday 11 AM works well. Please also send the payment schedule and floor plan on WhatsApp.',
+      summary:
+        'Confirmed strong interest in Skyline Elysium Towers 3BHK residences (₹8 Cr to ₹9.5 Cr budget) and scheduled a Saturday 11 AM experience lounge visit.',
+      summaryBullets: [
+        'Shortlisted Unit A-1404 (Floor 14 sea-facing 3BHK) with ₹8 Cr - ₹9.5 Cr budget range',
+        'Confirmed Saturday 11:00 AM private site visit with family',
+        'Requested official payment schedule and floor plan PDF on WhatsApp'
+      ],
+      sentiment: 'HIGH_BUYING_INTENT',
+      suggestedStage: 'appointment_scheduled',
+      suggestedSegments: ['High Budget', 'Site Visit Ready'],
+      actionItems: [
+        'Send Unit A-1404 floor plan and milestone payment schedule on WhatsApp',
+        'Assign chauffeur pickup from Worli for Saturday 11:00 AM'
+      ],
+      agentName: 'Arjun Deshmukh'
+    });
+    await appendCallToLeadAndChat({
+      tenantId,
+      callRecord: twilioCall,
+      lead: firstLead,
+      applyStage: 'Site Visit Scheduled',
+      addSegments: ['High Budget', 'Site Visit Ready']
+    }).catch(() => null);
+
+    if (insertedLeads.length > 1) {
+      const secondLead = insertedLeads[1];
+      const followUpDate = new Date(now.getTime() + 2 * day);
+      const manualCall = await CallRecord.create({
+        tenantId: tenantObjId,
+        vertical: 'developer_os',
+        leadId: secondLead._id,
+        phone: secondLead.phone,
+        contactName: secondLead.name,
+        mode: 'manual',
+        channel: 'MANUAL_PHONE',
+        direction: 'outbound',
+        status: 'completed',
+        outcome: 'Callback Requested',
+        durationSeconds: 145,
+        billedMinutes: 0,
+        cost: 0,
+        walletDebited: false,
+        transcriptionStatus: 'none',
+        summary:
+          'Spoke with acquisitions representative at Al-Mansoor Holdings regarding bulk floor inventory. Requested formal EOI commercial sheet before Tuesday investment committee call.',
+        summaryBullets: [
+          'Reviewing two contiguous commercial/penthouse floor plates',
+          'Requested formal EOI allocation terms by Monday evening'
+        ],
+        sentiment: 'POSITIVE',
+        suggestedSegments: ['NRI Buyer', 'Investor', 'Callback Requested'],
+        actionItems: ['Share multi-unit EOI sheet and schedule Tuesday follow-up call'],
+        notes: 'Connected directly on mobile. Committee review scheduled next week.',
+        nextFollowUpAt: followUpDate,
+        agentName: 'Priya Sethi'
+      });
+      await appendCallToLeadAndChat({
+        tenantId,
+        callRecord: manualCall,
+        lead: secondLead,
+        addSegments: ['NRI Buyer', 'Investor', 'Callback Requested'],
+        nextFollowUpAt: followUpDate
+      }).catch(() => null);
+    }
+  }
 
   // 4. Developer Deals: 10 in medium, 100 in large
   const dealCount = targetCount;

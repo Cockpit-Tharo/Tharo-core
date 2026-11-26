@@ -28,8 +28,8 @@ import {
   Truck,
   ChevronDown,
   Stethoscope,
-  Building2,
-  QrCode
+  QrCode,
+  Settings2
 } from 'lucide-react';
 import { Tenant } from '@/types';
 import {
@@ -181,7 +181,8 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
   const [upiVpaOverride, setUpiVpaOverride] = useState<string | null>(null);
   const defaultBranchVpa =
     activeBranch?.upiVpa ||
-    (tenant as unknown as { upiVpa?: string; paymentConnectors?: { upiDirect?: { vpa?: string } } })?.upiVpa ||
+    (tenant as unknown as { upiVpa?: string; paymentGateways?: { upiDirect?: { vpa?: string } }; paymentConnectors?: { upiDirect?: { vpa?: string } } })?.upiVpa ||
+    (tenant as unknown as { paymentGateways?: { upiDirect?: { vpa?: string } } })?.paymentGateways?.upiDirect?.vpa ||
     (tenant as unknown as { paymentConnectors?: { upiDirect?: { vpa?: string } } })?.paymentConnectors?.upiDirect?.vpa ||
     '';
   const upiVpa = upiVpaOverride ?? defaultBranchVpa;
@@ -2160,10 +2161,14 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
               <button
                 type="button"
                 onClick={() => setShowLegalHeaderOverride(prev => !prev)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-teal-600 dark:text-zinc-400 dark:hover:text-teal-400 cursor-pointer"
+                className={`inline-flex items-center gap-1 text-[11px] font-medium cursor-pointer ${
+                  showLegalHeaderOverride
+                    ? 'text-teal-600 dark:text-teal-400 font-semibold'
+                    : 'text-slate-500 hover:text-teal-600 dark:text-zinc-400 dark:hover:text-teal-400'
+                }`}
               >
-                <Building2 className="w-3 h-3" />
-                <span>Clinic Header</span>
+                <Settings2 className="w-3 h-3" />
+                <span>Configure</span>
                 <ChevronDown
                   className={`w-3 h-3 transition-transform ${showLegalHeaderOverride ? 'rotate-180' : ''}`}
                 />
@@ -2193,7 +2198,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                 <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 space-y-2 text-[11px]">
                   <div className="flex items-center justify-between">
                     <span className="font-semibold text-slate-700 dark:text-zinc-200">
-                      A4 Receipt Legal Header Override
+                      Configure POS &amp; Receipt Defaults
                     </span>
                     <div className="flex items-center gap-2">
                       {activeBranchId && (
@@ -2207,7 +2212,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                               clinicRegNumber: clinicRegNo.trim() || undefined,
                               gstin: clinicGstin.trim() || undefined,
                               ...(legalHeaderOverrides.address?.trim() ? { address: legalHeaderOverrides.address.trim() } : {}),
-                              upiVpa: upiVpa.trim() || undefined
+                              upiVpa: upiVpa.trim()
                             });
                             setSavingBranchDefaults(false);
                             if (result.success) {
@@ -2215,7 +2220,7 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                               setUpiVpaOverride(null);
                               setStatusNotice({
                                 type: 'success',
-                                message: `Saved receipt header & UPI ID to ${activeBranch?.name || 'branch'}.`
+                                message: `Saved POS settings & UPI ID to ${activeBranch?.name || 'branch'}.`
                               });
                             } else {
                               setStatusNotice({
@@ -2229,18 +2234,28 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                           {savingBranchDefaults ? 'Saving...' : 'Save to Branch'}
                         </button>
                       )}
-                      {Object.keys(legalHeaderOverrides).length > 0 && (
+                      {(Object.keys(legalHeaderOverrides).length > 0 || upiVpaOverride !== null) && (
                         <button
                           type="button"
-                          onClick={() => setLegalHeaderOverrides({})}
+                          onClick={() => {
+                            setLegalHeaderOverrides({});
+                            setUpiVpaOverride(null);
+                          }}
                           className="text-teal-600 dark:text-teal-400 font-medium cursor-pointer"
                         >
-                          Reset to Branch
+                          Reset
                         </button>
                       )}
                     </div>
                   </div>
                   <div className="grid grid-cols-2 gap-1.5">
+                    <input
+                      type="text"
+                      value={upiVpa}
+                      onChange={e => setUpiVpaOverride(e.target.value)}
+                      placeholder="UPI ID / VPA (e.g. clinic@okaxis)"
+                      className="col-span-2 px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-[#1C1C22] text-slate-900 dark:text-white outline-none"
+                    />
                     <input
                       type="text"
                       value={clinicHeaderName}
@@ -2680,6 +2695,11 @@ export const PointOfSaleView: React.FC<PointOfSaleViewProps> = ({
                         </button>
                       </div>
                     </div>
+                  )}
+                  {!upiVpa.trim() && (
+                    <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
+                      Enter your clinic UPI ID above or in Configure to display checkout QRs
+                    </p>
                   )}
                 </div>
               )}

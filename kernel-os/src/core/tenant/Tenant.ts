@@ -70,6 +70,9 @@ export interface ITenant extends Document {
   settings: {
     slaThresholdMinutes: number;
     autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
+    developerRoundRobinCursor?: number;
+    autoRoundRobinOnSingleLead?: boolean;
+    roundRobinOnlineOnly?: boolean;
     humanTakeoverMuteMinutes: number; // Default 45 mins on physical phone reply
     afterHoursAutoReplyEnabled?: boolean;
     afterHoursMessage?: string;
@@ -221,6 +224,9 @@ const TenantSchema = new Schema<ITenant>({
   settings: {
     slaThresholdMinutes: { type: Number, default: 15 },
     autoAssignPolicy: { type: String, enum: ['round_robin', 'manual', 'skill_based'], default: 'round_robin' },
+    developerRoundRobinCursor: { type: Number, default: 0 },
+    autoRoundRobinOnSingleLead: { type: Boolean, default: false },
+    roundRobinOnlineOnly: { type: Boolean, default: false },
     humanTakeoverMuteMinutes: { type: Number, default: 45 },
     afterHoursAutoReplyEnabled: { type: Boolean, default: false },
     afterHoursMessage: { type: String, trim: true, default: '' },

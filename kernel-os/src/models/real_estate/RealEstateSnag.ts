@@ -2,6 +2,10 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IRealEstateSnag extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
+  managedAssetId?: string;
+  reportedByName?: string;
+  buyerSignedOffAt?: Date;
   projectId: string;
   projectName: string;
   tower: string;
@@ -21,6 +25,10 @@ export interface IRealEstateSnag extends Document {
 const RealEstateSnagSchema = new Schema<IRealEstateSnag>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'developer_os', index: true },
+    managedAssetId: { type: String, trim: true, index: true },
+    reportedByName: { type: String, trim: true },
+    buyerSignedOffAt: { type: Date },
     projectId: { type: String, required: true, trim: true, index: true },
     projectName: { type: String, required: true, trim: true },
     tower: { type: String, required: true, trim: true, default: 'Tower A' },

@@ -78,12 +78,24 @@ export interface ICallEndedPayload {
   recordingUrl?: string;
   recordingSid?: string;
   status: 'completed' | 'busy' | 'no-answer' | 'failed' | 'canceled';
+  customerId?: string;
+  leadId?: string;
+  agentId?: string;
+  agentName?: string;
+  transcriptOverride?: string;
+  outcome?: string;
+  vertical?: 'developer_os' | 'broker_os' | 'salon' | 'dental' | 'general';
 }
 
 export interface ICallAIAnalysisResult {
   transcript: string;
+  summaryParagraph: string;
   summaryBullets: string[];
   sentiment: 'POSITIVE' | 'NEUTRAL' | 'FRUSTRATED' | 'HIGH_BUYING_INTENT' | 'URGENT_ESCALATION';
   suggestedLeadStage?: string;
+  suggestedSegments: string[];
+  detectedBudget?: string;
+  detectedProject?: string;
+  nextFollowUpSuggestion?: string;
   actionItems: string[];
 }

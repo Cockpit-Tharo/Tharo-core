@@ -6,15 +6,13 @@ import { CountryCode } from '@/types/realEstate';
 import { RealEstateComplianceDrawer } from '../shared/RealEstateComplianceDrawer';
 import { RealEstateDashboardView } from '../dashboard/RealEstateDashboardView';
 import { DesktopFolderExplorer } from '../shared/DesktopFolderExplorer';
-import { RealEstateLeadsView } from '../leads/RealEstateLeadsView';
+import { DeveloperClientsView } from '../clients/DeveloperClientsView';
 import { RealEstateDealsView } from '../deals/RealEstateDealsView';
 import { RealEstateSiteVisitsView } from '../site_visits/RealEstateSiteVisitsView';
 import { DeveloperConstructionView } from '../construction/DeveloperConstructionView';
 import { DeveloperChannelPartnersView } from '../channel_partners/DeveloperChannelPartnersView';
 import { RealEstateRedevelopmentView } from '../redevelopment/RealEstateRedevelopmentView';
-import { RealEstateMarketingView } from '../marketing/RealEstateMarketingView';
 import { RealEstateDealRoomView } from '../deal_room/RealEstateDealRoomView';
-import { RealEstateIntelligenceView } from '../intelligence/RealEstateIntelligenceView';
 
 interface DeveloperOSHubViewProps {
   tenant: Tenant | null;
@@ -26,14 +24,19 @@ interface DeveloperOSHubViewProps {
 }
 
 const SUBTAB_ALIASES: Record<string, string> = {
+  clients: 'leads',
   milestones: 'construction',
   brokers: 'channel_partners',
   redevelopment: 'society_land',
   management: 'construction',
-  rental_mgmt: 'deals'
+  rental_mgmt: 'deals',
+  marketing: 'leads',
+  intelligence: 'dashboard',
 };
 
 export const DeveloperOSHubView: React.FC<DeveloperOSHubViewProps> = ({
+  tenant,
+  isDarkMode,
   controlledSubTab = 'dashboard',
   onSubTabChange,
   onSelectCustomer,
@@ -70,24 +73,25 @@ export const DeveloperOSHubView: React.FC<DeveloperOSHubViewProps> = ({
           <DesktopFolderExplorer
             scope="developer"
             initialFlatMode={currentSubTab === 'inventory'}
+            onOpenDeals={() => navigateTab('deals')}
           />
         )}
         {currentSubTab === 'leads' && (
-          <RealEstateLeadsView
+          <DeveloperClientsView
+            tenant={tenant}
+            isDarkMode={isDarkMode}
             onSelectCustomer={onSelectCustomer}
             onNavigateToChats={onNavigateToChats}
           />
         )}
-        {currentSubTab === 'site_visits' && <RealEstateSiteVisitsView />}
+        {currentSubTab === 'site_visits' && <RealEstateSiteVisitsView vertical="developer_os" />}
         {currentSubTab === 'deals' && <RealEstateDealsView />}
         {currentSubTab === 'construction' && <DeveloperConstructionView />}
         {currentSubTab === 'channel_partners' && <DeveloperChannelPartnersView />}
         {currentSubTab === 'society_land' && <RealEstateRedevelopmentView />}
-        {currentSubTab === 'marketing' && <RealEstateMarketingView />}
         {currentSubTab === 'deal_room' && (
           <RealEstateDealRoomView onOpenSettings={() => setComplianceDrawerOpen(true)} />
         )}
-        {currentSubTab === 'intelligence' && <RealEstateIntelligenceView />}
       </main>
       <RealEstateComplianceDrawer
         open={complianceDrawerOpen}

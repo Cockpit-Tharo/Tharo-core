@@ -138,7 +138,7 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
       ? 'Salon OS'
       : vertical === 'developer_os'
       ? 'Developer OS'
-      : 'Broker OS';
+      : 'Channel Partner OS';
 
   const inspectedWidget: WidgetDefinition | null =
     (selectedWidgetId && availableWidgets.find((w) => w.id === selectedWidgetId)) ||

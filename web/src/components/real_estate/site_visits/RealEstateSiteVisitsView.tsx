@@ -2,7 +2,12 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/lib/api';
-import { RealEstateProject, RealEstateSiteVisit } from '@/types/realEstate';
+import {
+  DeveloperStaffMember,
+  RealEstateLead,
+  RealEstateProject,
+  RealEstateSiteVisit
+} from '@/types/realEstate';
 import {
   Calendar,
   Car,
@@ -11,6 +16,7 @@ import {
   Download,
   Edit3,
   MapPin,
+  MessageSquare,
   Plus,
   Search,
   Star,
@@ -35,11 +41,19 @@ import {
 import { exportSafeCsv, extractErrorMessage } from '../shared/realEstateUtils';
 import { SiteVisitPipoAssistant } from './SiteVisitPipoAssistant';
 
-export const RealEstateSiteVisitsView: React.FC = () => {
+export const RealEstateSiteVisitsView: React.FC<{ vertical?: 'developer_os' | 'broker_os' }> = ({
+  vertical = 'developer_os'
+}) => {
   const { toast, showToast, clearToast } = useReToast();
   const [visits, setVisits] = useState<RealEstateSiteVisit[]>([]);
   const [projects, setProjects] = useState<RealEstateProject[]>([]);
+  const [staffList, setStaffList] = useState<DeveloperStaffMember[]>([]);
+  const [clientOptions, setClientOptions] = useState<RealEstateLead[]>([]);
+  const [selectedLeadId, setSelectedLeadId] = useState('');
   const [loading, setLoading] = useState(true);
+  const [otpModalVisit, setOtpModalVisit] = useState<RealEstateSiteVisit | null>(null);
+  const [otpInput, setOtpInput] = useState('');
+  const [verifyingOtp, setVerifyingOtp] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -53,7 +67,7 @@ export const RealEstateSiteVisitsView: React.FC = () => {
   const [formProperty, setFormProperty] = useState('Skyline Elysium Experience Centre');
   const [formDriver, setFormDriver] = useState('Mercedes V-Class · Chauffeur #12');
   const [formPickup, setFormPickup] = useState('Client Residence / BKC');
-  const [formAgent, setFormAgent] = useState('Aarav Mehta');
+  const [formAgent, setFormAgent] = useState('');
   const [formScheduledAt, setFormScheduledAt] = useState('');
 
   // Check-in & Completion Modal
@@ -78,21 +92,39 @@ export const RealEstateSiteVisitsView: React.FC = () => {
   const fetchData = useCallback(async (showSpinner = true) => {
     try {
       if (showSpinner) setLoading(true);
-      const [visRes, prjRes] = await Promise.all([
-        apiClient<{ success: boolean; visits: RealEstateSiteVisit[] }>('/api/real-estate/site-visits'),
-        apiClient<{ success: boolean; projects: RealEstateProject[] }>('/api/real-estate/projects').catch(() => ({
+      const [visRes, prjRes, staffRes, leadsRes] = await Promise.all([
+        apiClient<{ success: boolean; visits: RealEstateSiteVisit[] }>(
+          `/api/real-estate/site-visits?vertical=${vertical}`
+        ),
+        apiClient<{ success: boolean; projects: RealEstateProject[] }>(
+          `/api/real-estate/projects?vertical=${vertical}`
+        ).catch(() => ({
           success: true,
           projects: [] as RealEstateProject[]
+        })),
+        apiClient<{ success: boolean; staff: DeveloperStaffMember[] }>(
+          `/api/real-estate/leads/staff?vertical=${vertical}`
+        ).catch(() => ({
+          success: true,
+          staff: [] as DeveloperStaffMember[]
+        })),
+        apiClient<{ success: boolean; leads: RealEstateLead[] }>(
+          `/api/real-estate/leads?vertical=${vertical}&recordType=database&limit=100`
+        ).catch(() => ({
+          success: true,
+          leads: [] as RealEstateLead[]
         }))
       ]);
       if (visRes?.visits) setVisits(visRes.visits);
       if (prjRes?.projects) setProjects(prjRes.projects);
+      if (staffRes?.staff) setStaffList(staffRes.staff);
+      if (leadsRes?.leads) setClientOptions(leadsRes.leads);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Failed to load site visits.'), 'error');
     } finally {
       setLoading(false);
     }
-  }, [showToast]);
+  }, [vertical, showToast]);
 
   useEffect(() => {
     void Promise.resolve().then(() => fetchData(false));
@@ -112,18 +144,20 @@ export const RealEstateSiteVisitsView: React.FC = () => {
 
   const openCreateModal = () => {
     setEditing(null);
+    setSelectedLeadId('');
     setFormClient('');
     setFormPhone('');
     setFormProperty(projects[0] ? `${projects[0].name} Experience Lounge` : 'Skyline Elysium Experience Centre');
     setFormDriver('Mercedes V-Class · Chauffeur #12');
     setFormPickup('Client Residence / BKC');
-    setFormAgent('Aarav Mehta');
+    setFormAgent(staffList[0]?.name || '');
     setFormScheduledAt(new Date(Date.now() + 86400000).toISOString().slice(0, 16));
     setModalOpen(true);
   };
 
   const openEditModal = (v: RealEstateSiteVisit) => {
     setEditing(v);
+    setSelectedLeadId('');
     setFormClient(v.clientName);
     setFormPhone(v.clientPhone);
     setFormProperty(v.projectNameOrProperty);
@@ -143,6 +177,7 @@ export const RealEstateSiteVisitsView: React.FC = () => {
     try {
       setSaving(true);
       const payload = {
+        leadId: selectedLeadId || undefined,
         clientName: formClient.trim(),
         clientPhone: formPhone.trim(),
         projectNameOrProperty: formProperty.trim(),
@@ -161,7 +196,7 @@ export const RealEstateSiteVisitsView: React.FC = () => {
       } else {
         const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
           '/api/real-estate/site-visits',
-          { method: 'POST', body: JSON.stringify({ ...payload, status: 'Scheduled' }) }
+          { method: 'POST', body: JSON.stringify({ ...payload, vertical, status: 'Scheduled' }) }
         );
         if (res?.visit) setVisits((prev) => [res.visit, ...prev]);
         showToast(`Scheduled site visit & chauffeur pickup for ${formClient}.`);
@@ -270,6 +305,31 @@ export const RealEstateSiteVisitsView: React.FC = () => {
       showToast(extractErrorMessage(err, 'Failed to complete site visit.'), 'error');
     } finally {
       setCheckingIn(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otpModalVisit || !otpInput.trim()) return;
+    setVerifyingOtp(true);
+    try {
+      const res = await apiClient<{ success: boolean; visit: RealEstateSiteVisit }>(
+        `/api/real-estate/site-visits/${otpModalVisit._id}/verify-otp`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ otp: otpInput.trim() })
+        }
+      );
+      if (res?.visit) {
+        setVisits((prev) => prev.map((v) => (v._id === otpModalVisit._id ? res.visit : v)));
+      }
+      setOtpModalVisit(null);
+      setOtpInput('');
+      showToast(`Verified check-in OTP for ${otpModalVisit.clientName}.`);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Invalid check-in OTP.'), 'error');
+    } finally {
+      setVerifyingOtp(false);
     }
   };
 
@@ -418,6 +478,27 @@ export const RealEstateSiteVisitsView: React.FC = () => {
                       <span className="truncate">{v.driverAssigned}</span>
                     </div>
                   )}
+                  {(v.visitProofOtp || v.otpVerifiedAt) && (
+                    <div className="flex items-center justify-between pt-1 text-[11px] tabular-nums">
+                      <span className="text-slate-600 dark:text-zinc-300 font-medium">
+                        {v.otpVerifiedAt
+                          ? `Check-in OTP verified`
+                          : `Visit Proof OTP: ${v.visitProofOtp}`}
+                      </span>
+                      {!v.otpVerifiedAt && v.visitProofOtp && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOtpModalVisit(v);
+                            setOtpInput('');
+                          }}
+                          className="font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer"
+                        >
+                          Verify OTP
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {v.feedbackRating && (
@@ -437,6 +518,23 @@ export const RealEstateSiteVisitsView: React.FC = () => {
                 </span>
 
                 <div className="flex items-center gap-1.5 flex-wrap">
+                  {(v.status === 'Scheduled' || v.status === 'Booked' || v.status === 'Confirmed') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const phone = (v.clientPhone || '').replace(/[^0-9]/g, '');
+                        const slotStr = new Date(v.scheduledAt).toLocaleString();
+                        const otpLine = v.visitProofOtp ? `\nSite Check-In OTP: *${v.visitProofOtp}*` : '';
+                        const pickupLine = v.cabPickupLocation ? `\nPickup: ${v.cabPickupLocation}` : '';
+                        const msg = `Hi ${v.clientName}, confirming your site visit for *${v.projectNameOrProperty}* on ${slotStr} with ${v.agentName}.${pickupLine}${otpLine}\nReply here if you need to adjust timing.`;
+                        window.open(`${phone ? `https://wa.me/${phone}` : 'https://wa.me/'}?text=${encodeURIComponent(msg)}`, '_blank');
+                        showToast(`Opened WhatsApp visit reminder for ${v.clientName}.`);
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold cursor-pointer"
+                    >
+                      <MessageSquare className="w-3 h-3" /> Reminder
+                    </button>
+                  )}
                   {(v.status === 'Scheduled' || v.status === 'Booked') && (
                     <button
                       type="button"
@@ -514,6 +612,34 @@ export const RealEstateSiteVisitsView: React.FC = () => {
         }
       >
         <form id="visit-form" onSubmit={handleSaveVisit} className="space-y-3">
+          {!editing && clientOptions.length > 0 && (
+            <div>
+              <label className={RE_LABEL}>Pick from Existing Client (Optional)</label>
+              <select
+                value={selectedLeadId}
+                onChange={(e) => {
+                  const id = e.target.value;
+                  setSelectedLeadId(id);
+                  const match = clientOptions.find((c) => c._id === id);
+                  if (match) {
+                    setFormClient(match.name);
+                    setFormPhone(match.phone);
+                    if (match.interestedProject) setFormProperty(match.interestedProject);
+                    if (match.assignedAgentName) setFormAgent(match.assignedAgentName);
+                  }
+                }}
+                className={RE_INPUT}
+              >
+                <option value="">Manual entry or pick client...</option>
+                {clientOptions.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.name} ({c.phone}){c.interestedProject ? ` · ${c.interestedProject}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className={RE_LABEL}>Buyer Name *</label>
@@ -570,10 +696,16 @@ export const RealEstateSiteVisitsView: React.FC = () => {
               <label className={RE_LABEL}>Relationship Manager</label>
               <input
                 type="text"
+                list="visit-staff-list"
                 value={formAgent}
                 onChange={(e) => setFormAgent(e.target.value)}
                 className={RE_INPUT}
               />
+              <datalist id="visit-staff-list">
+                {staffList.map((s) => (
+                  <option key={s.id} value={s.name} />
+                ))}
+              </datalist>
             </div>
           </div>
 
@@ -765,6 +897,42 @@ export const RealEstateSiteVisitsView: React.FC = () => {
               onChange={(e) => setFeedbackNotes(e.target.value)}
               placeholder="e.g. Liked Tower-A Sea View 3BHK layout, requested formal Cost Sheet."
               className={RE_INPUT}
+            />
+          </div>
+        </form>
+      </ReModal>
+
+      <ReModal
+        open={Boolean(otpModalVisit)}
+        onClose={() => setOtpModalVisit(null)}
+        title={`Verify Visit Proof OTP · ${otpModalVisit?.clientName}`}
+        subtitle={otpModalVisit?.projectNameOrProperty}
+        maxWidthClass="max-w-sm"
+        footer={
+          <>
+            <button type="button" onClick={() => setOtpModalVisit(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="verify-visit-otp-form" disabled={verifyingOtp} className={RE_BTN_PRIMARY}>
+              {verifyingOtp ? 'Verifying...' : 'Verify & Mark On Site'}
+            </button>
+          </>
+        }
+      >
+        <form id="verify-visit-otp-form" onSubmit={handleVerifyOtp} className="space-y-3">
+          <p className="text-xs text-slate-500 dark:text-zinc-400">
+            Enter the 4-digit check-in OTP shared with the buyer and CP to timestamp visit proof.
+          </p>
+          <div>
+            <label className={RE_LABEL}>4-Digit Check-In OTP *</label>
+            <input
+              type="text"
+              required
+              maxLength={6}
+              value={otpInput}
+              onChange={(e) => setOtpInput(e.target.value)}
+              placeholder="e.g. 4829"
+              className={`${RE_INPUT} text-center tracking-widest font-semibold`}
             />
           </div>
         </form>

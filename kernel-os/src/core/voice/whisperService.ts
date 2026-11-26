@@ -1,4 +1,3 @@
-import Groq from 'groq-sdk';
 import FormData from 'form-data';
 import axios from 'axios';
 
@@ -15,13 +14,21 @@ export async function transcribeAudioStream(audioBuffer: Buffer, filename: strin
   }
 
   try {
-    const groq = new Groq({ apiKey: GROQ_API_KEY });
+    const ext = filename.split('.').pop()?.toLowerCase();
+    const contentType =
+      ext === 'mp3'
+        ? 'audio/mpeg'
+        : ext === 'wav'
+        ? 'audio/wav'
+        : ext === 'm4a'
+        ? 'audio/mp4'
+        : 'audio/ogg';
 
     // Build form data for Groq Audio API
     const formData = new FormData();
     formData.append('file', audioBuffer, {
       filename,
-      contentType: 'audio/ogg'
+      contentType
     });
     formData.append('model', 'whisper-large-v3');
     formData.append('response_format', 'verbose_json');
@@ -32,7 +39,7 @@ export async function transcribeAudioStream(audioBuffer: Buffer, filename: strin
         Authorization: `Bearer ${GROQ_API_KEY}`,
         ...formData.getHeaders()
       },
-      timeout: 10000 // 10 second timeout
+      timeout: 30000 // 30 second timeout for longer call recordings
     });
 
     const transcription = response.data?.text || '';

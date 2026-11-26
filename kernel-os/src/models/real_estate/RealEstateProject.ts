@@ -93,6 +93,7 @@ export interface IProjectAgriculturalMeta {
 
 export interface IRealEstateProject extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
   name: string;
   slug: string;
   projectCode: string;
@@ -165,6 +166,7 @@ const ProximityItemSchema = new Schema<IProximityItem>(
 const RealEstateProjectSchema = new Schema<IRealEstateProject>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'developer_os', index: true },
     name: { type: String, required: true, trim: true },
     slug: { type: String, trim: true, index: true },
     projectCode: { type: String, required: true, trim: true, index: true },

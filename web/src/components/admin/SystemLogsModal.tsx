@@ -47,8 +47,8 @@ const OS_AUDIT_META: Record<
     categories: ['ALL', 'REAL_ESTATE', 'AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'WEBHOOK', 'BROADCAST', 'RESILIENCE', 'SYSTEM']
   },
   broker_os: {
-    label: 'Broker OS',
-    subtitle: 'Isolated Buyer Pipeline, Splits & Commission Audit Trail',
+    label: 'Channel Partner OS',
+    subtitle: 'Isolated Client Pipeline, Developer Registrations & Commission Audit Trail',
     categories: ['ALL', 'REAL_ESTATE', 'AUTH', 'TENANT', 'BILLING', 'CHANNELS', 'WEBHOOK', 'BROADCAST', 'RESILIENCE', 'SYSTEM']
   }
 };

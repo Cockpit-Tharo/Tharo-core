@@ -471,13 +471,13 @@ function getVerticalDomainCopy(vertical: IndustryVerticalId | string | undefined
       };
     case 'broker_os':
       return {
-        workspaceLabel: 'Brokerage Desk',
+        workspaceLabel: 'Channel Partner Desk',
         leadNoun: 'prospect',
         leadPlural: 'prospects',
         leadPluralTitle: 'Prospects',
         bookingNoun: 'property walkthrough',
         verticalTab: 'broker_os',
-        verticalTabLabel: 'Broker OS',
+        verticalTabLabel: 'Channel Partner OS',
         starterLeadTemplateId: 'starter_re_site_visit',
       };
     case 'real_estate':

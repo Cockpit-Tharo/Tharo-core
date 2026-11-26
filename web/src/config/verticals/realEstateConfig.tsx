@@ -7,12 +7,10 @@ import {
   FileCheck,
   Receipt,
   Layers,
-  Sparkles,
   Grid3X3,
   KeyRound,
   Hammer,
-  ShieldCheck,
-  BrainCircuit
+  ShieldCheck
 } from 'lucide-react';
 import { VerticalConfig } from './types';
 
@@ -51,9 +49,7 @@ export const realEstateConfig: VerticalConfig = {
     { id: 'commissions', label: 'Payouts', sublabel: 'Agent splits and brokerage', icon: <Receipt className="w-4 h-4" /> },
     { id: 'management', label: 'Rentals', sublabel: 'Leases and rent tracking', icon: <KeyRound className="w-4 h-4" /> },
     { id: 'redevelopment', label: 'Land & Society', sublabel: 'Plots, FSI and redevelopment', icon: <Hammer className="w-4 h-4" /> },
-    { id: 'marketing', label: 'Ads', sublabel: 'Campaigns and property links', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'deal_room', label: 'Documents & RERA', sublabel: 'Legal checks and approvals', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'intelligence', label: 'Smart Insights', sublabel: 'Follow-up tips and alerts', icon: <BrainCircuit className="w-4 h-4" /> }
+    { id: 'deal_room', label: 'Documents & RERA', sublabel: 'Legal checks and approvals', icon: <ShieldCheck className="w-4 h-4" /> }
   ],
   permissionModules: [
     'Lead Management & CRM',
@@ -66,7 +62,7 @@ export const realEstateConfig: VerticalConfig = {
     'Property Management & Leases',
     'Redevelopment & FSI Calculators',
     'Compliance (RERA / Ejari / DLD)',
-    'Marketing & Portal Syndication',
+    'Portal Feed Syndication',
     'Pipo AI Revenue Recovery',
     'Office / Branch Operations',
     'System Configuration & Audit',

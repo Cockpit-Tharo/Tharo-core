@@ -5,11 +5,10 @@ import {
   CalendarDays,
   Building2,
   FileCheck,
+  Globe,
   Receipt,
-  Sparkles,
   KeyRound,
-  ShieldCheck,
-  BrainCircuit
+  ShieldCheck
 } from 'lucide-react';
 import { VerticalConfig } from './types';
 import { Compass as VastuCompassIcon } from 'lucide-react';
@@ -17,38 +16,37 @@ import { Compass as VastuCompassIcon } from 'lucide-react';
 export const brokerConfig: VerticalConfig = {
   id: 'broker_os',
   tabKey: 'broker_os',
-  displayName: 'Broker OS',
-  shortName: 'Broker',
-  tagline: 'Real Estate Brokerage, Agency & Mandate Operating System',
+  displayName: 'Channel Partner OS',
+  shortName: 'Partner',
+  tagline: 'Real Estate Channel Partner, Agency & Mandate Operating System',
   accentColor: 'amber',
   terminology: {
-    orgLabel: 'Real Estate Agency / Brokerage',
-    orgLabelFull: 'Licensed Real Estate Brokerage Firm & Advisory',
-    orgDescription: 'Resale listings, primary developer mandates, buyer CRM, viewing logistics, and split commissions.',
-    orgEntityNameDefault: 'Apex Realty Advisory & Brokerage LLC',
+    orgLabel: 'Channel Partner / Brokerage Firm',
+    orgLabelFull: 'RERA Licensed Channel Partner & Real Estate Advisory',
+    orgDescription: 'Developer lead registrations, resale listings, buyer CRM, site visit OTP proof, and brokerage payouts.',
+    orgEntityNameDefault: 'Channel Partner OS · Advisory & Mandates',
     unitLabel: 'Property Listing',
     unitLabelPlural: 'Property Listings',
     customerLabel: 'Buyer / Tenant Prospect',
     customerLabelPlural: 'Buyers & Tenants',
-    staffLabel: 'Broker / Property Consultant',
-    staffLabelPlural: 'Brokers & Property Consultants',
-    leadStaffDesignation: 'Principal Broker & Managing Partner',
-    licenseLabel: 'RERA Broker Registration / DLD ORN No',
+    staffLabel: 'Partner Advisor / Sub-Broker',
+    staffLabelPlural: 'Partner Advisors & Sub-Brokers',
+    leadStaffDesignation: 'Principal Channel Partner & Managing Director',
+    licenseLabel: 'RERA Agent / Partner Reg / DLD ORN No',
     licensePlaceholder: 'MH-RERA-A51800012345 / DLD-ORN-18290',
-    presenceInOfficeLabel: 'In Field / On Viewing'
+    presenceInOfficeLabel: 'In Field / On Site Visit'
   },
-  navGroupTitle: 'Broker Menu',
+  navGroupTitle: 'Channel Partner Menu',
   navPages: [
     { id: 'dashboard', label: 'Overview', sublabel: 'Deals, sales and pipeline', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'properties', label: 'Properties', sublabel: 'Resale, direct and new projects', icon: <Building2 className="w-4 h-4" /> },
-    { id: 'leads', label: 'People', sublabel: 'Buyers, tenants and matches', icon: <Users className="w-4 h-4" /> },
+    { id: 'properties', label: 'Properties', sublabel: 'Mandated projects, stacking and resale', icon: <Building2 className="w-4 h-4" /> },
+    { id: 'leads', label: 'Clients', sublabel: 'Database, leads, tags and calls', icon: <Users className="w-4 h-4" /> },
     { id: 'deals', label: 'Deals', sublabel: 'Offers, tokens and closings', icon: <FileCheck className="w-4 h-4" /> },
     { id: 'site_visits', label: 'Site Visits', sublabel: 'Schedule and visit notes', icon: <CalendarDays className="w-4 h-4" /> },
     { id: 'commissions', label: 'Payouts', sublabel: 'Brokerage splits and TDS', icon: <Receipt className="w-4 h-4" /> },
-    { id: 'rental_mgmt', label: 'Rentals', sublabel: 'Agreements and rent tracking', icon: <KeyRound className="w-4 h-4" /> },
-    { id: 'marketing', label: 'Ads & Portals', sublabel: '99acres, MagicBricks and ads', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'rental_mgmt', label: 'Assets & Leases', sublabel: 'Handover snags, keys and renewals', icon: <KeyRound className="w-4 h-4" /> },
+    { id: 'marketing', label: 'Portals', sublabel: '99acres, MagicBricks and flyers', icon: <Globe className="w-4 h-4" /> },
     { id: 'deal_room', label: 'Documents & KYC', sublabel: 'Legal checks, tokens and ROI', icon: <ShieldCheck className="w-4 h-4" /> },
-    { id: 'intelligence', label: 'Smart Insights', sublabel: 'Buyer matches and suggestions', icon: <BrainCircuit className="w-4 h-4" /> },
     { id: 'vastu_analyse', label: 'Floor Plan Studio', sublabel: 'Check Vastu and draw layouts', icon: <VastuCompassIcon className="w-4 h-4" />, href: '/broker/vastu' }
   ],
   permissionModules: [
@@ -105,9 +103,9 @@ export const brokerConfig: VerticalConfig = {
     {
       id: 'branch_brk_mumbai',
       branchId: 'branch_brk_mumbai',
-      name: 'Apex Realty Advisory Worli (Mumbai)',
-      code: 'APX-BOM',
-      type: 'Flagship Luxury Advisory Desk',
+      name: 'Channel Partner OS',
+      code: 'CP-BOM',
+      type: 'Flagship Channel Partner Desk',
       address: 'Level 14, Altimus Tower, Worli Sea Face, Mumbai, Maharashtra',
       city: 'Mumbai',
       state: 'Maharashtra',
@@ -116,7 +114,7 @@ export const brokerConfig: VerticalConfig = {
       branchManager: 'Rohan Deshmukh',
       unitsCount: 160,
       workingHours: 'Mon-Sat: 09:30 AM - 08:00 PM',
-      legalEntityName: 'Apex Realty Advisors LLP',
+      legalEntityName: 'Channel Partner Advisory LLP',
       gstin: '27AABCA7712E1ZQ',
       pan: 'AABCA7712E',
       regNumber: 'MH-RERA-A51800012345',
@@ -128,9 +126,9 @@ export const brokerConfig: VerticalConfig = {
     {
       id: 'branch_brk_dubai',
       branchId: 'branch_brk_dubai',
-      name: 'Apex Real Estate Marina Plaza (Dubai)',
-      code: 'APX-DXB',
-      type: 'International Prime Brokerage Hub',
+      name: 'Channel Partner OS (Dubai)',
+      code: 'CP-DXB',
+      type: 'International Channel Partner Hub',
       address: 'Suite 2102, Marina Plaza, Dubai Marina, Dubai, UAE',
       city: 'Dubai',
       state: 'Dubai',
@@ -139,7 +137,7 @@ export const brokerConfig: VerticalConfig = {
       branchManager: 'Farhan Zaidi',
       unitsCount: 95,
       workingHours: 'Mon-Sat: 09:00 AM - 07:00 PM',
-      legalEntityName: 'Apex Real Estate Brokers LLC',
+      legalEntityName: 'Channel Partner Real Estate LLC',
       gstin: 'TRN-100482910390003',
       pan: 'DLD-ORN-18290',
       regNumber: 'DLD-ORN-18290',
@@ -177,7 +175,7 @@ export const brokerConfig: VerticalConfig = {
       roleId: 'role_branch_manager_broker',
       roleName: 'Territory Sales Director',
       branchId: 'branch_brk_dubai',
-      branchName: 'Apex Real Estate Marina Plaza (Dubai)',
+      branchName: 'Channel Partner OS (Dubai)',
       designation: 'Director of Luxury Sales (Dubai)',
       accountStatus: 'Active',
       invitationStatus: 'Accepted',
@@ -188,7 +186,7 @@ export const brokerConfig: VerticalConfig = {
   seeder: {
     endpoint: '/api/real-estate/broker/seed-mock',
     resetParam: '?reset=true',
-    successNotice: 'Broker OS demo listings, active buyers, viewing tours, and commissions loaded successfully.'
+    successNotice: 'Channel Partner OS demo listings, active clients, viewing tours, and commissions loaded successfully.'
   },
   telemetry: {
     category: 'BROKER_OS',

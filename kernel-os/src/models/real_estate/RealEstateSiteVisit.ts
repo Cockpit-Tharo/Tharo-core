@@ -29,6 +29,11 @@ export interface IRealEstateSiteVisit extends Document {
   tourStartTime?: Date;
   completedAt?: Date;
   followUpVisitId?: string;
+  visitProofOtp?: string;
+  otpVerifiedAt?: Date;
+  otpVerifiedBy?: string;
+  channelPartnerName?: string;
+  registrationCode?: string;
   notes?: string;
   createdAt: Date;
   updatedAt: Date;
@@ -64,6 +69,11 @@ const RealEstateSiteVisitSchema = new Schema<IRealEstateSiteVisit>(
     tourStartTime: { type: Date },
     completedAt: { type: Date },
     followUpVisitId: { type: String },
+    visitProofOtp: { type: String, trim: true },
+    otpVerifiedAt: { type: Date },
+    otpVerifiedBy: { type: String, trim: true },
+    channelPartnerName: { type: String, trim: true },
+    registrationCode: { type: String, trim: true },
     notes: { type: String }
   },
   { timestamps: true }

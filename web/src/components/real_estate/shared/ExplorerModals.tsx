@@ -521,11 +521,15 @@ export const ProjectFormModal: React.FC<{
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div>
             <label className={RE_LABEL}>Status</label>
-            <select value={status} onChange={(e) => setStatus(e.target.value as RealEstateProject['status'])} className={RE_INPUT}>
-              <option value="Pre-Launch">Pre-Launch</option>
-              <option value="Under Construction">Under Construction</option>
-              <option value="Ready to Move">Ready to Move</option>
-            </select>
+            <ReSelect
+              value={status}
+              onChange={(val) => setStatus(val as RealEstateProject['status'])}
+              options={[
+                { value: 'Pre-Launch', label: 'Pre-Launch' },
+                { value: 'Under Construction', label: 'Under Construction' },
+                { value: 'Ready to Move', label: 'Ready to Move' }
+              ]}
+            />
           </div>
           <div>
             <label className={RE_LABEL}>Total Units / Plots</label>
@@ -585,12 +589,16 @@ export const ProjectFormModal: React.FC<{
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#111216] border border-slate-200/70 dark:border-white/[0.08]">
             <div>
               <label className={RE_LABEL}>Building Grade</label>
-              <select value={corpGrade} onChange={(e) => setCorpGrade(e.target.value)} className={RE_INPUT}>
-                <option value="Grade A+">Grade A+</option>
-                <option value="Grade A">Grade A</option>
-                <option value="Business Park">Business Park</option>
-                <option value="IT / Logistics">IT / Logistics</option>
-              </select>
+              <ReSelect
+                value={corpGrade}
+                onChange={setCorpGrade}
+                options={[
+                  { value: 'Grade A+', label: 'Grade A+' },
+                  { value: 'Grade A', label: 'Grade A' },
+                  { value: 'Business Park', label: 'Business Park' },
+                  { value: 'IT / Logistics', label: 'IT / Logistics' }
+                ]}
+              />
             </div>
             <div>
               <label className={RE_LABEL}>Avg CAM / SqFt (₹)</label>
@@ -619,11 +627,15 @@ export const ProjectFormModal: React.FC<{
             </div>
             <div>
               <label className={RE_LABEL}>NA Conversion</label>
-              <select value={agroNaStatus} onChange={(e) => setAgroNaStatus(e.target.value as NaStatus)} className={RE_INPUT}>
-                <option value="Agricultural">Agricultural</option>
-                <option value="NA Applied">NA Applied</option>
-                <option value="NA Approved">NA Approved</option>
-              </select>
+              <ReSelect
+                value={agroNaStatus}
+                onChange={(val) => setAgroNaStatus(val as NaStatus)}
+                options={[
+                  { value: 'Agricultural', label: 'Agricultural' },
+                  { value: 'NA Applied', label: 'NA Applied' },
+                  { value: 'NA Approved', label: 'NA Approved' }
+                ]}
+              />
             </div>
             <div>
               <label className={RE_LABEL}>Water &amp; Road</label>
@@ -688,6 +700,7 @@ const AGRO_PROP_TYPES = ['Agricultural Land', 'Farm Plot', 'Orchard / Estate', '
 export const ItemFormModal: React.FC<{
   open: boolean;
   scope: DirectoryScope;
+  itemKind?: 'unit' | 'property';
   activeCategory: DirectoryCategory;
   activeFolder: RealEstateDirectory | null;
   projects: RealEstateProject[];
@@ -701,6 +714,7 @@ export const ItemFormModal: React.FC<{
 }> = ({
   open,
   scope,
+  itemKind,
   activeCategory,
   activeFolder,
   projects,
@@ -713,6 +727,7 @@ export const ItemFormModal: React.FC<{
   showToast
 }) => {
   const router = useRouter();
+  const isUnitMode = itemKind ? itemKind === 'unit' : scope === 'developer' || Boolean(editingUnit);
   const [category, setCategory] = useState<DirectoryCategory>(activeCategory);
   // Developer Unit fields
   const [projectId, setProjectId] = useState('');
@@ -774,7 +789,7 @@ export const ItemFormModal: React.FC<{
     let active = true;
     void Promise.resolve().then(() => {
       if (!active) return;
-      if (scope === 'developer') {
+      if (isUnitMode) {
         if (editingUnit) {
           const derivedCat: DirectoryCategory = AGRO_UNIT_TYPES.includes(editingUnit.unitType as never)
             ? 'Agricultural'
@@ -832,7 +847,7 @@ export const ItemFormModal: React.FC<{
             (activeFolder?.projectId && projects.find((p) => p._id === activeFolder.projectId)) || projects[0];
           const initCat = activeFolder?.category || activeCategory;
           setCategory(initCat);
-          setProjectId(prj?.projectCode || '');
+          setProjectId(prj ? (scope === 'broker' ? prj._id : prj.projectCode) : '');
           setUnitNumber('');
           setTower(activeFolder?.kind === 'tower' ? activeFolder.name : prj?.phases?.[0]?.towerName || 'Wing A');
           setFloor(initCat === 'Agricultural' ? 0 : 12);
@@ -967,10 +982,10 @@ export const ItemFormModal: React.FC<{
     return () => {
       active = false;
     };
-  }, [open, scope, activeCategory, activeFolder, projects, reSettings, editingUnit, editingProperty]);
+  }, [open, scope, isUnitMode, activeCategory, activeFolder, projects, reSettings, editingUnit, editingProperty]);
 
   const persistItem = async (): Promise<{ savedId: string; toastMessage: string } | null> => {
-    if (scope === 'developer') {
+    if (isUnitMode) {
       const matchedProj =
         projects.find((p) => p.projectCode === projectId || p._id === projectId) || projects[0];
       if (!unitNumber.trim() || !matchedProj) {
@@ -1046,7 +1061,8 @@ export const ItemFormModal: React.FC<{
         editingUnit?.vastu && typeof editingUnit.vastu.complianceScore === 'number'
       );
       const payload: Record<string, unknown> = {
-        projectId: matchedProj.projectCode,
+        vertical: scope === 'broker' ? 'broker_os' : 'developer_os',
+        projectId: scope === 'broker' ? matchedProj._id : matchedProj.projectCode,
         projectName: matchedProj.name,
         projectSlug: matchedProj.slug,
         folderId: resolvedFolderId,
@@ -1255,14 +1271,15 @@ export const ItemFormModal: React.FC<{
       retParams.set('tab', verticalParam);
       retParams.set('subtab', subtabParam);
       if (activeFolder?._id) retParams.set('folderId', activeFolder._id);
-      if (scope === 'developer') retParams.set('reopenUnitId', res.savedId);
+      if (isUnitMode) retParams.set('reopenUnitId', res.savedId);
       else retParams.set('reopenPropId', res.savedId);
       const returnTo = `/?${retParams.toString()}`;
 
-      const targetUrl =
-        scope === 'developer'
-          ? `/developer/vastu?mode=analysis&unitId=${encodeURIComponent(res.savedId)}&autoload=1&returnTo=${encodeURIComponent(returnTo)}`
-          : `/broker/vastu?mode=analysis&propertyId=${encodeURIComponent(res.savedId)}&autoload=1&returnTo=${encodeURIComponent(returnTo)}`;
+      const studioBase = scope === 'broker' ? '/broker/vastu' : '/developer/vastu';
+      const entityParam = isUnitMode
+        ? `unitId=${encodeURIComponent(res.savedId)}`
+        : `propertyId=${encodeURIComponent(res.savedId)}`;
+      const targetUrl = `${studioBase}?mode=analysis&${entityParam}&autoload=1&returnTo=${encodeURIComponent(returnTo)}`;
       router.push(targetUrl);
     } catch (err) {
       showToast(extractErrorMessage(err, 'Unable to save and open Vastu Studio'), 'error');
@@ -1287,7 +1304,7 @@ export const ItemFormModal: React.FC<{
 
   const activeExistingVastu =
     !clearVastu
-      ? (scope === 'developer' ? editingUnit?.vastu : editingProperty?.vastu)
+      ? (isUnitMode ? editingUnit?.vastu : editingProperty?.vastu)
       : undefined;
   const hasComputedVastu = Boolean(
     activeExistingVastu && typeof activeExistingVastu.complianceScore === 'number'
@@ -1405,7 +1422,7 @@ export const ItemFormModal: React.FC<{
       open={open}
       onClose={onClose}
       title={
-        scope === 'developer'
+        isUnitMode
           ? editingUnit
             ? `Edit Unit ${editingUnit.unitNumber}`
             : `Add ${category} Unit`
@@ -1433,7 +1450,7 @@ export const ItemFormModal: React.FC<{
               type="button"
               onClick={() => {
                 setCategory(cat);
-                if (scope === 'developer') {
+                if (isUnitMode) {
                   setUnitType(
                     cat === 'Corporate'
                       ? 'Office Suite'
@@ -1463,15 +1480,18 @@ export const ItemFormModal: React.FC<{
           ))}
         </div>
 
-        {scope === 'developer' ? (
+        {isUnitMode ? (
           <>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className={RE_LABEL}>Project</label>
                 <ReSelect
-                  value={projectId || projects[0]?.projectCode || ''}
+                  value={projectId || (projects[0] ? (scope === 'broker' ? projects[0]._id : projects[0].projectCode) : '')}
                   onChange={(val) => setProjectId(val)}
-                  options={projects.map((p) => ({ value: p.projectCode, label: p.name }))}
+                  options={projects.map((p) => ({
+                    value: scope === 'broker' ? p._id : p.projectCode,
+                    label: p.name
+                  }))}
                 />
               </div>
               <div>
@@ -1487,11 +1507,11 @@ export const ItemFormModal: React.FC<{
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
                 <label className={RE_LABEL}>Type</label>
-                <select value={unitType} onChange={(e) => setUnitType(e.target.value)} className={RE_INPUT}>
-                  {devTypeList.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </select>
+                <ReSelect
+                  value={unitType}
+                  onChange={setUnitType}
+                  options={devTypeList.map((t) => ({ value: t, label: t }))}
+                />
               </div>
               <div>
                 <label className={RE_LABEL}>Floor</label>
@@ -1499,17 +1519,21 @@ export const ItemFormModal: React.FC<{
               </div>
               <div>
                 <label className={RE_LABEL}>Facing</label>
-                <select value={facing} onChange={(e) => setFacing(e.target.value as RealEstateUnit['facing'])} className={RE_INPUT}>
-                  <option value="East">East</option>
-                  <option value="North">North</option>
-                  <option value="West">West</option>
-                  <option value="South">South</option>
-                  <option value="Park Facing">Park Facing</option>
-                  <option value="Garden View">Garden View</option>
-                  <option value="Sea View">Sea View</option>
-                  <option value="Main Road">Main Road</option>
-                  <option value="Open Farm View">Open Farm View</option>
-                </select>
+                <ReSelect
+                  value={facing}
+                  onChange={(val) => setFacing(val as RealEstateUnit['facing'])}
+                  options={[
+                    { value: 'East', label: 'East' },
+                    { value: 'North', label: 'North' },
+                    { value: 'West', label: 'West' },
+                    { value: 'South', label: 'South' },
+                    { value: 'Park Facing', label: 'Park Facing' },
+                    { value: 'Garden View', label: 'Garden View' },
+                    { value: 'Sea View', label: 'Sea View' },
+                    { value: 'Main Road', label: 'Main Road' },
+                    { value: 'Open Farm View', label: 'Open Farm View' }
+                  ]}
+                />
               </div>
               <div>
                 <label className={RE_LABEL}>Base Rate / SqFt (₹)</label>
@@ -1526,23 +1550,27 @@ export const ItemFormModal: React.FC<{
               </div>
               <div>
                 <label className={RE_LABEL}>Category Group</label>
-                <select value={propCategory} onChange={(e) => setPropCategory(e.target.value as typeof propCategory)} className={RE_INPUT}>
-                  <option value="Resale Direct">Resale Direct</option>
-                  <option value="Primary Developer">Primary Developer</option>
-                  <option value="Rental">Rental</option>
-                  <option value="Co-Broking Network">Co-Broking Network</option>
-                </select>
+                <ReSelect
+                  value={propCategory}
+                  onChange={(val) => setPropCategory(val as typeof propCategory)}
+                  options={[
+                    { value: 'Resale Direct', label: 'Resale Direct' },
+                    { value: 'Primary Developer', label: 'Primary Developer' },
+                    { value: 'Rental', label: 'Rental' },
+                    { value: 'Co-Broking Network', label: 'Co-Broking Network' }
+                  ]}
+                />
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className={RE_LABEL}>Property Type</label>
-                <select value={propType} onChange={(e) => setPropType(e.target.value)} className={RE_INPUT}>
-                  {brokerTypeList.map((t) => (
-                    <option key={t} value={t}>{t}</option>
-                  ))}
-                </select>
+                <ReSelect
+                  value={propType}
+                  onChange={setPropType}
+                  options={brokerTypeList.map((t) => ({ value: t, label: t }))}
+                />
               </div>
               <div>
                 <label className={RE_LABEL}>Locality / Micro-market *</label>
@@ -1561,11 +1589,15 @@ export const ItemFormModal: React.FC<{
               </div>
               <div>
                 <label className={RE_LABEL}>Listing Intent</label>
-                <select value={propListingType} onChange={(e) => setPropListingType(e.target.value as typeof propListingType)} className={RE_INPUT}>
-                  <option value="Sale">Sale</option>
-                  <option value="Rent">Rent</option>
-                  <option value="Off-Plan">New Launch</option>
-                </select>
+                <ReSelect
+                  value={propListingType}
+                  onChange={(val) => setPropListingType(val as typeof propListingType)}
+                  options={[
+                    { value: 'Sale', label: 'Sale' },
+                    { value: 'Rent', label: 'Rent' },
+                    { value: 'Off-Plan', label: 'New Launch' }
+                  ]}
+                />
               </div>
               {category === 'Residential' && (
                 <div>
@@ -1586,12 +1618,16 @@ export const ItemFormModal: React.FC<{
             </div>
             <div>
               <label className={RE_LABEL}>Area Unit</label>
-              <select value={areaUnit} onChange={(e) => setAreaUnit(e.target.value as AreaMeasureUnit)} className={RE_INPUT}>
-                <option value="Acres">Acres</option>
-                <option value="Guntha">Guntha</option>
-                <option value="Hectare">Hectare</option>
-                <option value="Sq.Ft">Sq.Ft</option>
-              </select>
+              <ReSelect
+                value={areaUnit}
+                onChange={(val) => setAreaUnit(val as AreaMeasureUnit)}
+                options={[
+                  { value: 'Acres', label: 'Acres' },
+                  { value: 'Guntha', label: 'Guntha' },
+                  { value: 'Hectare', label: 'Hectare' },
+                  { value: 'Sq.Ft', label: 'Sq.Ft' }
+                ]}
+              />
             </div>
             <div>
               <label className={RE_LABEL}>Survey / Gat No.</label>
@@ -1599,11 +1635,15 @@ export const ItemFormModal: React.FC<{
             </div>
             <div>
               <label className={RE_LABEL}>NA Status</label>
-              <select value={naStatus} onChange={(e) => setNaStatus(e.target.value as NaStatus)} className={RE_INPUT}>
-                <option value="Agricultural">Agricultural</option>
-                <option value="NA Applied">NA Applied</option>
-                <option value="NA Approved">NA Approved</option>
-              </select>
+              <ReSelect
+                value={naStatus}
+                onChange={(val) => setNaStatus(val as NaStatus)}
+                options={[
+                  { value: 'Agricultural', label: 'Agricultural' },
+                  { value: 'NA Applied', label: 'NA Applied' },
+                  { value: 'NA Approved', label: 'NA Approved' }
+                ]}
+              />
             </div>
           </div>
         ) : (
@@ -1614,11 +1654,14 @@ export const ItemFormModal: React.FC<{
             </div>
             <div>
               <label className={RE_LABEL}>Parking Type</label>
-              <select value={parkingType} onChange={(e) => setParkingType(e.target.value as ParkingType)} className={RE_INPUT}>
-                {['Stilt', 'Basement', 'Podium', 'MLCP', 'Tower Parking', 'Open', 'None'].map((p) => (
-                  <option key={p} value={p}>{p}</option>
-                ))}
-              </select>
+              <ReSelect
+                value={parkingType}
+                onChange={(val) => setParkingType(val as ParkingType)}
+                options={['Stilt', 'Basement', 'Podium', 'MLCP', 'Tower Parking', 'Open', 'None'].map((p) => ({
+                  value: p,
+                  label: p
+                }))}
+              />
             </div>
             <div>
               <label className={RE_LABEL}>Circle Rate / SqFt (₹)</label>
@@ -1643,27 +1686,27 @@ export const ItemFormModal: React.FC<{
           onPhotosChange={setItemPhotos}
           floorPlanUrl={floorPlanUrl}
           onFloorPlanChange={setFloorPlanUrl}
-          videoWalkthroughUrl={scope === 'broker' ? videoWalkthroughUrl : undefined}
-          onVideoWalkthroughChange={scope === 'broker' ? setVideoWalkthroughUrl : undefined}
+          videoWalkthroughUrl={!isUnitMode ? videoWalkthroughUrl : undefined}
+          onVideoWalkthroughChange={!isUnitMode ? setVideoWalkthroughUrl : undefined}
           virtualTour360Url={virtualTour360Url}
           onVirtualTour360Change={setVirtualTour360Url}
-          lat={scope === 'broker' ? propMapLat : undefined}
-          lng={scope === 'broker' ? propMapLng : undefined}
+          lat={!isUnitMode ? propMapLat : undefined}
+          lng={!isUnitMode ? propMapLng : undefined}
           onCoordsChange={
-            scope === 'broker'
+            !isUnitMode
               ? (nextLat, nextLng) => {
                   setPropMapLat(nextLat);
                   setPropMapLng(nextLng);
                 }
               : undefined
           }
-          proximityMatrix={scope === 'broker' ? propProximityMatrix : undefined}
-          onProximityChange={scope === 'broker' ? setPropProximityMatrix : undefined}
+          proximityMatrix={!isUnitMode ? propProximityMatrix : undefined}
+          onProximityChange={!isUnitMode ? setPropProximityMatrix : undefined}
           architecturalSpecs={architecturalSpecs}
           onArchitecturalSpecsChange={setArchitecturalSpecs}
           showFloorPlan
           showVideoAnd360
-          showLocationAndLandmarks={scope === 'broker'}
+          showLocationAndLandmarks={!isUnitMode}
           showRoomSpecs
           vastuSlot={floorPlanVastuSlot}
           onUploadError={(msg) => showToast(msg, 'error')}
@@ -2135,13 +2178,17 @@ export const UnitHoldStatusModal: React.FC<{
       <form id="explorer-hold-form" onSubmit={handleSubmit} className="space-y-3 text-xs">
         <div>
           <label className={RE_LABEL}>Status</label>
-          <select value={nextStatus} onChange={(e) => setNextStatus(e.target.value as UnitStatus)} className={RE_INPUT}>
-            <option value="Available">Available</option>
-            <option value="Held">Held (Timed Hold Lock)</option>
-            <option value="Reserved">Reserved</option>
-            <option value="Booked">Booked</option>
-            <option value="Sold">Sold</option>
-          </select>
+          <ReSelect
+            value={nextStatus}
+            onChange={(val) => setNextStatus(val as UnitStatus)}
+            options={[
+              { value: 'Available', label: 'Available' },
+              { value: 'Held', label: 'Held (Timed Hold Lock)' },
+              { value: 'Reserved', label: 'Reserved' },
+              { value: 'Booked', label: 'Booked' },
+              { value: 'Sold', label: 'Sold' }
+            ]}
+          />
         </div>
         {nextStatus !== 'Available' && (
           <>

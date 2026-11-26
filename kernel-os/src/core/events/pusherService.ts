@@ -1,4 +1,5 @@
 import Pusher from 'pusher';
+import { emitTenantEvent } from './realtimeEventHub';
 
 const PUSHER_APP_ID = process.env.PUSHER_APP_ID || '';
 const PUSHER_KEY = process.env.PUSHER_KEY || '';
@@ -23,6 +24,9 @@ if (PUSHER_APP_ID && PUSHER_KEY && PUSHER_SECRET) {
  * Free tier provides 200,000 events per day.
  */
 export async function broadcastRealtimeEvent(tenantId: string, eventName: string, data: any) {
+  // Always fan out immediately to local SSE subscribers (works zero-config locally & in single-node prod)
+  emitTenantEvent(tenantId, eventName, data);
+
   if (!pusherInstance) {
     // If running in development without Pusher keys, log and pass gracefully
     console.log(`[Pusher Dev Mock] Channel: tenant-${tenantId} | Event: ${eventName}`);
