@@ -371,7 +371,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* ── Metric Bento Grid (4 Cards) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
@@ -448,29 +448,23 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                             Reset
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={handleCloseWaitlistDrawer}
-                          title="Close Filters Sidebar"
-                          aria-label="Close Filters Sidebar"
-                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                        >
-                          {filterController.mode === 'docked' ? (
-                            <PanelLeftClose className="w-3.5 h-3.5" />
-                          ) : (
-                            <X className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                        {filterController.mode !== 'overlay' && (
+                          <button
+                            type="button"
+                            onClick={handleCloseWaitlistDrawer}
+                            title="Close Filters Sidebar"
+                            aria-label="Close Filters Sidebar"
+                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                          >
+                            {filterController.mode === 'docked' ? (
+                              <PanelLeftClose className="w-3.5 h-3.5" />
+                            ) : (
+                              <X className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <SalonToolbarSearch
-                      value={searchQuery}
-                      onChange={setSearchQuery}
-                      placeholder="Search client, service, stylist..."
-                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                      className="w-full"
-                    />
                   </div>
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
@@ -512,10 +506,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
           {/* Unified Responsive Toolbar */}
           <SalonToolbarBar className="shrink-0">
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {!filterController.isInlineDocked && (
                 <SalonFiltersToggleButton
                   isOpen={filterController.isFilterVisible}
@@ -525,25 +519,15 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 />
               )}
 
-              {!filterController.isFilterVisible && (
+              {filterController.showToolbarSearch && (
                 <SalonToolbarSearch
                   value={searchQuery}
                   onChange={setSearchQuery}
-                  placeholder="Search client, service, stylist..."
-                  enableSlashShortcut={false}
-                  compact={filterController.isToolbarCompact}
-                  className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                  placeholder="Search client, service, stylist"
+                  enableSlashShortcut
+                  compact={filterController.isSearchCompact}
+                  className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
                 />
-              )}
-
-              {(activeWaitlistFilterCount > 0 || searchQuery.trim() !== '') && (
-                <button
-                  type="button"
-                  onClick={handleResetWaitlistFilters}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                >
-                  Clear
-                </button>
               )}
             </div>
 
@@ -648,26 +632,35 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   </div>
 
                   <div className="p-2.5 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/70 dark:border-slate-800 text-[11px] space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">Service</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-slate-400 shrink-0">Service</span>
+                      <span
+                        className="font-semibold text-slate-800 dark:text-slate-200 text-right whitespace-normal break-words leading-snug"
+                        title={entry.serviceName}
+                      >
                         {entry.serviceName}
                       </span>
                     </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-slate-400">Stylist</span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="text-slate-400 shrink-0">Stylist</span>
+                      <span
+                        className="font-semibold text-slate-800 dark:text-slate-200 text-right whitespace-normal break-words leading-snug"
+                        title={entry.stylistName}
+                      >
                         {entry.stylistName}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 tabular-nums">
-                      <span className="text-slate-400">Preferred Slot</span>
-                      <span className="font-medium text-teal-700 dark:text-teal-400">
+                      <span className="text-slate-400 shrink-0">Preferred Slot</span>
+                      <span className="font-medium text-teal-700 dark:text-teal-400 text-right">
                         {entry.requestedDate} · {entry.preferredTime}
                       </span>
                     </div>
                     {entry.notes && (
-                      <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800 truncate" title={entry.notes}>
+                      <div
+                        className="text-[11px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800 whitespace-normal break-words leading-snug max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                        title={entry.notes}
+                      >
                         {entry.notes}
                       </div>
                     )}
@@ -723,12 +716,12 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           <table className="w-full text-left border-collapse text-xs">
             <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
               <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                <th className="py-2.5 px-3 @[960px]:px-4">Client</th>
-                <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Requested Service &amp; Stylist</th>
-                <th className="py-2.5 px-2.5 @[960px]:px-4">Date &amp; Slot</th>
-                <th className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Notes</th>
-                <th className="hidden @[540px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Status</th>
-                <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
+                <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Requested Service &amp; Stylist</th>
+                <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Date &amp; Slot</th>
+                <th className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Notes</th>
+                <th className="hidden @[540px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
+                <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -744,17 +737,28 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 paginatedWaitlist.map(entry => (
                   <tr key={entry._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition">
                     {/* Client */}
-                    <td className="py-2.5 px-3 @[960px]:px-4">
+                    <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                       <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{entry.clientName}</div>
                       <div className="text-[11px] tabular-nums text-slate-400 flex items-center gap-1 mt-0.5">
                         <Phone className="w-3 h-3 text-slate-400 shrink-0" />
                         <span className="break-words">{entry.clientPhone}</span>
                       </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                        <span className="font-semibold text-slate-600 dark:text-slate-300">Requested Service &amp; Stylist:</span> {entry.serviceName} · {entry.stylistName}
+                      </div>
+                      {entry.notes && (
+                        <div
+                          className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[920px]:hidden max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                          title={entry.notes}
+                        >
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Notes:</span> {entry.notes}
+                        </div>
+                      )}
                     </td>
 
                     {/* Service & Stylist */}
-                    <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
-                      <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-start gap-1.5 min-w-0">
+                    <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                      <div className="font-semibold text-slate-800 dark:text-slate-200 inline-flex items-start justify-center gap-1.5 min-w-0">
                         <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
                         <span className="break-words leading-snug min-w-0">{entry.serviceName}</span>
                       </div>
@@ -764,22 +768,38 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     </td>
 
                     {/* Date & Time Slot */}
-                    <td className="py-2.5 px-2.5 @[960px]:px-4">
-                      <div className="tabular-nums text-slate-800 dark:text-slate-200 font-semibold flex items-center gap-1.5">
+                    <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                      <div className="tabular-nums text-slate-800 dark:text-slate-200 font-semibold inline-flex items-center justify-center gap-1.5">
                         <Calendar className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
                         <span>{entry.requestedDate}</span>
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 break-words leading-snug">
                         {entry.preferredTime}
                       </div>
-                      <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
-                        {entry.serviceName}
+                      <div className="mt-1 flex items-center justify-center gap-1 @[540px]:hidden">
+                        <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Status:</span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold ${
+                            entry.status === 'Waiting'
+                              ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80'
+                              : entry.status === 'Notified'
+                              ? 'bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300 border border-sky-200/80 dark:border-sky-800/80'
+                              : entry.status === 'Booked'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/80'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {entry.status}
+                        </span>
                       </div>
                     </td>
 
                     {/* Notes */}
-                    <td className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
-                      <div className="text-[11px] text-slate-600 dark:text-slate-300 break-words leading-snug" title={entry.notes}>
+                    <td className="hidden @[920px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                      <div
+                        className="text-[11px] text-slate-600 dark:text-slate-300 break-words leading-snug max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                        title={entry.notes}
+                      >
                         {entry.notes || <span className="text-slate-400">No notes</span>}
                       </div>
                       {entry.notifiedAt && (
@@ -790,7 +810,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     </td>
 
                     {/* Status Badge */}
-                    <td className="hidden @[540px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                    <td className="hidden @[540px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                       <span
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
                           entry.status === 'Waiting'
@@ -811,8 +831,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                     </td>
 
                     {/* Actions */}
-                    <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                    <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                      <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
                         {entry.status !== 'Booked' && (
                           <button
                             type="button"

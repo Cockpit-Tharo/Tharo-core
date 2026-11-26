@@ -38,7 +38,7 @@ export const SalonKpiStrip: React.FC<SalonKpiStripProps> = ({
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             className="shrink-0 overflow-hidden"
           >
-            <div className={`pt-1 px-0.5 pb-3 lg:pb-3.5 ${gridClass} ${className}`}>{children}</div>
+            <div className={`pt-0.5 px-0.5 pb-3 ${gridClass} ${className}`}>{children}</div>
           </motion.div>
         )}
       </AnimatePresence>

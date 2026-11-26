@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import {
   SalonListPagination,
   SalonToolbarBar,
@@ -240,8 +241,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   );
 
   const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen;
+  const posLayout = useAdaptiveWorkspaceLayout('salon-os-workspace', {
+    isRightInspectorOpen: isPosInspectorOpen,
+  });
   const { canvasWidth: posCanvasWidth } = useSalonWorkspaceMode(isPosInspectorOpen);
   const isPosToolbarCompact = posCanvasWidth < 1100 || isPosInspectorOpen;
+  const isPosSearchCompact = Boolean(
+    (posLayout.isPipoOpen && isPosInspectorOpen) || posLayout.workspaceWidth < 680
+  );
   const dynamicPosPageSize = useSalonDynamicPageSize({
     viewMode: catalogViewMode,
     isFilterRailDocked: false,
@@ -635,13 +642,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       </SalonKpiStrip>
 
       <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
-      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3.5 @container">
+      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
 
       {/* Mobile Tab Switcher (Catalog vs Cart) */}
       <SalonSegmentedControl
         layoutId="salon-pos-mobile-tabs"
         ariaLabel="POS mobile view"
-        className="@[820px]:hidden w-full"
+        className="@[820px]:hidden w-full !h-auto"
         buttonClassName="h-[34px]"
         value={mobilePosTab}
         onChange={setMobilePosTab}
@@ -675,18 +682,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
       <div className="grid grid-cols-1 @[820px]:grid-cols-12 gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden">
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
-        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} @[820px]:block @[820px]:flex @[820px]:flex-col @[820px]:min-h-0 @[820px]:overflow-hidden @[820px]:col-span-7 space-y-3.5 @container`}>
+        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} @[820px]:block @[820px]:flex @[820px]:flex-col @[820px]:min-h-0 @[820px]:overflow-hidden @[820px]:col-span-7 space-y-3 @container`}>
           {/* Search & Category Filter Bar */}
           <SalonToolbarBar compact={isPosToolbarCompact ? true : undefined} className="shrink-0">
-            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
-              <SalonToolbarSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search services or retail products..."
-                compact={isPosToolbarCompact}
-                className="w-24 @[460px]:w-36 @[640px]:w-44 min-w-[84px] max-w-full shrink"
-              />
-
+            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
               <SalonSegmentedControl
                 layoutId="salon-pos-catalog-tab"
                 ariaLabel="Filter catalog items"
@@ -699,6 +698,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   { value: 'services', label: 'Services' },
                   { value: 'products', label: 'Retail' },
                 ]}
+              />
+
+              <SalonToolbarSearch
+                value={searchQuery}
+                onChange={setSearchQuery}
+                placeholder="Search services or retail products"
+                compact={isPosSearchCompact}
+                className="flex-1 min-w-[140px] @[520px]:min-w-[180px] max-w-[320px]"
               />
             </div>
 
@@ -749,10 +756,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                      <th className="py-2.5 px-3 @[700px]:px-3.5">Item &amp; Category</th>
-                      <th className="hidden @[500px]:table-cell py-2.5 px-2.5 @[700px]:px-3.5">Details</th>
-                      <th className="py-2.5 px-2.5 @[700px]:px-3.5 text-right">Price</th>
-                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-right">Cart</th>
+                      <th className="py-2.5 px-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">Item &amp; Category</th>
+                      <th className="hidden @[500px]:table-cell py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">Details</th>
+                      <th className="py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">Price</th>
+                      <th className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">Cart</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -766,17 +773,20 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                             onClick={() => handleAddToCart(srv, 'service')}
                             className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
                           >
-                            <td className="py-2.5 px-3 @[700px]:px-3.5">
+                            <td className="py-2.5 px-3 @[700px]:px-3.5 text-left align-middle">
                               <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{srv.name}</div>
                               <div className="text-[11px] text-teal-700 dark:text-teal-400 break-words leading-snug mt-0.5">{srv.category}</div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[500px]:hidden tabular-nums">
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">Details:</span> Service · {srv.durationMinutes}m
+                              </div>
                             </td>
-                            <td className="hidden @[500px]:table-cell py-2.5 px-2.5 @[700px]:px-3.5 text-slate-500 dark:text-slate-400 tabular-nums">
+                            <td className="hidden @[500px]:table-cell py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle text-slate-500 dark:text-slate-400 tabular-nums">
                               Service · {srv.durationMinutes}m
                             </td>
-                            <td className="py-2.5 px-2.5 @[700px]:px-3.5 text-right font-bold text-slate-900 dark:text-white tabular-nums">
+                            <td className="py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle font-bold text-slate-900 dark:text-white tabular-nums">
                               ₹{srv.price.toLocaleString('en-IN')}
                             </td>
-                            <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-right">
+                            <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">
                               {inCart ? (
                                 <span className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-teal-600 text-white tabular-nums">
                                   {inCart.quantity} in cart
@@ -803,13 +813,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                               : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40 cursor-pointer'
                           }`}
                         >
-                          <td className="py-2.5 px-3 @[700px]:px-3.5">
+                          <td className="py-2.5 px-3 @[700px]:px-3.5 text-left align-middle">
                             <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{prod.name}</div>
                             <div className="text-[11px] text-indigo-700 dark:text-indigo-400 break-words leading-snug mt-0.5">
                               Retail · {prod.brand}
                             </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[500px]:hidden tabular-nums">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Details:</span> {prod.stockLevel} left
+                            </div>
                           </td>
-                          <td className="hidden @[500px]:table-cell py-2.5 px-2.5 @[700px]:px-3.5 tabular-nums">
+                          <td className="hidden @[500px]:table-cell py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle tabular-nums">
                             <span
                               className={
                                 prod.stockLevel <= prod.lowStockThreshold
@@ -820,10 +833,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                               {prod.stockLevel} left
                             </span>
                           </td>
-                          <td className="py-2.5 px-2.5 @[700px]:px-3.5 text-right font-bold text-slate-900 dark:text-white tabular-nums">
+                          <td className="py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle font-bold text-slate-900 dark:text-white tabular-nums">
                             ₹{prod.price.toLocaleString('en-IN')}
                           </td>
-                          <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-right">
+                          <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">
                             {inCart ? (
                               <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-indigo-600 text-white tabular-nums">
                                 {inCart.quantity} in cart
@@ -855,15 +868,21 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-teal-500/40 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group"
                     >
                       <div>
-                        <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                          <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60 truncate max-w-[130px]">
+                        <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                          <span
+                            className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/60 dark:border-teal-800/60 whitespace-normal break-words leading-snug"
+                            title={srv.category}
+                          >
                             {srv.category}
                           </span>
-                          <span className="text-[10px] text-slate-400 font-medium">
+                          <span className="text-[10px] text-slate-400 font-medium shrink-0">
                             {srv.durationMinutes}m
                           </span>
                         </div>
-                        <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2">
+                        <h4
+                          className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug"
+                          title={srv.name}
+                        >
                           {srv.name}
                         </h4>
                       </div>
@@ -901,12 +920,15 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                        <span className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 truncate max-w-[130px]">
+                      <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                        <span
+                          className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 whitespace-normal break-words leading-snug"
+                          title={`Retail · ${prod.brand}`}
+                        >
                           Retail · {prod.brand}
                         </span>
                         <span
-                          className={`text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md ${
+                          className={`text-[9.5px] font-semibold px-1.5 py-0.2 rounded-md shrink-0 ${
                             prod.stockLevel <= prod.lowStockThreshold
                               ? 'bg-rose-50 text-rose-600 dark:bg-rose-950/50'
                               : 'bg-slate-100 text-slate-500 dark:bg-slate-800'
@@ -915,7 +937,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           {prod.stockLevel} left
                         </span>
                       </div>
-                      <h4 className="text-xs font-bold text-slate-900 dark:text-white line-clamp-2">
+                      <h4
+                        className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug"
+                        title={prod.name}
+                      >
                         {prod.name}
                       </h4>
                     </div>
@@ -1345,10 +1370,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 <CheckCircle2 className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                   Sale Completed Successfully
                 </h3>
-                <p className="text-[10px] tabular-nums text-slate-500 truncate">
+                <p className="text-[10px] tabular-nums text-slate-500 whitespace-normal break-words leading-snug">
                   {completedInvoice.invoiceId} • <span className="capitalize">{completedInvoice.paymentMethod}</span>
                 </p>
               </div>

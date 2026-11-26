@@ -466,35 +466,121 @@ select:focus-visible,
     inset 0 -1px 0 rgba(255, 255, 255, 0.06);
 }
 
-/* Notification Center / macOS 26 Tahoe Layer-4 Liquid Glass Capsule Segmented Control */
+/* macOS 26 Tahoe Layer-4 Optical Liquid Glass Segmented Control */
 .salon-tahoe-track {
-  background-color: rgba(15, 23, 42, 0.055);
+  background-color: rgba(15, 23, 42, 0.06);
   backdrop-filter: blur(16px) saturate(150%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
+  border: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(15, 23, 42, 0.055),
+    inset 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .dark .salon-tahoe-track {
-  background-color: rgba(255, 255, 255, 0.08);
+  background-color: rgba(255, 255, 255, 0.075);
   backdrop-filter: blur(16px) saturate(150%);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  border: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.11),
+    inset 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
 .salon-tahoe-thumb {
-  background-color: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(16px) saturate(170%);
-  -webkit-backdrop-filter: blur(16px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+  background-color: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow:
+    0 1px 3px rgba(15, 23, 42, 0.08),
+    0 1px 1px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+  will-change: transform, width;
 }
 
 .dark .salon-tahoe-thumb {
-  background-color: rgba(255, 255, 255, 0.11);
+  background-color: rgba(255, 255, 255, 0.15);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  will-change: transform, width;
+}
+
+/* macOS 26 Tahoe / Golden Gate Optical Liquid Glass Search Field Well */
+.salon-tahoe-search-well {
+  background-color: rgba(241, 245, 249, 0.78);
+  backdrop-filter: blur(16px) saturate(170%);
+  -webkit-backdrop-filter: blur(16px) saturate(170%);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    inset 0 1px 2px rgba(15, 23, 42, 0.045),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.92),
+    0 1px 2px rgba(255, 255, 255, 0.85);
+}
+
+.salon-tahoe-search-well:hover {
+  background-color: rgba(241, 245, 249, 0.94);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+.salon-tahoe-search-well:focus-within {
+  background-color: rgba(255, 255, 255, 0.98);
+  border-color: rgba(15, 23, 42, 0.2);
+  box-shadow:
+    inset 0 1px 1px rgba(15, 23, 42, 0.03),
+    inset 0 -1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .salon-tahoe-search-well {
+  background-color: rgba(255, 255, 255, 0.065);
   backdrop-filter: blur(16px) saturate(160%);
   -webkit-backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 2px rgba(0, 0, 0, 0.32),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
+.dark .salon-tahoe-search-well:hover {
+  background-color: rgba(255, 255, 255, 0.095);
+  border-color: rgba(255, 255, 255, 0.18);
+}
+
+.dark .salon-tahoe-search-well:focus-within {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow:
+    inset 0 1px 1px rgba(0, 0, 0, 0.22),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.salon-tahoe-search-trigger {
+  background-color: rgba(241, 245, 249, 0.85);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.88);
+}
+
+.salon-tahoe-search-trigger:hover {
+  background-color: rgba(232, 237, 245, 0.96);
+  border-color: rgba(15, 23, 42, 0.15);
+}
+
+.dark .salon-tahoe-search-trigger {
+  background-color: rgba(255, 255, 255, 0.07);
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.dark .salon-tahoe-search-trigger:hover {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -521,6 +607,16 @@ select:focus-visible,
   .dark .salon-tahoe-thumb {
     background-color: rgba(46, 46, 54, 0.94);
   }
+
+  .salon-tahoe-search-well,
+  .salon-tahoe-search-trigger {
+    background-color: rgba(241, 245, 249, 0.96);
+  }
+
+  .dark .salon-tahoe-search-well,
+  .dark .salon-tahoe-search-trigger {
+    background-color: rgba(34, 34, 42, 0.96);
+  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
@@ -539,7 +635,9 @@ select:focus-visible,
   }
 
   .salon-tahoe-track,
-  .salon-tahoe-thumb {
+  .salon-tahoe-thumb,
+  .salon-tahoe-search-well,
+  .salon-tahoe-search-trigger {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -563,13 +661,27 @@ select:focus-visible,
     background-color: rgba(48, 48, 56, 0.98);
     border-color: rgba(255, 255, 255, 0.28);
   }
+
+  .salon-tahoe-search-well,
+  .salon-tahoe-search-trigger {
+    background-color: #f8fafc;
+    border-color: rgba(15, 23, 42, 0.22);
+  }
+
+  .dark .salon-tahoe-search-well,
+  .dark .salon-tahoe-search-trigger {
+    background-color: rgba(40, 40, 48, 0.98);
+    border-color: rgba(255, 255, 255, 0.28);
+  }
 }
 
 /* Accessibility: respect user preferences for reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .salon-liquid-glass,
   .salon-tahoe-track,
-  .salon-tahoe-thumb {
+  .salon-tahoe-thumb,
+  .salon-tahoe-search-well,
+  .salon-tahoe-search-trigger {
     animation: none !important;
     transition: none !important;
   }

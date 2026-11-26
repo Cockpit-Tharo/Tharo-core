@@ -71,7 +71,7 @@ import {
   ChevronUp,
   MessageSquare,
   X,
-  Eye,
+  ListChecks,
   Phone,
   Send,
   Copy,
@@ -626,7 +626,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         );
   // Keep 3-dots actions (Send Booking Link, Refresh, Table/Calendar) visible inline whenever
   // bar width >= 430px, keeping Layers & secondary text compact first when Booking drawer is open.
-  const isOverflowMenuCompact = effectiveToolbarWidth < 430;
+  const isOverflowMenuCompact =
+    effectiveToolbarWidth < 430 ||
+    filterController.isDualDrawerSearchInToolbar ||
+    filterController.isFilterVisible ||
+    isAnyPanelOpen;
   const isScaleControlCompact =
     effectiveToolbarWidth < (isAnyPanelOpen ? 820 : 720);
   const isFilterToggleCompact =
@@ -2266,7 +2270,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           </div>
 
           <div className="p-3.5 md:p-4 space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5">
               <div className="relative">
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Client Name
@@ -2302,7 +2306,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5">
               <div>
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Service (Optional)
@@ -2447,7 +2451,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         {
           id: 'booking-client',
           content: (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5">
               <div className="relative">
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300 block mb-1">
                   Client Name *
@@ -2819,7 +2823,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </label>
               <input
                 type="text"
-                placeholder="Notes, formula, scalp sensitivity..."
+                placeholder="Notes, formula, scalp sensitivity"
                 value={bookingForm.notes}
                 onChange={e => setBookingForm({ ...bookingForm, notes: e.target.value })}
                 className={fieldClass}
@@ -2833,10 +2837,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
-              <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
+              <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                 Book Appointment
               </h3>
-              <p className="text-xs md:text-[11px] text-slate-600 dark:text-slate-400 truncate tabular-nums">
+              <p
+                className="text-xs md:text-[11px] text-slate-600 dark:text-slate-400 whitespace-normal break-words leading-snug tabular-nums mt-0.5"
+                title={`${bookingForm.serviceName} · ₹${bookingForm.price.toLocaleString('en-IN')} (${bookingForm.durationMinutes}m)`}
+              >
                 {bookingForm.serviceName} · ₹{bookingForm.price.toLocaleString('en-IN')} ({bookingForm.durationMinutes}m)
               </p>
             </div>
@@ -3607,7 +3614,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="animate-in fade-in duration-200 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
+      <div className="animate-in fade-in duration-200 space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
         <SalonValidationPopover
           error={holidayValidationError}
           onDismiss={() => setHolidayValidationError(null)}
@@ -3730,29 +3737,23 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             Reset
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={handleCloseScheduleDrawer}
-                          title="Close Filters Sidebar"
-                          aria-label="Close Filters Sidebar"
-                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                        >
-                          {filterController.mode === 'docked' ? (
-                            <PanelLeftClose className="w-3.5 h-3.5" />
-                          ) : (
-                            <X className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                        {filterController.mode !== 'overlay' && (
+                          <button
+                            type="button"
+                            onClick={handleCloseScheduleDrawer}
+                            title="Close Filters Sidebar"
+                            aria-label="Close Filters Sidebar"
+                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                          >
+                            {filterController.mode === 'docked' ? (
+                              <PanelLeftClose className="w-3.5 h-3.5" />
+                            ) : (
+                              <X className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <SalonToolbarSearch
-                      value={searchTerm}
-                      onChange={setSearchTerm}
-                      placeholder="Search client, phone, service..."
-                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                      className="w-full"
-                    />
                   </div>
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
@@ -3881,7 +3882,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
           </SalonAdaptiveFilterDrawer>
 
-          <div className="flex-1 min-w-0 w-full @container space-y-3 sm:space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
+          <div className="flex-1 min-w-0 w-full @container space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
             {/* ── UNIFIED SINGLE-ROW TOOLBAR (Maintains strict horizontal alignment) ── */}
             <SalonToolbarBar
               compact={isOverflowMenuCompact}
@@ -3889,7 +3890,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               onWidthChange={setToolbarWidth}
               className="shrink-0"
             >
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1 overflow-hidden">
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 {!filterController.isInlineDocked && (
                   <SalonFiltersToggleButton
                     isOpen={filterController.isFilterVisible}
@@ -3916,22 +3917,22 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   />
                 )}
 
-                {!filterController.isFilterVisible && (
+                {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchTerm}
                     onChange={setSearchTerm}
-                    placeholder="Search client, phone, service..."
-                    compact
+                    placeholder="Search client, phone, service"
+                    compact={filterController.isSearchCompact}
                     surface="toolbar"
                     enableSlashShortcut={false}
-                    className="w-28 @[560px]:w-40 @[780px]:w-52 min-w-[96px] max-w-full shrink"
+                    className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
                   />
                 )}
 
                 {viewMode === 'calendar' && calendarScale === 'day' && selectedDayHoliday && (
                   <div className="hidden sm:flex items-center gap-1 px-2 h-8 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 shrink-0">
                     <CalendarOff className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400 shrink-0" />
-                    <span className="hidden @[740px]:inline truncate max-w-[110px]">
+                    <span className="hidden @[740px]:inline whitespace-normal break-words max-w-[140px]">
                       {selectedDayHoliday.name}
                     </span>
                     <button
@@ -3944,19 +3945,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       <X className="w-3 h-3" />
                     </button>
                   </div>
-                )}
-
-                {(activeScheduleFilterCount > 0 || searchTerm.trim() !== '') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleResetScheduleFilters();
-                      setTablePage(1);
-                    }}
-                    className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                  >
-                    Clear
-                  </button>
                 )}
               </div>
 
@@ -5265,13 +5253,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                  <th className="py-2.5 px-3 @[960px]:px-4">Client</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4">Date &amp; Time</th>
-                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Service</th>
-                  <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Stylist</th>
-                  <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-right">Price</th>
-                  <th className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Status</th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Date &amp; Time</th>
+                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Service</th>
+                  <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Stylist</th>
+                  <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Price</th>
+                  <th className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
+                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -5288,35 +5276,49 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
                       onClick={() => openDetailsPanel(appt)}
                     >
-                      <td className="py-2.5 px-3 @[960px]:px-4">
+                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                         <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{appt.clientName}</div>
                         <div className="text-[10.5px] text-slate-400 tabular-nums break-words mt-0.5">{appt.clientPhone}</div>
-                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">{appt.serviceName}</div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Service:</span> {appt.serviceName}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[800px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Stylist:</span> {appt.stylistName}
+                        </div>
                       </td>
-                      <td className="py-2.5 px-2.5 @[960px]:px-4">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <span className="tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
                           {formatTimeDisplay(appt.scheduledTime)}
                         </span>
                         <div className="text-[10px] text-slate-400 tabular-nums">
                           {new Date(appt.scheduledTime).toLocaleDateString()}
                         </div>
+                        <div className="text-[10.5px] font-bold text-slate-800 dark:text-slate-200 tabular-nums mt-0.5 @[720px]:hidden">
+                          <span className="font-semibold text-slate-500 dark:text-slate-400">Price:</span> ₹{appt.price}
+                        </div>
+                        <div className="mt-1 flex items-center justify-center gap-1 @[560px]:hidden">
+                          <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Status:</span>
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
+                            {appt.status.replace('_', ' ')}
+                          </span>
+                        </div>
                       </td>
-                      <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-700 dark:text-slate-300 font-medium">
+                      <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-700 dark:text-slate-300 font-medium">
                         <div className="break-words leading-snug">{appt.serviceName}</div>
                       </td>
-                      <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 font-semibold text-slate-800 dark:text-slate-200">
+                      <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-semibold text-slate-800 dark:text-slate-200">
                         <div className="break-words leading-snug">{appt.stylistName}</div>
                       </td>
-                      <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-right tabular-nums font-bold text-slate-900 dark:text-white">
+                      <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums font-bold text-slate-900 dark:text-white">
                         ₹{appt.price}
                       </td>
-                      <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                      <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
                           {appt.status.replace('_', ' ')}
                         </span>
                       </td>
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                           {onNavigateToChats && (
                             <button
                               type="button"
@@ -5335,7 +5337,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                             data-tahoe-tooltip="View details"
                             aria-label="View details"
                           >
-                            <Eye className="w-3.5 h-3.5" />
+                            <ListChecks className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>

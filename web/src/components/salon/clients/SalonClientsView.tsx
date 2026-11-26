@@ -912,10 +912,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 </button>
               )}
               <div className="min-w-0">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white truncate">
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                   {editingClient ? 'Edit Client Profile' : 'New Client Profile'}
                 </h2>
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                   {editingClient
                     ? `Updating ${editingClient.name}`
                     : 'Contact, preferences, and safety notes'}
@@ -972,14 +972,14 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           <div className="px-4 py-3.5 flex items-start justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                   {selectedClient.name}
                 </h2>
                 <span className={`text-xs ${getSegmentTextClass(selectedClient.segment)}`}>
                   {getSegmentDisplayLabel(selectedClient.segment)}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 truncate">
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug">
                 {selectedClient.membershipTier !== 'None'
                   ? `${selectedClient.membershipTier} Tier`
                   : 'Standard Member'}
@@ -1541,29 +1541,23 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         Reset
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={handleCloseClientDrawer}
-                      title="Close Filters Sidebar"
-                      aria-label="Close Filters Sidebar"
-                      className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                    >
-                      {filterController.mode === 'docked' ? (
-                        <PanelLeftClose className="w-3.5 h-3.5" />
-                      ) : (
-                        <X className="w-3.5 h-3.5" />
-                      )}
-                    </button>
+                    {filterController.mode !== 'overlay' && (
+                      <button
+                        type="button"
+                        onClick={handleCloseClientDrawer}
+                        title="Close Filters Sidebar"
+                        aria-label="Close Filters Sidebar"
+                        className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                      >
+                        {filterController.mode === 'docked' ? (
+                          <PanelLeftClose className="w-3.5 h-3.5" />
+                        ) : (
+                          <X className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                <SalonToolbarSearch
-                  value={searchQuery}
-                  onChange={setSearchQuery}
-                  placeholder="Search name, phone, formula..."
-                  enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                  className="w-full"
-                />
               </div>
 
               {/* Scrollable Filter Sections */}
@@ -1663,25 +1657,15 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   />
                 )}
 
-                {!filterController.isFilterVisible && (
+                {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
-                    placeholder="Search name, phone, formula..."
-                    compact={filterController.isToolbarCompact}
+                    placeholder="Search name, phone, formula"
+                    compact={filterController.isSearchCompact}
                     enableSlashShortcut={false}
-                    className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                    className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
                   />
-                )}
-
-                {(activeClientFilterCount > 0 || searchQuery.trim() !== '') && (
-                  <button
-                    type="button"
-                    onClick={handleResetClientFilters}
-                    className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                  >
-                    Clear
-                  </button>
                 )}
               </div>
 
@@ -1821,8 +1805,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         {/* Identity Header */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <h3 className="font-semibold text-[15px] text-slate-900 dark:text-white truncate">
+                            <div className="flex flex-wrap items-center gap-2 min-w-0">
+                              <h3 className="font-semibold text-[15px] text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                                 {client.name}
                               </h3>
                               {client.membershipTier !== 'None' && (
@@ -1831,7 +1815,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 </span>
                               )}
                             </div>
-                            <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 truncate">
+                            <div className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5 whitespace-normal break-words leading-snug">
                               {client.phone}
                               {client.preferredStylist
                                 ? ` · ${client.preferredStylist}`
@@ -1846,9 +1830,12 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
                         {/* Allergy / Formula Highlights (Minimal Monochrome + Clinical Accent Only) */}
                         {client.patchTestAlert && (
-                          <div className="pl-2.5 border-l-2 border-amber-500/80 text-xs text-slate-700 dark:text-zinc-300 line-clamp-1 flex items-center gap-1.5">
-                            <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                            <span className="truncate">{client.patchTestAlert}</span>
+                          <div
+                            className="pl-2.5 border-l-2 border-amber-500/80 text-xs text-slate-700 dark:text-zinc-300 flex items-start gap-1.5 whitespace-normal break-words leading-snug"
+                            title={client.patchTestAlert}
+                          >
+                            <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                            <span className="whitespace-normal break-words">{client.patchTestAlert}</span>
                           </div>
                         )}
 
@@ -1857,7 +1844,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                               Color Formula
                             </div>
-                            <div className="text-xs text-slate-700 dark:text-zinc-200 line-clamp-1 mt-0.5">
+                            <div
+                              className="text-xs text-slate-700 dark:text-zinc-200 whitespace-normal break-words leading-snug max-h-14 overflow-y-auto overscroll-contain scrollbar-none mt-0.5"
+                              title={client.colorFormulaNotes}
+                            >
                               {client.colorFormulaNotes}
                             </div>
                           </div>
@@ -1872,7 +1862,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
                       {/* Card Footer: Tabular Stats & Quiet Action Icons */}
                       <div className="pt-2.5 border-t border-slate-100 dark:border-white/[0.06] flex items-center justify-between gap-2">
-                        <div className="text-xs text-slate-600 dark:text-zinc-300 tabular-nums truncate">
+                        <div className="text-xs text-slate-600 dark:text-zinc-300 tabular-nums whitespace-normal break-words leading-snug">
                           <span className="font-semibold text-slate-900 dark:text-white">
                             ₹{(client.totalSpent || 0).toLocaleString('en-IN')}
                           </span>
@@ -1925,50 +1915,50 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <table className="w-full text-left border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#18181d]/95 backdrop-blur-sm">
                       <tr className="border-b border-slate-200/80 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.03] text-xs font-semibold text-slate-600 dark:text-zinc-400">
-                        <th className="py-2.5 px-3 @[960px]:px-4">
+                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('name')}
-                            className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
                           >
                             <span>Client</span>
                             {renderSortIcon('name')}
                           </button>
                         </th>
-                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3">Phone</th>
-                        <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3">Segment</th>
-                        <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3">Stylist</th>
-                        <th className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3">
+                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Phone</th>
+                        <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Segment</th>
+                        <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">Stylist</th>
+                        <th className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('lastVisit')}
-                            className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
                           >
                             <span>Last Visit</span>
                             {renderSortIcon('lastVisit')}
                           </button>
                         </th>
-                        <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-right">
+                        <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('totalVisits')}
-                            className="inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white cursor-pointer ml-auto"
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
                           >
                             <span>Visits</span>
                             {renderSortIcon('totalVisits')}
                           </button>
                         </th>
-                        <th className="py-2.5 px-2.5 @[960px]:px-3 text-right">
+                        <th className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleSortColumn('totalSpent')}
-                            className="inline-flex items-center justify-end gap-1.5 hover:text-slate-900 dark:hover:text-white cursor-pointer ml-auto"
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
                           >
                             <span>Spend</span>
                             {renderSortIcon('totalSpent')}
                           </button>
                         </th>
-                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
@@ -1986,7 +1976,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                 : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.03]'
                             }`}
                           >
-                            <td className="py-2.5 px-3 @[960px]:px-4">
+                            <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                                 <span className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                   {client.name}
@@ -2005,35 +1995,50 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                                   {client.membershipTier} Tier
                                 </div>
                               )}
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words @[720px]:hidden">
-                                {client.phone}
+                              <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums break-words mt-0.5 @[720px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Phone:</span> {client.phone}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Segment:</span>{' '}
+                                <span className={getSegmentTextClass(client.segment)}>
+                                  {getSegmentDisplayLabel(client.segment)}
+                                </span>
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 break-words leading-snug mt-0.5 @[880px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Stylist:</span> {client.preferredStylist || 'Any'}
                               </div>
                             </td>
-                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-slate-600 dark:text-zinc-300 tabular-nums">
+                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 tabular-nums">
                               {client.phone}
                             </td>
-                            <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3">
+                            <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle">
                               <span className={getSegmentTextClass(client.segment)}>
                                 {getSegmentDisplayLabel(client.segment)}
                               </span>
                             </td>
-                            <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-slate-600 dark:text-zinc-300 break-words leading-snug">
+                            <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 break-words leading-snug">
                               {client.preferredStylist || 'Any'}
                             </td>
-                            <td className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-slate-600 dark:text-zinc-300 tabular-nums">
+                            <td className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle text-slate-600 dark:text-zinc-300 tabular-nums">
                               {formatShortDate(client.lastVisit)}
                             </td>
-                            <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-right font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
+                            <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-3 text-center align-middle font-medium text-slate-800 dark:text-zinc-200 tabular-nums">
                               {client.totalVisits || 0}
                             </td>
-                            <td className="py-2.5 px-2.5 @[960px]:px-3 text-right font-semibold text-slate-900 dark:text-white tabular-nums">
-                              ₹{(client.totalSpent || 0).toLocaleString('en-IN')}
+                            <td className="py-2.5 px-2.5 @[960px]:px-3 text-center align-middle font-semibold text-slate-900 dark:text-white tabular-nums">
+                              <div>₹{(client.totalSpent || 0).toLocaleString('en-IN')}</div>
+                              <div className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 mt-0.5 @[800px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Visits:</span> {client.totalVisits || 0}
+                              </div>
+                              <div className="text-[10.5px] font-normal text-slate-500 dark:text-zinc-400 mt-0.5 @[960px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Last Visit:</span> {formatShortDate(client.lastVisit)}
+                              </div>
                             </td>
                             <td
-                              className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right"
+                              className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
                               onClick={(e) => e.stopPropagation()}
                             >
-                              <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                              <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
                                 {onNavigateToChats && (
                                   <button
                                     type="button"

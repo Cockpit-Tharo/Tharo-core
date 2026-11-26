@@ -835,30 +835,23 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       Reset
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={handleCloseFilterDrawer}
-                    title="Close Filters Panel"
-                    aria-label="Close Filters Panel"
-                    className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
-                  >
-                    {filterController.mode === 'docked' ? (
-                      <PanelLeftClose className="w-3.5 h-3.5" />
-                    ) : (
-                      <X className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                  {filterController.mode !== 'overlay' && (
+                    <button
+                      type="button"
+                      onClick={handleCloseFilterDrawer}
+                      title="Close Filters Panel"
+                      aria-label="Close Filters Panel"
+                      className="p-1 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
+                    >
+                      {filterController.mode === 'docked' ? (
+                        <PanelLeftClose className="w-3.5 h-3.5" />
+                      ) : (
+                        <X className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
-
-              {/* Full-width Search Input */}
-              <SalonToolbarSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search treatments..."
-                enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                className="w-full"
-              />
             </div>
 
             {/* Scrollable Body */}
@@ -992,25 +985,15 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 />
               )}
 
-              {!filterController.isFilterVisible && (
+              {filterController.showToolbarSearch && (
                 <SalonToolbarSearch
                   value={searchQuery}
                   onChange={setSearchQuery}
-                  placeholder="Search treatments..."
-                  compact={filterController.isToolbarCompact}
+                  placeholder="Search treatments"
+                  compact={filterController.isSearchCompact}
                   enableSlashShortcut={false}
-                  className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                  className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
                 />
-              )}
-
-              {(activeFilterCount > 0 || searchQuery.trim() !== '') && (
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                >
-                  Clear
-                </button>
               )}
             </div>
 
@@ -1086,56 +1069,51 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                        <th className="py-2.5 px-3 @[960px]:px-4">Treatment</th>
-                        <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Category</th>
-                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Duration</th>
-                        <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Stylist Share</th>
-                        <th className="py-2.5 px-2.5 @[960px]:px-4 text-right">Price</th>
-                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Treatment</th>
+                        <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
+                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Duration</th>
+                        <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Price</th>
+                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                      {paginatedServices.map(srv => {
-                        const stylistCommissionAmt = (srv.price * (srv.commissionRate / 100)).toFixed(0);
-                        return (
+                      {paginatedServices.map(srv => (
                           <tr
                             key={`tbl_${srv._id}`}
                             onClick={() => handleOpenDirectBook(srv)}
                             className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
                           >
-                            <td className="py-2.5 px-3 @[960px]:px-4">
+                            <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                               <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
                                 {srv.name}
                               </div>
                               {srv.description && (
-                                <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
+                                <div
+                                  className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                                  title={srv.description}
+                                >
                                   {srv.description}
                                 </div>
                               )}
                               <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[620px]:hidden">
-                                {srv.category} · {srv.durationMinutes} mins
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">Category:</span> {srv.category}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[720px]:hidden tabular-nums">
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">Duration:</span> {srv.durationMinutes} mins
                               </div>
                             </td>
-                            <td className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
+                            <td className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
                               {srv.category}
                             </td>
-                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-600 dark:text-slate-300 tabular-nums">
+                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-600 dark:text-slate-300 tabular-nums">
                               {srv.durationMinutes} mins
                             </td>
-                            <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 tabular-nums">
-                              <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                                ₹{stylistCommissionAmt}
-                              </span>
-                              <span className="text-[11px] text-slate-400 ml-1 block">
-                                ({srv.commissionRate}%)
-                              </span>
-                            </td>
-                            <td className="py-2.5 px-2.5 @[960px]:px-4 text-right font-bold text-slate-950 dark:text-white tabular-nums">
+                            <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-bold text-slate-950 dark:text-white tabular-nums">
                               ₹{srv.price.toLocaleString('en-IN')}
                             </td>
-                            <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
+                            <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle">
                               <div
-                                className="inline-flex flex-wrap items-center justify-end gap-1"
+                                className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap"
                                 onClick={e => e.stopPropagation()}
                               >
                                 <button
@@ -1174,8 +1152,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                               </div>
                             </td>
                           </tr>
-                        );
-                      })}
+                      ))}
                     </tbody>
                   </table>
                 </div>
@@ -1189,14 +1166,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       className="p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 truncate">
+                        <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug">
                           {srv.category}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {srv.name}
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                          {srv.durationMinutes} mins · Share {srv.commissionRate}%
+                          {srv.durationMinutes} mins
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
@@ -1219,9 +1196,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           ) : (
             <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2 @container">
               <div className="grid gap-4 grid-cols-1 @[580px]:grid-cols-2 @[880px]:grid-cols-3 @[1180px]:grid-cols-4">
-                {paginatedServices.map(srv => {
-                  const stylistCommissionAmt = (srv.price * (srv.commissionRate / 100)).toFixed(0);
-                  return (
+                {paginatedServices.map(srv => (
                     <div
                       key={srv._id}
                       onClick={() => handleOpenDirectBook(srv)}
@@ -1231,11 +1206,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 block truncate">
+                            <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 block whitespace-normal break-words leading-snug">
                               {srv.category}
                             </span>
                     <h3
-                      className="text-sm font-bold text-slate-900 dark:text-white truncate mt-0.5 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition"
+                      className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug mt-0.5 group-hover:text-teal-600 dark:group-hover:text-teal-400 transition"
                       title={srv.name}
                     >
                       {srv.name}
@@ -1276,7 +1251,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed min-h-[34px]">
+                <p
+                  className="text-xs text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-relaxed max-h-14 overflow-y-auto overscroll-contain scrollbar-none min-h-[34px]"
+                  title={srv.description || 'Professional customized treatment session with consultation and premium salon care.'}
+                >
                   {srv.description || 'Professional customized treatment session with consultation and premium salon care.'}
                 </p>
               </div>
@@ -1289,15 +1267,6 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="text-right whitespace-nowrap tabular-nums">
-                    <span className="text-[10px] text-slate-400 block leading-tight">
-                      Stylist ({srv.commissionRate}%)
-                    </span>
-                    <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
-                      ₹{stylistCommissionAmt}
-                    </span>
-                  </div>
-
                   <div className="text-base font-bold text-slate-950 dark:text-white tabular-nums whitespace-nowrap leading-none">
                     ₹{srv.price}
                   </div>
@@ -1318,8 +1287,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </div>
               </div>
             </div>
-          );
-        })}
+        ))}
               </div>
             </div>
           )}
@@ -1568,7 +1536,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </label>
                 <input
                   type="text"
-                  placeholder="Notes, formula, scalp sensitivity..."
+                  placeholder="Notes, formula, scalp sensitivity"
                   value={directBookForm.notes}
                   onChange={e => setDirectBookForm({ ...directBookForm, notes: e.target.value })}
                   className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none"
@@ -1582,10 +1550,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                   Book Appointment
                 </h3>
-                <p className="text-[11px] text-slate-500 truncate tabular-nums">
+                <p
+                  className="text-[11px] text-slate-500 whitespace-normal break-words leading-snug tabular-nums mt-0.5"
+                  title={`${selectedServiceForBooking.name} · ₹${selectedServiceForBooking.price} (${selectedServiceForBooking.durationMinutes}m)`}
+                >
                   {selectedServiceForBooking.name} · ₹{selectedServiceForBooking.price} ({selectedServiceForBooking.durationMinutes}m)
                 </p>
               </div>
@@ -1712,9 +1683,9 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Description / Treatment Notes
                 </label>
-                <textarea
+                  <textarea
                   rows={2}
-                  placeholder="Includes consultation, deep wash, organic serum application..."
+                  placeholder="Includes consultation, deep wash, organic serum application"
                   value={formData.description}
                   onChange={e => setFormData({ ...formData, description: e.target.value })}
                   className="w-full px-3 py-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white resize-none"
@@ -1732,7 +1703,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center shrink-0">
                   <Scissors className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-950 dark:text-white truncate">
+                <h3 className="text-sm font-bold text-slate-950 dark:text-white whitespace-normal break-words leading-snug">
                   {editingService ? 'Edit Service' : 'Add New Salon Service'}
                 </h3>
               </div>

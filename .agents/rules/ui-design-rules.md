@@ -11,66 +11,62 @@ If breaking a rule is genuinely required, explain why and ask for explicit appro
 
 ---
 
-## 1. Prohibited Elements, Typography & Design Philosophy
+## 1. Prohibited Elements, Typography, Fonts & Functional Invariance
 
 ### Prohibited Visual Elements, Copy & Navigation
-- **Visual:** Unapproved tags/pills, excessive italics, Instrument Serif font, negative letter spacing/kerning, overly detailed UI, excessive dividers/separator lines, excessive monospaced fonts, gradient backgrounds, decorative eyebrow labels/pills, green status dots, live status pills, emoji UI decoration.
+- **Visual:** Unapproved tags/pills, excessive italics, Instrument Serif font, negative letter spacing/kerning, overly detailed UI, excessive dividers/separator lines, excessive monospaced fonts, gradient backgrounds, decorative eyebrow labels/pills, green status dots, live status pills (including `"Active"` sidebar badges), emoji UI decoration.
 - **Typography & Copy:** `ALL CAPS` subtitles, periods at the end of titles/headings, verbose/redundant text, unnecessary technical jargon, random em dashes, unnecessary square brackets/hyphens, descriptive filler labels.
 - **Layout & Navigation:** Unnecessary breadcrumbs, decorative section numbering, overcomplicated navigation, unnecessary visual separators, excessive visual density, unnecessary nested cards.
 
-### Design Philosophy & Consistency
-- Clean, minimal, refined, and purposeful spacing; whitespace over extra borders/dividers; clear hierarchy through typography, spacing, and alignment; interactive clarity with subtle animations.
-- Applies uniformly to all sidebars, topbars, dashboards, data tables, forms, cards, widgets, dropdowns, popovers, modals, drawers, notifications, empty/loading/error states, settings, marketplace, and mobile/responsive layouts across **Clinic OS**, **Salon OS**, **Developer OS**, **Broker OS**, and **Shared Views**.
+### Font Tokens, Numeric Discipline & Zero Ellipsis (`...`) Wrapping
+- **Font Stack & Scale:** System sans-serif (`font-sans`). Titles `text-[13.5px]`–`text-sm font-bold`, table headers `text-[11px] font-semibold`, primary cell/card titles `text-xs`–`text-sm font-bold`, secondary metadata `text-[11px]` (`text-[10.5px]` compact sub-lines). Apply `tabular-nums` on every price, phone, date, duration, count, and timestamp.
+- **Zero Ellipsis (`...`) Truncation:** Never append trailing `...` to search/form placeholders, and never clip search placeholders, `<Select />` triggers, drawer subtitles, sidebar sublabels, or table/card labels with `truncate` / `line-clamp-1`.
+- **Long-Content Management:** Wrap titles, names, and select values cleanly (`whitespace-normal break-words leading-snug`), expose full text on hover (`title` / `data-tahoe-tooltip`), and bound long notes/descriptions with internal scroll (`max-h-14 overflow-y-auto overscroll-contain scrollbar-none`).
 
-### Strict Change-Scope Discipline
-- Only modify the specific UI elements, behaviors, and files requested by the user.
-- Never add unrequested summary counters, labels, decorative badges, or layout changes on your own; always ask the user for approval first.
-- If an existing component violates these rules, identify it and ask before performing an unrequested redesign.
+### Design Philosophy & Strict Functional Invariance
+- Clean, minimal, calm spacing; whitespace over extra dividers; clear hierarchy through typography and alignment.
+- Applies uniformly across all views, drawers, tables, grids, pickers, modals, and mobile layouts in **Clinic OS**, **Salon OS**, **Developer OS**, **Broker OS**, and **Shared Views**.
+- **Functional Invariance & Scope:** Preserve 100% of API payloads, state mutations, filters, shortcuts, and workflows during UI refinements; modify only requested elements unless approved.
 
 ---
 
-## 2. Toolbar, Filter Button & Upper Bar Standards
+## 2. Toolbar, Filter Drawer, Search, Pills & Sidebar Standards
 
-### Universal Filter Button (`[ <Funnel /> Filters ]`)
-- Every filter toggle button in upper toolbars across all OSes and shared views (`SalonFiltersToggleButton`, `DentalFiltersToggleButton`, `SalonFilterPopover`, `ContactsView`) MUST render `<Funnel />` (`lucide-react`, `w-3.5 h-3.5`) paired with `"Filters"` inside a rounded-full pill (switching to `<X />` only when open as a floating overlay or `< 640px` mobile sheet).
-- Never use `PanelLeftOpen`, `PanelLeftClose`, or `SlidersHorizontal` on upper-bar filter buttons. `PanelLeftClose` belongs exclusively inside the header of the open left Filter drawer.
+### Concentric Toolbar Geometry (`p-2 rounded-2xl`), Filter Button (`[ <Funnel /> Filters ]`) & Single `[ X ]` Close
+- **Equal 4-Side Toolbar Margins & Concentric `rounded-xl` Controls:** Toolbars use `rounded-2xl` (`16px` radius) with uniform **`p-2` (`8px` 4-side)** and `gap-2` so outer margins match on all 4 sides. Every inner control (`[ <Funnel /> Filters ]`, open `[ X ]`, Search, Segmented Controls / `[ Table | Grid ]`, `...`, `[ + Add ]`) MUST use concentric `h-8 rounded-xl` geometry — never mix `rounded-full` capsules with `rounded-xl`.
+- **Equal-Margin Zero-Jiggle Segmented Pill Sliders:** Tracks (`.salon-tahoe-track`) use `h-8 p-[3px] rounded-xl` with `border: none` + `inset 0 0 0 1px` keyline around `h-[26px] rounded-[9px]` buttons so top/bottom/left/right thumb margins stay `3px`. Glide **one persistent GPU thumb** (`.salon-tahoe-thumb`, zero nested `backdrop-filter`, `translate3d` + `width` over `200ms cubic-bezier(0.22, 1, 0.36, 1)`) with uniform `font-semibold` labels so widths never jiggle.
+- **Filter Trigger States:** Closed button uses `h-8 rounded-xl px-3` (compact `px-2.5`) with `<Funnel className="w-3.5 h-3.5" />`, `"Filters"`, and numeric count badge (`tabular-nums`); never use `PanelLeftOpen`, `PanelLeftClose`, or `SlidersHorizontal`. Hide upper-bar `Filters` when `isInlineDocked === true`. In open `overlay`/`mobile` mode, morph into icon-only **`[ X ]`** (`w-8 h-8 px-0 rounded-xl`, zero text/badge).
+- **Drawer Header Close Icon:** Render `<PanelLeftClose />` **only** when `mode === 'docked'` and `<X />` **only** when `mode === 'mobile'`; hide the drawer header close button when `mode === 'overlay'` so users close via the single upper-toolbar `[ X ]` (or `Escape` / outside click).
 
-### Filter Drawer Visibility & Upper Bar Consolidation (`!isFilterVisible` / `!isInlineDocked`)
-- **Filter Trigger:** Whenever the left Filter drawer is open in full-screen/docked mode (`isInlineDocked === true`, or `showFilters` on desktop in `ContactsView`), the upper-bar `Filters` button MUST disappear so it does not duplicate the open drawer's own collapse button. When open in `overlay` or `mobile` mode, keep the circular toggle active as an `<X />` close affordance.
-- **Toolbar Search Consolidation (`!isFilterVisible`):** Whenever the Filter drawer is open in **any mode** (`docked`, `overlay`, or `mobile`), never duplicate `<ToolbarSearch />` in the upper toolbar — search MUST live exclusively inside the open Filter drawer (`{!filterController.isFilterVisible && (<ToolbarSearch ... />)}`, keeping explicit tab exemptions only where filters are disabled, e.g., `Loyalty -> Templates`).
-- **Drawer Header Close Affordance:** Render `<PanelLeftClose />` when `filterController.mode === 'docked'` and `<X />` when `filterController.mode === 'overlay'` or `'mobile'`, routing non-docked closes through `filterController.closeOverlay()`.
-- **Zero Overflow & Overlap Invariant:** Overlay and compact toolbars stay single-row (`flex-nowrap`), expanded compact `ToolbarSearch` fields use `min-w-0 max-w-full shrink` (never `shrink-0`) so expanding search on constrained screens never overflows trailing controls, and floating filter overlays remain cleanly below the toolbar (`top-[52px]`–`top-[58px]`).
+### Upper-Toolbar-Only Search Bar & 4-Condition Drawer Choreography
+- **Single Permanent Location:** Never render search inside the Left Filter drawer (`showDrawerSearch = false`; `showToolbarSearch = true`); Search lives exclusively in the upper toolbar across all features and sub-pages.
+- **Expanded vs. Click-to-Expand States (`isSearchCompact`):**
+  1. **Only Filter Open** (`!isPipoOpen && isFilterVisible && !isRightInspectorOpen`): Expanded Search (`flex-1 min-w-[140px] sm:min-w-[175px] @[640px]:min-w-[210px] max-w-[320px]`).
+  2. **Only Add / Inspector Open** (`!isPipoOpen && !isFilterVisible && isRightInspectorOpen`): Expanded Search.
+  3. **Only Pipo AI Open** (`isPipoOpen && !isFilterVisible && !isRightInspectorOpen`): Expanded Search (never collapse when only Pipo AI is open).
+  4. **Filter + Add Open (Pipo Closed)** (`!isPipoOpen && isFilterVisible && isRightInspectorOpen`): Secondary utilities/view toggles fold into `...`; keep expanded Search.
+  5. **Pipo AI + Filter/Add Overlay Open (or `< 680px`):** Collapse Search into `.salon-tahoe-search-trigger` (`h-8 w-8 rounded-xl`), expanding inline on **click only** (never hover) and collapsing on blur/`Escape` when empty.
+- **macOS Tahoe Search Well (`.salon-tahoe-search-well`):** Style **every** OS search bar as a concentric `rounded-xl` (`h-8` toolbar / `h-9` modal) optical glass well (`blur(16px) saturate(170%)`, `inset 0 1px 2px` / `inset 0 -1px 0`, neutral `<Search />` glyph, circular `w-4 h-4 rounded-full` `<X />` clear chip) with **contained neutral monochrome focus** (`0px` outer glow, zero green/colored highlight). Never add external `"Clear"` buttons outside Search; keep toolbars `flex-nowrap` with floating filter overlays at `top-[52px]`–`top-[58px]`.
 
-### Zero Redundant Counts or Summary Text in Upper Bars
-- Never display record counts, live status summaries, or parenthesized tab totals (`"8 appointments"`, `"8 Booked · 2 Active"`, `"X booked this week"`, `"Expense Ledger Records (N)"`, `"Invoices (N)"`, `"Stock (N)"`, `"Lab Orders (N)"`, `"N registered lab partners"`) inside or directly below upper toolbars (`SalonToolbarBar`, `DentalToolbarBar`) when KPI widgets above already summarize them.
-- Keep right-side inline pagination (`1–6 of 100 < >`) as the single record-range indicator in the upper toolbar.
-
-### Calendar Toolbar Minimalism
-- Restrict calendar upper toolbars to core navigation, `Day`/`Week`/`Month` scale switchers, search (when filter drawer is closed), `Clear`, primary utility/view toggle, and primary CTA.
-- Do not place standalone holiday-configuration triggers (such as `<CalendarOff />`) in the calendar upper toolbar; keep holiday context passive inside calendar cells and day banners.
+### Header Widgets Toggle Pill & Upper-Bar Minimalism
+- **Widgets Pill (`<LayoutGrid />` + `<ChevronUp/Down />`):** Use `<LayoutGrid className="w-3.5 h-3.5" />` + `<ChevronUp />` (`Hide Widgets`) / `<ChevronDown />` (`Show Widgets`); never `PanelTopOpen`/`PanelTopClose`. When `isPipoOpen` is true, collapse text to `[ <LayoutGrid /> <ChevronUp/Down /> ]` with `data-tahoe-tooltip`.
+- **Pill-Left Search-Right & Clean Chrome:** Place scope pills left of Search (e.g., POS `All | Services | Retail`). Omit standalone header `Today` buttons beside date steppers, upper-bar summary counts (keep `1–6 of N < >` pagination), `<CalendarOff />` holiday toolbar buttons, and static `"Active"` sidebar badges; wrap nav labels/sublabels cleanly without `truncate`.
 
 ### Primary Add / Create Trigger Consolidation
-- **Hide `+` Trigger During Add / Create Only:** In all operational views across Tharo OSes (excluding Dashboards and POS registers), hide the upper-toolbar primary `+` / Add / Create button (`SalonToolbarPrimaryButton`, `DentalToolbarPrimaryButton`, etc.) whenever that view's own Add / Create right-side drawer is open (e.g., `!(isModalOpen && !editingItem)` or `!(panelMode === 'form' && !editingItem)`).
-- **Keep Visible for Other States:** Keep the upper-toolbar `+` trigger visible when the right drawer is closed or when displaying an **Edit**, **Details / View**, or **Sub-Action** panel (e.g., Adjust Points, Stock Adjustment, WhatsApp Dispatch, Assign Tier).
-- **Handler Safety:** Never pass multi-argument drawer-open callbacks that expect an optional string/object as the first parameter directly to `onClick={handler}`; wrap as `onClick={() => handler()}` so React `SyntheticEvent` objects are never stored in state.
+- **Hide `+` Trigger During Add / Create Only:** In operational views (excluding Dashboards & POS registers), hide the upper-toolbar `+` / Add button (`SalonToolbarPrimaryButton`, `DentalToolbarPrimaryButton`) whenever that view's own Add / Create right drawer is open (`!(isModalOpen && !editingItem)`).
+- **Keep Visible Otherwise & Handler Safety:** Keep `+` visible when closed or displaying Edit / Details / Sub-Action panels. Wrap optional-arg drawer openers as `onClick={() => handler()}` so React `SyntheticEvent` objects never enter state.
 
 ---
 
 ## 3. Modality, Confirmation Popovers & Viewport Clamping
 
 ### Zero Full-Viewport Backdrop Blur
-- NEVER place `backdrop-blur-*` (`backdrop-filter: blur(...)`) on any full-screen `fixed inset-0` overlay/backdrop behind a confirmation dialog, modal form, or mobile bottom sheet.
-- Optical Liquid Glass (`.salon-liquid-glass` — `blur(40px) saturate(180%)`) belongs exclusively on the floating panel, popover, or sheet container itself, leaving the underlying workspace, KPI cards, and side drawers **100% sharp and legible**.
-- Desktop anchored popovers use zero dark dimming scrims (outside pointerdown + `Escape` dismiss). Complex multi-field dialogs and `< 640px` bottom sheets use at most sharp unblurred `bg-black/[0.08]` (light) / `bg-black/[0.2]` (dark) (`bg-black/45` sharp unblurred only for clinical/property lightboxes).
+- NEVER place `backdrop-blur-*` (`backdrop-filter: blur(...)`) on any full-screen `fixed inset-0` overlay/backdrop behind confirmation dialogs, modal forms, or mobile sheets.
+- Optical Liquid Glass (`.salon-liquid-glass` — `blur(40px) saturate(180%)`) belongs exclusively on the floating panel, popover, or sheet container itself, leaving the workspace 100% sharp. Desktop anchored popovers use zero scrims; multi-field dialogs and `< 640px` bottom sheets use at most unblurred `bg-black/[0.08]` / `dark:bg-black/[0.2]` (`bg-black/45` only for lightboxes).
 
-### Anchored Destructive & Action Confirmations (`TahoeConfirmPopover`)
-- **Zero Native `confirm()` / `alert()`:** Always use `TahoeConfirmPopover` (directly or via `SalonConfirmDialog`, `DentalConfirmDialog`, `ReConfirmDialog`, `ConfirmActionModal`) anchored to `anchorEl` (or a `DOMRect` snapshot when triggered from a closing menu).
-- **Responsive Presentation:** `>= 640px` renders a portaled `.salon-liquid-glass` popover with directional pointer arrow (`auto` bottom/top flip, `12px` viewport inset); `< 640px` renders an unblurred swipeable bottom action sheet (`rounded-t-[24px]`, `pb-[env(safe-area-inset-bottom)]`, `>= 44px` targets).
-- **Apple HIG Focus & Copy Hygiene:** Omit warning triangles on routine deletes/removes; Title Case headings with zero trailing periods; leading `Cancel` button + trailing explicit action verb CTA (`Remove Stylist`, never `"OK"`); initial focus on `Cancel` (or dialog surface) for `danger`/`warning` actions.
-
-### Portaled & Viewport-Clamped Popovers (`TahoeAnchoredPopover`)
-- Multi-item toolbar popovers (`Reorder Watchlist`, `Restock Options`, `CommandSearch`, chat/profile menus) MUST render via `createPortal(..., document.body)` (`z-[260]`–`z-[280]`).
-- Dynamically track `window.resize`, captured scroll, and `ResizeObserver` shifts across 0, 1, or 2 open drawers + Pipo AI: cap width to `min(preferredWidth, innerWidth - 24)`, clamp `left` to `[12, innerWidth - width - 12]`, clamp arrow to `[18, width - 18]`, flip above when space below is tight, and scroll internally (`overscroll-contain`).
+### Anchored Confirmations & Portaled Popovers (`TahoeConfirmPopover`, `TahoeAnchoredPopover`)
+- **Zero Native Alerts:** Always use `TahoeConfirmPopover` (or OS adapter) anchored to `anchorEl`/`DOMRect` (`>= 640px` portaled popover with directional arrow and `12px` inset; `< 640px` swipeable bottom sheet with `>= 44px` targets). Omit warning triangles on routine deletes; Title Case headings with no trailing periods; leading `Cancel` + trailing explicit verb CTA (`Remove Stylist`, never `"OK"`).
+- **Portaled & Clamped:** Multi-item popovers render via `createPortal(..., document.body)` (`z-[260]`–`z-[280]`), tracking resize/scroll across open drawers + Pipo AI (`width <= innerWidth - 24`, clamped `left` & arrow, auto top-flip, `overscroll-contain`).
 
 ---
 
@@ -79,75 +75,67 @@ If breaking a rule is genuinely required, explain why and ask for explicit appro
 Reference implementation: `web/src/components/salon/schedule/SalonScheduleView.tsx` & `web/src/components/salon/shared/` (plus `dental/shared/`).
 
 ### Macro Window Structure
-1. **Outer Viewport:** `animate-in fade-in duration-200 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container` wrapped in `<MotionConfig reducedMotion="user">`.
-2. **Stationary KPI Strip (`SalonKpiStrip` / `DentalKpiStrip`):** Placed **above** the tri-pane workspace (`shrink-0 overflow-hidden`, inner padding `pt-1 px-0.5 pb-3 lg:pb-3.5`) so card lifts never clip; toggles smoothly (`height: 0 <-> 'auto'`, `0.20s`).
+1. **Uniform `12px` (`0.75rem`) Macro Rhythm (Widgets Shown or Hidden):** Workspace body uses `px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4` and views use `space-y-3 lg:space-y-0` + `lg:gap-3` so Header -> KPIs (`12px`), KPIs -> Drawers & Toolbar (`12px`), Header -> Drawers & Toolbar when widgets hidden (`12px`), and Toolbar -> Content (`12px`) remain identical on every page.
+2. **Stationary KPI Strip (`SalonKpiStrip` / `DentalKpiStrip`):** Above tri-pane workspace (`shrink-0 overflow-hidden`, `pt-0.5 px-0.5 pb-3`) so `1px` card lifts never clip; toggles smoothly (`0.20s`).
 3. **Tri-Pane Split Row (`relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden w-full min-w-0`):**
-   - **Left:** `SalonAdaptiveFilterDrawer` (`width: 252px`, `marginRight: 14px` when docked). Thin disclosure dividers (`first:border-t-0 first:pt-0 border-t border-slate-300/70 dark:border-white/[0.10] pt-2.5`) between collapsible filter groups are the approved exception inside left Filter rails.
-   - **Center:** `flex-1 min-w-0 flex flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3` with single-row `SalonToolbarBar` (`z-30`) + rounded `rounded-2xl` main table/grid/calendar card.
-   - **Right:** `SalonSplitInspector` / OS inspector (`z-30`), tiers: `compact` (`288–310px`, `max-w-[33vw]`), `standard` (`312–344px`, `max-w-[35vw]`), `wide` (`336–372px`, `max-w-[37vw]`).
-     - **Operational Views (`surface="slate"`):** Use the matte slate drawer surface (`#eef1f6/95` docked, `#f8fafc/98` floating, `#f4f6fa/97` mobile), animate docked open/close smoothly (`width: 0 <-> 'auto'`, `marginLeft: 0 <-> 12`, `opacity: 0 <-> 1`, `x: 12 <-> 0`, `0.20s`) with the tier width class + `shrink-0` placed on the **inner card** so fields never squish during collapse/expand, and render **seamless borderless headers & footers** (no `border-b`, `border-t`, or opaque header/footer background fills).
-     - **Dashboards & POS Exemption (`surface="default"`):** Hub/Dashboard views and POS registers keep `surface="default"` (`ml-3`, `w-full` inner card, `0.16s` `opacity + x` transition) and are excluded from operational right-drawer restyling.
+   - **Left:** `SalonAdaptiveFilterDrawer` (`width: 252px`, `marginRight: 12px` docked). Thin disclosure dividers (`first:border-t-0 first:pt-0 border-t border-slate-300/70 dark:border-white/[0.10] pt-2.5`) between collapsible filter groups are the approved exception inside Filter rails.
+   - **Center:** `flex-1 min-w-0 space-y-3 lg:space-y-0 flex flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3` with `SalonToolbarBar` (`p-2 rounded-2xl z-30`) + `rounded-2xl` content card.
+   - **Right:** `SalonSplitInspector` / OS inspector (`z-30`), tiers `compact` (`288–310px`, `max-w-[33vw]`), `standard` (`312–344px`, `max-w-[35vw]`), `wide` (`336–372px`, `max-w-[37vw]`):
+     - **Operational Views (`surface="slate"`):** Matte slate drawer surface (`#eef1f6/95` docked, `#f8fafc/98` floating, `#f4f6fa/97` mobile), `0.20s` docked collapse/expand (`width: 0 <-> 'auto'`, `marginLeft: 0 <-> 12`, `x: 12 <-> 0`) with tier width + `shrink-0` on the **inner card** so fields never squish, and **seamless borderless headers & footers** (`!bg-transparent !border-t-0`, no `border-b`/`border-t`).
+     - **Dashboards & POS Exemption (`surface="default"`):** Hub/Dashboard views and POS registers keep `surface="default"` (`ml-3`, `w-full` inner card, `0.16s` `opacity + x`).
 
 ### 3-Mode Drawer Choreography (`useAdaptiveWorkspaceLayout.ts`)
 | Workspace Condition | Left Filter Mode | Right Inspector Mode | Window Behavior |
 | :--- | :--- | :--- | :--- |
-| **Spacious Desktop** (`>= 1060px` right / `>= 1020px` left, Pipo AI closed) | `docked` (`252px` push rail) | `docked` (`312–372px` push split) | Both drawers coexist side-by-side; center pane stays sharp. |
-| **Constrained Desktop** (`< 1060px` or Pipo AI open, `>= 1024px`) | `overlay` (floating top-left `w-[264px] z-40`) | `floating` (portaled top-right `w-[360px] z-[45]`) | Detaches cleanly so tables/calendars never crush horizontally; zero dimming scrim. |
-| **Narrow Coexistence Guard** (`workspaceWidth < 700px`) | Auto-closes on inspector open | `floating` | `tharo-workspace-inspector-opened` auto-closes overlay filters to prevent collision. |
-| **Mobile & Tablet** (`< 1024px` inspector / `< 680px` filters) | `mobile` (`max-h-[84dvh] z-[100]`) | `sheet` (`max-h-[86dvh] z-[100]`) | Swipe-to-dismiss Apple HIG bottom sheet (`drag="y"`, closes on `offset.y > 90` or `velocity.y > 500`). |
+| **Spacious Desktop** (`>= 1060px` right / `>= 1020px` left, Pipo AI closed) | `docked` (`252px` rail) | `docked` (`312–372px` split) | Coexist side-by-side; center pane sharp. |
+| **Constrained Desktop** (`< 1060px` or Pipo AI open, `>= 1024px`) | `overlay` (`w-[264px] z-40`) | `floating` (`w-[360px] z-[45]`) | Detaches cleanly; zero dimming scrim. |
+| **Narrow Coexistence Guard** (`workspaceWidth < 700px`) | Auto-closes on inspector open | `floating` | Prevents left/right collision. |
+| **Mobile & Tablet** (`< 1024px` inspector / `< 680px` filters) | `mobile` (`max-h-[84dvh] z-[100]`) | `sheet` (`max-h-[86dvh] z-[100]`) | Swipe-to-dismiss HIG sheet (`drag="y"`). |
 
-- **Escape & Outside Clicks:** `Escape` dismisses topmost popover first, then active inspector or filter overlay. Overlays ignore pointerdowns on `[data-salon-filters-toggle="true"]` and `[data-adaptive-right-inspector="true"]`.
+- **Escape & Outside Clicks:** `Escape` dismisses topmost popover first, then active inspector or overlay; ignore pointerdowns on `[data-salon-filters-toggle="true"]` and `[data-adaptive-right-inspector="true"]`.
 
 ---
 
-## 5. Surface Opacities, Blur Recipes & Motion Catalog
+## 5. Colour Themes, Surface Opacities, Shadows & Motion Catalog
 
-| UI Surface | Light Surface | Dark Surface | Backdrop Blur | Border / Elevation | Radius / Z-Index |
+- **Colour & Theme Discipline:** Calm monochrome slate/zinc foundations (`white`/`#eef1f6` light, `#121216`/`#14151a` dark) with semantic teal (`#0f766e` / `teal-600`), emerald (`#008069`), amber (`amber-600`), and rose (`rose-600`) accents, `1px` specular borders, and layered ambient shadows.
+
+| UI Surface | Light Surface | Dark Surface | Backdrop Blur | Border / Elevation | Radius / Z |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Toolbar Bar** | `bg-white/88` | `dark:bg-[#14151a]/88` | `backdrop-blur-xl` | `border-slate-200/80 dark:border-white/10 shadow-2xs` | `rounded-2xl`, `z-30` |
 | **Docked Left Rail** | `bg-[#eef1f6]/95` | `dark:bg-[#14161c]/95` | None (matte) | `border-slate-200/80 dark:border-white/10 shadow-2xs` | `rounded-2xl`, `z-20` |
-| **Floating Left Overlay** | `bg-[#f8fafc]/98` | `dark:bg-[#181920]/98` | `backdrop-blur-2xl` | `border-slate-200/95 dark:border-white/15`, layered soft shadow | `rounded-2xl`, `z-40` |
-| **Docked Inspector (Operational `surface="slate"`)** | `bg-[#eef1f6]/95` | `dark:bg-[#14161c]/95` | None (matte) | `border-slate-200/80 dark:border-white/10 shadow-2xs` | `rounded-2xl`, `z-30` |
-| **Docked Inspector (Dashboard/POS `surface="default"`)** | `bg-white/95` | `dark:bg-[#14151a]/95` | `backdrop-blur-xl` | `border-slate-200/80 dark:border-white/15 shadow-2xs` | `rounded-2xl`, `z-30` |
-| **Floating Inspector (`slate` / `default`)** | `bg-[#f8fafc]/98` (`slate`) / `bg-white/96` (`default`) | `dark:bg-[#181920]/98` / `dark:bg-[#14151a]/96` | `backdrop-blur-2xl` | `border-slate-200/95 dark:border-white/15` + layered soft shadow | `rounded-2xl`, `z-[45]` |
-| **Inspector Paged Header & Footer (`slate` / `default`)** | Transparent (`!bg-transparent !border-t-0` on `slate`) / `bg-white/60` (`default`) | `dark:bg-transparent` | Inherits parent | Zero `border-b`/`border-t` on `slate`; hairline `border-t` on `default` | `rounded-b-2xl` |
-| **Inspector Recessed Inputs / Cards / Secondary Buttons (`slate`)** | Inputs: `bg-white/82 focus:bg-white`; Cards/Buttons: `bg-white/75`–`bg-white/85` | `dark:bg-white/[0.06] dark:focus:bg-white/[0.1]` / `dark:bg-white/[0.05]` | None | `border-slate-200/85 dark:border-white/10` (`hover:bg-white/70` on header close `X`) | `rounded-xl` |
-| **Inspector Top Validation / Notice Banner (`slate`)** | `bg-white/85` | `dark:bg-white/[0.07]` | None | `border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 shadow-[0_1px_2px_rgba(15,23,42,0.03)]` | `rounded-xl` |
-| **Portaled Menus (`TAHOE_GLASS_MENU_SURFACE`)** | `bg-white/75` | `dark:bg-[#1C1C22]/75` | `backdrop-blur-2xl backdrop-saturate-180` | Specular border + crisp floating shadow | `rounded-2xl`, `z-[220]`–`z-[260]` |
-| **Segmented Track / Thumb** | `rgba(15,23,42,0.055)` / `rgba(255,255,255,0.68)` | `rgba(255,255,255,0.08)` / `rgba(255,255,255,0.11)` | `blur(16px)` | Specular hairline `1px` border | `rounded-full` |
-| **Confirmation Popover** | `.salon-liquid-glass` (Backdrop: none desktop / unblurred `bg-black/[0.08]` mobile) | `.salon-liquid-glass` (Backdrop: none desktop / unblurred `bg-black/[0.2]` mobile) | Card: `blur(40px) saturate(180%)`; Backdrop: **none** | Directional pointer arrow, `12px` viewport inset | `rounded-2xl` / `rounded-t-[24px]`, `z-[280]` |
-| **Mobile Sheet Backdrop / Card** | `bg-black/[0.08]` / `bg-[#f4f6fa]/97` (`slate`) or `bg-white/96` (`default`) | `dark:bg-black/[0.2]` / `dark:bg-[#14151a]/97` | Card: `backdrop-blur-xl`; Backdrop: **none** | `border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl` | `rounded-t-[24px]`, `z-[100]` |
-| **Validation Callout** | `bg-white/95` | `dark:bg-slate-900/95` | `backdrop-blur-xl` | `border-slate-200/90 dark:border-white/15` | `rounded-2xl`, `z-[9999]` |
-| **Holiday Column Overlay** | `bg-slate-100/82` | `dark:bg-[#121216]/82` | `backdrop-blur-[1.5px]` | Subtle muted hatch fill | `z-[6]` |
+| **Floating Left Overlay** | `bg-[#f8fafc]/98` | `dark:bg-[#181920]/98` | `backdrop-blur-2xl` | `border-slate-200/95 dark:border-white/15` + soft shadow | `rounded-2xl`, `z-40` |
+| **Docked Inspector (`slate` / `default`)** | `bg-[#eef1f6]/95` / `bg-white/95` | `dark:bg-[#14161c]/95` / `dark:bg-[#14151a]/95` | None (`slate`) / `blur-xl` (`default`) | `border-slate-200/80 dark:border-white/10` (`15` `default`) | `rounded-2xl`, `z-30` |
+| **Floating Inspector (`slate` / `default`)** | `bg-[#f8fafc]/98` / `bg-white/96` | `dark:bg-[#181920]/98` / `dark:bg-[#14151a]/96` | `backdrop-blur-2xl` | `border-slate-200/95 dark:border-white/15` + elevated shadow | `rounded-2xl`, `z-[45]` |
+| **Inspector Header & Footer (`slate` / `default`)** | `!bg-transparent` / `bg-white/60` | `dark:bg-transparent` | Inherits | Zero `border-b`/`border-t` on `slate`; hairline on `default` | `rounded-b-2xl` |
+| **Inspector Recessed Inputs / Cards (`slate`)** | Inputs `bg-white/82 focus:bg-white`; Cards `bg-white/75–85` | `dark:bg-white/[0.06]` / `dark:bg-white/[0.05]` | None | `border-slate-200/85 dark:border-white/10` | `rounded-xl` |
+| **Inspector Top Banner (`slate`)** | `bg-white/85` | `dark:bg-white/[0.07]` | None | `border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200` | `rounded-xl` |
+| **Portaled Menus (`TAHOE_GLASS_MENU_SURFACE`)** | `bg-white/75` | `dark:bg-[#1C1C22]/75` | `backdrop-blur-2xl saturate-180` | Specular border + crisp shadow | `rounded-2xl`, `z-[220–260]` |
+| **Segmented Track / Thumb** | `rgba(15,23,42,0.06)` / `#ffffff` | `rgba(255,255,255,0.075)` / `rgba(255,255,255,0.15)` | Track `blur(16px)`; Thumb none | Track `inset 0 0 0 1px`; Thumb `1px` bevel | `rounded-xl` / `rounded-[9px]` |
+| **Confirmation Popover** | `.salon-liquid-glass` | `.salon-liquid-glass` | `blur(40px) saturate(180%)` (card only) | Directional pointer arrow, `12px` inset | `rounded-2xl` / `z-[280]` |
+| **Mobile Sheet / Validation Callout** | `bg-[#f4f6fa]/97` (`slate`) / `bg-white/95` | `dark:bg-[#14151a]/97` / `dark:bg-slate-900/95` | `backdrop-blur-xl` (card only) | Specular border + shadow | `rounded-t-[24px]`, `z-[100–9999]` |
+| **Holiday Column Overlay** | `bg-slate-100/82` | `dark:bg-[#121216]/82` | `backdrop-blur-[1.5px]` | Subtle hatch fill | `z-[6]` |
 
 ### Micro-Animations, Progressive Compaction & Interactions
-- **Primary Curve (`ease: [0.22, 1, 0.36, 1]`):** Docked left rail (`width: 0 -> 252`, `marginRight: 0 -> 14`, `0.20s`), docked operational right inspector (`surface="slate"`: `width: 0 <-> 'auto'`, `marginLeft: 0 <-> 12`, `x: 12 -> 0`, `0.20s`), Dashboard/POS docked inspector (`surface="default"`: `x: 16 -> 0`, `0.16s`), floating inspector (`x: 20, scale: 0.99`, `0.16s`), floating left filter (`y: -6, scale: 0.985`, `0.16s`), accordions/KPIs (`0.18–0.20s`).
-- **Stationary Shell + `0.12s` Inner Crossfade:** Switching inspector panels or scale views crossfades only `<motion.div key={panelKey}>` (`duration: 0.12`).
-- **Springs:** `TAB_SPRING` (`stiffness: 500, damping: 36`), drawer sheet spring (`stiffness: 420, damping: 36, mass: 0.85`), popover spring (`stiffness: 460, damping: 36, mass: 0.8`), live text shimmer `.salon-active-shimmer-teal` (no green dots).
-- **Toolbar Compaction Order (Single Row, Never Wraps/Clips):**
-  1. `< 820px` (inspector open) / `< 720px` (closed): Segmented scale control morphs into `CompactSegmentedLayersButton` (`h-8 w-8`, single-click menu via `200ms` timer, double-click cycles Day → Week → Month).
-  2. `< 780px` open / `< 640px` closed: Primary `+` button drops label (`h-8 w-8`) with `data-tahoe-tooltip`; `[ <Funnel /> Filters ]` (when visible in non-docked mode) drops text (`px-2.5`) keeping `<Funnel />` + active count; `SalonToolbarSearch` collapses to `h-8 w-8` trigger (`/` shortcut).
-  3. `< 430px`: Secondary utilities and Table/Grid/Calendar view toggle fold into `SalonToolbarOverflowMenu` (`...`).
-- **Symmetric Toggle-Close:** Every inspector trigger highlights with `isActive` and closes the panel on a second click.
-- **Interactive KPIs & Filter Rows:** KPI cards lift `1px` on hover with `<ArrowUpRight />` and filter/drilldown on click; active sidebar rows use elevated white glass (`dark:bg-white/[0.11]`), clicking an active stylist toggles back to `'all'`, and collapsed disclosure sections show their active summary next to the chevron.
-- **Calendar Choreography & Pickers:** 15-minute quarter-hour snap bands with hover pill + `computeSmartSlotDuration` + `6px` right lane gutter; Hourly Jump + Quarter-Hour Interval Pickers; height-budget zero-scroll `SalonPagedForm` with cross-page `SalonValidationPopover`; portaled `SalonSelect` (`w-max` up to `460px`), `SalonDatePicker`, and `SalonTimePicker`.
-- **Optimistic Mutations & Sync:** Optimistic create with rollback; `Completed` status intercepts into 6-option Visit Completion workflow; live stylist floor status patches column tint + KPIs immediately and emits `salon-staff-updated` / `salon-data-updated`.
+- **Primary Curve (`ease: [0.22, 1, 0.36, 1]`):** Docked left rail (`width: 0 <-> 252`, `marginRight: 0 <-> 12`, `0.20s`), docked operational right inspector (`surface="slate"`: `width: 0 <-> 'auto'`, `marginLeft: 0 <-> 12`, `x: 12 -> 0`, `0.20s`), Dashboard/POS inspector (`0.16s`), floating overlays (`0.16s`), accordions/KPIs (`0.18–0.20s`), inner crossfade (`0.12s`).
+- **Sliders & Springs:** Segmented thumb uses persistent GPU `translate3d` (`200ms cubic-bezier(0.22, 1, 0.36, 1)`); drawer sheet (`stiffness: 420, damping: 36, mass: 0.85`), popover (`stiffness: 460, damping: 36, mass: 0.8`), live text shimmer `.salon-active-shimmer-teal` (no green dots).
+- **Toolbar Compaction Order (Single Row):** (`< 820px` open / `< 720px` closed) Segmented controls -> `CompactSegmentedLayersButton`; (`< 780px` / `< 640px`) Primary `+` -> icon-only, `Filters` -> compact, Search -> compact trigger when Pipo + overlay open; (`< 430px`) Secondary utilities + view switcher -> `...` overflow menu.
+- **Interactive Sync & Pickers:** Symmetric inspector toggle-close; hoverable KPI drilldowns; active disclosure summaries; 15m snap bands + hourly/quarter pickers; zero-scroll `SalonPagedForm` + `SalonValidationPopover`; portaled `SalonSelect` / `SalonDatePicker` / `SalonTimePicker`; optimistic updates with Visit Completion workflow and live staff status events.
 
 ---
 
-## 6. Data Tables, Dense Lists & Inline Control Stability
+## 6. Data Tables, Grid Cards, Alignments & Responsive Column Merging
 
-- **No Unconstrained Inline Steppers in Table Columns or Cards:** Never place `flex-wrap` multi-control inline steppers (`- qty +`) directly inside fluid table columns or compact list/grid item cards where varying number widths (`4` vs `16`) or fluid column contraction cause inconsistent one-line vs two-line wrapping across rows.
-- **Approved Stock Adjustment Pattern:** Keep table cells and item cards scannable with clean numeric readouts and health meters (`{stockLevel} units`). Place stock mutations in spacious, predictable contexts: the row `...` action menu (`Restock (+N)`, `Restock / Adjust`), dedicated adjustment modals, and the right **Inspector Drawer** (with an enclosed, fixed-alignment stepper pill).
-- **Rigid Alignment Fallback:** Whenever any multi-part inline widget is retained inside a dense table cell in future modules, enforce `flex-nowrap whitespace-nowrap`, `tabular-nums`, and fixed width bounds so row heights stay strictly uniform.
+- **Table Alignment Standard:** Always **center-align** (`text-center align-middle whitespace-nowrap`) all `<th>` headers (sortable buttons `mx-auto`). Lock `<td>` vertically (`align-middle`): **left-align** (`text-left align-middle`) primary multi-line columns (`Client`, `Treatment`, `Product & Brand`, `Expense & Ref`, `Template Title`, `Package`, `Item & Category`) and **center-align** (`text-center align-middle`) all secondary columns (dates/times, stylists, roles, categories, durations, stock, `tabular-nums` prices/amounts, status pills, single-row `inline-flex flex-nowrap justify-center gap-1` actions).
+- **Zero Data Loss Labeled Column Merging:** When drawers hide columns via `@container` (`hidden @[...px]:table-cell`), merge **100%** of collapsed content into the relevant visible cell prefixed with **`Column Name: Value`** (`@[...px]:hidden`).
+- **Action Iconography (`<ListChecks />`) & Omitted Columns:** Use `<ListChecks className="w-3.5 h-3.5" />` (never `<Eye />`) on main-area row/card Action triggers. Use `@container` grids (`grid-cols-1 @[520px]:2 @[860px]:3 @[1180px]:4 gap-3.5`) with bounded-scroll descriptions and bottom footers (`mt-auto pt-2.5 border-t`). Omit redundant columns/steppers inside main views (`WhatsApp` in Invoices, `Stylist Share` in Services, inline `- / +` steppers in Inventory).
 
 ---
 
 ## 7. Mandatory Compliance Check
 
 Before completing any UI task:
-- [ ] Single-row upper toolbar uses `[ <Funnel /> Filters ]` (hidden when `isInlineDocked`), consolidates toolbar `<Search />` into any open Filter drawer via `!filterController.isFilterVisible` (with `max-w-full shrink` on compact search), and omits redundant upper-bar counts/summaries or standalone `<CalendarOff />` holiday toolbar buttons.
-- [ ] Open Filter drawer headers show `<PanelLeftClose />` in `docked` mode and `<X />` in `overlay` / `mobile` mode; tables and cards avoid wrapping inline `- / +` steppers in favor of row action menus and the Inspector Drawer.
-- [ ] Operational right-side drawers (excluding Dashboards & POS on `surface="default"`) use `surface="slate"` (`0.20s` docked `width`/`marginLeft` collapse, inner width `shrink-0`), seamless borderless headers & footers (`!bg-transparent !border-t-0`), `bg-white/82` recessed inputs + `bg-white/75` cards, calm amber/white top validation banners, and hide the toolbar `+` CTA only while the Add/Create drawer is open.
-- [ ] Zero native `<select>`, `<input type="date">`, `<input type="time">`, `window.confirm()`, `window.alert()`, or `fixed inset-0 ... backdrop-blur-*` backdrops; all confirmations anchor via `TahoeConfirmPopover` / OS adapter.
-- [ ] Zero prohibited tags/pills, green status dots, gradients, `ALL CAPS` subtitles, trailing periods on headings, horizontal overflow, overlapping drawers, or unrequested edits outside scope.
+- [ ] **Toolbar, Spacing, Search & Widgets:** Equal `12px` header/widget/toolbar spacing (shown/hidden); zero header `Today`; `p-2 rounded-2xl` (`8px` 4-side) toolbar using `h-8 rounded-xl` `[ <Funnel /> Filters ]` (hidden docked), icon-only `rounded-xl` `[ X ]` in overlay/mobile (zero drawer header `X` in `overlay`), and `p-[3px] rounded-xl` (`inset 0 0 0 1px` track, `3px` 4-side gap, `rounded-[9px]` GPU thumb) sliders; `.salon-tahoe-search-well` (`rounded-xl`, neutral contained focus with `0px` outer glow, circular `<X />` chip) exclusively in upper toolbar/modals — click-to-expand trigger only with Pipo+overlay — pills left of Search, zero external `Clear`/`"Active"` badges/upper-bar counts/`<CalendarOff />`, and `<LayoutGrid />` + `<ChevronUp/Down />` Widgets toggle (compact with tooltip when Pipo opens).
+- [ ] **Operational Slate Drawers & `+` Consolidation:** Operational right drawers (excl. Dashboard/POS on `surface="default"`) use `surface="slate"` (`0.20s` docked `width`/`marginLeft` collapse, inner `shrink-0`), borderless headers/footers (`!bg-transparent !border-t-0`), `bg-white/82` inputs + `bg-white/75` cards, calm amber/white top validation banners, left filter dividers exception, and hide toolbar `+` CTA only during Add/Create.
+- [ ] **Tables, Action Icons & Wrapping:** Centered `<th>`, left primary + centered secondary `<td>` (`align-middle`), `<ListChecks />` actions (never `<Eye />`), omit Invoices `WhatsApp` / Services `Stylist Share` / Inventory inline steppers, labeled `Column Name: Value` merging, wrapped triggers/sublabels (zero `...`/`truncate`), scrollable long notes (`max-h-14`).
+- [ ] **Controls, Glass & Invariance:** Zero native `<select>`/date/time inputs, `window.confirm`/`alert`, `fixed inset-0 ... backdrop-blur-*`, prohibited tags/green dots/gradients/`ALL CAPS` subtitles, horizontal overflow, or functional/out-of-scope regressions.

@@ -588,7 +588,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* ── Metric Bento Grid (4 Cards) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
@@ -669,35 +669,23 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                             Reset
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={handleCloseLoyaltyDrawer}
-                          title="Close Filters Sidebar"
-                          aria-label="Close Filters Sidebar"
-                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                        >
-                          {filterController.mode === 'docked' ? (
-                            <PanelLeftClose className="w-3.5 h-3.5" />
-                          ) : (
-                            <X className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                        {filterController.mode !== 'overlay' && (
+                          <button
+                            type="button"
+                            onClick={handleCloseLoyaltyDrawer}
+                            title="Close Filters Sidebar"
+                            aria-label="Close Filters Sidebar"
+                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                          >
+                            {filterController.mode === 'docked' ? (
+                              <PanelLeftClose className="w-3.5 h-3.5" />
+                            ) : (
+                              <X className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <SalonToolbarSearch
-                      value={searchQuery}
-                      onChange={setSearchQuery}
-                      placeholder={
-                        activeTab === 'members'
-                          ? 'Search member, phone...'
-                          : activeTab === 'templates'
-                          ? 'Search package templates...'
-                          : 'Search passes, client...'
-                      }
-                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                      className="w-full"
-                    />
                   </div>
 
                   {/* Scrollable Disclosure Sections */}
@@ -787,10 +775,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 </div>
           </SalonAdaptiveFilterDrawer>
 
-          <div className="flex-1 min-w-0 space-y-4 sm:space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
             {/* Unified Responsive Loyalty Toolbar */}
             <SalonToolbarBar className="shrink-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 {(!filterController.isInlineDocked || isTemplatesTab) && (
                   <SalonFiltersToggleButton
                     isOpen={!isTemplatesTab && filterController.isFilterVisible}
@@ -819,20 +807,20 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   ]}
                 />
 
-                {(!filterController.isFilterVisible || isTemplatesTab) && (
+                {(filterController.showToolbarSearch || isTemplatesTab) && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
                     placeholder={
                       activeTab === 'members'
-                        ? 'Search member, phone...'
+                        ? 'Search member, phone'
                         : activeTab === 'templates'
-                        ? 'Search templates...'
-                        : 'Search passes, client...'
+                        ? 'Search templates'
+                        : 'Search passes, client'
                     }
                     enableSlashShortcut={false}
-                    compact={filterController.isToolbarCompact}
-                    className="w-32 @[520px]:w-40 @[760px]:w-44 min-w-[110px] max-w-full shrink"
+                    compact={filterController.isSearchCompact}
+                    className="flex-1 min-w-[135px] @[520px]:min-w-[175px] @[760px]:min-w-[210px] max-w-[320px]"
                   />
                 )}
               </div>
@@ -1009,12 +997,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4">Client Member</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4">Membership Tier</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4">Loyalty Points</th>
-                    <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Prepaid Wallet</th>
-                    <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Visits / Spent</th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client Member</th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Membership Tier</th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Loyalty Points</th>
+                    <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Prepaid Wallet</th>
+                    <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Visits / Spent</th>
+                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1028,7 +1016,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   ) : (
                     paginatedMembers.map(client => (
                       <tr key={client._id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition">
-                        <td className="py-2.5 px-3 @[960px]:px-4">
+                        <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                           <div className="font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5 min-w-0">
                             <span className="break-words leading-snug">{client.name}</span>
                             {client.segment === 'VIP' && (
@@ -1043,9 +1031,9 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           </div>
                         </td>
 
-                        <td className="py-2.5 px-2.5 @[960px]:px-4">
+                        <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                           <span
-                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                            className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
                               client.membershipTier === 'Platinum'
                                 ? 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border border-purple-200/80'
                                 : client.membershipTier === 'Gold'
@@ -1060,22 +1048,30 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           </span>
                         </td>
 
-                        <td className="py-2.5 px-2.5 @[960px]:px-4 tabular-nums font-bold text-slate-900 dark:text-white">
-                          <span className="text-amber-600 dark:text-amber-400 font-extrabold">{client.loyaltyPoints || 0}</span>
-                          <span className="text-[10px] text-slate-400 font-normal ml-1">pts</span>
+                        <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums font-bold text-slate-900 dark:text-white">
+                          <div>
+                            <span className="text-amber-600 dark:text-amber-400 font-extrabold">{client.loyaltyPoints || 0}</span>
+                            <span className="text-[10px] text-slate-400 font-normal ml-1">pts</span>
+                          </div>
+                          <div className="text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5 @[680px]:hidden">
+                            <span className="font-semibold text-slate-500 dark:text-slate-400">Prepaid Wallet:</span> ₹{(client.walletBalance || 0).toLocaleString()}
+                          </div>
+                          <div className="text-[10.5px] font-normal text-slate-500 dark:text-slate-400 mt-0.5 @[820px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Visits / Spent:</span> {client.totalVisits || 0} · ₹{(client.totalSpent || 0).toLocaleString()}
+                          </div>
                         </td>
 
-                        <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 tabular-nums text-emerald-600 dark:text-emerald-400 font-bold">
+                        <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums text-emerald-600 dark:text-emerald-400 font-bold">
                           ₹{(client.walletBalance || 0).toLocaleString()}
                         </td>
 
-                        <td className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-600 dark:text-slate-300">
+                        <td className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-600 dark:text-slate-300">
                           <div><span className="font-bold text-slate-900 dark:text-white">{client.totalVisits || 0}</span> visits</div>
                           <div className="text-[11px] text-slate-400 tabular-nums">₹{(client.totalSpent || 0).toLocaleString()} spent</div>
                         </td>
 
-                        <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                          <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                        <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
                             <button
                               type="button"
                               onClick={() => handleToggleAdjustPoints(client)}
@@ -1158,33 +1154,45 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4">Package</th>
-                    <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Category</th>
-                    <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Sessions</th>
-                    <th className="hidden @[860px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Validity</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-right">Fee</th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Package</th>
+                    <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
+                    <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Sessions</th>
+                    <th className="hidden @[860px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Validity</th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Fee</th>
+                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {paginatedTemplates.map(tmpl => (
                     <tr key={`tbl_${tmpl._id}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition">
-                      <td className="py-2.5 px-3 @[960px]:px-4">
+                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                         <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{tmpl.name}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
+                        <div
+                          className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                          title={tmpl.description}
+                        >
                           {tmpl.description}
                         </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Category:</span> {tmpl.badgeText || tmpl.category}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[760px]:hidden tabular-nums">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Sessions:</span> {tmpl.sessionsCount} Treatments
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[860px]:hidden tabular-nums">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Validity:</span> {tmpl.validityDays} Days
+                        </div>
                       </td>
-                      <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
+                      <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
                         {tmpl.badgeText || tmpl.category}
                       </td>
-                      <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                      <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
                         {tmpl.sessionsCount} Treatments
                       </td>
-                      <td className="hidden @[860px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-600 dark:text-slate-300 tabular-nums">
+                      <td className="hidden @[860px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-600 dark:text-slate-300 tabular-nums">
                         {tmpl.validityDays} Days
                       </td>
-                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-right tabular-nums">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums">
                         <span className="font-bold text-slate-950 dark:text-white">
                           ₹{tmpl.price.toLocaleString('en-IN')}
                         </span>
@@ -1194,8 +1202,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                           </span>
                         )}
                       </td>
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => {
@@ -1267,7 +1275,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 <h3 className="font-extrabold text-sm text-slate-900 dark:text-white mt-2 leading-tight">
                   {tmpl.name}
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 line-clamp-2">
+                <p
+                  className="text-xs text-slate-500 dark:text-slate-400 mt-1 whitespace-normal break-words leading-snug max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                  title={tmpl.description}
+                >
                   {tmpl.description}
                 </p>
               </div>
@@ -1390,12 +1401,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             <table className="w-full text-left border-collapse text-xs">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                 <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                  <th className="py-2.5 px-3 @[960px]:px-4">Client</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4">Enrolled Package</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4">Sessions Remaining</th>
-                  <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Expiry Date</th>
-                  <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Status</th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Action</th>
+                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Enrolled Package</th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Sessions Remaining</th>
+                  <th className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Expiry Date</th>
+                  <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
+                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1410,34 +1421,42 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 ) : (
                   paginatedActivePackages.map((pkg, idx) => (
                     <tr key={idx} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/50 transition">
-                      <td className="py-2.5 px-3 @[960px]:px-4">
+                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                         <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{pkg.clientName}</div>
                         <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 break-words">{pkg.clientPhone}</div>
                       </td>
 
-                      <td className="py-2.5 px-2.5 @[960px]:px-4">
-                        <div className="font-semibold text-slate-800 dark:text-slate-200 flex items-start gap-1.5 min-w-0">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                        <div className="font-semibold text-slate-800 dark:text-slate-200 inline-flex items-start justify-center gap-1.5 min-w-0">
                           <Gift className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
                           <span className="break-words leading-snug min-w-0">{pkg.packageName}</span>
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-2.5 @[960px]:px-4 tabular-nums">
-                        <div className="flex flex-wrap items-baseline gap-1">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums">
+                        <div className="inline-flex flex-wrap items-baseline justify-center gap-1">
                           <span className="font-extrabold text-sm text-teal-600 dark:text-teal-400">
                             {pkg.remainingSessions}
                           </span>
                           <span className="text-slate-400">/ {pkg.totalSessions} left</span>
                         </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[820px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Expiry Date:</span>{' '}
+                          {pkg.expiryDate ? new Date(pkg.expiryDate).toLocaleDateString() : 'No expiry'}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[680px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Status:</span>{' '}
+                          {pkg.remainingSessions > 0 ? 'Active Pass' : 'Exhausted'}
+                        </div>
                       </td>
 
-                      <td className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 tabular-nums text-slate-600 dark:text-slate-300">
+                      <td className="hidden @[820px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums text-slate-600 dark:text-slate-300">
                         {pkg.expiryDate ? new Date(pkg.expiryDate).toLocaleDateString() : 'No expiry'}
                       </td>
 
-                      <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                      <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                          className={`inline-flex items-center justify-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
                             pkg.remainingSessions > 0
                               ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80'
                               : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
@@ -1451,7 +1470,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         </span>
                       </td>
 
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
+                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
                         {pkg.remainingSessions > 0 ? (
                           <button
                             type="button"

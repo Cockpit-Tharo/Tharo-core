@@ -32,7 +32,7 @@ import {
   Send,
   AlertCircle,
   X,
-  Eye,
+  ListChecks,
   Scissors,
   Package,
   ArrowUpDown,
@@ -756,7 +756,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* Toast Notification */}
       {toastMessage && (
         <div
@@ -856,29 +856,23 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             Reset
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={handleCloseInvoiceDrawer}
-                          title="Close Filters Sidebar"
-                          aria-label="Close Filters Sidebar"
-                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                        >
-                          {filterController.mode === 'docked' ? (
-                            <PanelLeftClose className="w-3.5 h-3.5" />
-                          ) : (
-                            <X className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                        {filterController.mode !== 'overlay' && (
+                          <button
+                            type="button"
+                            onClick={handleCloseInvoiceDrawer}
+                            title="Close Filters Sidebar"
+                            aria-label="Close Filters Sidebar"
+                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                          >
+                            {filterController.mode === 'docked' ? (
+                              <PanelLeftClose className="w-3.5 h-3.5" />
+                            ) : (
+                              <X className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <SalonToolbarSearch
-                      value={searchQuery}
-                      onChange={setSearchQuery}
-                      placeholder="Search invoice #, client, item..."
-                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                      className="w-full"
-                    />
                   </div>
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
@@ -1283,7 +1277,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </div>
         </SalonAdaptiveFilterDrawer>
 
-        <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+        <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
           {/* Unified Responsive Top Bar */}
           <SalonToolbarBar className="shrink-0">
             <div className="flex items-center gap-2 min-w-0 flex-1">
@@ -1296,25 +1290,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 />
               )}
 
-              {!filterController.isFilterVisible && (
+              {filterController.showToolbarSearch && (
                 <SalonToolbarSearch
                   value={searchQuery}
                   onChange={setSearchQuery}
-                  placeholder="Search invoice #, client, item..."
+                  placeholder="Search invoice #, client, item"
                   enableSlashShortcut={false}
-                  compact={filterController.isToolbarCompact}
-                  className="w-32 @[520px]:w-44 @[760px]:w-52 min-w-[110px] max-w-full shrink"
+                  compact={filterController.isSearchCompact}
+                  className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
                 />
-              )}
-
-              {(activeInvoiceFilterCount > 0 || invoiceSort !== 'date_desc' || searchQuery.trim() !== '') && (
-                <button
-                  type="button"
-                  onClick={handleResetInvoiceFilters}
-                  className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                >
-                  Clear
-                </button>
               )}
             </div>
 
@@ -1406,7 +1390,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-xs truncate">
+                        <div className="tabular-nums font-bold text-teal-700 dark:text-teal-400 text-xs whitespace-normal break-words leading-snug">
                           {inv.invoiceId}
                         </div>
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5">
@@ -1429,8 +1413,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     </div>
 
                     <div className="p-2.5 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/70 dark:border-slate-800 space-y-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {inv.clientName}
                         </span>
                         <span className="tabular-nums text-[11px] text-slate-500 shrink-0">
@@ -1438,7 +1422,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </span>
                       </div>
                       {firstItem && (
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        <div
+                          className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug"
+                          title={`${firstItem.name}${additionalCount > 0 ? ` (+${additionalCount} more)` : ''}`}
+                        >
                           {firstItem.name}
                           {additionalCount > 0 ? ` (+${additionalCount} more)` : ''}
                         </div>
@@ -1487,7 +1474,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         onClick={() => handleToggleInvoiceDetail(inv)}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                       >
-                        <Eye className="w-3.5 h-3.5" />
+                        <ListChecks className="w-3.5 h-3.5" />
                         <span>View</span>
                       </button>
                     </div>
@@ -1503,14 +1490,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             <table className="w-full text-left text-xs border-collapse">
               <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                 <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                  <th className="py-2.5 px-3 @[960px]:px-4">Invoice</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4">Client</th>
-                  <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Items</th>
-                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Payment</th>
-                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-right">Amount</th>
-                  <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Status</th>
-                  <th className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-4">WhatsApp</th>
-                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                  <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Invoice</th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
+                  <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Items</th>
+                  <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Payment</th>
+                  <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Amount</th>
+                  <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
+                  <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1535,7 +1521,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition group"
                     >
                       {/* Invoice ID & Date */}
-                      <td className="py-2.5 px-3 @[960px]:px-4">
+                      <td className="py-2.5 px-3 @[960px]:px-4 text-center align-middle">
                         <div className="font-semibold text-teal-700 dark:text-teal-400 tabular-nums break-words">
                           {inv.invoiceId}
                         </div>
@@ -1549,7 +1535,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </td>
 
                       {/* Client Info */}
-                      <td className="py-2.5 px-2.5 @[960px]:px-4">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-left align-middle">
                         <div className="font-semibold text-slate-900 dark:text-slate-100 break-words leading-snug">
                           {inv.clientName}
                         </div>
@@ -1568,16 +1554,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </div>
                         {firstItem && (
                           <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[760px]:hidden">
-                            {firstItem.name}
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Items:</span> {firstItem.name}
                             {additionalCount > 0 ? ` +${additionalCount}` : ''}
+                            {firstItem.staffName ? ` · ${firstItem.staffName}` : ''}
                           </div>
                         )}
                       </td>
 
                       {/* Items Preview */}
-                      <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                      <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         {firstItem ? (
-                          <div className="flex items-start gap-1.5 min-w-0">
+                          <div className="inline-flex items-start justify-center gap-1.5 min-w-0">
                             {firstItem.itemType === 'service' ? (
                               <Scissors className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
                             ) : (
@@ -1599,8 +1586,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </td>
 
                       {/* Payment Method */}
-                      <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+                      <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                        <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
                           {inv.paymentMethod === 'upi' && <QrCode className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />}
                           {inv.paymentMethod === 'card' && <CreditCard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
                           {inv.paymentMethod === 'cash' && <DollarSign className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
@@ -1609,7 +1596,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </td>
 
                       {/* Net Amount */}
-                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-right tabular-nums">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums">
                         <div className="font-semibold text-slate-900 dark:text-white">
                           ₹{inv.totalAmount.toLocaleString('en-IN')}
                         </div>
@@ -1618,12 +1605,18 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             -₹{inv.discountAmount.toLocaleString('en-IN')} off
                           </div>
                         )}
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[640px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Payment:</span> {paymentLabel}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5 @[840px]:hidden capitalize">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Status:</span> {inv.status}
+                        </div>
                       </td>
 
                       {/* Status */}
-                      <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                      <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <span
-                          className={`inline-flex items-center gap-1 text-xs font-medium capitalize ${
+                          className={`inline-flex items-center justify-center gap-1 text-xs font-medium capitalize ${
                             inv.status === 'paid'
                               ? 'text-emerald-700 dark:text-emerald-400'
                               : inv.status === 'refunded'
@@ -1636,39 +1629,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </span>
                       </td>
 
-                      {/* WhatsApp Receipt Status */}
-                      <td className="hidden @[960px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
-                        {inv.whatsappReceiptSent ? (
-                          <span
-                            className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400"
-                            title="WhatsApp receipt delivered"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                            <span>Delivered</span>
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleSendWhatsApp(inv)}
-                            className="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
-                            title="Send WhatsApp Receipt"
-                          >
-                            <Send className="w-3 h-3 shrink-0" />
-                            <span>Send</span>
-                          </button>
-                        )}
-                      </td>
-
                       {/* Actions */}
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleToggleInvoiceDetail(inv)}
                             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
                             title="View Full Bill"
                           >
-                            <Eye className="w-3.5 h-3.5" />
+                            <ListChecks className="w-3.5 h-3.5" />
                           </button>
                         </div>
                       </td>
@@ -1795,7 +1765,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       onClick={() => handleToggleInvoiceDetail(inv)}
                       className="px-3 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
                     >
-                      <Eye className="w-3.5 h-3.5" />
+                      <ListChecks className="w-3.5 h-3.5" />
                       <span>View Bill</span>
                     </button>
                   </div>

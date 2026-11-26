@@ -101,6 +101,8 @@ function normalizeTriggerClass(cls?: string, isOpen = false): string {
     .replace(/\b(md:|sm:|lg:|xl:)?block\b/g, (m, prefix) =>
       prefix ? `${prefix}flex` : 'flex'
     )
+    .replace(/\bh-(?:7|8|9|10)\b/g, 'h-auto min-h-[36px] py-1.5')
+    .replace(/\bwhitespace-nowrap\b/g, 'whitespace-normal')
     .replace(
       /\b(?:dark:)?focus:(?:outline-none|ring-(?:0|1|2|indigo-\d+|sky-\d+|slate-\d+|teal-\d+(?:\/\d+)?|emerald-\d+|\[#008069\]|\[#00a884\])|border-(?:indigo-\d+|sky-\d+|slate-\d+|teal-\d+|emerald-\d+|\[#008069\]|\[#00a884\]))\b/g,
       ''
@@ -475,7 +477,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       onKeyDown={handleKeyDown}
       className={normalizeTriggerClass(className, isOpen)}
     >
-      <span className="truncate flex-1 min-w-0 text-left">
+      <span className="flex-1 min-w-0 text-left whitespace-normal break-words leading-snug">
         {selectedOption?.label ?? ''}
       </span>
       <ChevronDown

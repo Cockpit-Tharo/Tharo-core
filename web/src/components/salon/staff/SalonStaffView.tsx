@@ -802,35 +802,23 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             Reset
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={handleCloseStaffDrawer}
-                          title="Close Filters Sidebar"
-                          aria-label="Close Filters Sidebar"
-                          className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                        >
-                          {filterController.mode === 'docked' ? (
-                            <PanelLeftClose className="w-3.5 h-3.5" />
-                          ) : (
-                            <X className="w-3.5 h-3.5" />
-                          )}
-                        </button>
+                        {filterController.mode !== 'overlay' && (
+                          <button
+                            type="button"
+                            onClick={handleCloseStaffDrawer}
+                            title="Close Filters Sidebar"
+                            aria-label="Close Filters Sidebar"
+                            className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                          >
+                            {filterController.mode === 'docked' ? (
+                              <PanelLeftClose className="w-3.5 h-3.5" />
+                            ) : (
+                              <X className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
                       </div>
                     </div>
-
-                    <SalonToolbarSearch
-                      value={searchQuery}
-                      onChange={setSearchQuery}
-                      placeholder={
-                        activeTab === 'roster'
-                          ? 'Search stylists, chair...'
-                          : activeTab === 'attendance'
-                          ? 'Search attendance...'
-                          : 'Search commissions...'
-                      }
-                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                      className="w-full"
-                    />
                   </div>
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
@@ -1178,10 +1166,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             </div>
           </SalonAdaptiveFilterDrawer>
 
-          <div className="flex-1 min-w-0 space-y-4 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
             {/* Unified Responsive Staff Toolbar */}
             <SalonToolbarBar className="shrink-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
                   <SalonFiltersToggleButton
                     isOpen={filterController.isFilterVisible}
@@ -1206,20 +1194,20 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   ]}
                 />
 
-                {!filterController.isFilterVisible && (
+                {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
                     placeholder={
                       activeTab === 'roster'
-                        ? 'Search stylists, chair...'
+                        ? 'Search stylists, chair'
                         : activeTab === 'attendance'
-                        ? 'Search attendance...'
-                        : 'Search commissions...'
+                        ? 'Search attendance'
+                        : 'Search commissions'
                     }
                     enableSlashShortcut={false}
-                    compact={filterController.isToolbarCompact}
-                    className="w-32 @[520px]:w-40 @[760px]:w-44 min-w-[110px] max-w-full shrink"
+                    compact={filterController.isSearchCompact}
+                    className="flex-1 min-w-[135px] @[520px]:min-w-[175px] @[760px]:min-w-[210px] max-w-[320px]"
                   />
                 )}
 
@@ -1348,13 +1336,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 <table className="w-full text-left text-xs border-collapse">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                      <th className="px-3 @[960px]:px-4 py-2.5">Stylist</th>
-                      <th className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Role &amp; Specialties</th>
-                      <th className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Assigned Chair</th>
-                      <th className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Shift Timing</th>
-                      <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Commission</th>
-                      <th className="px-2.5 @[960px]:px-4 py-2.5">Status</th>
-                      <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">Actions</th>
+                      <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist</th>
+                      <th className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Role &amp; Specialties</th>
+                      <th className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Assigned Chair</th>
+                      <th className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Shift Timing</th>
+                      <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Commission</th>
+                      <th className="px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Status</th>
+                      <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -1375,7 +1363,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
                       return (
                         <tr key={`tbl_${st._id}`} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
-                          <td className="px-3 @[960px]:px-4 py-2.5">
+                          <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
                             <div className="flex items-start gap-2.5 min-w-0">
                               <div
                                 className={`w-8 h-8 rounded-lg ${avatarBg} text-white font-bold text-[11px] flex items-center justify-center shrink-0`}
@@ -1389,10 +1377,23 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               <div className="min-w-0">
                                 <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{st.name}</div>
                                 <div className="text-[11px] text-slate-400 tabular-nums mt-0.5 break-words">{st.phone}</div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[620px]:hidden">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">Role &amp; Specialties:</span> {st.role}
+                                  {st.specialties && st.specialties.length > 0 ? ` · ${st.specialties.slice(0, 3).join(', ')}` : ''}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[840px]:hidden">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">Assigned Chair:</span> {st.chairNumber}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[920px]:hidden">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">Shift Timing:</span> {st.shiftHours?.start || '09:30'} - {st.shiftHours?.end || '19:30'}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[720px]:hidden">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">Commission:</span> {st.commissionRate}%
+                                </div>
                               </div>
                             </div>
                           </td>
-                          <td className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5">
+                          <td className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle">
                             <div className="font-medium text-teal-700 dark:text-teal-400 break-words leading-snug">{st.role}</div>
                             {st.specialties && st.specialties.length > 0 && (
                               <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
@@ -1400,18 +1401,18 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               </div>
                             )}
                           </td>
-                          <td className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 font-medium text-slate-800 dark:text-slate-200 break-words">
+                          <td className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle font-medium text-slate-800 dark:text-slate-200 break-words">
                             {st.chairNumber}
                           </td>
-                          <td className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-[11px] text-slate-600 dark:text-slate-300">
+                          <td className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums text-[11px] text-slate-600 dark:text-slate-300">
                             {st.shiftHours?.start || '09:30'} - {st.shiftHours?.end || '19:30'}
                           </td>
-                          <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+                          <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
                             {st.commissionRate}%
                           </td>
-                          <td className="px-2.5 @[960px]:px-4 py-2.5">
+                          <td className="px-2.5 @[960px]:px-4 py-2.5 text-center align-middle">
                             <span
-                              className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-lg border ${
+                              className={`inline-flex items-center justify-center text-[10.5px] font-semibold px-2 py-0.5 rounded-lg border ${
                                 st.status === 'in_chair'
                                   ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80'
                                   : st.status === 'available'
@@ -1430,8 +1431,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               )}
                             </span>
                           </td>
-                          <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">
-                            <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">
+                            <div className="inline-flex flex-nowrap items-center justify-center gap-1.5 whitespace-nowrap">
                               {isPresent ? (
                                 <button
                                   type="button"
@@ -1511,10 +1512,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               .slice(0, 2)}
                           </div>
                           <div className="min-w-0">
-                            <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                            <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                               {st.name}
                             </h3>
-                            <div className="text-[11px] font-medium text-teal-600 dark:text-teal-400 truncate">
+                            <div className="text-[11px] font-medium text-teal-600 dark:text-teal-400 whitespace-normal break-words leading-snug">
                               {st.role}
                             </div>
                           </div>
@@ -1546,7 +1547,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] bg-slate-50/70 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800">
                         <div>
                           <span className="text-slate-400 block text-[10.5px] font-semibold">Assigned Chair</span>
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 truncate block">
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words leading-snug block">
                             {st.chairNumber}
                           </span>
                         </div>
@@ -1646,13 +1647,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
-                    <th className="px-3 @[960px]:px-4 py-2.5">Stylist / Staff</th>
-                    <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Role</th>
-                    <th className="hidden @[580px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Check-In</th>
-                    <th className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Check-Out</th>
-                    <th className="hidden @[940px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Logged Hours</th>
-                    <th className="px-2.5 @[960px]:px-4 py-2.5">Status</th>
-                    <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">Quick Action</th>
+                    <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist / Staff</th>
+                    <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Role</th>
+                    <th className="hidden @[580px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Check-In</th>
+                    <th className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Check-Out</th>
+                    <th className="hidden @[940px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Logged Hours</th>
+                    <th className="px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Status</th>
+                    <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Quick Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
@@ -1674,26 +1675,40 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
                       return (
                         <tr key={rec._id} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition">
-                          <td className="px-3 @[960px]:px-4 py-2.5 font-bold text-slate-900 dark:text-white break-words leading-snug">
-                            {rec.staffName}
+                          <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
+                            <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">
+                              {rec.staffName}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[720px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Role:</span> {rec.staffRole || 'Stylist'}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[580px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Check-In:</span> {checkInFormatted}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[840px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Check-Out:</span> {checkOutFormatted}
+                            </div>
+                            <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[940px]:hidden">
+                              <span className="font-semibold text-slate-600 dark:text-slate-300">Logged Hours:</span> {rec.workingHours ? `${rec.workingHours} hrs` : '8.0 hrs'}
+                            </div>
                           </td>
-                          <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-slate-500 dark:text-slate-400 break-words leading-snug">
+                          <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle text-slate-500 dark:text-slate-400 break-words leading-snug">
                             {rec.staffRole || 'Stylist'}
                           </td>
-                          <td className="hidden @[580px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
+                          <td className="hidden @[580px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
                             {checkInFormatted}
                           </td>
-                          <td className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
+                          <td className="hidden @[840px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums text-[11px] text-slate-800 dark:text-slate-200">
                             {checkOutFormatted}
                           </td>
-                          <td className="hidden @[940px]:table-cell px-2.5 @[960px]:px-4 py-2.5 tabular-nums text-slate-600 dark:text-slate-300 font-semibold">
+                          <td className="hidden @[940px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums text-slate-600 dark:text-slate-300 font-semibold">
                             {rec.workingHours ? `${rec.workingHours} hrs` : '8.0 hrs'}
                           </td>
-                          <td className="px-2.5 @[960px]:px-4 py-2.5">
+                          <td className="px-2.5 @[960px]:px-4 py-2.5 text-center align-middle">
                             <SalonSelect
                               value={rec.status}
                               onChange={e => handleUpdateAttendanceStatus(rec, e.target.value)}
-                              className={`text-[10px] font-bold px-2 py-1 rounded-lg border focus:outline-none cursor-pointer ${
+                              className={`text-[10px] font-bold px-2 py-1 rounded-lg border focus:outline-none cursor-pointer mx-auto ${
                                 rec.status === 'Present'
                                   ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80'
                                   : rec.status === 'Late'
@@ -1710,7 +1725,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               <option value="On_Leave">On Leave</option>
                             </SalonSelect>
                           </td>
-                          <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">
+                          <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">
                             {rec.status === 'Absent' ||
                             rec.status === 'On_Leave' ||
                             !rec.checkInTime ||
@@ -1801,46 +1816,61 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               <table className="w-full text-left text-xs border-collapse">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                   <tr className="border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
-                    <th className="px-3 @[960px]:px-4 py-2.5">Stylist</th>
-                    <th className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5">Station</th>
-                    <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center">Commission</th>
-                    <th className="hidden @[820px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center">Services</th>
-                    <th className="px-2.5 @[960px]:px-4 py-2.5 text-right">Service Sales</th>
-                    <th className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right">Commission Earned</th>
-                    <th className="hidden @[980px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right">Base Salary</th>
-                    <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right">Net Payout</th>
+                    <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist</th>
+                    <th className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Station</th>
+                    <th className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Commission</th>
+                    <th className="hidden @[820px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Services</th>
+                    <th className="px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Service Sales</th>
+                    <th className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Commission Earned</th>
+                    <th className="hidden @[980px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Base Salary</th>
+                    <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Net Payout</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
                   {commissionItems.length > 0 ? (
                     paginatedCommissions.map(item => (
                       <tr key={item.staffId} className="hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition">
-                        <td className="px-3 @[960px]:px-4 py-2.5">
+                        <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
                           <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{item.staffName}</div>
                           <div className="text-[10px] text-slate-400 break-words leading-snug mt-0.5">{item.role}</div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[920px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Station:</span> {item.chairNumber}
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[720px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Commission:</span> {item.commissionRate}%
+                          </div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums leading-snug mt-0.5 @[820px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Services:</span> {item.totalServices}
+                          </div>
                         </td>
-                        <td className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-slate-500 tabular-nums text-[11px]">
+                        <td className="hidden @[920px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle text-slate-500 tabular-nums text-[11px]">
                           {item.chairNumber}
                         </td>
-                        <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center">
+                        <td className="hidden @[720px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle">
                           <span className="font-bold text-teal-700 dark:text-teal-300 tabular-nums">
                             {item.commissionRate}%
                           </span>
                         </td>
-                        <td className="hidden @[820px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center tabular-nums font-semibold">
+                        <td className="hidden @[820px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums font-semibold">
                           {item.totalServices}
                         </td>
-                        <td className="px-2.5 @[960px]:px-4 py-2.5 text-right tabular-nums font-medium text-slate-900 dark:text-white">
+                        <td className="px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums font-medium text-slate-900 dark:text-white">
                           ₹{item.totalRevenue.toLocaleString('en-IN')}
                         </td>
-                        <td className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right tabular-nums font-bold text-teal-600 dark:text-teal-400">
+                        <td className="hidden @[620px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums font-bold text-teal-600 dark:text-teal-400">
                           ₹{item.commissionEarned.toLocaleString('en-IN')}
                         </td>
-                        <td className="hidden @[980px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-right tabular-nums text-slate-500">
+                        <td className="hidden @[980px]:table-cell px-2.5 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums text-slate-500">
                           ₹{item.salaryBase.toLocaleString('en-IN')}
                         </td>
-                        <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-right tabular-nums font-bold text-slate-900 dark:text-white">
-                          ₹{item.totalPayout.toLocaleString('en-IN')}
+                        <td className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle tabular-nums font-bold text-slate-900 dark:text-white">
+                          <div>₹{item.totalPayout.toLocaleString('en-IN')}</div>
+                          <div className="text-[10.5px] font-semibold text-teal-600 dark:text-teal-400 mt-0.5 @[620px]:hidden">
+                            <span className="font-semibold text-slate-500 dark:text-slate-400">Commission Earned:</span> ₹{item.commissionEarned.toLocaleString('en-IN')}
+                          </div>
+                          <div className="text-[10.5px] font-normal text-slate-500 dark:text-slate-400 mt-0.5 @[980px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Base Salary:</span> ₹{item.salaryBase.toLocaleString('en-IN')}
+                          </div>
                         </td>
                       </tr>
                     ))
@@ -1878,10 +1908,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   <Scissors className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <h3 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                     {editingStaff ? 'Edit Stylist Profile' : 'Add New Stylist'}
                   </h3>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
                     Staff details, chair assignment, shift &amp; commission
                   </p>
                 </div>

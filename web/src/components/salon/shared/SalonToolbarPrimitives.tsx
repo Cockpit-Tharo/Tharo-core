@@ -145,6 +145,12 @@ export function useSalonFilterController(
   const isInlineDocked = mode === 'docked' && isDockedOpen;
   const isFilterVisible = mode === 'docked' ? isDockedOpen : isOverlayOpen;
   const isToolbarCompact = layout.isToolbarCompact;
+  const isPipoOpen = layout.isPipoOpen;
+  const isDualDrawerSearchInToolbar = !isPipoOpen && isFilterVisible && isRightInspectorOpen;
+  const isPipoWithOverlayDrawers = isPipoOpen && (isFilterVisible || isRightInspectorOpen);
+  const isSearchCompact = Boolean(isPipoWithOverlayDrawers || canvasWidth < 680);
+  const showToolbarSearch = true;
+  const showDrawerSearch = false;
 
   return {
     mode,
@@ -154,6 +160,12 @@ export function useSalonFilterController(
     isOverlayOpen,
     isFilterVisible,
     isToolbarCompact,
+    isPipoOpen,
+    isDualDrawerSearchInToolbar,
+    isPipoWithOverlayDrawers,
+    isSearchCompact,
+    showToolbarSearch,
+    showDrawerSearch,
     toggleFilters,
     closeOverlay,
   };
@@ -187,6 +199,7 @@ export const SalonFiltersToggleButton: React.FC<SalonFiltersToggleButtonProps> =
   const toolbarCompact = useToolbarCompact();
   const isCompact = compact ?? toolbarCompact;
   const effectiveOpen = !disabled && isOpen;
+  const showIconOnly = isCompact || effectiveOpen;
   const resolvedLabel = title || (disabled ? 'No filters available' : effectiveOpen ? 'Hide Filters Panel' : 'Filters');
   return (
     <button
@@ -200,14 +213,14 @@ export const SalonFiltersToggleButton: React.FC<SalonFiltersToggleButtonProps> =
       aria-expanded={effectiveOpen}
       aria-label={resolvedLabel}
       data-tahoe-tooltip={resolvedLabel}
-      className={`relative h-8 min-h-[36px] sm:min-h-0 ${
-        isCompact ? 'px-2.5' : 'px-3'
-      } rounded-full border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors duration-150 shrink-0 select-none ${
+      className={`relative h-8 ${
+        effectiveOpen ? 'w-8 px-0' : isCompact ? 'px-2.5' : 'px-3'
+      } rounded-xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-all duration-150 shrink-0 select-none ${
         disabled
           ? 'bg-slate-100/80 dark:bg-white/[0.04] border-slate-200/75 dark:border-white/[0.07] text-slate-400 dark:text-zinc-500 opacity-65 cursor-not-allowed'
           : effectiveOpen || activeCount > 0
-          ? 'bg-[#eef1f6] dark:bg-white/[0.14] border-slate-300/90 dark:border-white/20 text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.9)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16)] cursor-pointer'
-          : 'bg-[#f1f4f9]/85 hover:bg-[#e8ecf4] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200 cursor-pointer'
+          ? 'bg-[#eef2f7] dark:bg-white/[0.14] border-slate-300/90 dark:border-white/22 text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.18)] cursor-pointer'
+          : 'bg-[#f1f5f9]/85 hover:bg-[#e8edf5] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] border-slate-200/90 dark:border-white/12 text-slate-700 dark:text-zinc-200 shadow-[0_1px_2px_rgba(15,23,42,0.03),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.1)] cursor-pointer'
       } ${className}`}
     >
       {icon ? (
@@ -221,8 +234,8 @@ export const SalonFiltersToggleButton: React.FC<SalonFiltersToggleButtonProps> =
           }`}
         />
       )}
-      {!isCompact && <span className="whitespace-nowrap">Filters</span>}
-      {!disabled && activeCount > 0 && (
+      {!showIconOnly && <span className="whitespace-nowrap">Filters</span>}
+      {!disabled && !effectiveOpen && activeCount > 0 && (
         <span className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 tabular-nums">
           {activeCount}
         </span>
@@ -289,7 +302,7 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
           <motion.aside
             key="salon-docked-filter-rail"
             initial={{ width: 0, marginRight: 0, opacity: 0, x: -12 }}
-            animate={{ width, marginRight: 14, opacity: 1, x: 0 }}
+            animate={{ width, marginRight: 12, opacity: 1, x: 0 }}
             exit={{ width: 0, marginRight: 0, opacity: 0, x: -12 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
             aria-label={ariaLabel}
@@ -439,9 +452,9 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
         className="@container relative z-30 w-full min-w-0 shrink-0"
       >
         <div
-          className={`px-2.5 sm:px-3.5 py-2 rounded-2xl bg-white/88 dark:bg-[#14151a]/88 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-2xs flex ${
+          className={`p-2 rounded-2xl bg-white/88 dark:bg-[#14151a]/88 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-2xs flex ${
             isBarCompact || nowrap ? 'flex-nowrap' : 'flex-wrap @[680px]:flex-nowrap'
-          } items-center justify-between gap-x-1.5 gap-y-2 min-w-0 max-w-full ${sanitized}`}
+          } items-center justify-between gap-2 min-w-0 max-w-full ${sanitized}`}
         >
           {children}
         </div>
@@ -470,14 +483,13 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
   onChange,
   placeholder,
   compact,
-  surface = 'default',
   className = '',
   enableSlashShortcut = true,
   ariaLabel,
 }) => {
   const toolbarCompact = useToolbarCompact();
   const isCompact = compact ?? toolbarCompact;
-  const isToolbarSurface = surface === 'toolbar';
+  const cleanPlaceholder = placeholder.replace(/\.{2,}$/, '').trim();
   const inputRef = useRef<HTMLInputElement>(null);
   const [isCompactExpanded, setIsCompactExpanded] = useState(false);
 
@@ -517,13 +529,9 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
           setIsCompactExpanded(true);
           window.requestAnimationFrame(() => inputRef.current?.focus());
         }}
-        data-tahoe-tooltip={ariaLabel || placeholder}
-        aria-label={ariaLabel || placeholder}
-        className={`h-8 w-8 rounded-xl border inline-flex items-center justify-center transition cursor-pointer shrink-0 ${
-          isToolbarSurface
-            ? 'border-slate-200/85 dark:border-white/12 bg-[#f1f4f9]/90 hover:bg-[#e5eaf2] dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-slate-700 dark:text-zinc-200'
-            : 'border-slate-200 dark:border-slate-700 bg-slate-50/75 dark:bg-slate-900/60 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-zinc-300'
-        }`}
+        data-tahoe-tooltip={ariaLabel || cleanPlaceholder}
+        aria-label={ariaLabel || cleanPlaceholder}
+        className="h-8 w-8 rounded-xl salon-tahoe-search-trigger inline-flex items-center justify-center transition-all duration-150 cursor-pointer shrink-0 text-slate-600 hover:text-slate-900 dark:text-zinc-300 dark:hover:text-white"
       >
         <Search className="w-3.5 h-3.5" />
       </button>
@@ -532,11 +540,13 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
 
   return (
     <div
-      className={`relative min-w-0 ${
-        isCompact ? 'w-44 @[520px]:w-52 max-w-full shrink' : className
+      className={`group/search relative flex items-center h-8 rounded-xl salon-tahoe-search-well transition-all duration-150 min-w-0 ${
+        isCompact
+          ? 'w-44 @[520px]:w-56 max-w-full shrink'
+          : className || 'flex-1 min-w-[135px] sm:min-w-[175px] @[640px]:min-w-[210px] max-w-[320px]'
       }`}
     >
-      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+      <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 group-hover/search:text-slate-600 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-hover/search:text-zinc-300 dark:group-focus-within/search:text-zinc-200 pointer-events-none transition-colors duration-150" />
       <input
         ref={inputRef}
         type="text"
@@ -554,18 +564,14 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
             inputRef.current?.blur();
           }
         }}
-        placeholder={placeholder}
-        aria-label={ariaLabel || placeholder}
-        className={`w-full h-8 pl-8 ${
+        placeholder={cleanPlaceholder}
+        aria-label={ariaLabel || cleanPlaceholder}
+        className={`w-full h-full pl-8 ${
           value || isCompact ? 'pr-7' : 'pr-3'
-        } rounded-xl border text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none font-sans transition-colors ${
-          isToolbarSurface
-            ? 'border-slate-200/85 dark:border-white/12 bg-[#f1f4f9]/90 focus:bg-[#e8ecf4] dark:bg-white/[0.08] dark:focus:bg-white/[0.12] focus:border-slate-300/90 dark:focus:border-white/25'
-            : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/60 focus:ring-1 focus:ring-slate-400'
-        }`}
+        } rounded-xl bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400/95 dark:placeholder:text-zinc-400/80 focus:outline-none font-sans`}
       />
       {(value || isCompact) && (
-        <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center">
+        <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center">
           <button
             type="button"
             onMouseDown={(e) => e.preventDefault()}
@@ -575,9 +581,9 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
             }}
             aria-label={value ? 'Clear search' : 'Close search'}
             data-tahoe-tooltip={value ? 'Clear search' : 'Close search'}
-            className="p-0.5 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+            className="w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center transition-colors cursor-pointer"
           >
-            <X className="w-3 h-3" />
+            <X className="w-2.5 h-2.5 stroke-[2.5]" />
           </button>
         </div>
       )}
@@ -732,7 +738,7 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
             compact={false}
             equalWidth={false}
             className="w-fit self-start shrink-0"
-            buttonClassName="w-8 px-0"
+            buttonClassName="w-7 px-0"
             value={viewToggle.value}
             onChange={viewToggle.onChange}
             options={viewToggle.options.map((opt) => ({
@@ -1219,7 +1225,7 @@ export const SalonViewModeToggle: React.FC<SalonViewModeToggleProps> = ({
     compact={false}
     equalWidth={false}
     className={`w-fit self-start shrink-0 ${className}`.trim()}
-    buttonClassName="w-8 px-0"
+    buttonClassName="w-7 px-0"
     value={value}
     onChange={onChange}
     options={[

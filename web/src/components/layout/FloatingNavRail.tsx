@@ -488,11 +488,11 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
                   {isExpanded && (
                     <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-[0.78125rem] leading-snug truncate">
+                        <div className="text-[0.78125rem] leading-snug whitespace-normal break-words">
                           {page.label}
                         </div>
                         <div
-                          className={`text-[0.6875rem] leading-tight truncate ${
+                          className={`text-[0.6875rem] leading-tight whitespace-normal break-words ${
                             isActive
                               ? 'text-emerald-800/80 dark:text-emerald-200/75'
                               : 'text-slate-500 dark:text-zinc-400'

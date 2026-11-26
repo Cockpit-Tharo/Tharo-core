@@ -26,7 +26,7 @@ import {
   RefreshCw,
   Send,
   QrCode,
-  Eye,
+  ListChecks,
   CheckCircle2,
   XCircle,
   ShieldCheck,
@@ -433,7 +433,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   };
 
   return (
-    <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
+    <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
       {/* ── 5 SUMMARY METRICS CARDS ── */}
       <SalonKpiStrip visible={showKpiWidgets} columns={5}>
         <SalonKpiCard
@@ -523,29 +523,23 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         Reset
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={handleCloseFormsDrawer}
-                      title="Hide Filters"
-                      aria-label="Hide Filters"
-                      className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
-                    >
-                      {filterController.mode === 'docked' ? (
-                        <PanelLeftClose className="w-3.5 h-3.5" />
-                      ) : (
-                        <X className="w-3.5 h-3.5" />
-                      )}
-                    </button>
+                    {filterController.mode !== 'overlay' && (
+                      <button
+                        type="button"
+                        onClick={handleCloseFormsDrawer}
+                        title="Hide Filters"
+                        aria-label="Hide Filters"
+                        className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                      >
+                        {filterController.mode === 'docked' ? (
+                          <PanelLeftClose className="w-3.5 h-3.5" />
+                        ) : (
+                          <X className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                    <SalonToolbarSearch
-                      value={searchQuery}
-                      onChange={setSearchQuery}
-                      placeholder="Search client or form..."
-                      enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                      className="w-full"
-                    />
                   </div>
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
@@ -625,10 +619,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 </div>
           </SalonAdaptiveFilterDrawer>
 
-          <div className="flex-1 min-w-0 space-y-5 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+          <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
             {/* Unified Forms Top Command Bar */}
             <SalonToolbarBar className="shrink-0">
-              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+              <div className="flex items-center gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
                   <SalonFiltersToggleButton
                     isOpen={filterController.isFilterVisible}
@@ -657,24 +651,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   ]}
                 />
 
-                {!filterController.isFilterVisible && (
+                {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
-                    placeholder="Search client or form..."
-                    compact={filterController.isToolbarCompact}
-                    className="w-32 @[520px]:w-40 @[760px]:w-44 min-w-[110px] max-w-full shrink"
+                    placeholder="Search client or form"
+                    compact={filterController.isSearchCompact}
+                    className="flex-1 min-w-[135px] @[520px]:min-w-[175px] @[760px]:min-w-[210px] max-w-[320px]"
                   />
-                )}
-
-                {(activeFormsFilterCount > 0 || searchQuery.trim() !== '') && (
-                  <button
-                    type="button"
-                    onClick={handleResetFormsFilters}
-                    className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer shrink-0"
-                  >
-                    Clear
-                  </button>
                 )}
               </div>
 
@@ -769,13 +753,13 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                      <th className="py-2.5 px-3 @[960px]:px-4">Client</th>
-                      <th className="py-2.5 px-2.5 @[960px]:px-4">Form &amp; Category</th>
-                      <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Stylist</th>
-                      <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Time</th>
-                      <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Allergies</th>
-                      <th className="py-2.5 px-2.5 @[960px]:px-4">Status</th>
-                      <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                      <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Client</th>
+                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Form &amp; Category</th>
+                      <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Stylist</th>
+                      <th className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Time</th>
+                      <th className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Allergies</th>
+                      <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Status</th>
+                      <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -785,30 +769,43 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         onClick={() => handleToggleViewSubmission(sub)}
                         className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
                       >
-                        <td className="py-2.5 px-3 @[960px]:px-4">
+                        <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                           <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{sub.clientName}</div>
                           <div className="text-[11px] text-slate-400 tabular-nums break-words mt-0.5">{sub.clientPhone}</div>
                         </td>
-                        <td className="py-2.5 px-2.5 @[960px]:px-4">
+                        <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                           <div className="font-semibold text-slate-800 dark:text-slate-200 break-words leading-snug">{sub.formTitle}</div>
                           <div className="text-[11px] text-teal-600 dark:text-teal-400 font-medium break-words leading-snug mt-0.5">{sub.category}</div>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[760px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Stylist:</span> {sub.stylistName}
+                          </div>
+                          <div className="text-[10.5px] break-words leading-snug mt-0.5 @[680px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Allergies:</span>{' '}
+                            {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 ? (
+                              <span className="font-semibold text-rose-600 dark:text-rose-400">
+                                {sub.allergyDetails.join(', ')}
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">None</span>
+                            )}
+                          </div>
                         </td>
-                        <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 font-medium text-slate-700 dark:text-slate-300 break-words leading-snug">
+                        <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-medium text-slate-700 dark:text-slate-300 break-words leading-snug">
                           {sub.stylistName}
                         </td>
-                        <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-500 tabular-nums">
+                        <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-500 tabular-nums">
                           {sub.submittedAt ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
                         </td>
-                        <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                        <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                           {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 ? (
-                            <span className="block break-words leading-snug text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                            <span className="block break-words leading-snug text-[11px] font-semibold text-rose-600 dark:text-rose-400 max-h-14 overflow-y-auto overscroll-contain scrollbar-none">
                               {sub.allergyDetails.join(', ')}
                             </span>
                           ) : (
                             <span className="text-slate-400">None</span>
                           )}
                         </td>
-                        <td className="py-2.5 px-2.5 @[960px]:px-4">
+                        <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                           <span
                             className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-lg inline-flex items-center gap-1 border ${
                               sub.status === 'signed'
@@ -826,15 +823,19 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                               <span className="salon-active-shimmer-amber">Pending</span>
                             )}
                           </span>
+                          <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[880px]:hidden">
+                            <span className="font-semibold text-slate-600 dark:text-slate-300">Time:</span>{' '}
+                            {sub.submittedAt ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
+                          </div>
                         </td>
-                        <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                          <div className="inline-flex flex-wrap items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
+                        <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap" onClick={e => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => handleToggleViewSubmission(sub)}
                               className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition cursor-pointer"
                             >
-                              <Eye className="w-3 h-3 text-teal-600" />
+                              <ListChecks className="w-3.5 h-3.5 text-teal-600" />
                               <span>View</span>
                             </button>
                             <button
@@ -885,7 +886,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           {sub.clientPhone}
                         </span>
                       </div>
-                      <div className="text-[11px] font-medium text-slate-700 dark:text-slate-300 mt-0.5 truncate">
+                      <div className="text-[11px] font-medium text-slate-700 dark:text-slate-300 mt-0.5 whitespace-normal break-words leading-snug">
                         {sub.formTitle}
                       </div>
 
@@ -952,7 +953,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         }}
                         className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-white dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-300 inline-flex items-center gap-1 transition cursor-pointer"
                       >
-                        <Eye className="w-3 h-3 text-teal-600" />
+                        <ListChecks className="w-3.5 h-3.5 text-teal-600" />
                         <span>View Form</span>
                       </button>
 
@@ -984,30 +985,42 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                   <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
-                    <th className="py-2.5 px-3 @[960px]:px-4">Template Title</th>
-                    <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Category</th>
-                    <th className="hidden @[740px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Duration</th>
-                    <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Patch Test</th>
-                    <th className="py-2.5 px-2.5 @[960px]:px-4">Signed</th>
-                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                    <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Template Title</th>
+                    <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
+                    <th className="hidden @[740px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Duration</th>
+                    <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Patch Test</th>
+                    <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Signed</th>
+                    <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                   {paginatedTemplates.map((tpl) => (
                     <tr key={`tbl_tpl_${tpl._id}`} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition">
-                      <td className="py-2.5 px-3 @[960px]:px-4">
+                      <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                         <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{tpl.title}</div>
-                        <div className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5">
+                        <div
+                          className="text-[11px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 max-h-14 overflow-y-auto overscroll-contain scrollbar-none"
+                          title={tpl.description}
+                        >
                           {tpl.description}
                         </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[620px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Category:</span> {tpl.category}
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[740px]:hidden tabular-nums">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Duration:</span> {tpl.estimatedMinutes} mins
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[840px]:hidden">
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">Patch Test:</span> {tpl.requiresPatchTest ? '48h Required' : 'Optional'}
+                        </div>
                       </td>
-                      <td className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
+                      <td className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
                         {tpl.category}
                       </td>
-                      <td className="hidden @[740px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-600 dark:text-slate-300 tabular-nums">
+                      <td className="hidden @[740px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-600 dark:text-slate-300 tabular-nums">
                         {tpl.estimatedMinutes} mins
                       </td>
-                      <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
+                      <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         {tpl.requiresPatchTest ? (
                           <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
                             48h Required
@@ -1016,11 +1029,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           <span className="text-slate-400">Optional</span>
                         )}
                       </td>
-                      <td className="py-2.5 px-2.5 @[960px]:px-4 font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
+                      <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-semibold text-slate-800 dark:text-slate-200 tabular-nums">
                         {tpl.activeSubmissionsCount || 0} Signed
                       </td>
-                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                      <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                        <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => handleToggleQrTemplate(tpl)}

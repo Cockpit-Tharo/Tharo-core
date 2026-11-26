@@ -42,7 +42,7 @@ export const salonConfig: VerticalConfig = {
   navGroupTitle: 'Salon Operations',
   navPages: [
     { id: 'dashboard', label: 'Dashboard', sublabel: 'Cockpit & Daily Pulse', icon: <LayoutDashboard className="w-4 h-4" /> },
-    { id: 'schedule', label: 'Schedule', sublabel: 'Stylists & Appointments', icon: <CalendarDays className="w-4 h-4" />, badge: 'Active' },
+    { id: 'schedule', label: 'Schedule', sublabel: 'Stylists & Appointments', icon: <CalendarDays className="w-4 h-4" /> },
     { id: 'clients', label: 'Clients', sublabel: 'CRM & Treatment History', icon: <Users className="w-4 h-4" /> },
     { id: 'services', label: 'Service Menu', sublabel: 'Treatments & Pricing', icon: <Scissors className="w-4 h-4" /> },
     { id: 'staff', label: 'Staff & Shifts', sublabel: 'Attendance & Commissions', icon: <UserCheck className="w-4 h-4" /> },
