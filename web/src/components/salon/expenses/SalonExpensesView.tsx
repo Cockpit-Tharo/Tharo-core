@@ -1324,14 +1324,16 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   ],
                 }}
               />
-              <SalonToolbarPrimaryButton
-                icon={<Plus className="w-3.5 h-3.5" />}
-                label="Log Expense"
-                mobileLabel="Log"
-                compact={filterController.isToolbarCompact}
-                onClick={handleOpenAddModal}
-                isActive={isModalOpen && !editingExpense}
-              />
+              {!(isModalOpen && !editingExpense) && (
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Log Expense"
+                  mobileLabel="Log"
+                  compact={filterController.isToolbarCompact}
+                  onClick={handleOpenAddModal}
+                  isActive={isModalOpen && !editingExpense}
+                />
+              )}
             </div>
           </SalonToolbarBar>
 
@@ -1709,12 +1711,13 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         isOpen={isModalOpen}
         panelKey={`expense-form-${editingExpense?._id || 'new'}`}
         onClose={() => setIsModalOpen(false)}
+        surface="slate"
         size="standard"
         ariaLabel="Expense Form Inspector"
       >
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Modal Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                   <Receipt className="w-4 h-4" />
@@ -1729,7 +1732,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1744,6 +1747,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               submittingLabel="Saving..."
               isSubmitting={isSubmitting}
               submitIcon={<Check className="w-3.5 h-3.5" />}
+              footerClassName="!bg-transparent !border-t-0"
               blocks={[
                 {
                   id: 'expense-title',
@@ -1758,7 +1762,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         value={formData.title}
                         onChange={e => setFormData({ ...formData, title: e.target.value })}
                         placeholder="e.g. Commercial 3-Phase Electric, L'Oréal Restock"
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                       />
                     </div>
                   ),
@@ -1774,7 +1778,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <SalonSelect
                           value={formData.category}
                           onChange={e => setFormData({ ...formData, category: e.target.value as SalonExpenseCategory })}
-                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
                           {EXPENSE_CATEGORIES.map(cat => (
                             <option key={cat} value={cat}>
@@ -1796,7 +1800,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           value={formData.amount}
                           onChange={e => setFormData({ ...formData, amount: e.target.value })}
                           placeholder="e.g. 18500"
-                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs tabular-nums font-bold text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
                     </div>
@@ -1815,7 +1819,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           value={formData.paidTo}
                           onChange={e => setFormData({ ...formData, paidTo: e.target.value })}
                           placeholder="e.g. L'Oréal Distributor, MSEDCL"
-                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
 
@@ -1828,7 +1832,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           value={formData.invoiceRefNumber}
                           onChange={e => setFormData({ ...formData, invoiceRefNumber: e.target.value })}
                           placeholder="e.g. LOR-DIST-7721"
-                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs tabular-nums text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
                     </div>
@@ -1845,7 +1849,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <SalonSelect
                           value={formData.paymentMethod}
                           onChange={e => setFormData({ ...formData, paymentMethod: e.target.value as any })}
-                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
                           <option value="upi">UPI / QR</option>
                           <option value="bank_transfer">Bank Transfer</option>
@@ -1862,7 +1866,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <SalonDatePicker
                           value={formData.expenseDate}
                           onChange={e => setFormData({ ...formData, expenseDate: e.target.value })}
-                          className="w-full px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="w-full px-2 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         />
                       </div>
 
@@ -1873,7 +1877,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         <SalonSelect
                           value={formData.status}
                           onChange={e => setFormData({ ...formData, status: e.target.value as any })}
-                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="w-full px-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
                           <option value="paid">Paid</option>
                           <option value="pending">Pending</option>
@@ -1895,7 +1899,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         value={formData.notes}
                         onChange={e => setFormData({ ...formData, notes: e.target.value })}
                         placeholder="Optional details, terms, vendor agreement notes..."
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                       />
                     </div>
                   ),

@@ -1259,7 +1259,7 @@ export const SalonFilterDisclosureSection: React.FC<SalonFilterDisclosureSection
   headerAction,
   children,
 }) => (
-  <div className="space-y-1">
+  <div className="space-y-1 first:border-t-0 first:pt-0 border-t border-slate-300/70 dark:border-white/[0.10] pt-2.5">
     <div className="flex items-center justify-between gap-1.5 px-2.5 py-0.5 rounded-lg hover:bg-white/45 dark:hover:bg-white/[0.04] transition">
       <div className="flex items-center gap-1.5 min-w-0">
         <button

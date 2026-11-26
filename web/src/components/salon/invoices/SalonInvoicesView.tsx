@@ -1358,14 +1358,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   ],
                 }}
               />
-              <SalonToolbarPrimaryButton
-                icon={<Plus className="w-3.5 h-3.5" />}
-                label="New Bill"
-                mobileLabel="New"
-                compact={filterController.isToolbarCompact}
-                onClick={handleOpenNewBill}
-                isActive={isNewBillOpen}
-              />
+              {!isNewBillOpen && (
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="New Bill"
+                  mobileLabel="New"
+                  compact={filterController.isToolbarCompact}
+                  onClick={handleOpenNewBill}
+                  isActive={isNewBillOpen}
+                />
+              )}
             </div>
           </SalonToolbarBar>
 
@@ -1817,12 +1819,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           setIsNewBillOpen(false);
         }}
         ariaLabel={isNewBillOpen ? 'New POS Bill Drawer' : 'Tax Invoice Inspector'}
+        surface="slate"
         size={isNewBillOpen ? 'wide' : 'standard'}
       >
         {isNewBillOpen ? (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Drawer Header */}
-            <div className="px-4 py-3.5 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 shrink-0">
+            <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                   <Scissors className="w-4 h-4" />
@@ -1851,7 +1854,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsNewBillOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1871,6 +1874,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               isSubmitting={isCreatingBill}
               submitDisabled={billItems.length === 0}
               submitIcon={<Check className="w-3.5 h-3.5" />}
+              footerClassName="!bg-transparent !border-t-0"
               blocks={[
                 {
                   id: 'bill-client',
@@ -1898,7 +1902,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             value={billClientName}
                             onChange={e => setBillClientName(e.target.value)}
                             placeholder="Client Name"
-                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                           />
                         </div>
                         <div className="relative">
@@ -1910,7 +1914,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             value={billClientPhone}
                             onChange={e => setBillClientPhone(e.target.value)}
                             placeholder="Phone (+91)"
-                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                            className="w-full pl-8 pr-2.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
                           />
                         </div>
                       </div>
@@ -1931,7 +1935,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           onChange={e => {
                             if (e.target.value) handleAddItem(e.target.value);
                           }}
-                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                          className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
                           <option value="">+ Add service to bill...</option>
                           {availableServices.map(srv => (
@@ -1943,7 +1947,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </div>
 
                       {billItems.length === 0 && (
-                        <div className="py-4 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-xl space-y-1">
+                        <div className="py-4 text-center border border-dashed border-slate-200/85 dark:border-white/10 bg-white/50 dark:bg-white/[0.02] rounded-xl space-y-1">
                           <p className="text-xs text-slate-500">No items on bill</p>
                           <p className="text-[10px] text-slate-400">Select a service above to start billing</p>
                         </div>
@@ -1955,7 +1959,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   (item): SalonPagedFormBlock => ({
                     id: `bill-item-${item.id}`,
                     content: (
-                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                      <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
                             <p className="font-semibold text-xs text-slate-900 dark:text-white truncate">
@@ -1970,13 +1974,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           </span>
                         </div>
 
-                        <div className="flex items-center justify-between pt-1 border-t border-slate-200/50 dark:border-slate-800 text-[11px]">
+                        <div className="flex items-center justify-between pt-1 border-t border-slate-200/50 dark:border-white/10 text-[11px]">
                           <div className="flex items-center gap-1">
                             <span className="text-[10px] text-slate-400">Stylist:</span>
                             <SalonSelect
                               value={item.staffName || ''}
                               onChange={e => handleUpdateItemStaff(item.id, e.target.value)}
-                              className="px-1.5 py-0.5 rounded border border-slate-200/70 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] text-slate-700 dark:text-slate-300 focus:outline-none"
+                              className="px-1.5 py-0.5 rounded border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-[11px] text-slate-700 dark:text-slate-300 focus:outline-none"
                             >
                               {availableStylists.length > 0 ? (
                                 availableStylists.map(s => (
@@ -1991,7 +1995,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           </div>
 
                           <div className="flex items-center gap-2">
-                            <div className="flex items-center border border-slate-200/80 dark:border-slate-700 rounded-lg overflow-hidden bg-white dark:bg-slate-800">
+                            <div className="flex items-center border border-slate-200/80 dark:border-white/10 rounded-lg overflow-hidden bg-white/85 dark:bg-white/[0.06]">
                               <button
                                 type="button"
                                 onClick={() => handleUpdateItemQty(item.id, -1)}
@@ -2028,7 +2032,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 {
                   id: 'bill-discount-gst',
                   content: (
-                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2.5">
+                    <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <label className="text-[11px] font-medium text-slate-600 dark:text-slate-300 flex items-center gap-1.5 cursor-pointer">
                           <input
@@ -2044,7 +2048,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         </span>
                       </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/50 dark:border-slate-800">
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/50 dark:border-white/10">
                         <span className="text-[11px] text-slate-600 dark:text-slate-300">Discount (₹):</span>
                         <input
                           type="number"
@@ -2052,7 +2056,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           value={billDiscountValue || ''}
                           onChange={e => setBillDiscountValue(Math.max(0, Number(e.target.value) || 0))}
                           placeholder="0"
-                          className="w-24 px-2 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-right tabular-nums text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                          className="w-24 px-2 py-1 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-right tabular-nums text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                         />
                       </div>
                     </div>
@@ -2072,7 +2076,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                             className={`py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
                               billPaymentMethod === method
                                 ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
-                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-white/[0.1]'
                             }`}
                           >
                             {method}
@@ -2092,7 +2096,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         value={billNotes}
                         onChange={e => setBillNotes(e.target.value)}
                         placeholder="e.g. Counter discount or appointment ref"
-                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/80 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/50 text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400"
                       />
                     </div>
                   ),
@@ -2100,7 +2104,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 {
                   id: 'bill-breakdown',
                   content: (
-                    <div className="p-3.5 rounded-xl bg-slate-100/70 dark:bg-slate-900/80 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                    <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1.5">
                       <div className="flex justify-between text-[11px] text-slate-500">
                         <span>Subtotal</span>
                         <span className="tabular-nums">₹{billSubtotal.toLocaleString('en-IN')}</span>
@@ -2123,7 +2127,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           </div>
                         </>
                       )}
-                      <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between items-baseline">
+                      <div className="pt-2 border-t border-slate-200/80 dark:border-white/10 flex justify-between items-baseline">
                         <span className="font-bold text-xs text-slate-900 dark:text-white">Total Amount</span>
                         <span className="font-extrabold text-base text-slate-900 dark:text-white tabular-nums">
                           ₹{billTotalAmount.toLocaleString('en-IN')}
@@ -2138,7 +2142,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         ) : isDetailModalOpen && activeInvoice ? (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
               {/* Modal Header */}
-              <div className="px-4 py-3.5 flex items-center justify-between border-b border-slate-200/70 dark:border-white/10 shrink-0">
+              <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                     <FileText className="w-4 h-4" />
@@ -2156,7 +2160,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsDetailModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2165,7 +2169,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           {/* Modal Scrollable Body: Realistic Tax Receipt Layout */}
           <div className="p-4 flex-1 overflow-y-auto overscroll-contain scrollbar-none space-y-4 text-xs">
               {/* Salon Clinic Header */}
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-center space-y-1">
+              <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-center space-y-1">
                 <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
                   {tenant?.name || branchMeta.branchName || 'Salon Branch'}
                 </h4>
@@ -2183,7 +2187,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               </div>
 
               {/* Client & Billing Meta Info */}
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200 dark:border-slate-800 text-[11px]">
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-[11px]">
                 <div>
                   <span className="text-slate-400 block text-[10.5px] font-semibold">Billed To</span>
                   <span className="font-bold text-slate-800 dark:text-slate-200 block">
@@ -2203,9 +2207,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               </div>
 
               {/* Itemized Line Items Table */}
-              <div className="border border-slate-200/80 dark:border-slate-800 rounded-xl overflow-hidden">
+              <div className="border border-slate-200/80 dark:border-white/10 rounded-xl overflow-hidden bg-white/75 dark:bg-white/[0.04]">
                 <table className="w-full text-left text-[11px]">
-                  <thead className="bg-slate-50 dark:bg-slate-900/60 text-slate-500 border-b border-slate-200/80 dark:border-slate-800">
+                  <thead className="bg-white/60 dark:bg-white/[0.04] text-slate-500 border-b border-slate-200/80 dark:border-white/10">
                     <tr>
                       <th className="py-2 px-3">Item / Treatment</th>
                       <th className="py-2 px-2 text-center">Qty</th>
@@ -2213,7 +2217,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       <th className="py-2 px-3 text-right">Total</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  <tbody className="divide-y divide-slate-100 dark:divide-white/5">
                     {activeInvoice.lineItems?.map((item, idx) => (
                       <tr key={idx}>
                         <td className="py-2 px-3">
@@ -2234,7 +2238,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               </div>
 
               {/* Tax & Discount Summary */}
-              <div className="space-y-1.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 text-xs">
+              <div className="space-y-1.5 p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
                 <div className="flex justify-between text-slate-500">
                   <span>Subtotal:</span>
                   <span className="tabular-nums">₹{activeInvoice.subtotal.toLocaleString('en-IN')}</span>
@@ -2253,7 +2257,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   <span>SGST (9%):</span>
                   <span className="tabular-nums">₹{activeInvoice.sgstAmount.toLocaleString('en-IN')}</span>
                 </div>
-                <div className="flex justify-between font-extrabold text-sm text-slate-900 dark:text-white border-t border-slate-200 dark:border-slate-800 pt-2">
+                <div className="flex justify-between font-extrabold text-sm text-slate-900 dark:text-white border-t border-slate-200/80 dark:border-white/10 pt-2">
                   <span>Grand Total (Settled):</span>
                   <span className="tabular-nums text-teal-600 dark:text-teal-400">
                     ₹{activeInvoice.totalAmount.toLocaleString('en-IN')}
@@ -2280,7 +2284,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </div>
 
             {/* Modal Action Buttons */}
-            <div className="border-t border-slate-100 dark:border-slate-800 pt-3 space-y-2">
+            <div className="px-4 pb-3.5 pt-1 space-y-2">
               <button
                 type="button"
                 onClick={() => handleSendWhatsApp(activeInvoice)}
@@ -2301,7 +2305,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handlePrintThermalReceipt(activeInvoice)}
-                  className="py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                  className="py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   <span>Print Receipt</span>
@@ -2310,7 +2314,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setIsDetailModalOpen(false)}
-                  className="py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition cursor-pointer"
+                  className="py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold transition cursor-pointer"
                 >
                   Done
                 </button>

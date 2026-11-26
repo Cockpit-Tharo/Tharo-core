@@ -23,12 +23,15 @@ const SALON_INSPECTOR_SIZE_MAP: Record<SalonInspectorSize, string> = {
   wide: 'w-[336px] xl:w-[372px] max-w-[37vw]',
 };
 
+export type SalonInspectorSurface = 'default' | 'slate';
+
 interface SalonSplitInspectorProps {
   isOpen: boolean;
   panelKey: string | null;
   onClose: () => void;
   ariaLabel?: string;
   size?: SalonInspectorSize;
+  surface?: SalonInspectorSurface;
   widthClassName?: string;
   heightClassName?: string;
   children: React.ReactNode;
@@ -48,6 +51,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
   onClose,
   ariaLabel = 'Inspector Panel',
   size = 'standard',
+  surface = 'default',
   widthClassName,
   heightClassName = 'max-h-full',
   children,
@@ -71,7 +75,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
       setIsDark(
         Boolean(
           anchorRef.current?.closest('.dark') ||
-            document.documentElement.classList.contains('dark')
+          document.documentElement.classList.contains('dark')
         )
       );
     };
@@ -114,14 +118,39 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 key="salon-shared-right-inspector"
                 data-paged-form-root="true"
                 aria-label={ariaLabel}
-                initial={{ opacity: 0, x: 16 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 12 }}
-                transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                className={`hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 ml-3 shrink-0 rounded-2xl overflow-hidden z-30 ${resolvedWidthClass}`}
+                initial={
+                  surface === 'slate'
+                    ? { width: 0, marginLeft: 0, opacity: 0, x: 12 }
+                    : { opacity: 0, x: 16 }
+                }
+                animate={
+                  surface === 'slate'
+                    ? { width: 'auto', marginLeft: 12, opacity: 1, x: 0 }
+                    : { opacity: 1, x: 0 }
+                }
+                exit={
+                  surface === 'slate'
+                    ? { width: 0, marginLeft: 0, opacity: 0, x: 12 }
+                    : { opacity: 0, x: 12 }
+                }
+                transition={{
+                  duration: surface === 'slate' ? 0.2 : 0.16,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                className={
+                  surface === 'slate'
+                    ? 'hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 shrink-0 overflow-hidden z-30'
+                    : `hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 ml-3 shrink-0 rounded-2xl overflow-hidden z-30 ${resolvedWidthClass}`
+                }
               >
                 <div
-                  className={`w-full min-w-0 h-fit ${heightClassName} flex flex-col flex-initial rounded-2xl bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 shadow-2xs overflow-hidden`}
+                  className={`${
+                    surface === 'slate' ? `${resolvedWidthClass} shrink-0` : 'w-full'
+                  } min-w-0 h-fit ${heightClassName} flex flex-col flex-initial rounded-2xl ${
+                    surface === 'slate'
+                      ? 'bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs'
+                      : 'bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 shadow-2xs'
+                  } overflow-hidden`}
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -171,9 +200,11 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                   animate={{ opacity: 1, x: 0, scale: 1 }}
                   exit={{ opacity: 0, x: 16, scale: 0.99 }}
                   transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                  className={`${
-                    isDark ? 'dark' : ''
-                  } hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] z-[45] w-[360px] max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),-12px_16px_42px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),-16px_20px_48px_rgba(0,0,0,0.62)] overflow-hidden`}
+                  className={`${isDark ? 'dark' : ''
+                    } hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] z-[45] w-[360px] max-w-[calc(100%-1.5rem)] rounded-2xl ${surface === 'slate'
+                      ? 'bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)]'
+                      : 'bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),-12px_16px_42px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),-16px_20px_48px_rgba(0,0,0,0.62)]'
+                    } overflow-hidden`}
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -217,9 +248,8 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.16 }}
                 onClick={onClose}
-                className={`${
-                  isDark ? 'dark' : ''
-                } fixed inset-0 z-[100] lg:hidden bg-black/[0.08] flex items-end justify-center p-0`}
+                className={`${isDark ? 'dark' : ''
+                  } fixed inset-0 z-[100] lg:hidden bg-black/[0.08] flex items-end justify-center p-0`}
               >
                 <motion.div
                   data-paged-form-root="true"
@@ -238,7 +268,10 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                     }
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className="w-full h-fit max-h-[86dvh] flex flex-col rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+                  className={`w-full h-fit max-h-[86dvh] flex flex-col rounded-t-[24px] rounded-b-none ${surface === 'slate'
+                    ? 'bg-[#f4f6fa]/97 dark:bg-[#14151a]/97'
+                    : 'bg-white/96 dark:bg-[#14151a]/96'
+                    } backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]`}
                 >
                   {/* Apple HIG Sheet Grabber */}
                   <div

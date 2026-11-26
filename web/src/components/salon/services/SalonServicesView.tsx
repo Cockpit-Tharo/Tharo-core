@@ -1047,14 +1047,16 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   ],
                 }}
               />
-              <SalonToolbarPrimaryButton
-                icon={<Plus className="w-3.5 h-3.5" />}
-                label="Add Service"
-                mobileLabel="Add"
-                compact={filterController.isToolbarCompact || isAnyServicePanelOpen}
-                onClick={handleOpenAdd}
-                isActive={isModalOpen && !editingService}
-              />
+              {!(isModalOpen && !editingService) && (
+                <SalonToolbarPrimaryButton
+                  icon={<Plus className="w-3.5 h-3.5" />}
+                  label="Add Service"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact || isAnyServicePanelOpen}
+                  onClick={handleOpenAdd}
+                  isActive={isModalOpen && !editingService}
+                />
+              )}
             </div>
           </SalonToolbarBar>
 
@@ -1334,6 +1336,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           setIsModalOpen(false);
         }}
         ariaLabel="Service Inspector"
+        surface="slate"
         size={isDirectBookOpen ? 'wide' : 'compact'}
       >
       {/* ── DIRECT BOOKING INSPECTOR / SHEET ── */}
@@ -1353,7 +1356,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     placeholder="Priya Sharma"
                     value={directBookForm.clientName}
                     onChange={e => setDirectBookForm({ ...directBookForm, clientName: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -1368,7 +1371,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     placeholder="+91 98765 43210"
                     value={directBookForm.clientPhone}
                     onChange={e => setDirectBookForm({ ...directBookForm, clientPhone: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums text-slate-900 dark:text-white"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -1417,7 +1420,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         }));
                       }
                     }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
                   >
                     {Array.from(new Set(services.map(s => s.category))).map(group => (
                       <optgroup key={group} label={group} className="font-bold text-slate-700 dark:text-slate-300">
@@ -1445,7 +1448,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         stylistId: matched?.id || e.target.value
                       });
                     }}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none cursor-pointer"
                   >
                     {liveStylists.map(s => (
                       <option key={s.id} value={s.name} disabled={s.status === 'off_duty'}>
@@ -1472,7 +1475,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         const today = new Date().toISOString().split('T')[0];
                         setDirectBookForm({ ...directBookForm, date: today });
                       }}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-white/75 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       Today
                     </button>
@@ -1483,7 +1486,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         tomorrow.setDate(tomorrow.getDate() + 1);
                         setDirectBookForm({ ...directBookForm, date: tomorrow.toISOString().split('T')[0] });
                       }}
-                      className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                      className="px-2 py-0.5 rounded bg-white/75 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/10 text-[10px] font-semibold text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                     >
                       Tomorrow
                     </button>
@@ -1493,7 +1496,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   required
                   value={directBookForm.date}
                   onChange={e => setDirectBookForm({ ...directBookForm, date: e.target.value })}
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none tabular-nums cursor-pointer"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none tabular-nums cursor-pointer"
                 />
               </div>
             ),
@@ -1522,7 +1525,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         <div
                           key={hour}
                           title={`${directBookForm.stylistName} is already booked at ${timeStr}`}
-                          className="py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums border border-slate-200/50 dark:border-slate-800/50 bg-slate-100/60 dark:bg-slate-800/30 text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed"
+                          className="py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums border border-slate-200/50 dark:border-white/5 bg-white/35 dark:bg-white/[0.02] text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed"
                         >
                           {timeStr}
                         </div>
@@ -1537,7 +1540,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         className={`py-1.5 px-2 rounded-lg text-center text-[10.5px] tabular-nums font-semibold transition cursor-pointer border ${
                           isSelected
                             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 shadow-2xs'
-                            : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                            : 'bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-800 dark:text-slate-200 border-slate-200/85 dark:border-white/10 hover:border-slate-300'
                         }`}
                       >
                         {timeStr}
@@ -1568,7 +1571,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   placeholder="Notes, formula, scalp sensitivity..."
                   value={directBookForm.notes}
                   onChange={e => setDirectBookForm({ ...directBookForm, notes: e.target.value })}
-                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none"
+                  className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none"
                 />
               </div>
             ),
@@ -1577,7 +1580,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
         return (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
               <div className="min-w-0">
                 <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
                   Book Appointment
@@ -1589,7 +1592,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsDirectBookOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1604,6 +1607,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               submittingLabel="Confirming..."
               isSubmitting={isBookingSubmitting}
               submitIcon={<Check className="w-3.5 h-3.5" />}
+              footerClassName="!bg-transparent !border-t-0"
             />
           </div>
         );
@@ -1625,7 +1629,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   placeholder="e.g. Keratin Smooth Therapy"
                   value={formData.name}
                   onChange={e => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-medium"
+                  className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white font-medium"
                 />
               </div>
             ),
@@ -1641,7 +1645,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   <SalonSelect
                     value={formData.category}
                     onChange={e => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white cursor-pointer"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
                   >
                     {allCategories.map(cat => (
                       <option key={cat} value={cat}>
@@ -1660,7 +1664,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     max={100}
                     value={formData.commissionRate}
                     onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
                   />
                 </div>
               </div>
@@ -1681,7 +1685,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     required
                     value={formData.durationMinutes}
                     onChange={e => setFormData({ ...formData, durationMinutes: parseInt(e.target.value) || 30 })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
                   />
                 </div>
                 <div>
@@ -1695,7 +1699,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     required
                     value={formData.price}
                     onChange={e => setFormData({ ...formData, price: parseFloat(e.target.value) || 0 })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums font-bold"
+                    className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums font-bold"
                   />
                 </div>
               </div>
@@ -1713,7 +1717,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   placeholder="Includes consultation, deep wash, organic serum application..."
                   value={formData.description}
                   onChange={e => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full px-3 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white resize-none"
+                  className="w-full px-3 py-2 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white resize-none"
                 />
               </div>
             ),
@@ -1723,7 +1727,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         return (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Pinned Header */}
-            <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+            <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-teal-500/10 text-teal-600 flex items-center justify-center shrink-0">
                   <Scissors className="w-4 h-4" />
@@ -1735,7 +1739,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1747,6 +1751,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               onSubmit={handleSaveService}
               onCancel={() => setIsModalOpen(false)}
               submitLabel={editingService ? 'Save Changes' : 'Create Service'}
+              footerClassName="!bg-transparent !border-t-0"
             />
           </div>
         );

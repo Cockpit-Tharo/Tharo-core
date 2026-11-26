@@ -2195,11 +2195,11 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   // Unified Side Inspector Panel Content (shared by Desktop Right Split Drawer & Mobile Sheet)
   const renderActivePanelContent = () => {
     const headerCloseBtnClass =
-      'w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-xl md:rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer shrink-0';
+      'w-9 h-9 md:w-7 md:h-7 flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0';
     const fieldClass =
-      'w-full h-10 md:h-8 px-3 md:px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[15px] md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400';
+      'w-full h-10 md:h-8 px-3 md:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-[15px] md:text-xs text-slate-900 dark:text-white placeholder:text-slate-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 transition-colors';
     const selectClass =
-      'w-full h-10 md:h-8 px-3 md:px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-[15px] md:text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer';
+      'w-full h-10 md:h-8 px-3 md:px-2.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white/95 focus:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-[15px] md:text-xs text-slate-900 dark:text-white shadow-[0_1px_2px_rgba(15,23,42,0.03)] focus:outline-none focus:ring-1 focus:ring-slate-300 dark:focus:ring-white/20 cursor-pointer transition-colors';
     const bookingDateHoliday = isDateHoliday(bookingForm.date);
 
     const renderClientSuggestions = (
@@ -2246,7 +2246,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     if (activeSidePanel === 'dispatch') {
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
                 Send Booking Link
@@ -2308,6 +2308,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   Service (Optional)
                 </label>
                 <SalonSelect
+                  hoverHighlightTone="mint"
                   value={quickServiceId}
                   onChange={(e) => setQuickServiceId(e.target.value)}
                   className={selectClass}
@@ -2325,6 +2326,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   Stylist (Optional)
                 </label>
                 <SalonSelect
+                  hoverHighlightTone="mint"
                   value={quickStylistName}
                   onChange={(e) => setQuickStylistName(e.target.value)}
                   className={selectClass}
@@ -2369,17 +2371,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </a>
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs md:text-[11px] text-slate-600 dark:text-slate-400 break-all select-all">
+              <div className="p-2.5 rounded-xl bg-white/65 dark:bg-white/[0.05] border border-slate-300/65 dark:border-white/10 text-xs md:text-[11px] text-slate-600 dark:text-slate-400 break-all select-all">
                 {getPublicBookingUrl()}
               </div>
             </div>
           </div>
 
-          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0 bg-white/60 dark:bg-transparent">
+          <div className="px-4 pt-1 pb-3.5 flex items-center justify-end gap-2 shrink-0 bg-transparent">
             <button
               type="button"
               onClick={closeAllPanels}
-              className="min-h-[40px] md:min-h-0 px-4 md:px-3.5 py-2 md:py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              className="min-h-[40px] md:min-h-0 px-4 md:px-3.5 py-2 md:py-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition cursor-pointer"
             >
               Cancel
             </button>
@@ -2502,6 +2504,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </span>
                 </div>
                 <SalonSelect
+                  hoverHighlightTone="mint"
                   value={bookingForm.serviceId}
                   onChange={e => {
                     const srv = liveServices.find(s => s.id === e.target.value) || ALL_SALON_SERVICES.find(s => s.id === e.target.value);
@@ -2562,6 +2565,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   </label>
                 </div>
                 <SalonSelect
+                  hoverHighlightTone="mint"
                   value={bookingForm.stylistName}
                   onChange={e => {
                     setBookingSubmitError(null);
@@ -2596,7 +2600,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         onClick={() => {
                           setBookingForm({ ...bookingForm, date: todayIso });
                         }}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        className="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-white/10 bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
                       >
                         Today
                       </button>
@@ -2606,7 +2610,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         onClick={() => {
                           setBookingForm({ ...bookingForm, date: tomorrowIso });
                         }}
-                        className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                        className="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-white/10 bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[10.5px] font-semibold text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
                       >
                         Tomorrow
                       </button>
@@ -2706,7 +2710,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       <div
                         key={hour}
                         title={`${bookingForm.stylistName} has no open ${bookingForm.durationMinutes}m intervals in ${defaultHourStr}`}
-                        className="min-h-[34px] md:min-h-0 py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums border border-slate-200/50 dark:border-slate-800/50 bg-slate-100/60 dark:bg-slate-800/30 text-slate-400/70 dark:text-slate-600 line-through select-none cursor-not-allowed flex items-center justify-center"
+                        className="min-h-[34px] md:min-h-0 py-1.5 px-1.5 rounded-lg text-center text-xs md:text-[11px] tabular-nums border border-slate-200/70 dark:border-white/[0.06] bg-white/35 dark:bg-white/[0.03] text-slate-400 dark:text-slate-600 line-through select-none cursor-not-allowed flex items-center justify-center"
                       >
                         {defaultHourStr}
                       </div>
@@ -2732,8 +2736,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         isSelectedHour
                           ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white shadow-2xs'
                           : hasSomeBooking
-                          ? 'bg-teal-50/70 dark:bg-teal-950/35 text-teal-800 dark:text-teal-200 border-teal-300/80 dark:border-teal-700/60 hover:border-teal-500'
-                          : 'bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-slate-400'
+                          ? 'bg-teal-50/85 dark:bg-teal-950/35 text-teal-800 dark:text-teal-200 border-teal-300/80 dark:border-teal-700/60 hover:border-teal-500'
+                          : 'bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-slate-800 dark:text-slate-200 border-slate-200/80 dark:border-white/12 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
                       }`}
                     >
                       <span>{defaultHourStr}</span>
@@ -2779,7 +2783,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 bookingForm.stylistName,
                 bookingForm.date
               ) && (
-                <div className="px-2.5 py-1.5 rounded-lg bg-rose-500/10 text-rose-700 dark:text-rose-300 text-[11px] font-medium">
+                <div className="px-2.5 py-1.5 rounded-lg bg-white/80 dark:bg-white/[0.06] border border-amber-300/65 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11px] font-medium">
                   {bookingForm.date < todayIso ||
                   (bookingForm.date === todayIso && parseHHMMToMinutes(bookingForm.timeStr) < nowMinutes)
                     ? 'Selected date or time has already passed. Pick an upcoming slot.'
@@ -2827,7 +2831,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
                 Book Appointment
@@ -2855,10 +2859,13 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             submittingLabel="Confirming..."
             isSubmitting={isSubmittingBooking}
             submitDisabled={isSelectedSlotBusy || isSelectedStylistOffDuty}
+            footerClassName="!bg-transparent !border-t-0 pt-1 pb-3.5"
             topBanner={
               bookingBannerMessage ? (
-                <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs flex items-center justify-between gap-2">
-                  <span className="min-w-0 leading-snug">{bookingBannerMessage}</span>
+                <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-slate-700 dark:text-slate-200 text-xs flex items-center justify-between gap-2 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+                  <span className="min-w-0 leading-snug text-amber-900 dark:text-amber-200 font-medium">
+                    {bookingBannerMessage}
+                  </span>
                   {nextFreeBookingSlot && (
                     <button
                       type="button"
@@ -2866,7 +2873,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         setBookingSubmitError(null);
                         setBookingForm(prev => ({ ...prev, timeStr: nextFreeBookingSlot }));
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer tabular-nums"
+                      className="px-2.5 py-1 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer tabular-nums transition"
                     >
                       Use {nextFreeBookingSlot}
                     </button>
@@ -2887,7 +2894,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
                 {selectedAppointment.clientName}
@@ -2934,7 +2941,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                         ? item.key === 'cancelled'
                           ? 'bg-rose-600 text-white border-rose-600'
                           : 'bg-teal-700 text-white dark:bg-teal-600 border-teal-700 dark:border-teal-600'
-                        : 'border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-teal-700'
+                        : 'bg-white/75 border-slate-300/70 dark:bg-white/[0.06] dark:border-white/12 text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.12] hover:text-teal-700'
                     }`}
                   >
                     {item.label}
@@ -2943,7 +2950,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 space-y-2 text-xs">
+            <div className="p-3 rounded-xl bg-white/72 dark:bg-white/[0.05] border border-slate-300/65 dark:border-white/10 space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-slate-500 dark:text-slate-400 font-medium">Service</span>
                 <span className="font-bold text-slate-900 dark:text-white text-right">{selectedAppointment.serviceName}</span>
@@ -2980,7 +2987,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               )}
             </div>
 
-            <div className="p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white/80 dark:bg-slate-900/70 space-y-2.5 text-xs">
+            <div className="p-3 rounded-xl border border-slate-300/65 dark:border-white/10 bg-white/72 dark:bg-white/[0.05] space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <label className="text-xs md:text-[11px] font-semibold text-slate-700 dark:text-slate-300">
                   Reschedule Time & Stylist
@@ -3048,6 +3055,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <div className="flex-1 min-w-0">
                     <SalonSelect
+                  hoverHighlightTone="mint"
                       value={assignStylistVal}
                       onChange={e => setAssignStylistVal(e.target.value)}
                       className={selectClass}
@@ -3072,7 +3080,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             </div>
           </div>
 
-          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-white/60 dark:bg-transparent">
+          <div className="px-4 pt-1 pb-3.5 flex items-center justify-between gap-2 shrink-0 bg-transparent">
             <div className="flex items-center gap-1.5">
               <button
                 type="button"
@@ -3080,7 +3088,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   onNavigateToChats?.(selectedAppointment.clientPhone);
                   closeAllPanels();
                 }}
-                className="min-h-[40px] md:min-h-0 flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold transition cursor-pointer"
+                className="min-h-[40px] md:min-h-0 flex items-center gap-1.5 px-3 py-2 md:py-1.5 rounded-xl border border-slate-300/75 dark:border-white/12 bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-slate-700 dark:text-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.04)] text-xs font-semibold transition cursor-pointer"
               >
                 <MessageSquare className="w-3.5 h-3.5" />
                 <span>Send WhatsApp</span>
@@ -3091,7 +3099,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                 onClick={(e) => setDeleteTargetAppt({ appt: selectedAppointment, anchorEl: e.currentTarget })}
                 data-tahoe-tooltip="Delete appointment"
                 aria-label="Delete appointment"
-                className="min-h-[40px] md:min-h-0 flex items-center justify-center px-2.5 py-2 md:py-1.5 rounded-xl border border-rose-200 dark:border-rose-900/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                className="min-h-[40px] md:min-h-0 flex items-center justify-center px-2.5 py-2 md:py-1.5 rounded-xl border border-rose-200/90 dark:border-rose-900/60 bg-white/75 hover:bg-rose-50 dark:bg-white/[0.05] dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 transition cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
               </button>
@@ -3100,7 +3108,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             <button
               type="button"
               onClick={closeAllPanels}
-              className="min-h-[40px] md:min-h-0 px-4 md:px-3.5 py-2 md:py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              className="min-h-[40px] md:min-h-0 px-4 md:px-3.5 py-2 md:py-1.5 rounded-xl border border-slate-300/75 dark:border-white/12 bg-white/80 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition cursor-pointer"
             >
               Close
             </button>
@@ -3112,7 +3120,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     if (activeSidePanel === 'complete' && completingAppointment) {
       return (
         <form onSubmit={handleCompleteSalonVisit} className="flex flex-col min-h-0 flex-1 overflow-hidden">
-          <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
                 Complete Salon Visit
@@ -3136,7 +3144,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
               <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 block">
                 Completion Action
               </label>
-              <div className="rounded-xl bg-slate-50/90 dark:bg-white/[0.04] overflow-hidden divide-y divide-slate-200/70 dark:divide-white/10">
+              <div className="rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-300/60 dark:border-white/10 overflow-hidden divide-y divide-slate-200/70 dark:divide-white/10">
                 {(
                   [
                     { id: 'complete_only', label: 'Complete Only (No Message)', sub: '' },
@@ -3314,17 +3322,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   rows={4}
                   value={salonCustomCompletionMessage}
                   onChange={e => setSalonCustomCompletionMessage(e.target.value)}
-                  className="w-full p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  className="w-full p-2.5 rounded-xl border border-slate-300/75 dark:border-white/12 bg-white/72 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 transition-colors"
                 />
               </div>
             )}
           </div>
 
-          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 shrink-0">
+          <div className="px-4 pt-1 pb-3.5 flex items-center justify-end gap-2 shrink-0 bg-transparent">
             <button
               type="button"
               onClick={closeAllPanels}
-              className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-400 cursor-pointer"
+              className="px-3.5 py-1.5 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/85 hover:bg-white dark:bg-white/[0.08] dark:hover:bg-white/[0.13] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-[0_1px_2px_rgba(15,23,42,0.04)] cursor-pointer transition"
             >
               Cancel
             </button>
@@ -3344,7 +3352,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     if (activeSidePanel === 'holidays') {
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-2.5 md:py-3 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 pt-3.5 pb-1 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <CalendarOff className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0" />
               <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white truncate">
@@ -3394,7 +3402,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                       className={`h-12 rounded-xl md:rounded-lg text-xs font-semibold transition cursor-pointer flex flex-col items-center justify-center border ${
                         isActive
                           ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900 dark:border-white shadow-2xs'
-                          : 'bg-slate-50 dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-200/80 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'
+                          : 'bg-white/75 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.12] text-slate-700 dark:text-slate-300 border-slate-300/70 dark:border-white/10'
                       }`}
                     >
                       <span className="font-bold">{d.label}</span>
@@ -3423,7 +3431,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     min={todayIso}
                     value={newHolidayDate}
                     onChange={e => setNewHolidayDate(e.target.value)}
-                    className={`${fieldClass} bg-slate-50 dark:bg-slate-900 tabular-nums`}
+                    className={`${fieldClass} tabular-nums`}
                     required
                   />
                 </div>
@@ -3433,7 +3441,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     placeholder="Holiday name (e.g. Diwali)"
                     value={newHolidayName}
                     onChange={e => setNewHolidayName(e.target.value)}
-                    className={`${fieldClass} bg-slate-50 dark:bg-slate-900`}
+                    className={fieldClass}
                   />
                 </div>
               </div>
@@ -4004,15 +4012,17 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   }}
                 />
 
-                <SalonToolbarPrimaryButton
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  label="Book Appointment"
-                  mobileLabel="Book"
-                  compact={isPrimaryButtonCompact}
-                  onClick={() => (activeSidePanel === 'booking' ? closeAllPanels() : handleOpenBooking())}
-                  isActive={activeSidePanel === 'booking'}
-                  title={activeSidePanel === 'booking' ? 'Close Book Appointment' : 'Book Appointment'}
-                />
+                {activeSidePanel !== 'booking' && (
+                  <SalonToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Book Appointment"
+                    mobileLabel="Book"
+                    compact={isPrimaryButtonCompact}
+                    onClick={() => handleOpenBooking()}
+                    isActive={false}
+                    title="Book Appointment"
+                  />
+                )}
               </div>
             </SalonToolbarBar>
 
@@ -4569,6 +4579,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800">
                       {mobileSelectedStylist === 'all' ? (
                         <SalonSelect
+                  hoverHighlightTone="mint"
                           value={targetStylist.name}
                           onChange={e => setMobileStatusTarget(e.target.value)}
                           className="h-7 px-2 text-[11px] font-bold rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 focus:outline-none max-w-[125px] truncate"
@@ -5356,6 +5367,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             panelKey={activeSidePanel}
             onClose={closeAllPanels}
             ariaLabel="Schedule Inspector Panel"
+            surface="slate"
             size={
               activeSidePanel === 'booking'
                 ? 'wide'

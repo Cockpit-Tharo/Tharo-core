@@ -27,6 +27,7 @@ export interface SalonSelectProps {
   children?: React.ReactNode;
   className?: string;
   menuClassName?: string;
+  hoverHighlightTone?: 'default' | 'mint';
   disabled?: boolean;
   required?: boolean;
   title?: string;
@@ -121,6 +122,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   children,
   className = '',
   menuClassName = '',
+  hoverHighlightTone = 'default',
   disabled = false,
   required = false,
   title,
@@ -241,13 +243,13 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       setMenuPosition((prev) =>
         prev
           ? {
-              ...prev,
-              top: shouldOpenUp ? undefined : triggerRect.bottom + 4,
-              bottom: shouldOpenUp ? window.innerHeight - triggerRect.top + 4 : undefined,
-              left: nextLeft,
-              maxHeight: nextMaxHeight,
-              openUp: shouldOpenUp,
-            }
+            ...prev,
+            top: shouldOpenUp ? undefined : triggerRect.bottom + 4,
+            bottom: shouldOpenUp ? window.innerHeight - triggerRect.top + 4 : undefined,
+            left: nextLeft,
+            maxHeight: nextMaxHeight,
+            openUp: shouldOpenUp,
+          }
           : prev
       );
     }
@@ -290,14 +292,16 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   }, [isOpen, updateMenuPosition]);
 
   useEffect(() => {
-    if (!isOpen || !menuRef.current || highlightedIdx < 0) return;
+    if (!isOpen || !menuRef.current) return;
+    const targetIdx = highlightedIdx >= 0 ? highlightedIdx : selectedIndex;
+    if (targetIdx < 0) return;
     const activeEl = menuRef.current.querySelector(
-      `[data-option-index="${highlightedIdx}"]`
+      `[data-option-index="${targetIdx}"]`
     ) as HTMLElement | null;
     if (activeEl) {
       activeEl.scrollIntoView({ block: 'nearest' });
     }
-  }, [isOpen, highlightedIdx]);
+  }, [isOpen, highlightedIdx, selectedIndex]);
 
   const commitSelection = useCallback(
     (opt: SalonSelectOption) => {
@@ -313,21 +317,31 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     [controlled, onChange, onValueChange]
   );
 
-  const openMenu = useCallback(() => {
-    if (disabled || options.length === 0) return;
-    const darkDetected = Boolean(
-      triggerRef.current?.closest('.dark') ||
+  const openMenu = useCallback(
+    (fromKeyboard = false) => {
+      if (disabled || options.length === 0) return;
+      const darkDetected = Boolean(
+        triggerRef.current?.closest('.dark') ||
         (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
-    );
-    setIsDark(darkDetected);
-    setHighlightedIdx(selectedIndex >= 0 ? selectedIndex : 0);
-    setIsOpen(true);
-  }, [disabled, options.length, selectedIndex]);
+      );
+      setIsDark(darkDetected);
+      setHighlightedIdx(
+        fromKeyboard || hoverHighlightTone === 'default'
+          ? selectedIndex >= 0
+            ? selectedIndex
+            : 0
+          : -1
+      );
+      setIsOpen(true);
+    },
+    [disabled, options.length, selectedIndex, hoverHighlightTone]
+  );
 
   const moveHighlight = useCallback(
     (delta: number) => {
       if (options.length === 0) return;
-      let next = highlightedIdx;
+      const startIdx = highlightedIdx >= 0 ? highlightedIdx : selectedIndex >= 0 ? selectedIndex : -1;
+      let next = startIdx;
       for (let i = 0; i < options.length; i++) {
         next = (next + delta + options.length) % options.length;
         if (!options[next].disabled) {
@@ -336,7 +350,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
         }
       }
     },
-    [options, highlightedIdx]
+    [options, highlightedIdx, selectedIndex]
   );
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -350,7 +364,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
         e.key === 'ArrowUp'
       ) {
         e.preventDefault();
-        openMenu();
+        openMenu(true);
       }
       return;
     }
@@ -457,7 +471,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       aria-labelledby={ariaLabelledBy}
       aria-haspopup="listbox"
       aria-expanded={isOpen}
-      onClick={() => (isOpen ? setIsOpen(false) : openMenu())}
+      onClick={() => (isOpen ? setIsOpen(false) : openMenu(false))}
       onKeyDown={handleKeyDown}
       className={normalizeTriggerClass(className, isOpen)}
     >
@@ -465,9 +479,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
         {selectedOption?.label ?? ''}
       </span>
       <ChevronDown
-        className={`w-3.5 h-3.5 shrink-0 opacity-65 transition-transform duration-150 ${
-          isOpen ? 'rotate-180' : ''
-        }`}
+        className={`w-3.5 h-3.5 shrink-0 opacity-65 transition-transform duration-150 ${isOpen ? 'rotate-180' : ''
+          }`}
       />
     </button>
   );
@@ -494,6 +507,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
             maxWidth: `${menuPosition.maxWidth}px`,
             maxHeight: `${menuPosition.maxHeight}px`,
           }}
+          onMouseLeave={() => setHighlightedIdx(-1)}
           className={`z-[220] rounded-2xl p-1.5 overflow-y-auto overscroll-contain ${TAHOE_GLASS_MENU_SURFACE} select-none space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}
         >
           {renderedEntries.map((entry) => {
@@ -501,11 +515,10 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
               return (
                 <div
                   key={entry.key}
-                  className={`px-2.5 pb-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500 select-none leading-snug ${
-                    entry.isFirst
-                      ? 'pt-1'
-                      : 'mt-1 pt-2 border-t border-slate-200/70 dark:border-white/10'
-                  }`}
+                  className={`px-2.5 pb-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500 select-none leading-snug ${entry.isFirst
+                    ? 'pt-1'
+                    : 'mt-1 pt-2 border-t border-slate-200/70 dark:border-white/10'
+                    }`}
                 >
                   {entry.label}
                 </div>
@@ -532,6 +545,12 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                 className={`w-full flex items-start justify-between gap-3 px-2.5 py-2 rounded-xl text-xs leading-snug text-left transition-colors select-none ${
                   option.disabled
                     ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
+                    : hoverHighlightTone === 'mint'
+                    ? isHighlighted
+                      ? `bg-[#80ef80] text-slate-950 ${isSelected ? 'font-semibold' : 'font-medium'} cursor-pointer`
+                      : isSelected
+                      ? 'bg-slate-900/[0.05] dark:bg-white/[0.08] text-slate-950 dark:text-white font-semibold cursor-pointer'
+                      : 'text-slate-700 dark:text-zinc-200 font-medium cursor-pointer'
                     : isSelected
                     ? 'bg-slate-900/[0.07] dark:bg-white/[0.11] text-slate-950 dark:text-white font-semibold cursor-pointer'
                     : isHighlighted
@@ -541,7 +560,13 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
               >
                 <span className="flex-1 min-w-0 whitespace-normal break-words">{option.label}</span>
                 {isSelected && (
-                  <Check className="w-3.5 h-3.5 mt-[1px] text-slate-900 dark:text-white shrink-0" />
+                  <Check
+                    className={`w-3.5 h-3.5 mt-[1px] shrink-0 ${
+                      hoverHighlightTone === 'mint' && isHighlighted
+                        ? 'text-slate-950'
+                        : 'text-slate-900 dark:text-white'
+                    }`}
+                  />
                 )}
               </button>
             );
@@ -559,7 +584,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
           aria-hidden="true"
           required
           value={activeValue}
-          onChange={() => {}}
+          onChange={() => { }}
           className="opacity-0 pointer-events-none absolute inset-0 w-full h-full -z-10"
         />
         {triggerButton}

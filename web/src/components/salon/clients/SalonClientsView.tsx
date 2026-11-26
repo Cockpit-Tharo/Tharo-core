@@ -686,7 +686,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 placeholder="e.g. Kavita Sundaram"
                 value={formData.name}
                 onChange={(e) => setFormData((p) => ({ ...p, name: e.target.value }))}
-                className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
               />
             </div>
           ),
@@ -706,7 +706,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   placeholder="+91 98201 11223"
                   value={formData.phone}
                   onChange={(e) => setFormData((p) => ({ ...p, phone: e.target.value }))}
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400"
                 />
               </div>
               <div>
@@ -718,7 +718,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   placeholder="client@example.com"
                   value={formData.email}
                   onChange={(e) => setFormData((p) => ({ ...p, email: e.target.value }))}
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                 />
               </div>
             </div>
@@ -740,7 +740,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                       segment: e.target.value as SalonClient['segment'],
                     }))
                   }
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                 >
                   <option value="New">New</option>
                   <option value="Regular">Regular</option>
@@ -762,7 +762,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                       membershipTier: e.target.value as SalonClient['membershipTier'],
                     }))
                   }
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                 >
                   <option value="None">None</option>
                   <option value="Silver">Silver</option>
@@ -789,7 +789,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                       gender: e.target.value as 'female' | 'male' | 'other',
                     }))
                   }
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                 >
                   <option value="female">Female</option>
                   <option value="male">Male</option>
@@ -806,7 +806,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, preferredStylist: e.target.value }))
                   }
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                 >
                   <option value="">No Preference</option>
                   {liveStylists.map((stylistName) => (
@@ -834,7 +834,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   onChange={(e) =>
                     setFormData((p) => ({ ...p, patchTestAlert: e.target.value }))
                   }
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                 />
               </div>
 
@@ -847,7 +847,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   placeholder="e.g. Keratin Care, VIP"
                   value={formData.tagsInput}
                   onChange={(e) => setFormData((p) => ({ ...p, tagsInput: e.target.value }))}
-                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                  className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
                 />
               </div>
             </div>
@@ -867,7 +867,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 onChange={(e) =>
                   setFormData((p) => ({ ...p, colorFormulaNotes: e.target.value }))
                 }
-                className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                className="w-full min-h-[38px] md:min-h-[34px] px-3 py-1.5 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
               />
             </div>
           ),
@@ -886,7 +886,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 onChange={(e) =>
                   setFormData((p) => ({ ...p, generalNotes: e.target.value }))
                 }
-                className="w-full px-3 py-2 text-[15px] md:text-xs rounded-xl bg-slate-50/80 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 resize-none"
+                className="w-full px-3 py-2 text-[15px] md:text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400 resize-none"
               />
             </div>
           ),
@@ -896,7 +896,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Header */}
-          <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+          <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               {editingClient && (
                 <button
@@ -906,7 +906,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     setPanelMode('details');
                   }}
                   title="Back to profile"
-                  className="p-1.5 -ml-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                  className="p-1.5 -ml-1.5 rounded-lg text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
@@ -926,7 +926,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               type="button"
               onClick={closeInspector}
               aria-label="Close panel"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-zinc-200 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -946,7 +946,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             }}
             topBanner={
               formError ? (
-                <div className="px-3 py-2 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-xs text-rose-700 dark:text-rose-300">
+                <div className="px-3 py-2 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-xs text-amber-900 dark:text-amber-200 font-medium shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                   {formError}
                 </div>
               ) : undefined
@@ -954,6 +954,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             submitLabel={editingClient ? 'Save Changes' : 'Create Client'}
             submittingLabel="Saving..."
             isSubmitting={isSaving}
+            footerClassName="!bg-transparent !border-t-0"
           />
         </div>
       );
@@ -968,7 +969,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       return (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Header */}
-          <div className="px-4 py-3.5 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-2 shrink-0">
+          <div className="px-4 py-3.5 flex items-start justify-between gap-2 shrink-0">
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-base font-semibold text-slate-900 dark:text-white truncate">
@@ -1075,25 +1076,25 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
             {/* 4 Key Client Figures (Monochrome tabular metrics) */}
             <div className="grid grid-cols-2 gap-2">
-              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+              <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Total Visits</div>
                 <div className="text-base font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
                   {selectedClient.totalVisits || 0}
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+              <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Lifetime Spend</div>
                 <div className="text-base font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
                   ₹{(selectedClient.totalSpent || 0).toLocaleString('en-IN')}
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+              <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Loyalty Points</div>
                 <div className="text-base font-semibold text-slate-900 dark:text-white tabular-nums mt-0.5">
                   {(selectedClient.loyaltyPoints || 0).toLocaleString('en-IN')} pts
                 </div>
               </div>
-              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+              <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
                 <div className="text-[11px] text-slate-500 dark:text-zinc-400">Last Visit</div>
                 <div className="text-xs font-semibold text-slate-900 dark:text-white tabular-nums mt-1">
                   {formatShortDate(selectedClient.lastVisit)}
@@ -1112,7 +1113,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 </h3>
 
                 {selectedClient.patchTestAlert && (
-                  <div className="p-2.5 rounded-xl border-l-2 border-amber-500 bg-slate-50 dark:bg-white/[0.04] flex items-start gap-2">
+                  <div className="p-2.5 rounded-xl border-l-2 border-amber-500 bg-white/75 dark:bg-white/[0.04] flex items-start gap-2">
                     <ShieldAlert className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
                     <div className="min-w-0">
                       <div className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200">
@@ -1126,7 +1127,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 )}
 
                 {selectedClient.colorFormulaNotes && (
-                  <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+                  <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
                     <div className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
                       Color Formula Recipe
                     </div>
@@ -1137,7 +1138,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 )}
 
                 {selectedClient.generalNotes && (
-                  <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
+                  <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10">
                     <div className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
                       Consultation Notes
                     </div>
@@ -1173,7 +1174,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   return (
                     <div
                       key={pkg._id}
-                      className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-1.5"
+                      className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/10 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span className="font-semibold text-slate-800 dark:text-white truncate">
@@ -1388,7 +1389,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           </div>
 
           {/* Two-Step Non-Blocking Delete Footer */}
-          <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-white/80 dark:bg-[#14151a]/80">
+          <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0 bg-transparent">
             {confirmingDeleteId === selectedClient._id ? (
               <div className="flex items-center justify-between w-full gap-2">
                 <span className="text-xs text-rose-700 dark:text-rose-400 font-medium truncate">
@@ -1398,7 +1399,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setConfirmingDeleteId(null)}
-                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                    className="px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-zinc-300 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
                   >
                     Cancel
                   </button>
@@ -1416,7 +1417,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setConfirmingDeleteId(selectedClient._id)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400 hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                   <span>Delete Profile</span>
@@ -1424,7 +1425,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleOpenEdit(selectedClient)}
-                  className="px-3.5 py-1.5 rounded-xl border border-slate-200 dark:border-white/15 bg-white dark:bg-white/[0.04] hover:bg-slate-50 dark:hover:bg-white/10 text-xs font-medium text-slate-800 dark:text-white transition cursor-pointer"
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/15 bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-xs font-medium text-slate-800 dark:text-white transition cursor-pointer"
                 >
                   Edit Profile
                 </button>
@@ -1727,15 +1728,17 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   }}
                 />
 
-                <SalonToolbarPrimaryButton
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  label="Add Client"
-                  mobileLabel="Add"
-                  compact={filterController.isToolbarCompact || isAnyPanelOpen}
-                  onClick={handleOpenAdd}
-                  isActive={panelMode === 'form' && !editingClient}
-                  title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
-                />
+                {!(panelMode === 'form' && !editingClient) && (
+                  <SalonToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Add Client"
+                    mobileLabel="Add"
+                    compact={filterController.isToolbarCompact || isAnyPanelOpen}
+                    onClick={handleOpenAdd}
+                    isActive={panelMode === 'form' && !editingClient}
+                    title={panelMode === 'form' && !editingClient ? 'Close Add Client' : 'Add Client'}
+                  />
+                )}
               </div>
             </SalonToolbarBar>
 
@@ -2122,6 +2125,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             panelKey={panelMode ? `${panelMode}-${selectedClient?._id || 'new'}` : null}
             onClose={closeInspector}
             ariaLabel="Client Inspector Panel"
+            surface="slate"
             size="standard"
           >
             {renderInspectorContent()}

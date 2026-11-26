@@ -3561,6 +3561,35 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 134. Operational Right-Drawer Slate Standardization, Smooth Docked Choreography, Toolbar CTA Consolidation & UI Rules Sync
+* **Author / Contributor**: Khush & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 26 November 2026
+* **What was added / modified**:
+  * **3-Mode Slate Right-Drawer Surface & Smooth Docked Choreography (`SalonSplitInspector.tsx`, `SalonInventoryView.tsx`, `SalonToolbarPrimitives.tsx`)**:
+    * Added `surface?: 'default' | 'slate'` to `SalonSplitInspector` and updated `InventoryPanelContainer` to match the Filter drawer's 3-mode background palette (`bg-[#eef1f6]/95 dark:bg-[#14161c]/95` docked matte, `bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl` floating overlay, `bg-[#f4f6fa]/97 dark:bg-[#14151a]/97 backdrop-blur-xl` mobile sheet).
+    * Updated docked `surface="slate"` right drawers to animate `width: 0 <-> 'auto'`, `marginLeft: 0 <-> 12`, `opacity: 0 <-> 1`, and `x: 12 <-> 0` over `0.20s` (`ease: [0.22, 1, 0.36, 1]`) with the tier width class (`shrink-0`) placed on the inner card so fields never squish during collapse/expand — while keeping **Overview Dashboard** (`SalonHubView.tsx`) and **POS Register** (`SalonPOSView.tsx`) completely unchanged on `surface="default"` (`0.16s` `opacity + x`).
+    * Added the subtle approved disclosure separator (`first:border-t-0 first:pt-0 border-t border-slate-300/70 dark:border-white/[0.10] pt-2.5`) inside `SalonFilterDisclosureSection`.
+  * **5 Operational Right-Drawer Refinements Rolled Out Across All 10 Salon Operations (`SalonScheduleView.tsx`, `SalonClientsView.tsx`, `SalonServicesView.tsx`, `SalonStaffView.tsx`, `SalonInvoicesView.tsx`, `SalonInventoryView.tsx`, `SalonExpensesView.tsx`, `SalonWaitlistView.tsx`, `SalonLoyaltyView.tsx`, `SalonFormsView.tsx`, `FillFormModal.tsx`, `ViewSubmissionModal.tsx`, `DispatchWhatsAppModal.tsx`, `FormQrModal.tsx`)**:
+    * Applied `surface="slate"` across all 10 operational right-side inspectors (excluding Dashboard & POS).
+    * Hid the upper-toolbar `+` primary action (`SalonToolbarPrimaryButton`) strictly when each module's own **Add / Create** drawer is open, keeping it visible when closed or showing Edit/Details/Sub-Action panels; wrapped `onClick={() => handleOpenBooking()}` in `SalonScheduleView.tsx` so React `SyntheticEvent` objects are never passed into state.
+    * Removed `border-b`, `border-t`, and opaque header/footer background fills (`footerClassName="!bg-transparent !border-t-0"` on `SalonPagedForm`, `bg-transparent` on manual footers, softened `hover:bg-white/70` close buttons).
+    * Updated right-drawer inputs, `SalonSelect`, `SalonDatePicker`, and textareas to translucent recessed `bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border-slate-200/85 dark:border-white/10`, and inner summary cards/secondary buttons to `bg-white/75`–`bg-white/85`.
+    * Replaced bright `bg-rose-50` top error/notice banners below inspector headers (`SalonScheduleView.tsx`, `SalonClientsView.tsx`, `FillFormModal.tsx`, `DispatchWhatsAppModal.tsx`, `ViewSubmissionModal.tsx`) with calm `bg-white/85 dark:bg-white/[0.07] border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200` banners.
+  * **Schedule-Scoped Select Hover Highlight (`SalonSelect.tsx`, `SalonScheduleView.tsx`)**:
+    * Added optional `hoverHighlightTone?: 'default' | 'mint'` (`#80ef80` hover background) on `SalonSelect`, enabled exclusively in **Salon Schedule**.
+  * **Permanent Cross-OS UI Rules Sync (`.agents/rules/ui-design-rules.md`)**:
+    * Codified the approved operational right-drawer surface tokens, `0.20s` docked collapse/expand animation, toolbar `+` consolidation rules, `onClick` handler safety, Dashboard/POS `surface="default"` exemption, and Filter disclosure divider exception (`21,433` bytes, within the `24,000`-byte rule cap).
+* **Verification**:
+  * `cd web && npx tsc --noEmit && npm run build` -> **exited `0`** (`Next.js 16.4.6` Turbopack).
+  * Rule byte-length check on `.agents/rules/ui-design-rules.md` -> **`21,433` bytes** (`<= 24,000` cap).
+* **Why it was added**:
+  * Unifies the visual materiality, borderless drawer chrome, recessed form depth, and toolbar `+` focus across all 10 Salon operational modules without altering workflows or spacing, and captures the exact tokens and exemptions in `.agents/rules/ui-design-rules.md` for consistent implementation across Clinic, Broker, and Developer OSes.
+* **Decision Rationale**:
+  * Scoping `surface="slate"` and `0.20s` width/margin collapse inside `SalonSplitInspector` and `SalonPagedForm` via `footerClassName` preserves **Overview Dashboard** and **POS Register** untouched while delivering consistent operational drawer behavior across all 10 Salon views.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

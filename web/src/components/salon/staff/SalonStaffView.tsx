@@ -1312,14 +1312,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                       : undefined
                   }
                 />
-                <SalonToolbarPrimaryButton
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  label="Add Stylist"
-                  mobileLabel="Add"
-                  compact={filterController.isToolbarCompact}
-                  onClick={handleOpenAdd}
-                  isActive={isStaffModalOpen}
-                />
+                {!(isStaffModalOpen && !editingStaff) && (
+                  <SalonToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label="Add Stylist"
+                    mobileLabel="Add"
+                    compact={filterController.isToolbarCompact}
+                    onClick={handleOpenAdd}
+                    isActive={isStaffModalOpen}
+                  />
+                )}
               </div>
             </SalonToolbarBar>
 
@@ -1864,12 +1866,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         isOpen={isStaffModalOpen}
         panelKey={`staff-form-${editingStaff?._id || 'new'}`}
         onClose={() => setIsStaffModalOpen(false)}
+        surface="slate"
         size="standard"
         ariaLabel="Stylist Profile Form"
       >
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             {/* Modal Header */}
-            <div className="p-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+            <div className="p-4 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                   <Scissors className="w-4 h-4" />
@@ -1886,7 +1889,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               <button
                 type="button"
                 onClick={() => setIsStaffModalOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] transition shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1900,6 +1903,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               submitLabel={editingStaff ? 'Update Profile' : 'Save Stylist'}
               submittingLabel="Saving..."
               isSubmitting={isSubmitting}
+              footerClassName="!bg-transparent !border-t-0"
               blocks={[
                 {
                   id: 'staff-identity',
@@ -1915,7 +1919,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           placeholder="e.g. Rahul Mehta"
                           value={formData.name}
                           onChange={e => setFormData({ ...formData, name: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                         />
                       </div>
                       <div>
@@ -1929,7 +1933,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           placeholder="+91 98111 22334"
                           value={formData.phone}
                           onChange={e => setFormData({ ...formData, phone: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
                         />
                       </div>
                     </div>
@@ -1948,7 +1952,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           placeholder="rahul@salon.com"
                           value={formData.email}
                           onChange={e => setFormData({ ...formData, email: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                         />
                       </div>
                       <div className="flex flex-col justify-end">
@@ -1958,7 +1962,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         <SalonSelect
                           value={formData.role}
                           onChange={e => setFormData({ ...formData, role: e.target.value })}
-                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white cursor-pointer"
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white cursor-pointer"
                         >
                           {ROLE_OPTIONS.filter(r => r !== 'All').map(r => (
                             <option key={r} value={r}>
@@ -1983,7 +1987,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         placeholder="e.g. Station 1, Spa Room 1, Nail Bar"
                         value={formData.chairNumber}
                         onChange={e => setFormData({ ...formData, chairNumber: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                       />
                     </div>
                   ),
@@ -2003,7 +2007,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           required
                           value={formData.commissionRate}
                           onChange={e => setFormData({ ...formData, commissionRate: Number(e.target.value) })}
-                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
                         />
                       </div>
                       <div>
@@ -2016,7 +2020,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           step="1000"
                           value={formData.salaryBase}
                           onChange={e => setFormData({ ...formData, salaryBase: Number(e.target.value) })}
-                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
+                          className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
                         />
                       </div>
                     </div>
@@ -2032,7 +2036,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           type="time"
                           value={formData.shiftStart}
                           onChange={e => setFormData({ ...formData, shiftStart: e.target.value })}
-                          className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
+                          className="w-full px-2 py-1 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-800 dark:text-slate-200"
                         />
                       </div>
                       <div>
@@ -2041,7 +2045,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           type="time"
                           value={formData.shiftEnd}
                           onChange={e => setFormData({ ...formData, shiftEnd: e.target.value })}
-                          className="w-full px-2 py-1 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200"
+                          className="w-full px-2 py-1 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 tabular-nums text-slate-800 dark:text-slate-200"
                         />
                       </div>
                     </div>
@@ -2059,7 +2063,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         placeholder="e.g. French Balayage, Layer Cut, Keratin, Beard Styling"
                         value={formData.specialties}
                         onChange={e => setFormData({ ...formData, specialties: e.target.value })}
-                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
+                        className="w-full px-3 py-1.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white"
                       />
                     </div>
                   ),

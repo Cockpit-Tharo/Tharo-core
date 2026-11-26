@@ -579,31 +579,33 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   ],
                 }}
               />
-              <SalonToolbarPrimaryButton
-                icon={<UserPlus className="w-3.5 h-3.5" />}
-                label="Add to Waitlist"
-                mobileLabel="Add"
-                compact={filterController.isToolbarCompact}
-                onClick={() => {
-                  setIsNotifyModalOpen(false);
-                  if (isAddModalOpen && editingEntry) {
+              {!(isAddModalOpen && !editingEntry) && (
+                <SalonToolbarPrimaryButton
+                  icon={<UserPlus className="w-3.5 h-3.5" />}
+                  label="Add to Waitlist"
+                  mobileLabel="Add"
+                  compact={filterController.isToolbarCompact}
+                  onClick={() => {
+                    setIsNotifyModalOpen(false);
+                    if (isAddModalOpen && editingEntry) {
+                      setEditingEntry(null);
+                      setFormData({
+                        clientName: '',
+                        clientPhone: '',
+                        serviceName: serviceCatalog[0]?.name || '',
+                        stylistName: 'Any Available Senior Stylist',
+                        requestedDate: new Date().toISOString().split('T')[0],
+                        preferredTime: 'Morning (10:00 AM - 1:00 PM)',
+                        notes: ''
+                      });
+                      return;
+                    }
                     setEditingEntry(null);
-                    setFormData({
-                      clientName: '',
-                      clientPhone: '',
-                      serviceName: serviceCatalog[0]?.name || '',
-                      stylistName: 'Any Available Senior Stylist',
-                      requestedDate: new Date().toISOString().split('T')[0],
-                      preferredTime: 'Morning (10:00 AM - 1:00 PM)',
-                      notes: ''
-                    });
-                    return;
-                  }
-                  setEditingEntry(null);
-                  setIsAddModalOpen(prev => !prev);
-                }}
-                isActive={isAddModalOpen}
-              />
+                    setIsAddModalOpen(prev => !prev);
+                  }}
+                  isActive={isAddModalOpen}
+                />
+              )}
             </div>
           </SalonToolbarBar>
 
@@ -982,13 +984,14 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           setIsAddModalOpen(false);
           setIsNotifyModalOpen(false);
         }}
+        surface="slate"
         size="compact"
         ariaLabel="Waitlist Inspector"
       >
       {/* ── Modal: Add Client to Waitlist ── */}
       {isAddModalOpen && (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+          <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                 <UserPlus className="w-4 h-4" />
@@ -1003,7 +1006,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 setIsAddModalOpen(false);
                 setEditingEntry(null);
               }}
-              className="p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1019,6 +1022,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             submitLabel={editingEntry ? 'Save Waitlist Entry' : 'Add to Standby Queue'}
             submittingLabel={editingEntry ? 'Saving...' : 'Adding...'}
             isSubmitting={submitting}
+            footerClassName="!bg-transparent !border-t-0"
             blocks={[
               {
                 id: 'wl-client-identity',
@@ -1034,7 +1038,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         placeholder="e.g. Meera Kapoor"
                         value={formData.clientName}
                         onChange={e => setFormData({ ...formData, clientName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
                       />
                     </div>
 
@@ -1049,7 +1053,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         placeholder="+91 98765 43210"
                         value={formData.clientPhone}
                         onChange={e => setFormData({ ...formData, clientPhone: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
+                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs"
                       />
                     </div>
                   </div>
@@ -1067,7 +1071,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                         required
                         value={formData.requestedDate}
                         onChange={e => setFormData({ ...formData, requestedDate: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
+                        className="w-full px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
                       />
                     </div>
 
@@ -1078,7 +1082,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       <SalonSelect
                         value={formData.preferredTime}
                         onChange={e => setFormData({ ...formData, preferredTime: e.target.value })}
-                        className="w-full px-2.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
+                        className="w-full px-2.5 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer text-xs"
                       >
                         <option value="Morning (10:00 AM - 1:00 PM)">Morning (10 AM - 1 PM)</option>
                         <option value="Afternoon (1:00 PM - 5:00 PM)">Afternoon (1 PM - 5 PM)</option>
@@ -1100,7 +1104,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       <SalonSelect
                         value={formData.serviceName}
                         onChange={e => setFormData({ ...formData, serviceName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
                       >
                         <option value="">Select treatment</option>
                         {formData.serviceName &&
@@ -1122,7 +1126,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       <SalonSelect
                         value={formData.stylistName}
                         onChange={e => setFormData({ ...formData, stylistName: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
+                        className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs cursor-pointer"
                       >
                         <option value="Any Available Senior Stylist">Any Senior Stylist</option>
                         {formData.stylistName &&
@@ -1152,7 +1156,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       placeholder="e.g. Needs consultation patch test first..."
                       value={formData.notes}
                       onChange={e => setFormData({ ...formData, notes: e.target.value })}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs resize-none"
+                      className="w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 text-xs resize-none"
                     />
                   </div>
                 ),
@@ -1165,7 +1169,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
       {/* ── Modal: Notify via WhatsApp ── */}
       {isNotifyModalOpen && selectedEntry && !isAddModalOpen && (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
+          <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-sky-50 dark:bg-sky-950/60 border border-sky-200/80 dark:border-sky-800 text-sky-600 dark:text-sky-400 flex items-center justify-center shrink-0">
                 <Send className="w-4 h-4" />
@@ -1175,7 +1179,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             <button
               type="button"
               onClick={() => setIsNotifyModalOpen(false)}
-              className="p-1 text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -1193,11 +1197,12 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
             isSubmitting={submitting}
             submitIcon={<Send className="w-3.5 h-3.5" />}
             submitButtonClassName="px-4 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold shadow-2xs flex items-center gap-1.5 transition cursor-pointer disabled:opacity-50"
+            footerClassName="!bg-transparent !border-t-0"
             blocks={[
               {
                 id: 'wl-notify-summary',
                 content: (
-                  <div className="p-3 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 space-y-1 text-xs">
+                  <div className="p-3 rounded-2xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1 text-xs">
                     <div className="flex justify-between gap-2">
                       <span className="text-slate-500">Recipient</span>
                       <span className="font-bold text-slate-900 dark:text-white truncate">{selectedEntry.clientName}</span>
@@ -1224,7 +1229,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                       rows={4}
                       value={customNotifyMsg}
                       onChange={e => setCustomNotifyMsg(e.target.value)}
-                      className="w-full p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white font-sans text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      className="w-full p-2.5 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-sans text-xs focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
                 ),

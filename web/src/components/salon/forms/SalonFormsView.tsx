@@ -730,21 +730,23 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       : undefined
                   }
                 />
-                <SalonToolbarPrimaryButton
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  label={activeTab === 'templates' ? 'New Template' : 'Fill Form'}
-                  mobileLabel={activeTab === 'templates' ? 'New' : 'Fill'}
-                  compact={filterController.isToolbarCompact}
-                  onClick={() => {
-                    if (activeTab === 'templates') {
-                      handleToggleCreateTemplate();
-                    } else if (templates.length > 0) {
-                      handleToggleFillTemplate(templates[0]);
-                    }
-                  }}
-                  disabled={activeTab !== 'templates' && templates.length === 0}
-                  isActive={activeTab === 'templates' ? isCreateTemplateOpen : Boolean(activeFillTemplate)}
-                />
+                {!(activeTab === 'templates' ? isCreateTemplateOpen : Boolean(activeFillTemplate)) && (
+                  <SalonToolbarPrimaryButton
+                    icon={<Plus className="w-3.5 h-3.5" />}
+                    label={activeTab === 'templates' ? 'New Template' : 'Fill Form'}
+                    mobileLabel={activeTab === 'templates' ? 'New' : 'Fill'}
+                    compact={filterController.isToolbarCompact}
+                    onClick={() => {
+                      if (activeTab === 'templates') {
+                        handleToggleCreateTemplate();
+                      } else if (templates.length > 0) {
+                        handleToggleFillTemplate(templates[0]);
+                      }
+                    }}
+                    disabled={activeTab !== 'templates' && templates.length === 0}
+                    isActive={activeTab === 'templates' ? isCreateTemplateOpen : Boolean(activeFillTemplate)}
+                  />
+                )}
               </div>
             </SalonToolbarBar>
 
@@ -1222,13 +1224,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         isOpen={isFormsInspectorOpen}
         panelKey={formsPanelKey}
         onClose={closeAllFormInspectors}
+        surface="slate"
         size={activeFillTemplate || activeViewSubmission ? 'wide' : 'compact'}
         ariaLabel="Consultation Form Inspector"
       >
         {/* 0. Create Consultation Template */}
         {isCreateTemplateOpen && (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0 bg-slate-50/50 dark:bg-slate-900/40">
+            <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2 min-w-0">
                 <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
                   <ClipboardList className="w-4 h-4" />
@@ -1245,7 +1248,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               <button
                 type="button"
                 onClick={closeAllFormInspectors}
-                className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <XCircle className="w-4 h-4" />
               </button>
@@ -1258,6 +1261,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               submitLabel="Create Template"
               submittingLabel="Saving..."
               isSubmitting={isCreatingTemplate}
+              footerClassName="!bg-transparent !border-t-0"
               blocks={[
                 {
                   id: 'tpl-title',
@@ -1272,7 +1276,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         placeholder="e.g. Keratin Treatment Consent Form"
                         value={templateDraft.title}
                         onChange={e => setTemplateDraft(d => ({ ...d, title: e.target.value }))}
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                       />
                     </div>
                   ),
@@ -1288,7 +1292,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         <SalonSelect
                           value={templateDraft.category}
                           onChange={e => setTemplateDraft(d => ({ ...d, category: e.target.value }))}
-                          className="w-full px-2.5 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white cursor-pointer"
+                          className="w-full px-2.5 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
                         >
                           {categories.filter(c => c.id !== 'all').map(c => (
                             <option key={c.id} value={c.id}>
@@ -1307,7 +1311,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           max="30"
                           value={templateDraft.estimatedMinutes}
                           onChange={e => setTemplateDraft(d => ({ ...d, estimatedMinutes: Number(e.target.value) || 3 }))}
-                          className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white tabular-nums"
+                          className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums"
                         />
                       </div>
                     </div>
@@ -1335,7 +1339,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       placeholder="Brief client instruction shown above form..."
                       value={templateDraft.description}
                       onChange={e => setTemplateDraft(d => ({ ...d, description: e.target.value }))}
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white resize-none"
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
                     />
                   ),
                 },
@@ -1374,7 +1378,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   (field, idx): SalonPagedFormBlock => ({
                     id: `tpl-question-${field.id}`,
                     content: (
-                      <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-1.5">
+                      <div className="p-2.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1.5">
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
@@ -1389,7 +1393,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 ),
                               }))
                             }
-                            className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                            className="flex-1 px-2.5 py-1.5 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
                           />
                           {templateDraft.fields.length > 1 && (
                             <button
@@ -1420,7 +1424,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 ),
                               }))
                             }
-                            className="px-2 py-1 text-[11px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300"
+                            className="px-2 py-1 text-[11px] rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-700 dark:text-slate-300"
                           >
                             <option value="boolean">Yes / No Toggle</option>
                             <option value="text">Text Response</option>
@@ -1456,7 +1460,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 ),
                               }))
                             }
-                            className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white"
+                            className="w-full px-2.5 py-1 text-[11px] rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white"
                           />
                         )}
                       </div>
