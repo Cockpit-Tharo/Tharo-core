@@ -61,6 +61,7 @@ import { RealEstateSiteVisitsView } from '../site_visits/RealEstateSiteVisitsVie
 
 const HEADERED_SUBTAB_TITLES: Record<string, string> = {
   properties: 'Properties & Mandates',
+  leads: 'Clients',
   rental_mgmt: 'Assets & Leases',
   marketing: 'Property Portals',
 };
@@ -123,7 +124,7 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
         <div
           id="broker-os-workspace"
           data-tahoe-tooltip-scope="true"
-          className="relative flex-1 flex h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans"
+          className="@container relative flex-1 flex h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans"
         >
           <main
             className={`flex-1 flex flex-col min-h-0 ${
@@ -186,6 +187,7 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
               tenant={tenant}
               vertical="broker_os"
               isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
               onSelectCustomer={onSelectCustomer}
               onNavigateToChats={onNavigateToChats}
             />

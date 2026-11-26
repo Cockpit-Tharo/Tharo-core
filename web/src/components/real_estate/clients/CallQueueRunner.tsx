@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { Message } from '@/types';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { CallQueueItem, CallRecord, RealEstateLead } from '@/types/realEstate';
 import { extractErrorMessage, formatCompactMoney } from '../shared/realEstateUtils';
 import {
@@ -403,7 +405,7 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[92] flex items-center justify-center p-4 bg-slate-950/45 backdrop-blur-xs"
+      className="fixed inset-0 z-[92] flex items-center justify-center p-4 bg-slate-950/35"
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.985, y: 10 }}
@@ -667,12 +669,35 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div>
                         <label className={FIELD_LABEL_CLASS}>Next Follow-Up</label>
-                        <input
-                          type="datetime-local"
-                          value={followUpAt}
-                          onChange={(e) => setFollowUpAt(e.target.value)}
-                          className={CLEAN_INPUT_CLASS}
-                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <SalonDatePicker
+                            aria-label="Follow-up date"
+                            value={followUpAt ? followUpAt.slice(0, 10) : ''}
+                            onValueChange={(dateStr) => {
+                              const timePart =
+                                followUpAt && followUpAt.includes('T')
+                                  ? followUpAt.slice(11, 16)
+                                  : '11:00';
+                              setFollowUpAt(dateStr ? `${dateStr}T${timePart || '11:00'}` : '');
+                            }}
+                            className={CLEAN_INPUT_CLASS}
+                          />
+                          <SalonTimePicker
+                            aria-label="Follow-up time"
+                            value={
+                              followUpAt && followUpAt.includes('T')
+                                ? followUpAt.slice(11, 16)
+                                : '11:00'
+                            }
+                            onValueChange={(timeStr) => {
+                              const datePart = followUpAt
+                                ? followUpAt.slice(0, 10)
+                                : new Date().toISOString().slice(0, 10);
+                              setFollowUpAt(`${datePart}T${timeStr}`);
+                            }}
+                            className={CLEAN_INPUT_CLASS}
+                          />
+                        </div>
                       </div>
                       <div className="flex items-end gap-1.5">
                         <button
@@ -706,12 +731,35 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                       </div>
                       <div>
                         <label className={FIELD_LABEL_CLASS}>Visit Date &amp; Time</label>
-                        <input
-                          type="datetime-local"
-                          value={visitDateTime}
-                          onChange={(e) => setVisitDateTime(e.target.value)}
-                          className={CLEAN_INPUT_CLASS}
-                        />
+                        <div className="grid grid-cols-2 gap-2">
+                          <SalonDatePicker
+                            aria-label="Visit date"
+                            value={visitDateTime ? visitDateTime.slice(0, 10) : ''}
+                            onValueChange={(dateStr) => {
+                              const timePart =
+                                visitDateTime && visitDateTime.includes('T')
+                                  ? visitDateTime.slice(11, 16)
+                                  : '11:00';
+                              setVisitDateTime(dateStr ? `${dateStr}T${timePart || '11:00'}` : '');
+                            }}
+                            className={CLEAN_INPUT_CLASS}
+                          />
+                          <SalonTimePicker
+                            aria-label="Visit time"
+                            value={
+                              visitDateTime && visitDateTime.includes('T')
+                                ? visitDateTime.slice(11, 16)
+                                : '11:00'
+                            }
+                            onValueChange={(timeStr) => {
+                              const datePart = visitDateTime
+                                ? visitDateTime.slice(0, 10)
+                                : new Date().toISOString().slice(0, 10);
+                              setVisitDateTime(`${datePart}T${timeStr}`);
+                            }}
+                            className={CLEAN_INPUT_CLASS}
+                          />
+                        </div>
                       </div>
                     </div>
                   )}

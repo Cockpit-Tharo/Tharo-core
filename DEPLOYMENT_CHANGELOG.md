@@ -3751,6 +3751,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 141. Clients Workspace (`Database`, `Leads`, `Sales Pulse`) macOS 26 Tahoe Refactor & Salon-Parity KPI Strip
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 26 November 2026
+* **What was added / modified**:
+  * **Dual-Workspace Adaptive Primitives & Styles (`web/src/hooks/useAdaptiveWorkspaceLayout.ts`, `web/src/lib/pagedFormLayout.ts`, `web/src/app/globals.css`, `BrokerTahoePrimitives.tsx`, `BrokerFilterPrimitives.tsx`, `BrokerOSHubView.tsx`, `DeveloperOSHubView.tsx`)**:
+    * Extended `WorkspaceId` and inspector bounding measurement to support `developer-os-workspace` (`#developer-os-workspace`) alongside `broker-os-workspace` (`#broker-os-workspace`), parameterized `BrokerSplitInspector`, `useBrokerFilterController`, and `BrokerToolbarBar` with `workspaceId`, and added `BrokerListPagination` (`1–N of M < >`).
+    * Added `@container` on `#broker-os-workspace`, `#developer-os-workspace`, and directly inside `BrokerKpiStrip` (`w-full @container`) and updated `BrokerKpiCard` to match Salon OS (`SalonKpiCard`) compact card geometry (`min-h-[68px] @[680px]:min-h-[76px]`, `p-2.5 @[680px]:p-3 @[960px]:p-3.5 rounded-2xl`, `bg-white dark:bg-[#0f172a]`, subtle top-right `w-4 h-4` icons, crisp monochrome tabular numbers, `isActive={false}` on default reset cards, and `<ArrowUpRight />` hover affordance).
+    * Added scoped `table[data-tahoe-grid-table="true"]:not(.no-grid-lines)` hairline rules and `#broker-os-workspace, #developer-os-workspace` 2-column form alignment rules in `globals.css`, plus `Hide/Show Widgets` and unified `Clients` headers across both OS hubs.
+  * **Tri-Pane Clients Workspace, Filter Drawer & Paged Forms (`ClientsFilterPanel.tsx`, `ClientAddPagedPanel.tsx`, `DeveloperClientsView.tsx`, `ClientLeadDossierDrawer.tsx`, `SalesTeamPulseView.tsx`, `clientHelpers.ts`)**:
+    * Built progressive-disclosure `ClientsFilterPanel.tsx` (`ShowDrawerSearch = false`, section `#1` open by default, Title Case `Call & SLA State` summaries `Overdue` / `15m Breached`) and zero-scroll height-budgeted `ClientAddPagedPanel.tsx` (`<SalonPagedForm>`, `+91` validation, calm amber duplicate notice).
+    * Refactored `DeveloperClientsView.tsx` into `12px`-rhythm tri-pane layout with a single-row 4-column `BrokerKpiStrip`, concentric `BrokerToolbarBar` (`Database | Leads | Sales Pulse`, `.salon-tahoe-search-well`, `BrokerListPagination`, `BrokerToolbarOverflowMenu`, primary `+ Add`), `@container` table collapsing (`Column Name: Value` labeled merges), `<ReSelect />` inline stage/advisor updates, `<ListChecks />` dossier triggers, and anchored `<ReConfirmDialog>` confirmations.
+    * Converted `ClientLeadDossierDrawer.tsx` (`surface="slate"` `BrokerSplitInspector` panel), `SalesTeamPulseView.tsx` (`5`-column `BrokerKpiStrip` + `data-tahoe-grid-table`), and all companion Clients modals (`BatchPromoteAssignModal.tsx`, `DeveloperRegistrationModal.tsx`, `CallWorkflowModal.tsx`, `DatabaseBulkImportModal.tsx`, `QuickHandoffModals.tsx`, `FloatingCallBar.tsx`, `CallQueueRunner.tsx`) off native `<select>`, `datetime-local`, trailing `...` placeholders, and full-viewport `backdrop-blur` overlays onto `<ReSelect />`, `<SalonDatePicker />`, and `<SalonTimePicker />`.
+* **Verification**:
+  * Static Clients audit (`<select|type="date|type="datetime-local|fixed inset-0.*backdrop-blur` in `web/src/components/real_estate/clients/`): `CLEAN` (`0` matches).
+  * `cd web && npx tsc --noEmit` -> **`0` errors**.
+  * `cd web && npx eslint --max-warnings=0` on all modified/created files (`BrokerTahoePrimitives.tsx`, `BrokerOSHubView.tsx`, `DeveloperOSHubView.tsx`, `clients/*.tsx`, `useAdaptiveWorkspaceLayout.ts`, `pagedFormLayout.ts`, `BrokerFilterPrimitives.tsx`) -> **`0` errors, `0` warnings**.
+  * `cd web && npm run build` -> Passed (`Next.js 16.4.6` Turbopack, compiled in `3.2s`, `10/10` routes built cleanly).
+* **Why it was added**:
+  * Brings Real Estate Clients (`Database`, `Leads`, `Sales Pulse`) in both Channel Partner OS and Developer OS to 1:1 macOS 26 Tahoe and Salon OS parity, fixing KPI strip 2×2 wrapping caused by missing `@container` ancestors and removing blocking blur overlays and native form pickers.
+* **Decision Rationale**:
+  * Parameterizing shared `BrokerTahoePrimitives` / `BrokerFilterPrimitives` over `workspaceId` and placing `@container` directly on `BrokerKpiStrip` eliminates layout divergence across workspaces without duplicating primitive components.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

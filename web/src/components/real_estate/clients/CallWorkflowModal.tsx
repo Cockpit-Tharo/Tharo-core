@@ -17,6 +17,9 @@ import {
 import { apiClient } from '@/lib/api';
 import { CallRecord } from '@/types/realEstate';
 import { ReModal } from '../shared/RealEstatePrimitives';
+import { ReSelect } from '../shared/ReSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { extractErrorMessage } from '../shared/realEstateUtils';
 import {
   CALL_OUTCOMES,
@@ -510,7 +513,7 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
                     ) : (
                       <PhoneCall className="w-3.5 h-3.5" />
                     )}
-                    <span>{isDialingTwilio ? 'Dialing...' : 'Start Twilio Call'}</span>
+                    <span>{isDialingTwilio ? 'Dialing' : 'Start Twilio Call'}</span>
                   </button>
                 </div>
               </div>
@@ -539,7 +542,7 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
                         rows={4}
                         value={transcriptText}
                         onChange={(e) => setTranscriptText(e.target.value)}
-                        placeholder={'Agent: Hello, calling regarding Skyline Elysium Towers...\nClient: Yes, our budget is ₹8 Cr and we would like a site visit this Saturday.'}
+                        placeholder={'Agent: Hello, calling regarding Skyline Elysium Towers.\nClient: Yes, our budget is ₹8 Cr and we would like a site visit this Saturday.'}
                         className={CLEAN_INPUT_CLASS}
                       />
                     </div>
@@ -698,46 +701,43 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
                 <label className={FIELD_LABEL_CLASS}>Call Outcome</label>
-                <select
+                <ReSelect
+                  ariaLabel="Call Outcome"
                   value={outcome}
-                  onChange={(e) => setOutcome(e.target.value)}
-                  className={CLEAN_INPUT_CLASS}
-                >
-                  {CALL_OUTCOMES.map((o) => (
-                    <option key={o} value={o}>
-                      {o}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setOutcome}
+                  options={CALL_OUTCOMES.map((o) => ({ value: o, label: o }))}
+                  triggerClassName={CLEAN_INPUT_CLASS}
+                />
               </div>
               <div>
                 <label className={FIELD_LABEL_CLASS}>Client Sentiment</label>
-                <select
+                <ReSelect
+                  ariaLabel="Client Sentiment"
                   value={sentiment}
-                  onChange={(e) => setSentiment(e.target.value)}
-                  className={CLEAN_INPUT_CLASS}
-                >
-                  <option value="HIGH_BUYING_INTENT">High Buying Intent</option>
-                  <option value="POSITIVE">Positive</option>
-                  <option value="NEUTRAL">Neutral</option>
-                  <option value="FRUSTRATED">Frustrated</option>
-                  <option value="URGENT_ESCALATION">Urgent Escalation</option>
-                </select>
+                  onChange={setSentiment}
+                  options={[
+                    { value: 'HIGH_BUYING_INTENT', label: 'High Buying Intent' },
+                    { value: 'POSITIVE', label: 'Positive' },
+                    { value: 'NEUTRAL', label: 'Neutral' },
+                    { value: 'FRUSTRATED', label: 'Frustrated' },
+                    { value: 'URGENT_ESCALATION', label: 'Urgent Escalation' }
+                  ]}
+                  triggerClassName={CLEAN_INPUT_CLASS}
+                />
               </div>
               <div>
                 <label className={FIELD_LABEL_CLASS}>Update Lead Stage</label>
-                <select
+                <ReSelect
+                  ariaLabel="Update Lead Stage"
                   value={stageUpdate}
-                  onChange={(e) => setStageUpdate(e.target.value)}
-                  className={CLEAN_INPUT_CLASS}
-                >
-                  <option value="">Keep Current Stage</option>
-                  {CLIENT_STAGES.map((st) => (
-                    <option key={st} value={st}>
-                      {st}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setStageUpdate}
+                  placeholder="Keep Current Stage"
+                  options={[
+                    { value: '', label: 'Keep Current Stage' },
+                    ...CLIENT_STAGES.map((st) => ({ value: st, label: st }))
+                  ]}
+                  triggerClassName={CLEAN_INPUT_CLASS}
+                />
               </div>
             </div>
 
@@ -764,18 +764,18 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
                 rows={2}
                 value={rawNotes}
                 onChange={(e) => setRawNotes(e.target.value)}
-                placeholder="Jot quick notes during your call..."
+                placeholder="Jot quick notes during your call"
                 className={CLEAN_INPUT_CLASS}
               />
             </div>
 
             <div>
-              <label className={FIELD_LABEL_CLASS}>Manual Call Summary (Synced to Lead & Chats)</label>
+              <label className={FIELD_LABEL_CLASS}>Manual Call Summary (Synced to Lead &amp; Chats)</label>
               <textarea
                 rows={3}
                 value={manualSummary}
                 onChange={(e) => setManualSummary(e.target.value)}
-                placeholder="Concise summary of client interest, unit preference, budget discussion and next steps..."
+                placeholder="Concise summary of client interest, unit preference, budget discussion and next steps"
                 className={CLEAN_INPUT_CLASS}
               />
             </div>
@@ -792,13 +792,36 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
                 />
               </div>
               <div>
-                <label className={FIELD_LABEL_CLASS}>Next Follow-Up Date & Time</label>
-                <input
-                  type="datetime-local"
-                  value={nextFollowUpAt}
-                  onChange={(e) => setNextFollowUpAt(e.target.value)}
-                  className={CLEAN_INPUT_CLASS}
-                />
+                <label className={FIELD_LABEL_CLASS}>Next Follow-Up Date &amp; Time</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <SalonDatePicker
+                    aria-label="Follow-up date"
+                    value={nextFollowUpAt ? nextFollowUpAt.slice(0, 10) : ''}
+                    onValueChange={(dateStr) => {
+                      const timePart =
+                        nextFollowUpAt && nextFollowUpAt.includes('T')
+                          ? nextFollowUpAt.slice(11, 16)
+                          : '11:00';
+                      setNextFollowUpAt(dateStr ? `${dateStr}T${timePart || '11:00'}` : '');
+                    }}
+                    className={CLEAN_INPUT_CLASS}
+                  />
+                  <SalonTimePicker
+                    aria-label="Follow-up time"
+                    value={
+                      nextFollowUpAt && nextFollowUpAt.includes('T')
+                        ? nextFollowUpAt.slice(11, 16)
+                        : '11:00'
+                    }
+                    onValueChange={(timeStr) => {
+                      const datePart = nextFollowUpAt
+                        ? nextFollowUpAt.slice(0, 10)
+                        : new Date().toISOString().slice(0, 10);
+                      setNextFollowUpAt(`${datePart}T${timeStr}`);
+                    }}
+                    className={CLEAN_INPUT_CLASS}
+                  />
+                </div>
               </div>
             </div>
 

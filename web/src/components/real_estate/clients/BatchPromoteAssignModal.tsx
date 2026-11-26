@@ -5,6 +5,7 @@ import { Users, Loader2, AlertTriangle } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { DeveloperStaffMember } from '@/types/realEstate';
 import { ReModal } from '../shared/RealEstatePrimitives';
+import { ReSelect } from '../shared/ReSelect';
 import { extractErrorMessage } from '../shared/realEstateUtils';
 import {
   CLEAN_BTN_PRIMARY,
@@ -245,18 +246,20 @@ export const BatchPromoteAssignModal: React.FC<BatchPromoteAssignModalProps> = (
             {assignmentMode === 'single' && (
               <div>
                 <label className={FIELD_LABEL_CLASS}>Assign To Staff Member</label>
-                <select
+                <ReSelect
+                  ariaLabel="Assign To Staff Member"
                   value={singleStaffName}
-                  onChange={(e) => setSingleStaffName(e.target.value)}
-                  className={CLEAN_INPUT_CLASS}
-                >
-                  <option value="">Select staff member</option>
-                  {staffList.map((staff) => (
-                    <option key={staff.id} value={staff.name}>
-                      {staff.name} {staff.role ? `(${staff.role})` : ''}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setSingleStaffName}
+                  placeholder="Select staff member"
+                  options={[
+                    { value: '', label: 'Select staff member' },
+                    ...staffList.map((staff) => ({
+                      value: staff.name,
+                      label: staff.role ? `${staff.name} (${staff.role})` : staff.name
+                    }))
+                  ]}
+                  triggerClassName={CLEAN_INPUT_CLASS}
+                />
               </div>
             )}
 
@@ -330,17 +333,13 @@ export const BatchPromoteAssignModal: React.FC<BatchPromoteAssignModalProps> = (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-slate-200/80 dark:border-white/[0.08]">
             <div>
               <label className={FIELD_LABEL_CLASS}>Initial Lead Stage</label>
-              <select
+              <ReSelect
+                ariaLabel="Initial Lead Stage"
                 value={stage}
-                onChange={(e) => setStage(e.target.value)}
-                className={CLEAN_INPUT_CLASS}
-              >
-                {CLIENT_STAGES.map((st) => (
-                  <option key={st} value={st}>
-                    {st}
-                  </option>
-                ))}
-              </select>
+                onChange={setStage}
+                options={CLIENT_STAGES.map((st) => ({ value: st, label: st }))}
+                triggerClassName={CLEAN_INPUT_CLASS}
+              />
             </div>
             <div>
               <label className={FIELD_LABEL_CLASS}>Batch Label (Optional)</label>

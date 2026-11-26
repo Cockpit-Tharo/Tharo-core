@@ -2,7 +2,11 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-export type WorkspaceId = 'dental-os-workspace' | 'salon-os-workspace' | 'broker-os-workspace';
+export type WorkspaceId =
+  | 'dental-os-workspace'
+  | 'salon-os-workspace'
+  | 'broker-os-workspace'
+  | 'developer-os-workspace';
 export type RightInspectorMode = 'docked' | 'floating' | 'sheet';
 export type LeftFilterMode = 'docked' | 'overlay' | 'mobile';
 

@@ -34,6 +34,7 @@ export const CLIENT_SOURCES = [
   'CSV Import',
   '99acres',
   'MagicBricks',
+  'Housing.com',
   'PropertyFinder',
   'Bayut'
 ] as const;

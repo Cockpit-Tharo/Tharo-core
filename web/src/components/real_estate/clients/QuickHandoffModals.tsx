@@ -5,6 +5,9 @@ import { Loader2, Calendar, Briefcase, AlertTriangle } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { DeveloperStaffMember, RealEstateLead, RealEstateProject } from '@/types/realEstate';
 import { ReModal } from '../shared/RealEstatePrimitives';
+import { ReSelect } from '../shared/ReSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
 import { extractErrorMessage } from '../shared/realEstateUtils';
 import {
   CLEAN_BTN_PRIMARY,
@@ -148,28 +151,49 @@ export const QuickSiteVisitModal: React.FC<QuickSiteVisitModalProps> = ({
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className={FIELD_LABEL_CLASS}>Visit Date &amp; Time *</label>
-            <input
-              type="datetime-local"
-              required
-              value={scheduledAt}
-              onChange={(e) => setScheduledAt(e.target.value)}
-              className={CLEAN_INPUT_CLASS}
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <SalonDatePicker
+                aria-label="Visit Date"
+                value={scheduledAt ? scheduledAt.slice(0, 10) : ''}
+                onValueChange={(dateStr) => {
+                  const timePart =
+                    scheduledAt && scheduledAt.includes('T')
+                      ? scheduledAt.slice(11, 16)
+                      : '11:00';
+                  setScheduledAt(dateStr ? `${dateStr}T${timePart || '11:00'}` : '');
+                }}
+                className={CLEAN_INPUT_CLASS}
+              />
+              <SalonTimePicker
+                aria-label="Visit Time"
+                value={
+                  scheduledAt && scheduledAt.includes('T')
+                    ? scheduledAt.slice(11, 16)
+                    : '11:00'
+                }
+                onValueChange={(timeStr) => {
+                  const datePart = scheduledAt
+                    ? scheduledAt.slice(0, 10)
+                    : new Date().toISOString().slice(0, 10);
+                  setScheduledAt(`${datePart}T${timeStr}`);
+                }}
+                className={CLEAN_INPUT_CLASS}
+              />
+            </div>
           </div>
           <div>
             <label className={FIELD_LABEL_CLASS}>Host Relationship Manager</label>
-            <select
+            <ReSelect
+              ariaLabel="Host Relationship Manager"
               value={agentName}
-              onChange={(e) => setAgentName(e.target.value)}
-              className={CLEAN_INPUT_CLASS}
-            >
-              <option value="">Select Staff</option>
-              {staffList.map((s) => (
-                <option key={s.id} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={setAgentName}
+              placeholder="Select Staff"
+              options={[
+                { value: '', label: 'Select Staff' },
+                ...staffList.map((s) => ({ value: s.name, label: s.name }))
+              ]}
+              triggerClassName={CLEAN_INPUT_CLASS}
+            />
           </div>
         </div>
 
@@ -338,24 +362,26 @@ export const QuickConvertDealModal: React.FC<QuickConvertDealModalProps> = ({
           </div>
           <div>
             <label className={FIELD_LABEL_CLASS}>Booking Stage</label>
-            <select
+            <ReSelect
+              ariaLabel="Booking Stage"
               value={stage}
-              onChange={(e) =>
+              onChange={(val) =>
                 setStage(
-                  e.target.value as
+                  val as
                     | 'Negotiation'
                     | 'Token Received'
                     | 'Agreement Executed'
                     | 'Closed Won'
                 )
               }
-              className={CLEAN_INPUT_CLASS}
-            >
-              <option value="Negotiation">Negotiation</option>
-              <option value="Token Received">Token Received</option>
-              <option value="Agreement Executed">Agreement Executed</option>
-              <option value="Closed Won">Closed Won</option>
-            </select>
+              options={[
+                { value: 'Negotiation', label: 'Negotiation' },
+                { value: 'Token Received', label: 'Token Received' },
+                { value: 'Agreement Executed', label: 'Agreement Executed' },
+                { value: 'Closed Won', label: 'Closed Won' }
+              ]}
+              triggerClassName={CLEAN_INPUT_CLASS}
+            />
           </div>
         </div>
 
@@ -392,18 +418,17 @@ export const QuickConvertDealModal: React.FC<QuickConvertDealModalProps> = ({
           </div>
           <div>
             <label className={FIELD_LABEL_CLASS}>Closing Advisor</label>
-            <select
+            <ReSelect
+              ariaLabel="Closing Advisor"
               value={agentName}
-              onChange={(e) => setAgentName(e.target.value)}
-              className={CLEAN_INPUT_CLASS}
-            >
-              <option value="">Select Staff</option>
-              {staffList.map((s) => (
-                <option key={s.id} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
+              onChange={setAgentName}
+              placeholder="Select Staff"
+              options={[
+                { value: '', label: 'Select Staff' },
+                ...staffList.map((s) => ({ value: s.name, label: s.name }))
+              ]}
+              triggerClassName={CLEAN_INPUT_CLASS}
+            />
           </div>
         </div>
 

@@ -6,6 +6,8 @@ import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Funnel,
   MoreHorizontal,
   Search,
@@ -19,6 +21,7 @@ import {
 import {
   FLOATING_INSPECTOR_OPENED_EVENT,
   useAdaptiveWorkspaceLayout,
+  type WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { BrokerSegmentedControl } from './BrokerTahoePrimitives';
 
@@ -70,7 +73,8 @@ export interface BrokerFilterController {
 export function useBrokerFilterController(
   storageKey: string,
   defaultOpen: boolean,
-  isRightInspectorOpen: boolean = false
+  isRightInspectorOpen: boolean = false,
+  workspaceId: WorkspaceId = 'broker-os-workspace'
 ): BrokerFilterController {
   const isDockedOpen = useSyncExternalStore(
     subscribeBrokerRailStorage,
@@ -87,7 +91,7 @@ export function useBrokerFilterController(
     () => defaultOpen
   );
 
-  const layout = useAdaptiveWorkspaceLayout('broker-os-workspace', {
+  const layout = useAdaptiveWorkspaceLayout(workspaceId, {
     isRightInspectorOpen,
     isLeftFilterDockedOpen: isDockedOpen,
   });
@@ -110,7 +114,7 @@ export function useBrokerFilterController(
     if (typeof window === 'undefined') return;
     const handleFloatingInspectorOpened = (e: Event) => {
       const detail = (e as CustomEvent<{ workspaceId?: string }>).detail;
-      if (detail?.workspaceId === 'broker-os-workspace' && !layout.canOverlaysCoexist) {
+      if (detail?.workspaceId === workspaceId && !layout.canOverlaysCoexist) {
         setIsOverlayOpen(false);
       }
     };
@@ -118,7 +122,7 @@ export function useBrokerFilterController(
     return () => {
       window.removeEventListener(FLOATING_INSPECTOR_OPENED_EVENT, handleFloatingInspectorOpened);
     };
-  }, [layout.canOverlaysCoexist]);
+  }, [layout.canOverlaysCoexist, workspaceId]);
 
   const toggleDocked = useCallback(() => {
     const next = !isDockedOpen;
@@ -396,6 +400,7 @@ interface BrokerToolbarBarProps {
   className?: string;
   compact?: boolean;
   nowrap?: boolean;
+  workspaceId?: WorkspaceId;
   onWidthChange?: (width: number) => void;
 }
 
@@ -408,13 +413,14 @@ export const BrokerToolbarBar: React.FC<BrokerToolbarBarProps> = ({
   className = '',
   compact,
   nowrap = false,
+  workspaceId = 'broker-os-workspace',
   onWidthChange,
 }) => {
   const sanitized = className.replace(/\bflex-wrap\b/g, '').trim();
   const barRef = useRef<HTMLDivElement>(null);
   const onWidthChangeRef = useRef(onWidthChange);
   const [measuredWidth, setMeasuredWidth] = useState(1280);
-  const layout = useAdaptiveWorkspaceLayout('broker-os-workspace');
+  const layout = useAdaptiveWorkspaceLayout(workspaceId);
 
   useEffect(() => {
     onWidthChangeRef.current = onWidthChange;
@@ -999,5 +1005,61 @@ export const BrokerFilterDisclosureSection: React.FC<BrokerFilterDisclosureSecti
     </AnimatePresence>
   </div>
 );
+
+export interface BrokerListPaginationProps {
+  page: number;
+  totalItems: number;
+  pageSize: number;
+  onPageChange: (nextPage: number) => void;
+  className?: string;
+}
+
+/**
+ * Compact Gmail-style inline pagination (`1–N of M < >`) inside upper toolbars.
+ */
+export const BrokerListPagination: React.FC<BrokerListPaginationProps> = ({
+  page,
+  totalItems,
+  pageSize,
+  onPageChange,
+  className = '',
+}) => {
+  if (totalItems <= 0) return null;
+  const totalPages = Math.max(1, Math.ceil(totalItems / Math.max(1, pageSize)));
+  const safePage = Math.min(Math.max(1, page), totalPages);
+  const start = (safePage - 1) * pageSize + 1;
+  const end = Math.min(safePage * pageSize, totalItems);
+
+  return (
+    <div
+      className={`inline-flex items-center gap-0.5 text-xs text-slate-600 dark:text-zinc-300 tabular-nums shrink-0 ${className}`}
+    >
+      <span className="px-1.5 font-medium whitespace-nowrap select-none">
+        {start.toLocaleString('en-IN')}–{end.toLocaleString('en-IN')} of{' '}
+        {totalItems.toLocaleString('en-IN')}
+      </span>
+      <button
+        type="button"
+        onClick={() => onPageChange(Math.max(1, safePage - 1))}
+        disabled={safePage <= 1}
+        aria-label="Previous page"
+        data-tahoe-tooltip="Previous page"
+        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
+      >
+        <ChevronLeft className="w-4 h-4" />
+      </button>
+      <button
+        type="button"
+        onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
+        disabled={safePage >= totalPages}
+        aria-label="Next page"
+        data-tahoe-tooltip="Next page"
+        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
+      >
+        <ChevronRight className="w-4 h-4" />
+      </button>
+    </div>
+  );
+};
 
 export { BrokerSegmentedControl };

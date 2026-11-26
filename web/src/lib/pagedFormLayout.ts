@@ -43,7 +43,7 @@ export function resolveInspectorBoundingElements(
 
   const workspaceRoot =
     formEl.closest<HTMLElement>(
-      '#dental-os-workspace, #salon-os-workspace, #broker-os-workspace, #tharo-bento-viewport'
+      '#dental-os-workspace, #salon-os-workspace, #broker-os-workspace, #developer-os-workspace, #tharo-bento-viewport'
     ) ??
     inspectorRoot?.parentElement ??
     null;

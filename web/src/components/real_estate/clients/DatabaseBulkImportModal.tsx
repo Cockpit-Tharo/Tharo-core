@@ -4,6 +4,7 @@ import React, { useMemo, useState } from 'react';
 import { Upload, FileDown, CheckCircle2, AlertTriangle, Loader2 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { ReModal } from '../shared/RealEstatePrimitives';
+import { ReSelect } from '../shared/ReSelect';
 import { exportSafeCsv, extractErrorMessage } from '../shared/realEstateUtils';
 import {
   CLEAN_BTN_PRIMARY,
@@ -242,7 +243,7 @@ export const DatabaseBulkImportModal: React.FC<DatabaseBulkImportModalProps> = (
               {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               <span>
                 {isSubmitting
-                  ? 'Importing...'
+                  ? 'Importing'
                   : `Import ${preview.rows.length > 0 ? preview.rows.length : ''} Rows`}
               </span>
             </button>
@@ -290,25 +291,29 @@ export const DatabaseBulkImportModal: React.FC<DatabaseBulkImportModalProps> = (
           </div>
           <div>
             <label className={FIELD_LABEL_CLASS}>Import Destination</label>
-            <select
+            <ReSelect
+              ariaLabel="Import Destination"
               value={recordType}
-              onChange={(e) => setRecordType(e.target.value === 'lead' ? 'lead' : 'database')}
-              className={CLEAN_INPUT_CLASS}
-            >
-              <option value="database">Universal Database (Synced with Contacts)</option>
-              <option value="lead">Universal Database + Active Leads</option>
-            </select>
+              onChange={(val) => setRecordType(val === 'lead' ? 'lead' : 'database')}
+              options={[
+                { value: 'database', label: 'Universal Database (Synced with Contacts)' },
+                { value: 'lead', label: 'Universal Database + Active Leads' }
+              ]}
+              triggerClassName={CLEAN_INPUT_CLASS}
+            />
           </div>
           <div>
             <label className={FIELD_LABEL_CLASS}>Duplicate Phone Numbers</label>
-            <select
+            <ReSelect
+              ariaLabel="Duplicate Phone Numbers"
               value={duplicateMode}
-              onChange={(e) => setDuplicateMode(e.target.value === 'update' ? 'update' : 'skip')}
-              className={CLEAN_INPUT_CLASS}
-            >
-              <option value="skip">Skip Existing Contacts</option>
-              <option value="update">Merge & Update Existing</option>
-            </select>
+              onChange={(val) => setDuplicateMode(val === 'update' ? 'update' : 'skip')}
+              options={[
+                { value: 'skip', label: 'Skip Existing Contacts' },
+                { value: 'update', label: 'Merge & Update Existing' }
+              ]}
+              triggerClassName={CLEAN_INPUT_CLASS}
+            />
           </div>
         </div>
 
@@ -369,20 +374,19 @@ export const DatabaseBulkImportModal: React.FC<DatabaseBulkImportModalProps> = (
                   <label className="block text-[11px] text-slate-500 dark:text-zinc-400 mb-1">
                     {field.label}
                   </label>
-                  <select
+                  <ReSelect
+                    ariaLabel={`Map column ${field.label}`}
                     value={columnMap[field.key] || ''}
-                    onChange={(e) =>
-                      setColumnMap((prev) => ({ ...prev, [field.key]: e.target.value }))
+                    onChange={(val) =>
+                      setColumnMap((prev) => ({ ...prev, [field.key]: val }))
                     }
-                    className={CLEAN_INPUT_CLASS}
-                  >
-                    <option value="">Ignore</option>
-                    {preview.headers.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
+                    placeholder="Ignore"
+                    options={[
+                      { value: '', label: 'Ignore' },
+                      ...preview.headers.map((h) => ({ value: h, label: h }))
+                    ]}
+                    triggerClassName={CLEAN_INPUT_CLASS}
+                  />
                 </div>
               ))}
             </div>

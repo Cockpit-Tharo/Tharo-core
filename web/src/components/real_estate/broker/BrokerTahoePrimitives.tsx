@@ -6,7 +6,8 @@ import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-m
 import { ArrowUpRight } from 'lucide-react';
 import {
   notifyFloatingInspectorOpened,
-  useAdaptiveWorkspaceLayout
+  useAdaptiveWorkspaceLayout,
+  type WorkspaceId
 } from '@/hooks/useAdaptiveWorkspaceLayout';
 import {
   CompactSegmentedLayersButton,
@@ -305,8 +306,8 @@ export const BrokerKpiStrip: React.FC<BrokerKpiStripProps> = ({
 }) => {
   const gridClass =
     columns === 5
-      ? 'grid gap-2.5 grid-cols-2 @[520px]:grid-cols-3 @[820px]:grid-cols-5'
-      : 'grid gap-2.5 grid-cols-2 @[600px]:grid-cols-4';
+      ? 'grid gap-2 @[640px]:gap-2.5 grid-cols-2 @[480px]:grid-cols-3 @[760px]:grid-cols-5'
+      : 'grid gap-2 @[640px]:gap-3 grid-cols-2 @[580px]:grid-cols-4';
 
   return (
     <MotionConfig reducedMotion="user">
@@ -318,7 +319,7 @@ export const BrokerKpiStrip: React.FC<BrokerKpiStripProps> = ({
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="shrink-0 overflow-hidden"
+            className="@container w-full shrink-0 overflow-hidden"
           >
             <div className={`pt-0.5 px-0.5 pb-3 ${gridClass} ${className}`}>
               {children}
@@ -337,56 +338,70 @@ interface BrokerKpiCardProps {
   valueClassName?: string;
   subtextClassName?: string;
   icon?: React.ReactNode;
+  iconContainerClassName?: string;
   onClick?: () => void;
   isActive?: boolean;
   className?: string;
 }
 
 /**
- * Opaque neutral Layer-1 KPI card meeting WCAG AA contrast (`>= 11.5px` metadata).
+ * Balanced compact KPI summary card matching Salon OS (`SalonKpiCard`) density,
+ * top-right icon anatomy, and Apple HIG interactive states.
  */
 export const BrokerKpiCard: React.FC<BrokerKpiCardProps> = ({
   label,
   value,
   subtext,
-  valueClassName = 'text-slate-900 dark:text-zinc-100',
-  subtextClassName = 'text-slate-600 dark:text-zinc-400',
+  valueClassName = 'text-slate-900 dark:text-white',
+  subtextClassName = 'text-slate-500 dark:text-slate-400',
   icon,
+  iconContainerClassName = '',
   onClick,
   isActive = false,
   className = '',
 }) => {
-  const baseClass = `p-3.5 rounded-2xl border shadow-2xs flex flex-col justify-between min-h-[78px] text-left transition-all duration-150 min-w-0 ${
+  const baseClass = `p-2.5 @[680px]:p-3 @[960px]:p-3.5 rounded-2xl border shadow-2xs flex flex-col justify-between min-h-[68px] @[680px]:min-h-[76px] text-left transition-all duration-150 min-w-0 ${
     isActive
-      ? 'bg-slate-900/[0.035] dark:bg-white/[0.07] border-slate-300 dark:border-white/20 shadow-xs'
-      : 'bg-white dark:bg-[#14151a] border-slate-200/80 dark:border-white/[0.08]'
+      ? 'bg-slate-900/[0.035] dark:bg-white/[0.07] border-slate-300/95 dark:border-white/22 shadow-xs'
+      : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800'
   } ${
     onClick
-      ? 'group cursor-pointer hover:-translate-y-[1px] hover:border-slate-300 dark:hover:border-white/[0.16] hover:shadow-xs'
+      ? 'group cursor-pointer hover:-translate-y-[1px] hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-xs'
       : ''
   } ${className}`;
 
   const content = (
     <>
-      <div className="flex items-center justify-between gap-2 min-w-0">
-        <span className="text-[11.5px] font-medium text-slate-600 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+      <div className="flex items-center justify-between gap-1.5 @[680px]:gap-2 min-w-0">
+        <span
+          title={label}
+          className="text-[11px] @[680px]:text-[11.5px] font-medium text-slate-500 dark:text-slate-400 truncate"
+        >
           {label}
         </span>
-        {icon && <span className="shrink-0 flex items-center justify-center">{icon}</span>}
+        {icon && (
+          <span
+            className={`shrink-0 flex items-center justify-center ${
+              iconContainerClassName || 'w-4 h-4'
+            }`}
+          >
+            {icon}
+          </span>
+        )}
       </div>
-      <div className="mt-1.5 min-w-0">
+      <div className="mt-1 @[680px]:mt-1.5 min-w-0">
         <div
-          className={`text-lg @[860px]:text-xl font-bold tabular-nums leading-tight ${valueClassName}`}
+          className={`text-base @[680px]:text-lg @[960px]:text-xl font-bold tabular-nums leading-tight truncate ${valueClassName}`}
         >
           {value}
         </div>
         {(subtext !== undefined && subtext !== null) || onClick ? (
-          <div className="mt-1 flex items-center justify-between gap-1.5 min-w-0">
-            <div className={`text-[11.5px] font-medium whitespace-normal break-words leading-snug ${subtextClassName}`}>
+          <div className="mt-0.5 flex items-center justify-between gap-1.5 min-w-0">
+            <div className={`text-[10.5px] @[680px]:text-[11px] font-medium truncate ${subtextClassName}`}>
               {subtext}
             </div>
             {onClick && (
-              <ArrowUpRight className="w-3.5 h-3.5 shrink-0 text-slate-500 dark:text-zinc-400 opacity-0 group-hover:opacity-80 transition-opacity" />
+              <ArrowUpRight className="w-3 h-3 shrink-0 text-slate-400 dark:text-slate-500 opacity-0 group-hover:opacity-75 transition-opacity" />
             )}
           </div>
         ) : null}
@@ -499,16 +514,17 @@ interface BrokerSplitInspectorProps {
   ariaLabel?: string;
   size?: BrokerInspectorSize;
   surface?: BrokerInspectorSurface;
+  workspaceId?: WorkspaceId;
   widthClassName?: string;
   heightClassName?: string;
   children: React.ReactNode;
 }
 
 /**
- * Adaptive macOS 26 Tahoe Inspector for Channel Partner OS (mirrors SalonSplitInspector):
+ * Adaptive macOS 26 Tahoe Inspector for Real Estate Workspaces (mirrors SalonSplitInspector):
  * - Spacious desktop workspace (>= 1060px, Pipo AI closed): Inline docked push split from right.
  * - Constrained desktop workspace (Pipo AI open or < 1060px): Layer-0 non-dimming floating
- *   right overlay anchored to `#broker-os-workspace`.
+ *   right overlay anchored to `#broker-os-workspace` / `#developer-os-workspace`.
  * - Mobile / < 1024px: Swipe-to-dismiss Apple HIG bottom sheet.
  */
 export const BrokerSplitInspector: React.FC<BrokerSplitInspectorProps> = ({
@@ -518,6 +534,7 @@ export const BrokerSplitInspector: React.FC<BrokerSplitInspectorProps> = ({
   ariaLabel = 'Properties Inspector Panel',
   size = 'standard',
   surface = 'default',
+  workspaceId = 'broker-os-workspace',
   widthClassName,
   heightClassName = 'max-h-full',
   children,
@@ -531,7 +548,7 @@ export const BrokerSplitInspector: React.FC<BrokerSplitInspectorProps> = ({
     workspaceEl,
     isMounted,
     rightInspectorMode,
-  } = useAdaptiveWorkspaceLayout('broker-os-workspace', {
+  } = useAdaptiveWorkspaceLayout(workspaceId, {
     isRightInspectorOpen: isOpen,
   });
 
@@ -567,9 +584,9 @@ export const BrokerSplitInspector: React.FC<BrokerSplitInspectorProps> = ({
 
   useEffect(() => {
     if (isOpen && rightInspectorMode === 'floating') {
-      notifyFloatingInspectorOpened('broker-os-workspace');
+      notifyFloatingInspectorOpened(workspaceId);
     }
-  }, [isOpen, rightInspectorMode]);
+  }, [isOpen, rightInspectorMode, workspaceId]);
 
   // MODE 1: Spacious desktop docked split
   if (rightInspectorMode === 'docked') {
@@ -645,7 +662,7 @@ export const BrokerSplitInspector: React.FC<BrokerSplitInspectorProps> = ({
     }
     const overlayTarget =
       workspaceEl ||
-      document.getElementById('broker-os-workspace') ||
+      document.getElementById(workspaceId) ||
       document.getElementById('tharo-bento-viewport') ||
       document.body;
 

@@ -5,6 +5,7 @@ import { ShieldCheck, CheckCircle2, AlertTriangle, ExternalLink, Loader2 } from 
 import { apiClient } from '@/lib/api';
 import { DeveloperRegistration, RealEstateLead } from '@/types/realEstate';
 import { ReModal } from '../shared/RealEstatePrimitives';
+import { ReSelect } from '../shared/ReSelect';
 import { extractErrorMessage } from '../shared/realEstateUtils';
 import {
   CLEAN_BTN_PRIMARY,
@@ -188,19 +189,21 @@ export const DeveloperRegistrationModal: React.FC<DeveloperRegistrationModalProp
 
           <div>
             <label className={FIELD_LABEL_CLASS}>Submission Channel</label>
-            <select
+            <ReSelect
+              ariaLabel="Submission Channel"
               value={submittedVia}
-              onChange={(e) =>
+              onChange={(val) =>
                 setSubmittedVia(
-                  e.target.value as 'Tharo Developer Portal' | 'WhatsApp' | 'Email / Portal'
+                  val as 'Tharo Developer Portal' | 'WhatsApp' | 'Email / Portal'
                 )
               }
-              className={CLEAN_INPUT_CLASS}
-            >
-              <option value="Tharo Developer Portal">Tharo Developer Portal</option>
-              <option value="WhatsApp">WhatsApp</option>
-              <option value="Email / Portal">Email / External Portal</option>
-            </select>
+              options={[
+                { value: 'Tharo Developer Portal', label: 'Tharo Developer Portal' },
+                { value: 'WhatsApp', label: 'WhatsApp' },
+                { value: 'Email / Portal', label: 'Email / External Portal' }
+              ]}
+              triggerClassName={CLEAN_INPUT_CLASS}
+            />
           </div>
         </div>
 
@@ -221,7 +224,7 @@ export const DeveloperRegistrationModal: React.FC<DeveloperRegistrationModalProp
             rows={2}
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
-            placeholder="Preferred floor, budget slab or expected walk-in date..."
+            placeholder="Preferred floor, budget slab or expected walk-in date"
             className={CLEAN_INPUT_CLASS}
           />
         </div>
