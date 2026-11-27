@@ -46,6 +46,7 @@ import {
   Copy,
   Check,
   Settings2,
+  Star,
 } from 'lucide-react';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonQrSvg } from '../shared/SalonQrSvg';
@@ -58,6 +59,7 @@ import {
 import { Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
+  SalonAppointment,
   SalonService,
   SalonProduct,
   SalonCartItem,
@@ -65,6 +67,10 @@ import {
   SalonStaff,
   SalonInvoice
 } from '@/types/salon';
+import {
+  resolveStaffServiceCommissionRate,
+  resolveProductRetailCommissionRate,
+} from '../staff/salonStaffHelpers';
 
 interface SalonPOSViewProps {
   tenant: Tenant | null;
@@ -99,6 +105,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [products, setProducts] = useState<SalonProduct[]>([]);
   const [clients, setClients] = useState<SalonClient[]>([]);
   const [staffList, setStaffList] = useState<SalonStaff[]>([]);
+  const [todayAppointments, setTodayAppointments] = useState<SalonAppointment[]>([]);
+  const [linkedAppointment, setLinkedAppointment] = useState<SalonAppointment | null>(null);
+  const [queueNowMs, setQueueNowMs] = useState<number>(() => Date.now());
   const [isLoading, setIsLoading] = useState(true);
 
   // Cart State
@@ -171,6 +180,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [mobilePosTab, setMobilePosTab] = useState<'catalog' | 'cart'>('catalog');
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState<SalonInvoice | null>(null);
+  const [postCheckoutAppointment, setPostCheckoutAppointment] = useState<SalonAppointment | null>(null);
+  const [savedReviewUrl, setSavedReviewUrl] = useState('');
+  const [reviewUrlDraft, setReviewUrlDraft] = useState('');
+  const [isSendingReview, setIsSendingReview] = useState(false);
+  const [reviewSent, setReviewSent] = useState(false);
   const [isReceiptModalOpen, setIsReceiptModalOpen] = useState(false);
   const [isUPIModalOpen, setIsUPIModalOpen] = useState(false);
   const [actionSuccessMsg, setActionSuccessMsg] = useState<string | null>(null);
@@ -180,19 +194,28 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     setTimeout(() => setActionSuccessMsg(null), 3500);
   };
 
-  // Fetch Services, Products, Clients, and Staff
+  const getTodayIso = () => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  };
+
+  // Fetch Services, Products, Clients, Staff & Today's Live Floor Queue
   const loadPOSData = async () => {
     setIsLoading(true);
     try {
-      const [srvData, prodData, cliData, stData, settingsData] = await Promise.all([
+      const todayIso = getTodayIso();
+      const [srvData, prodData, cliData, stData, settingsData, apptData] = await Promise.all([
         apiClient<{ success: boolean; services: SalonService[] }>('/api/salon/services').catch(() => null),
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products').catch(() => null),
         apiClient<{ success: boolean; clients: SalonClient[] }>('/api/salon/clients').catch(() => null),
         apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff').catch(() => null),
         apiClient<{
           success: boolean;
-          settings?: { branchName?: string; gstin?: string; address?: string; upiVpa?: string };
+          settings?: { branchName?: string; gstin?: string; address?: string; upiVpa?: string; reviewUrl?: string };
         }>('/api/salon/schedule/settings').catch(() => null),
+        apiClient<{ success: boolean; appointments?: SalonAppointment[] }>(
+          `/api/salon/appointments?date=${todayIso}`
+        ).catch(() => null),
       ]);
 
       if (settingsData?.settings) {
@@ -216,6 +239,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           address: settingsData.settings.address || localFallback.address || '',
           upiVpa: resolvedUpiVpa.trim(),
         });
+        const loadedReview = (settingsData.settings.reviewUrl || '').trim();
+        setSavedReviewUrl(loadedReview);
+        setReviewUrlDraft(loadedReview);
       }
 
       if (srvData && srvData.services && srvData.services.length > 0) {
@@ -242,6 +268,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       if (stData && stData.staff && stData.staff.length > 0) {
         setStaffList(stData.staff);
       }
+      if (apptData?.success && Array.isArray(apptData.appointments)) {
+        setTodayAppointments(apptData.appointments);
+      }
+      setQueueNowMs(Date.now());
     } catch (err) {
       console.error('Failed to load POS data:', err);
     } finally {
@@ -256,8 +286,29 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         .then(d => d?.success && d.products && setProducts(d.products))
         .catch(() => {});
     };
+    const handleLiveSync = () => {
+      const todayIso = getTodayIso();
+      Promise.all([
+        apiClient<{ success: boolean; appointments?: SalonAppointment[] }>(`/api/salon/appointments?date=${todayIso}`).catch(() => null),
+        apiClient<{ success: boolean; staff?: SalonStaff[] }>('/api/salon/staff').catch(() => null),
+        apiClient<{ success: boolean; services?: SalonService[] }>('/api/salon/services').catch(() => null),
+      ]).then(([apptRes, stRes, srvRes]) => {
+        if (apptRes?.success && Array.isArray(apptRes.appointments)) setTodayAppointments(apptRes.appointments);
+        if (stRes?.success && Array.isArray(stRes.staff)) setStaffList(stRes.staff);
+        if (srvRes?.success && Array.isArray(srvRes.services)) setServices(srvRes.services);
+        setQueueNowMs(Date.now());
+      });
+    };
+    const queueTicker = window.setInterval(() => setQueueNowMs(Date.now()), 60000);
     window.addEventListener('salon-inventory-updated', handleInventorySync);
-    return () => window.removeEventListener('salon-inventory-updated', handleInventorySync);
+    window.addEventListener('salon-data-updated', handleLiveSync);
+    window.addEventListener('salon-staff-updated', handleLiveSync);
+    return () => {
+      window.clearInterval(queueTicker);
+      window.removeEventListener('salon-inventory-updated', handleInventorySync);
+      window.removeEventListener('salon-data-updated', handleLiveSync);
+      window.removeEventListener('salon-staff-updated', handleLiveSync);
+    };
   }, []);
 
   // Filter Catalog Items
@@ -323,6 +374,85 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     [combinedCatalogItems, catalogPage, dynamicPosPageSize]
   );
 
+  // Live Chair & Appointment Queue (all In Chair today + up to 2 Previous + up to 2 Next)
+  const liveChairQueue = useMemo(() => {
+    const activeAppts = todayAppointments
+      .filter((a) => a.status !== 'cancelled')
+      .slice()
+      .sort((a, b) => new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime());
+
+    const inChair = activeAppts.filter((a) => a.status === 'in_chair');
+    const previous = activeAppts
+      .filter((a) => a.status !== 'in_chair' && new Date(a.scheduledTime).getTime() <= queueNowMs)
+      .slice(-2);
+    const next = activeAppts
+      .filter(
+        (a) =>
+          a.status !== 'in_chair' &&
+          a.status !== 'completed' &&
+          a.status !== 'no_show' &&
+          new Date(a.scheduledTime).getTime() > queueNowMs
+      )
+      .slice(0, 2);
+
+    return { inChair, previous, next };
+  }, [todayAppointments, queueNowMs]);
+
+  const handleSelectQueueAppointment = (appt: SalonAppointment) => {
+    setLinkedAppointment(appt);
+    const cleanApptPhone = (appt.clientPhone || '').replace(/\D/g, '').slice(-10);
+    const matchedClient =
+      clients.find((c) => appt.clientId && c._id === appt.clientId) ||
+      clients.find(
+        (c) => cleanApptPhone.length >= 7 && (c.phone || '').replace(/\D/g, '').slice(-10) === cleanApptPhone
+      ) ||
+      clients.find((c) => c.name.trim().toLowerCase() === (appt.clientName || '').trim().toLowerCase()) ||
+      null;
+
+    if (matchedClient) {
+      setIsWalkIn(false);
+      setSelectedClient(matchedClient);
+    } else {
+      setIsWalkIn(true);
+      setSelectedClient(null);
+      setWalkInName(appt.clientName || 'Walk-In Client');
+      setWalkInPhone(appt.clientPhone || '+91 98000 00000');
+    }
+
+    const matchedSrv =
+      services.find((s) => appt.serviceId && s._id === appt.serviceId) ||
+      services.find((s) => s.name.trim().toLowerCase() === (appt.serviceName || '').trim().toLowerCase()) ||
+      null;
+    const matchedStaff =
+      staffList.find((s) => appt.stylistId && s._id === appt.stylistId) ||
+      staffList.find((s) => s.name.trim().toLowerCase() === (appt.stylistName || '').trim().toLowerCase()) ||
+      staffList[0];
+
+    const serviceRate = resolveStaffServiceCommissionRate(matchedStaff, {
+      itemId: matchedSrv?._id || appt.serviceId,
+      itemName: matchedSrv?.name || appt.serviceName,
+      category: matchedSrv?.category || appt.serviceCategory || 'General',
+    });
+
+    const unitPrice = Number(appt.price || matchedSrv?.price || 0);
+    setCartItems([
+      {
+        id: `appt_${appt._id}`,
+        itemId: matchedSrv?._id || appt.serviceId || appt._id,
+        itemType: 'service',
+        name: appt.serviceName || matchedSrv?.name || 'Salon Service',
+        category: matchedSrv?.category || appt.serviceCategory || 'Hair',
+        quantity: 1,
+        unitPrice,
+        totalPrice: unitPrice,
+        staffId: matchedStaff?._id || appt.stylistId,
+        staffName: matchedStaff?.name || appt.stylistName || 'Unassigned',
+        commissionRate: serviceRate,
+      },
+    ]);
+    showNotification(`Loaded ${appt.clientName} (${appt.serviceName}) into Billing Cart`);
+  };
+
   // Cart Operations
   const handleAddToCart = (
     item: SalonService | SalonProduct,
@@ -352,9 +482,18 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         return copy;
       }
 
-      // Default stylist attribution: pick first available stylist
-      const defaultStylist = activeStaff[0]?.name || 'Rahul M.';
-      const defaultStylistId = activeStaff[0]?._id;
+      // Default stylist attribution: services use Staff optional/rule-based rate (0% if unset); retail uses Inventory product rate (0% if unset)
+      const defaultStaffObj = activeStaff[0];
+      const defaultStylist = defaultStaffObj?.name || 'Unassigned';
+      const defaultStylistId = defaultStaffObj?._id;
+      const resolvedCommissionRate =
+        itemType === 'product'
+          ? resolveProductRetailCommissionRate(item as SalonProduct)
+          : resolveStaffServiceCommissionRate(defaultStaffObj, {
+              itemId: item._id,
+              itemName: item.name,
+              category: item.category,
+            });
 
       const newItem: SalonCartItem = {
         id: `cart_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -367,7 +506,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         totalPrice: item.price,
         staffId: defaultStylistId,
         staffName: defaultStylist,
-        commissionRate: item.commissionRate || 15
+        commissionRate: resolvedCommissionRate
       };
 
       return [...prev, newItem];
@@ -410,10 +549,24 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     setCartItems(prev =>
       prev.map(ci => {
         if (ci.id === cartId) {
+          const nextRate =
+            ci.itemType === 'product'
+              ? resolveProductRetailCommissionRate(
+                  products.find(p => p._id === ci.itemId) || {
+                    category: ci.category === 'Professional_Supply' ? 'Professional_Supply' : 'Retail',
+                    commissionRate: ci.commissionRate,
+                  }
+                )
+              : resolveStaffServiceCommissionRate(st, {
+                  itemId: ci.itemId,
+                  itemName: ci.name,
+                  category: ci.category,
+                });
           return {
             ...ci,
             staffName,
-            staffId: st?._id
+            staffId: st?._id,
+            commissionRate: nextRate,
           };
         }
         return ci;
@@ -554,6 +707,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     try {
       const payload = {
         clientId: !isWalkIn ? selectedClient?._id : undefined,
+        appointmentId: linkedAppointment?._id,
         clientName,
         clientPhone,
         clientEmail,
@@ -582,6 +736,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
       if (data.success && data.invoice) {
         setCompletedInvoice(data.invoice);
+        setPostCheckoutAppointment(linkedAppointment || null);
+        setLinkedAppointment(null);
+        setReviewSent(false);
         setIsUPIModalOpen(false);
         setIsReceiptModalOpen(true);
         // Clear cart
@@ -590,11 +747,17 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         setAppliedCouponMeta(null);
         setCustomDiscountValue(0);
         showNotification(`Bill #${data.invoice.invoiceId} generated`);
-        // Refresh products & broadcast inventory sync so Inventory tab reflects deductions
+        // Refresh products & today's queue so Inventory + Floor Queue reflect updates
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products')
           .then(d => d.success && setProducts(d.products))
           .catch(() => {});
+        apiClient<{ success: boolean; appointments?: SalonAppointment[] }>(
+          `/api/salon/appointments?date=${getTodayIso()}`
+        )
+          .then(d => d?.success && Array.isArray(d.appointments) && setTodayAppointments(d.appointments))
+          .catch(() => {});
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        window.dispatchEvent(new CustomEvent('salon-staff-updated'));
         if (payload.lineItems.some((li: any) => li.itemType === 'product')) {
           window.dispatchEvent(new CustomEvent('salon-inventory-updated'));
         }
@@ -619,6 +782,51 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       }
     } catch (err) {
       console.error('WhatsApp send error:', err);
+    }
+  };
+
+  // Send Thank You + Review Request after POS checkout
+  const handleSendPostCheckoutReview = async () => {
+    if (!completedInvoice) return;
+    const cleanLink = reviewUrlDraft.trim();
+    const msg = `Thank you ${completedInvoice.clientName} for visiting ${salonMeta.branchName || tenant?.name || 'our salon'}! We hope you loved your experience.${cleanLink ? ` Please share a quick review here: ${cleanLink}` : ''}`;
+
+    setIsSendingReview(true);
+    try {
+      if (cleanLink && cleanLink !== savedReviewUrl.trim()) {
+        setSavedReviewUrl(cleanLink);
+        await apiClient('/api/salon/reputation', {
+          method: 'PUT',
+          body: JSON.stringify({ reviewUrl: cleanLink }),
+        }).catch(() => {});
+      }
+
+      if (postCheckoutAppointment?._id) {
+        await apiClient(`/api/salon/appointments/${postCheckoutAppointment._id}/status`, {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: 'completed',
+            completionAction: 'review_and_thank_you',
+            customMessage: msg,
+          }),
+        });
+        setReviewSent(true);
+        showNotification(`Thank-you & review invite sent to ${completedInvoice.clientName}`);
+      } else {
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(msg).catch(() => {});
+        }
+        setReviewSent(true);
+        showNotification(
+          cleanLink
+            ? 'Thank-you & review message copied for WhatsApp dispatch'
+            : 'Thank-you note copied to clipboard'
+        );
+      }
+    } catch {
+      showNotification('Could not dispatch review invite right now');
+    } finally {
+      setIsSendingReview(false);
     }
   };
 
@@ -1152,6 +1360,102 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           </button>
 
           <div className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-3.5">
+            {/* Live Floor Queue: On Chair · Prev 2 · Next 2 */}
+            {(liveChairQueue.inChair.length > 0 ||
+              liveChairQueue.previous.length > 0 ||
+              liveChairQueue.next.length > 0) && (
+              <div className="pb-2.5 border-b border-slate-200/70 dark:border-slate-800 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-700 dark:text-slate-200">
+                    Live Floor Queue
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-[10.5px] font-semibold tabular-nums text-teal-700 dark:text-teal-300">
+                      {liveChairQueue.inChair.length} On Chair
+                    </span>
+                    {linkedAppointment && (
+                      <button
+                        type="button"
+                        onClick={() => setLinkedAppointment(null)}
+                        className="px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 transition cursor-pointer"
+                      >
+                        Unlink
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {liveChairQueue.previous.map((appt) => {
+                    const isLinked = linkedAppointment?._id === appt._id;
+                    const tLabel = new Date(appt.scheduledTime).toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    });
+                    return (
+                      <button
+                        key={`prev_${appt._id}`}
+                        type="button"
+                        onClick={() => handleSelectQueueAppointment(appt)}
+                        className={`px-2 py-1 rounded-lg border text-left text-[10.5px] leading-tight transition cursor-pointer ${
+                          isLinked
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-slate-50/90 dark:bg-slate-900/60 border-slate-200/80 dark:border-slate-700/80 text-slate-700 dark:text-slate-300 hover:border-teal-400'
+                        }`}
+                      >
+                        <span className="font-semibold tabular-nums">
+                          Prev {tLabel} · {appt.clientName}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {liveChairQueue.inChair.map((appt) => {
+                    const isLinked = linkedAppointment?._id === appt._id;
+                    return (
+                      <button
+                        key={`chair_${appt._id}`}
+                        type="button"
+                        onClick={() => handleSelectQueueAppointment(appt)}
+                        className={`px-2 py-1 rounded-lg border text-left text-[10.5px] leading-tight transition cursor-pointer ${
+                          isLinked
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-teal-50/90 dark:bg-teal-950/50 border-teal-300/80 dark:border-teal-700/70 text-teal-800 dark:text-teal-200 hover:border-teal-500'
+                        }`}
+                      >
+                        <span className="font-bold whitespace-normal break-words">
+                          On Chair · {appt.clientName} ({appt.chairNumber || appt.stylistName})
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {liveChairQueue.next.map((appt) => {
+                    const isLinked = linkedAppointment?._id === appt._id;
+                    const tLabel = new Date(appt.scheduledTime).toLocaleTimeString('en-IN', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      hour12: false,
+                    });
+                    return (
+                      <button
+                        key={`next_${appt._id}`}
+                        type="button"
+                        onClick={() => handleSelectQueueAppointment(appt)}
+                        className={`px-2 py-1 rounded-lg border text-left text-[10.5px] leading-tight transition cursor-pointer ${
+                          isLinked
+                            ? 'bg-teal-600 text-white border-teal-600'
+                            : 'bg-sky-50/80 dark:bg-sky-950/40 border-sky-200/80 dark:border-sky-800/70 text-sky-800 dark:text-sky-200 hover:border-sky-400'
+                        }`}
+                      >
+                        <span className="font-semibold tabular-nums">
+                          Next {tLabel} · {appt.clientName}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             {/* Cart Header & Client Selection */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
@@ -1270,14 +1574,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                         ) : (
                           <Package className="w-3 h-3 text-indigo-600 shrink-0" />
                         )}
-                        <h5 className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        <h5 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {item.name}
                         </h5>
                       </div>
 
                       {/* Staff attribution selector */}
-                      <div className="mt-1 flex items-center gap-1 text-[10px]">
-                        <span className="text-slate-400">Stylist:</span>
+                      <div className="mt-1 flex items-center flex-wrap gap-1.5 text-[10.5px]">
+                        <span className="text-slate-500">Stylist:</span>
                         <SalonSelect
                           value={item.staffName || ''}
                           onChange={e => handleUpdateStaff(item.id, e.target.value)}
@@ -1289,6 +1593,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                             </option>
                           ))}
                         </SalonSelect>
+                        <span className="px-1.5 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-[10px] font-semibold tabular-nums text-slate-700 dark:text-slate-300">
+                          {item.commissionRate ?? 0}% comm
+                        </span>
                       </div>
                     </div>
 
@@ -1589,11 +1896,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               {/* Line Items */}
               <div className="space-y-1.5 py-1 text-[11px]">
                 {completedInvoice.lineItems.map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between">
-                    <span className="truncate max-w-[200px]">
+                  <div key={idx} className="flex items-start justify-between gap-2">
+                    <span className="whitespace-normal break-words leading-snug min-w-0 flex-1">
                       {item.quantity}x {item.name}
                     </span>
-                    <span className="font-bold">₹{item.totalPrice.toLocaleString('en-IN')}</span>
+                    <span className="font-bold shrink-0">₹{item.totalPrice.toLocaleString('en-IN')}</span>
                   </div>
                 ))}
               </div>
@@ -1618,6 +1925,47 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   <span>Grand Total:</span>
                   <span>₹{completedInvoice.totalAmount.toLocaleString('en-IN')}</span>
                 </div>
+              </div>
+
+              {/* Post-Payment Review & Thank You Follow-Up */}
+              <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                    <Star className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Review &amp; Thank You</span>
+                  </span>
+                  {postCheckoutAppointment && (
+                    <span className="text-[10px] font-semibold text-teal-700 dark:text-teal-300">
+                      Visit Closed
+                    </span>
+                  )}
+                </div>
+                <input
+                  type="url"
+                  value={reviewUrlDraft}
+                  onChange={(e) => setReviewUrlDraft(e.target.value)}
+                  placeholder="Google Review link (optional, saved automatically)"
+                  className="w-full h-8 px-2.5 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] font-sans text-slate-800 dark:text-slate-100 focus:outline-none focus:border-teal-500"
+                />
+                <button
+                  type="button"
+                  disabled={isSendingReview}
+                  onClick={handleSendPostCheckoutReview}
+                  className={`w-full py-1.5 rounded-xl text-[11.5px] font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                    reviewSent
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                      : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200/90 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-800/70'
+                  }`}
+                >
+                  <Star className="w-3.5 h-3.5" />
+                  <span>
+                    {isSendingReview
+                      ? 'Sending...'
+                      : reviewSent
+                        ? 'Thank-You & Review Invite Ready'
+                        : 'Send Thank-You & Review Link'}
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -1673,8 +2021,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 <Settings2 className="w-4 h-4" />
               </div>
               <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">Configure POS</h3>
-                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 truncate">
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">Configure POS</h3>
+                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
                   Set UPI collection and receipt details
                 </p>
               </div>

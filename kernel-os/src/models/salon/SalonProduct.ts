@@ -25,7 +25,7 @@ export interface ISalonProduct extends Document {
   lowStockThreshold: number;
   price: number;
   costPrice: number;
-  commissionRate?: number;
+  commissionRate?: number | null;
   description?: string;
   autoRestockEnabled?: boolean;
   autoRestockQuantity?: number;
@@ -71,7 +71,7 @@ const SalonProductSchema = new Schema<ISalonProduct>(
     lowStockThreshold: { type: Number, default: 5 },
     price: { type: Number, required: true, min: 0 },
     costPrice: { type: Number, default: 0, min: 0 },
-    commissionRate: { type: Number, default: 10, min: 0, max: 100 },
+    commissionRate: { type: Number, default: null, min: 0, max: 100 },
     description: { type: String, trim: true },
     autoRestockEnabled: { type: Boolean, default: false },
     autoRestockQuantity: { type: Number, default: 10, min: 1 },

@@ -1,5 +1,15 @@
 import mongoose, { Schema, Document } from 'mongoose';
 
+export type SalonAttendanceStatus =
+  | 'Present'
+  | 'Absent'
+  | 'Late'
+  | 'Half_Day'
+  | 'On_Leave'
+  | 'Weekly_Off';
+
+export type SalonLeaveType = 'EL' | 'SL' | 'CL' | 'LOP' | '';
+
 export interface ISalonAttendance extends Document {
   tenantId: string;
   branchId?: string;
@@ -9,9 +19,15 @@ export interface ISalonAttendance extends Document {
   date: string; // YYYY-MM-DD
   checkInTime?: Date;
   checkOutTime?: Date;
-  status: 'Present' | 'Absent' | 'Late' | 'Half_Day' | 'On_Leave';
+  shiftStart?: string;
+  shiftEnd?: string;
+  breakMinutes?: number;
+  scheduledHours?: number;
+  status: SalonAttendanceStatus;
+  leaveType?: SalonLeaveType;
   notes?: string;
   workingHours?: number;
+  overtimeHours?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -26,14 +42,24 @@ const SalonAttendanceSchema = new Schema<ISalonAttendance>(
     date: { type: String, required: true, index: true },
     checkInTime: { type: Date },
     checkOutTime: { type: Date },
+    shiftStart: { type: String, trim: true },
+    shiftEnd: { type: String, trim: true },
+    breakMinutes: { type: Number, default: 60, min: 0 },
+    scheduledHours: { type: Number, default: 9, min: 0 },
     status: {
       type: String,
-      enum: ['Present', 'Absent', 'Late', 'Half_Day', 'On_Leave'],
+      enum: ['Present', 'Absent', 'Late', 'Half_Day', 'On_Leave', 'Weekly_Off'],
       default: 'Present',
       index: true
     },
+    leaveType: {
+      type: String,
+      enum: ['EL', 'SL', 'CL', 'LOP', ''],
+      default: ''
+    },
     notes: { type: String, trim: true },
-    workingHours: { type: Number, default: 0 }
+    workingHours: { type: Number, default: 0 },
+    overtimeHours: { type: Number, default: 0 }
   },
   {
     timestamps: true

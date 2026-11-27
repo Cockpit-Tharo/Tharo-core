@@ -10,6 +10,7 @@ export interface ISalonExpense extends Document {
     | 'Utilities & Electricity'
     | 'Salon Supplies & Products'
     | 'Staff Advance & Petty Cash'
+    | 'Staff Payroll & Commissions'
     | 'Marketing & Ads'
     | 'Maintenance & Repairs'
     | 'Laundry & Towel Service'
@@ -39,6 +40,7 @@ const SalonExpenseSchema = new Schema<ISalonExpense>(
         'Utilities & Electricity',
         'Salon Supplies & Products',
         'Staff Advance & Petty Cash',
+        'Staff Payroll & Commissions',
         'Marketing & Ads',
         'Maintenance & Repairs',
         'Laundry & Towel Service',

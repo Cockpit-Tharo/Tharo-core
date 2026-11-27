@@ -146,11 +146,11 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 <div
                   className={`${
                     surface === 'slate' ? `${resolvedWidthClass} shrink-0` : 'w-full'
-                  } min-w-0 h-fit ${heightClassName} flex flex-col flex-initial rounded-2xl ${
+                  } min-w-0 min-h-0 ${heightClassName} flex flex-col flex-initial rounded-2xl ${
                     surface === 'slate'
                       ? 'bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs'
                       : 'bg-white/95 dark:bg-[#14151a]/95 backdrop-blur-xl border border-slate-200/80 dark:border-white/15 shadow-2xs'
-                  } overflow-hidden`}
+                    } overflow-hidden`}
                 >
                   <AnimatePresence mode="wait" initial={false}>
                     <motion.div
@@ -159,7 +159,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.12 }}
-                      className={`flex flex-col flex-initial w-full min-w-0 ${heightClassName} overflow-hidden`}
+                      className={`flex flex-col flex-initial w-full min-w-0 min-h-0 ${heightClassName} overflow-hidden`}
                     >
                       {children}
                     </motion.div>
@@ -201,7 +201,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                   exit={{ opacity: 0, x: 16, scale: 0.99 }}
                   transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
                   className={`${isDark ? 'dark' : ''
-                    } hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] z-[45] w-[360px] max-w-[calc(100%-1.5rem)] rounded-2xl ${surface === 'slate'
+                    } hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] min-h-0 z-[45] w-[360px] max-w-[calc(100%-1.5rem)] rounded-2xl ${surface === 'slate'
                       ? 'bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)]'
                       : 'bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),-12px_16px_42px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),-16px_20px_48px_rgba(0,0,0,0.62)]'
                     } overflow-hidden`}
@@ -213,7 +213,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.12 }}
-                      className="flex flex-col flex-initial w-full min-w-0 max-h-full overflow-hidden"
+                      className="flex flex-col flex-initial w-full min-w-0 min-h-0 max-h-full overflow-hidden"
                     >
                       {children}
                     </motion.div>
@@ -268,7 +268,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                     }
                   }}
                   onClick={(e) => e.stopPropagation()}
-                  className={`w-full h-fit max-h-[86dvh] flex flex-col rounded-t-[24px] rounded-b-none ${surface === 'slate'
+                  className={`w-full h-fit max-h-[86dvh] min-h-0 flex flex-col rounded-t-[24px] rounded-b-none ${surface === 'slate'
                     ? 'bg-[#f4f6fa]/97 dark:bg-[#14151a]/97'
                     : 'bg-white/96 dark:bg-[#14151a]/96'
                     } backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]`}

@@ -24,6 +24,21 @@ import SalonClient from '../../models/salon/SalonClient';
 import SalonAppointment from '../../models/salon/SalonAppointment';
 import SalonStaff from '../../models/salon/SalonStaff';
 import SalonAttendance from '../../models/salon/SalonAttendance';
+import SalonPayroll from '../../models/salon/SalonPayroll';
+import {
+  buildNormalizedSalaryStructure,
+  computeShiftHoursDuration,
+  computeWorkedAndOvertimeHours,
+  ensureStaffStatutoryFields,
+  evaluateClockInPunctuality,
+  recalculateSinglePayrollTotals,
+  reconcileSalonPayrollForMonth,
+  reconcileStaffLeaveLedger,
+  resolveProductRetailCommissionRate,
+  resolveStaffServiceCommissionRate,
+  sanitizeStaffCommissionRules,
+  settleSalonPayrollPayout,
+} from './salonStaffPayrollEngine';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonInventorySettings from '../../models/salon/SalonInventorySettings';
 import SalonInvoice from '../../models/salon/SalonInvoice';
@@ -947,7 +962,7 @@ router.post('/services', async (req: Request, res: Response) => {
       durationMinutes: Number(durationMinutes) || 45,
       price: Number(price) || 0,
       costPrice: Number(costPrice) || 0,
-      commissionRate: commissionRate !== undefined ? Number(commissionRate) : 15,
+      commissionRate: commissionRate !== undefined && commissionRate !== null && commissionRate !== '' ? Number(commissionRate) : 0,
       bufferTimeMinutes: Number(bufferTimeMinutes) || 5,
       isActive: true
     });
@@ -2811,17 +2826,17 @@ router.get('/public/info', async (req: Request, res: Response) => {
 
     await seedStaffIfEmpty(tenantId);
 
-    const servicesCount = await SalonService.countDocuments({ tenantId: { $in: tenantCandidates }, isActive: true });
+    const servicesCount = await SalonService.countDocuments({ tenantId: tenantCandidates, isActive: true });
     if (servicesCount === 0 && !(await isSmallSeedMode(tenantId, 'salon'))) {
       await SalonService.insertMany(DEFAULT_SALON_SERVICES.map(s => ({ ...s, tenantId })));
     }
 
     const [services, staff, appointments] = await Promise.all([
-      SalonService.find({ tenantId: { $in: tenantCandidates }, isActive: true }).sort({ category: 1, name: 1 }).lean(),
-      SalonStaff.find({ tenantId: { $in: tenantCandidates }, isActive: true }).sort({ name: 1 }).lean(),
+      SalonService.find({ tenantId: tenantCandidates, isActive: true }).sort({ category: 1, name: 1 }).lean(),
+      SalonStaff.find({ tenantId: tenantCandidates, isActive: true }).sort({ name: 1 }).lean(),
       (async () => {
         const dateQuery = (req.query.date as string) || '';
-        const filter: any = { tenantId: { $in: tenantCandidates }, status: { $ne: 'cancelled' } };
+        const filter: any = { tenantId: tenantCandidates, status: { $ne: 'cancelled' } };
         if (dateQuery) {
           const startOfDay = new Date(`${dateQuery}T00:00:00`);
           const endOfDay = new Date(`${dateQuery}T23:59:59.999`);
@@ -3675,40 +3690,42 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
 
       // Completion actions + client CRM sync
       if (shouldProcessCompletion) {
-        try {
-          await SalonClient.findOneAndUpdate(
-            {
-              tenantId: tenantScope,
-              $or: [
-                ...(appointment.clientId ? [{ _id: appointment.clientId }] : []),
-                { phone: { $in: [cleanPhone, appointment.clientPhone] } }
-              ]
-            },
-            {
-              $push: {
-                treatmentHistory: {
-                  $each: [
-                    {
-                      date: new Date(),
-                      serviceName: appointment.serviceName,
-                      stylistName: appointment.stylistName,
-                      price: appointment.price,
-                      notes: appointment.notes
-                    }
-                  ],
-                  $position: 0
-                }
+        if (!existingAppt.crmRecordedByInvoice) {
+          try {
+            await SalonClient.findOneAndUpdate(
+              {
+                tenantId: tenantScope,
+                $or: [
+                  ...(appointment.clientId ? [{ _id: appointment.clientId }] : []),
+                  { phone: { $in: [cleanPhone, appointment.clientPhone] } }
+                ]
               },
-              $inc: {
-                totalVisits: 1,
-                totalSpent: appointment.price || 0,
-                loyaltyPoints: Math.floor((appointment.price || 0) / 100)
-              },
-              $set: { lastVisit: new Date() }
-            }
-          );
-        } catch (logErr) {
-          console.warn('[SalonRouter] Client history sync warning:', logErr);
+              {
+                $push: {
+                  treatmentHistory: {
+                    $each: [
+                      {
+                        date: new Date(),
+                        serviceName: appointment.serviceName,
+                        stylistName: appointment.stylistName,
+                        price: appointment.price,
+                        notes: appointment.notes
+                      }
+                    ],
+                    $position: 0
+                  }
+                },
+                $inc: {
+                  totalVisits: 1,
+                  totalSpent: appointment.price || 0,
+                  loyaltyPoints: Math.floor((appointment.price || 0) / 100)
+                },
+                $set: { lastVisit: new Date() }
+              }
+            );
+          } catch (logErr) {
+            console.warn('[SalonRouter] Client history sync warning:', logErr);
+          }
         }
 
         const createsFollowUp = ['schedule_followup', 'followup_and_review', 'complete_all_three'].includes(
@@ -3796,6 +3813,10 @@ router.delete('/appointments/:id', async (req: Request, res: Response) => {
 // STAFF & COMMISSIONS ROUTES (MODULE 4)
 // ─────────────────────────────────────────────────────────────────────────────
 
+function getLocalIsoDateString(d = new Date()): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 /**
  * GET /api/salon/staff
  * Fetch all staff members for the tenant with optional role/status filter.
@@ -3806,8 +3827,11 @@ router.get('/staff', async (req: Request, res: Response) => {
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
 
-    const { role, status, search } = req.query;
+    const { role, status, search, includeInactive } = req.query;
     const extra: Record<string, any> = {};
+    if (includeInactive !== 'true') {
+      extra.isActive = { $ne: false };
+    }
     if (role && role !== 'all' && role !== 'All') {
       extra.role = role;
     }
@@ -3851,6 +3875,7 @@ router.get('/staff', async (req: Request, res: Response) => {
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const staff = await SalonStaff.find(filter).sort({ name: 1 });
+    await ensureStaffStatutoryFields(staff);
     return res.status(200).json({ success: true, staff });
   } catch (err: any) {
     console.error('[SalonRouter] GET /staff error:', err);
@@ -3860,13 +3885,14 @@ router.get('/staff', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/staff
- * Create a new staff member.
+ * Create a new staff member with Indian Statutory, KYC, Shift, and Payroll fields.
  */
 router.post('/staff', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const {
+      employeeCode,
       name,
       phone,
       email,
@@ -3874,9 +3900,31 @@ router.post('/staff', async (req: Request, res: Response) => {
       chairNumber,
       specialties,
       commissionRate,
+      commissionRules,
       salaryBase,
       shiftHours,
-      avatarColor
+      avatarColor,
+      joiningDate,
+      employmentType,
+      weeklyOffDay,
+      breakMinutesDefault,
+      fatherOrSpouseName,
+      dateOfBirth,
+      gender,
+      bloodGroup,
+      maritalStatus,
+      currentAddress,
+      permanentAddress,
+      emergencyContact,
+      aadhaarNumber,
+      panNumber,
+      photoUrl,
+      documents,
+      education,
+      experience,
+      leaveLedger,
+      bankDetails,
+      salaryStructure,
     } = req.body;
 
     if (!name || !phone || !role) {
@@ -3886,19 +3934,67 @@ router.post('/staff', async (req: Request, res: Response) => {
       });
     }
 
+    const numericSalaryBase = salaryBase !== undefined ? Number(salaryBase) : 22000;
+    const empType = (employmentType as 'Full-Time' | 'Part-Time' | 'Consultant') || 'Full-Time';
+    const normalizedSalStruct = buildNormalizedSalaryStructure(
+      numericSalaryBase,
+      salaryStructure,
+      empType
+    );
+
+    const parsedCommissionRate =
+      commissionRate === null || commissionRate === undefined || commissionRate === ''
+        ? null
+        : Number.isFinite(Number(commissionRate))
+          ? Math.min(100, Math.max(0, Number(commissionRate)))
+          : null;
+    const sanitizedRules = sanitizeStaffCommissionRules(commissionRules);
+
     const newStaff = await SalonStaff.create({
       tenantId,
       branchId,
+      employeeCode: employeeCode ? String(employeeCode).trim() : generateSalonCode('EMP-SLN'),
       name: String(name).trim(),
       phone: normalizeIndianPhone(String(phone)) || String(phone).trim(),
       email,
       role,
       chairNumber: chairNumber || 'Station 1',
       specialties: Array.isArray(specialties) ? specialties : [],
-      commissionRate: commissionRate !== undefined ? Number(commissionRate) : 15,
-      salaryBase: salaryBase !== undefined ? Number(salaryBase) : 22000,
+      commissionRate: parsedCommissionRate,
+      commissionRules: sanitizedRules,
+      salaryBase: numericSalaryBase,
       shiftHours: shiftHours || { start: '09:30', end: '19:30' },
       avatarColor: avatarColor || 'teal',
+      joiningDate: joiningDate || new Date().toISOString().slice(0, 10),
+      hireDate: joiningDate ? new Date(`${joiningDate}T00:00:00`) : new Date(),
+      employmentType: empType,
+      weeklyOffDay: weeklyOffDay || 'Wednesday',
+      breakMinutesDefault: breakMinutesDefault !== undefined ? Number(breakMinutesDefault) : 60,
+      fatherOrSpouseName,
+      dateOfBirth,
+      gender: gender || 'Female',
+      bloodGroup,
+      maritalStatus: maritalStatus || 'Single',
+      currentAddress,
+      permanentAddress,
+      emergencyContact,
+      aadhaarNumber,
+      panNumber: panNumber ? String(panNumber).trim().toUpperCase() : undefined,
+      photoUrl: photoUrl || documents?.profilePhoto?.dataUrl,
+      documents,
+      education,
+      experience,
+      leaveLedger: leaveLedger || {
+        earnedTotal: 15,
+        earnedUsed: 0,
+        sickTotal: 12,
+        sickUsed: 0,
+        casualTotal: 12,
+        casualUsed: 0,
+        lopDays: 0,
+      },
+      bankDetails,
+      salaryStructure: normalizedSalStruct,
       status: 'available',
       isActive: true
     });
@@ -3929,7 +4025,7 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
 
     if (staffId && mongoose.Types.ObjectId.isValid(staffId)) {
       updated = await SalonStaff.findOneAndUpdate(
-        { _id: staffId, tenantId: { $in: tenantCandidates } },
+        { _id: staffId, tenantId: tenantCandidates },
         { $set: { status } },
         { new: true }
       );
@@ -3938,7 +4034,7 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
     const targetName = (name || stylistName || '').trim();
     if (!updated && targetName) {
       updated = await SalonStaff.findOneAndUpdate(
-        { name: targetName, tenantId: { $in: tenantCandidates } },
+        { name: targetName, tenantId: tenantCandidates },
         { $set: { status } },
         { new: true }
       );
@@ -3957,13 +4053,19 @@ router.patch('/staff/status', async (req: Request, res: Response) => {
 
 /**
  * PUT /api/salon/staff/:id
- * Update an existing staff member.
+ * Update an existing staff member including statutory, KYC, education, shift & payroll structure.
  */
 router.put('/staff/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const tenantScope = await getTenantQueryValue(tenantId);
+    const existingStaff = await SalonStaff.findOne({ _id: req.params.id, tenantId: tenantScope }).lean() as any;
+    if (!existingStaff) {
+      return res.status(404).json({ success: false, error: 'Staff member not found.' });
+    }
+
     const updateData = pickAllowedFields(req.body, [
+      'employeeCode',
       'name',
       'phone',
       'email',
@@ -3971,22 +4073,72 @@ router.put('/staff/:id', async (req: Request, res: Response) => {
       'chairNumber',
       'specialties',
       'commissionRate',
+      'commissionRules',
       'salaryBase',
       'shiftHours',
       'avatarColor',
       'status',
       'isActive',
-      'branchId'
+      'branchId',
+      'joiningDate',
+      'employmentType',
+      'weeklyOffDay',
+      'breakMinutesDefault',
+      'fatherOrSpouseName',
+      'dateOfBirth',
+      'gender',
+      'bloodGroup',
+      'maritalStatus',
+      'currentAddress',
+      'permanentAddress',
+      'emergencyContact',
+      'aadhaarNumber',
+      'panNumber',
+      'photoUrl',
+      'documents',
+      'education',
+      'experience',
+      'leaveLedger',
+      'bankDetails',
+      'salaryStructure',
     ]);
+
+    if (updateData.joiningDate) {
+      updateData.hireDate = new Date(`${String(updateData.joiningDate).slice(0, 10)}T00:00:00`);
+    }
+    if (req.body.commissionRate !== undefined) {
+      const rawRate = req.body.commissionRate;
+      updateData.commissionRate =
+        rawRate === null || rawRate === ''
+          ? null
+          : Number.isFinite(Number(rawRate))
+            ? Math.min(100, Math.max(0, Number(rawRate)))
+            : null;
+    }
+    if (req.body.commissionRules !== undefined) {
+      updateData.commissionRules = sanitizeStaffCommissionRules(req.body.commissionRules);
+    }
+    if (updateData.panNumber) {
+      updateData.panNumber = String(updateData.panNumber).trim().toUpperCase();
+    }
+    if (!updateData.photoUrl && updateData.documents?.profilePhoto?.dataUrl) {
+      updateData.photoUrl = updateData.documents.profilePhoto.dataUrl;
+    }
+    if (updateData.salaryBase !== undefined || updateData.salaryStructure !== undefined) {
+      const nextBase = updateData.salaryBase !== undefined ? Number(updateData.salaryBase) : Number(existingStaff.salaryBase || 22000);
+      const nextType = (updateData.employmentType || existingStaff.employmentType || 'Full-Time') as 'Full-Time' | 'Part-Time' | 'Consultant';
+      updateData.salaryStructure = buildNormalizedSalaryStructure(
+        nextBase,
+        updateData.salaryStructure || existingStaff.salaryStructure,
+        nextType
+      );
+    }
+
     const updated = await SalonStaff.findOneAndUpdate(
       { _id: req.params.id, tenantId: tenantScope },
       { $set: updateData },
       { new: true }
     );
-
-    if (!updated) {
-      return res.status(404).json({ success: false, error: 'Staff member not found.' });
-    }
 
     return res.status(200).json({ success: true, staff: updated });
   } catch (err: any) {
@@ -4023,8 +4175,205 @@ router.delete('/staff/:id', async (req: Request, res: Response) => {
 });
 
 /**
+ * GET /api/salon/payroll
+ * Persisted monthly payroll reconciliation (Attendance LOP/OT + Service/Retail Commissions + Indian Statutory Deductions).
+ */
+router.get('/payroll', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    await seedStaffIfEmpty(tenantId);
+    const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const search = req.query.search ? String(req.query.search) : '';
+
+    const data = await reconcileSalonPayrollForMonth({
+      tenantId,
+      branchId,
+      month,
+      search,
+    });
+
+    return res.status(200).json({
+      success: true,
+      month: data.month,
+      summary: data.summary,
+      records: data.records,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /payroll error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/payroll/approve-all
+ * Batch approves all draft payroll slips for a selected month & branch.
+ */
+router.post('/payroll/approve-all', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const month = (req.body?.month as string) || (req.query.month as string) || new Date().toISOString().slice(0, 7);
+    const filter = await buildSalonFilter(tenantId, {
+      branchId,
+      extra: { month, status: 'draft' },
+    });
+    const result = await SalonPayroll.updateMany(filter, { $set: { status: 'approved' } });
+    return res.status(200).json({
+      success: true,
+      modifiedCount: result.modifiedCount ?? 0,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /payroll/approve-all error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+function applyPayrollAdjustmentsAndTotals(
+  doc: any,
+  body: Record<string, any>
+) {
+  let cleanNotes = String(body.notes !== undefined ? body.notes : doc.notes || '')
+    .replace(/\[(ot_override|tds_override)\]\s*/g, '')
+    .trim();
+  const hasOtOverride =
+    body.overtimePay !== undefined && Number(body.overtimePay) !== Number(doc.overtimePay)
+      ? true
+      : String(doc.notes || '').includes('[ot_override]');
+  const hasTdsOverride =
+    body.tdsRate !== undefined && Number(body.tdsRate) !== Number(doc.tdsRate)
+      ? true
+      : String(doc.notes || '').includes('[tds_override]');
+
+  if (body.bonus !== undefined) doc.bonus = Math.max(0, Number(body.bonus));
+  if (body.advanceDeduction !== undefined) doc.advanceDeduction = Math.max(0, Number(body.advanceDeduction));
+  if (body.tdsRate !== undefined) doc.tdsRate = Math.max(0, Math.min(30, Number(body.tdsRate)));
+  if (body.overtimePay !== undefined) doc.overtimePay = Math.max(0, Number(body.overtimePay));
+  if (body.paymentMode) doc.paymentMode = body.paymentMode;
+  if (body.status && ['draft', 'approved'].includes(body.status)) {
+    doc.status = body.status;
+  }
+
+  const prefixes: string[] = [];
+  if (hasOtOverride) prefixes.push('[ot_override]');
+  if (hasTdsOverride) prefixes.push('[tds_override]');
+  if (body.notes !== undefined || prefixes.length > 0) {
+    doc.notes = [...prefixes, cleanNotes].filter(Boolean).join(' ').trim();
+  }
+
+  const totals = recalculateSinglePayrollTotals({
+    salaryBase: doc.salaryBase,
+    overtimePay: doc.overtimePay,
+    bonus: doc.bonus,
+    serviceCommissionEarned: doc.serviceCommissionEarned,
+    productCommissionEarned: doc.productCommissionEarned,
+    professionalTax: doc.professionalTax,
+    epfEmployee: doc.epfEmployee,
+    esicEmployee: doc.esicEmployee,
+    tdsRate: doc.tdsRate,
+    lopDeduction: doc.lopDeduction,
+    advanceDeduction: doc.advanceDeduction,
+  });
+
+  doc.grossEarnings = totals.grossEarnings;
+  doc.tdsAmount = totals.tdsAmount;
+  doc.totalDeductions = totals.totalDeductions;
+  doc.netPayable = totals.netPayable;
+}
+
+/**
+ * PUT /api/salon/payroll/:id
+ * Adjust bonus, advance deduction, overtime pay, TDS rate, payment mode or status before settlement.
+ */
+router.put('/payroll/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Payroll record not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const doc = await SalonPayroll.findOne({ _id: req.params.id, tenantId: tenantScope });
+    if (!doc) {
+      return res.status(404).json({ success: false, error: 'Payroll record not found.' });
+    }
+    if (doc.status === 'paid' && req.body.status !== 'approved' && req.body.status !== 'draft') {
+      return res.status(400).json({
+        success: false,
+        error: 'Settled payslip is locked. Reopen to Approved first if adjustments are required.',
+      });
+    }
+
+    applyPayrollAdjustmentsAndTotals(doc, req.body || {});
+    await doc.save();
+
+    return res.status(200).json({ success: true, record: doc });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /payroll/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/payroll/:id/pay
+ * Disburse a payslip with optional inline adjustments, UTR/Ref, and atomic linked SalonExpense sync.
+ */
+router.post('/payroll/:id/pay', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Payroll record not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const doc = await SalonPayroll.findOne({ _id: req.params.id, tenantId: tenantScope });
+    if (!doc) {
+      return res.status(404).json({ success: false, error: 'Payroll record not found.' });
+    }
+
+    // Apply pending adjustments atomically if sent alongside disbursement (before marking paid)
+    if (doc.status !== 'paid' && req.body) {
+      const hasInlineAdjustments =
+        req.body.bonus !== undefined ||
+        req.body.advanceDeduction !== undefined ||
+        req.body.overtimePay !== undefined ||
+        req.body.tdsRate !== undefined;
+      if (hasInlineAdjustments) {
+        applyPayrollAdjustmentsAndTotals(doc, req.body);
+      }
+    }
+
+    const paymentMode = (req.body?.paymentMode || doc.paymentMode || 'NEFT/IMPS') as
+      | 'NEFT/IMPS'
+      | 'UPI'
+      | 'Cash'
+      | 'Cheque';
+    const transactionRef = req.body?.transactionRef ? String(req.body.transactionRef).trim() : undefined;
+    const rawPaidAt = req.body?.paidAt ? new Date(req.body.paidAt) : new Date();
+    const paidAt = Number.isNaN(rawPaidAt.getTime()) ? new Date() : rawPaidAt;
+    const notes = doc.notes || (req.body?.notes !== undefined ? String(req.body.notes).trim() : undefined);
+
+    const settled = await settleSalonPayrollPayout({
+      payrollDoc: doc,
+      tenantId,
+      paymentMode,
+      transactionRef,
+      paidAt,
+      notes,
+    });
+
+    return res.status(200).json({
+      success: true,
+      record: settled.payroll,
+      expense: settled.expense,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /payroll/:id/pay error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * GET /api/salon/staff/commissions
- * Calculate commission and payroll report for the selected month.
+ * Backwards-compatible commission summary backed by reconcileSalonPayrollForMonth.
  */
 router.get('/staff/commissions', async (req: Request, res: Response) => {
   try {
@@ -4032,118 +4381,34 @@ router.get('/staff/commissions', async (req: Request, res: Response) => {
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
     const month = (req.query.month as string) || new Date().toISOString().slice(0, 7);
-    const search = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
+    const search = req.query.search ? String(req.query.search) : '';
 
-    const staffFilter = await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } });
-    const staffList = await SalonStaff.find(staffFilter).sort({ name: 1 });
-
-    let dateRange: { $gte: Date; $lte: Date } | undefined;
-    if (/^\d{4}-\d{2}$/.test(month)) {
-      const [yearStr, monStr] = month.split('-');
-      const year = Number(yearStr);
-      const monIdx = Number(monStr) - 1;
-      dateRange = {
-        $gte: new Date(year, monIdx, 1, 0, 0, 0, 0),
-        $lte: new Date(year, monIdx + 1, 0, 23, 59, 59, 999),
-      };
-    }
-
-    const [apptFilter, invFilter] = await Promise.all([
-      buildSalonFilter(tenantId, {
-        branchId,
-        extra: {
-          status: { $in: ['completed', 'confirmed', 'in_chair'] },
-          ...(dateRange ? { scheduledTime: dateRange } : {}),
-        },
-      }),
-      buildSalonFilter(tenantId, {
-        branchId,
-        extra: {
-          status: { $nin: ['cancelled', 'refunded'] },
-          ...(dateRange ? { createdAt: dateRange } : {}),
-        },
-      }),
-    ]);
-
-    const [appointments, invoices] = await Promise.all([
-      SalonAppointment.find(apptFilter).lean(),
-      SalonInvoice.find(invFilter).lean(),
-    ]);
-
-    let totalGrossRevenue = 0;
-    let totalCommissionsPayable = 0;
-    let totalSalariesBase = 0;
-
-    const items = staffList.map((st: any) => {
-      const staffIdStr = String(st._id);
-      const matchingAppts = appointments.filter(
-        (a: any) => a.stylistId === staffIdStr || a.stylistName === st.name
-      );
-
-      let invoiceLineCount = 0;
-      let invoiceRevenue = 0;
-      let explicitLineCommission = 0;
-
-      invoices.forEach((inv: any) => {
-        (inv.lineItems || []).forEach((li: any) => {
-          if (li.staffId === staffIdStr || li.staffName === st.name) {
-            invoiceLineCount += Number(li.quantity || 1);
-            const liTotal = Number(li.totalPrice || 0);
-            invoiceRevenue += liTotal;
-            const liRate = li.commissionRate !== undefined ? Number(li.commissionRate) : Number(st.commissionRate || 15);
-            explicitLineCommission += Math.round((liTotal * liRate) / 100);
-          }
-        });
-      });
-
-      const completedOnlyAppts = matchingAppts.filter((a: any) => a.status === 'completed');
-      const apptRevenue = completedOnlyAppts.reduce((sum: number, a: any) => sum + Number(a.price || 0), 0);
-
-      // Combine real invoice settlements + non-overlapping completed appointment value
-      const rate = Number(st.commissionRate || 15);
-      const totalServices = Math.max(invoiceLineCount, matchingAppts.length);
-      const totalRevenue = invoiceRevenue > 0 ? invoiceRevenue : apptRevenue;
-      const commissionEarned = invoiceRevenue > 0
-        ? explicitLineCommission
-        : Math.round((apptRevenue * rate) / 100);
-      const salaryBase = Number(st.salaryBase || 22000);
-      const totalPayout = salaryBase + commissionEarned;
-
-      totalGrossRevenue += totalRevenue;
-      totalCommissionsPayable += commissionEarned;
-      totalSalariesBase += salaryBase;
-
-      return {
-        staffId: staffIdStr,
-        staffName: st.name,
-        role: st.role,
-        chairNumber: st.chairNumber,
-        commissionRate: rate,
-        salaryBase,
-        totalServices,
-        totalRevenue,
-        commissionEarned,
-        totalPayout,
-        status: 'calculated'
-      };
+    const data = await reconcileSalonPayrollForMonth({
+      tenantId,
+      branchId,
+      month,
+      search,
     });
 
-    const filteredItems = search
-      ? items.filter(
-          item =>
-            item.staffName.toLowerCase().includes(search) ||
-            (item.role || '').toLowerCase().includes(search) ||
-            (item.chairNumber || '').toLowerCase().includes(search)
-        )
-      : items;
-
     const report = {
-      month,
-      totalGrossRevenue,
-      totalCommissionsPayable,
-      totalSalariesBase,
-      totalPayoutPool: totalSalariesBase + totalCommissionsPayable,
-      items: filteredItems
+      month: data.month,
+      totalGrossRevenue: data.summary.totalGrossSales,
+      totalCommissionsPayable: data.summary.totalCommissionsPayable,
+      totalSalariesBase: data.summary.totalFixedBase,
+      totalPayoutPool: data.summary.totalNetPayoutPool,
+      items: data.records.map((r) => ({
+        staffId: r.staffId,
+        staffName: r.staffName,
+        role: r.role,
+        chairNumber: r.chairNumber,
+        commissionRate: r.serviceCommissionRate,
+        salaryBase: r.salaryBase,
+        totalServices: r.serviceCount + r.productCount,
+        totalRevenue: r.serviceRevenue + r.productRevenue,
+        commissionEarned: r.serviceCommissionEarned + r.productCommissionEarned,
+        totalPayout: r.netPayable,
+        status: r.status === 'paid' ? 'paid' : 'calculated',
+      })),
     };
 
     return res.status(200).json({ success: true, report });
@@ -4167,7 +4432,7 @@ router.get('/attendance', async (req: Request, res: Response) => {
     const branchId = extractBranchId(req);
     await seedStaffIfEmpty(tenantId);
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getLocalIsoDateString();
     const dateStr = typeof req.query.date === 'string' && req.query.date.trim() ? req.query.date.trim() : todayStr;
     const startDate = typeof req.query.startDate === 'string' ? req.query.startDate.trim() : '';
     const endDate = typeof req.query.endDate === 'string' ? req.query.endDate.trim() : '';
@@ -4231,11 +4496,16 @@ router.get('/attendance', async (req: Request, res: Response) => {
       late: records.filter((r: any) => r.status === 'Late').length,
       halfDay: records.filter((r: any) => r.status === 'Half_Day').length,
       onLeave: records.filter((r: any) => r.status === 'On_Leave').length,
+      weeklyOff: records.filter((r: any) => r.status === 'Weekly_Off').length,
       absent: records.filter((r: any) => r.status === 'Absent').length,
       total: records.length,
       totalWorkingHours:
         Math.round(
           records.reduce((acc: number, r: any) => acc + (Number(r.workingHours) || 0), 0) * 10
+        ) / 10,
+      totalOvertimeHours:
+        Math.round(
+          records.reduce((acc: number, r: any) => acc + (Number(r.overtimeHours) || 0), 0) * 10
         ) / 10,
     };
     return res.status(200).json({ success: true, date: dateStr, summary, records });
@@ -4245,20 +4515,36 @@ router.get('/attendance', async (req: Request, res: Response) => {
   }
 });
 
+function parseDateAndTimeToDate(targetDate: string, rawVal?: string | Date | null): Date | undefined {
+  if (!rawVal) return undefined;
+  if (rawVal instanceof Date) return Number.isNaN(rawVal.getTime()) ? undefined : rawVal;
+  const s = String(rawVal).trim();
+  if (!s) return undefined;
+  if (/^\d{1,2}:\d{2}$/.test(s)) {
+    const [hh, mm] = s.split(':').map(Number);
+    const [y, m, d] = targetDate.split('-').map(Number);
+    if (y && m && d) {
+      return new Date(y, m - 1, d, hh, mm, 0, 0);
+    }
+  }
+  const dt = new Date(s);
+  return Number.isNaN(dt.getTime()) ? undefined : dt;
+}
+
 /**
  * POST /api/salon/attendance/clock-in
- * Clock in a staff member for today.
+ * Clock in a staff member, auto-detecting Late vs Present against assigned shift start + 15m grace.
  */
 router.post('/attendance/clock-in', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { staffId, staffName, date: customDate } = req.body;
-    const dateStr = customDate || new Date().toISOString().slice(0, 10);
+    const { staffId, staffName, date: customDate, checkInTime: customCheckIn } = req.body;
+    const dateStr = customDate || getLocalIsoDateString();
     const tenantScope = await getTenantQueryValue(tenantId);
     const isDemo = await isDemoTenantId(tenantId);
 
-    let staff = staffId && mongoose.Types.ObjectId.isValid(staffId)
+    let staff: any = staffId && mongoose.Types.ObjectId.isValid(staffId)
       ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
       : null;
     if (!staff && isDemo && staffId && mongoose.Types.ObjectId.isValid(staffId)) {
@@ -4275,7 +4561,15 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
     }
 
     const effectiveStaffId = String(staff._id);
-    const now = new Date();
+    const now = parseDateAndTimeToDate(dateStr, customCheckIn) || new Date();
+    const shiftStart = staff.shiftHours?.start || '09:30';
+    const shiftEnd = staff.shiftHours?.end || '19:30';
+    const breakMinutes = Number(staff.breakMinutesDefault ?? 60);
+    const scheduledHours = computeShiftHoursDuration(shiftStart, shiftEnd, breakMinutes);
+    const autoStatus = evaluateClockInPunctuality(now, shiftStart, 15);
+    const initialWorkedHours = autoStatus === 'Late' ? Math.min(scheduledHours, 8.2) : scheduledHours;
+    const initialOvertimeHours = Math.max(0, Math.round((initialWorkedHours - 9) * 10) / 10);
+
     const record = await SalonAttendance.findOneAndUpdate(
       { tenantId: staff.tenantId, staffId: effectiveStaffId, date: dateStr },
       {
@@ -4283,10 +4577,16 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
           branchId: staff.branchId || branchId,
           staffName: staff.name,
           staffRole: staff.role,
+          shiftStart,
+          shiftEnd,
+          breakMinutes,
+          scheduledHours,
           checkInTime: now,
-          status: 'Present',
-          workingHours: 8.0,
-          notes: 'Clocked in on shift roster',
+          status: autoStatus,
+          leaveType: '',
+          workingHours: initialWorkedHours,
+          overtimeHours: initialOvertimeHours,
+          notes: autoStatus === 'Late' ? `Checked in past ${shiftStart} shift start` : 'Clocked in on shift roster',
         },
         $unset: {
           checkOutTime: 1,
@@ -4295,7 +4595,11 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
       { upsert: true, new: true }
     );
 
-    await SalonStaff.updateOne({ _id: staff._id }, { status: 'available' });
+    const todayIso = getLocalIsoDateString();
+    if (dateStr === todayIso) {
+      await SalonStaff.updateOne({ _id: staff._id }, { status: 'available' });
+    }
+    await reconcileStaffLeaveLedger({ tenantId: staff.tenantId || tenantId, staffId: effectiveStaffId, year: dateStr.slice(0, 4) });
 
     return res.status(200).json({ success: true, record });
   } catch (err: any) {
@@ -4306,18 +4610,18 @@ router.post('/attendance/clock-in', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/attendance/clock-out
- * Clock out a staff member for today.
+ * Clock out a staff member, computing net workingHours minus breakMinutes and >9h overtimeHours.
  */
 router.post('/attendance/clock-out', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { staffId, staffName, date: customDate } = req.body;
-    const dateStr = customDate || new Date().toISOString().slice(0, 10);
+    const { staffId, staffName, date: customDate, checkOutTime: customCheckOut } = req.body;
+    const dateStr = customDate || getLocalIsoDateString();
     const tenantScope = await getTenantQueryValue(tenantId);
     const isDemo = await isDemoTenantId(tenantId);
 
-    let staff = staffId && mongoose.Types.ObjectId.isValid(staffId)
+    let staff: any = staffId && mongoose.Types.ObjectId.isValid(staffId)
       ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
       : null;
     if (!staff && isDemo && staffId && mongoose.Types.ObjectId.isValid(staffId)) {
@@ -4341,15 +4645,26 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
       }
     }
 
-    const checkOut = new Date();
-    let hours = 8.0;
+    const checkOut = parseDateAndTimeToDate(dateStr, customCheckOut) || new Date();
+    const breakMinutes = Number(existing?.breakMinutes ?? staff?.breakMinutesDefault ?? 60);
+    const shiftStart = existing?.shiftStart || staff?.shiftHours?.start || '09:30';
+    const shiftEnd = existing?.shiftEnd || staff?.shiftHours?.end || '19:30';
+    const scheduledHours = computeShiftHoursDuration(shiftStart, shiftEnd, breakMinutes);
+    const defaultCheckIn = new Date(checkOut.getTime() - scheduledHours * 60 * 60 * 1000);
+    const effectiveCheckIn = existing?.checkInTime || defaultCheckIn;
+    const nextStatus =
+      existing?.status && !['Absent', 'On_Leave', 'Weekly_Off'].includes(existing.status)
+        ? existing.status
+        : 'Present';
 
-    if (existing?.checkInTime) {
-      const diffMs = checkOut.getTime() - new Date(existing.checkInTime).getTime();
-      hours = Math.max(0.5, Math.round((diffMs / (1000 * 60 * 60)) * 10) / 10);
-    }
+    const { workingHours, overtimeHours } = computeWorkedAndOvertimeHours({
+      checkInTime: effectiveCheckIn,
+      checkOutTime: checkOut,
+      breakMinutes,
+      status: nextStatus,
+      scheduledHours,
+    });
 
-    const defaultCheckIn = new Date(checkOut.getTime() - 8 * 60 * 60 * 1000);
     const record = await SalonAttendance.findOneAndUpdate(
       existing ? { _id: existing._id } : { tenantId: staff?.tenantId || tenantId, staffId: effectiveStaffId, date: dateStr },
       {
@@ -4357,20 +4672,27 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
           branchId: existing?.branchId || staff?.branchId || branchId,
           staffName: existing?.staffName || staff?.name || String(staffName || 'Stylist'),
           staffRole: existing?.staffRole || staff?.role || 'Stylist',
-          status:
-            existing?.status && existing.status !== 'Absent' && existing.status !== 'On_Leave'
-              ? existing.status
-              : 'Present',
-          checkInTime: existing?.checkInTime || defaultCheckIn,
+          shiftStart,
+          shiftEnd,
+          breakMinutes,
+          scheduledHours,
+          status: nextStatus,
+          leaveType: '',
+          checkInTime: effectiveCheckIn,
           checkOutTime: checkOut,
-          workingHours: hours,
+          workingHours,
+          overtimeHours,
         },
       },
       { upsert: true, new: true }
     );
 
-    if (staff) {
+    const todayIso = getLocalIsoDateString();
+    if (staff && dateStr === todayIso) {
       await SalonStaff.updateOne({ _id: staff._id }, { status: 'off_duty' });
+    }
+    if (effectiveStaffId) {
+      await reconcileStaffLeaveLedger({ tenantId: staff?.tenantId || tenantId, staffId: effectiveStaffId, year: dateStr.slice(0, 4) });
     }
 
     return res.status(200).json({ success: true, record });
@@ -4382,16 +4704,27 @@ router.post('/attendance/clock-out', async (req: Request, res: Response) => {
 
 /**
  * PUT /api/salon/attendance/:id
- * Manual status or note override by manager.
+ * Full Timecard, Leave Type & Shift Compliance update (syncs floor status + Leave Ledger).
  */
 router.put('/attendance/:id', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { status, notes, workingHours, staffId, staffName, date } = req.body;
+    const {
+      status,
+      leaveType,
+      notes,
+      workingHours: workingHoursOverride,
+      breakMinutes: breakMinsInput,
+      checkInTime: checkInInput,
+      checkOutTime: checkOutInput,
+      staffId,
+      staffName,
+      date,
+    } = req.body;
     const tenantScope = await getTenantQueryValue(tenantId);
     const isDemo = await isDemoTenantId(tenantId);
-    const targetDate = typeof date === 'string' && date.trim() ? date.trim() : new Date().toISOString().split('T')[0];
+    const targetDate = typeof date === 'string' && date.trim() ? date.trim() : getLocalIsoDateString();
 
     let existing = mongoose.Types.ObjectId.isValid(req.params.id)
       ? await SalonAttendance.findOne({ _id: req.params.id, tenantId: tenantScope })
@@ -4399,6 +4732,20 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
 
     if (!existing && isDemo && mongoose.Types.ObjectId.isValid(req.params.id)) {
       existing = await SalonAttendance.findById(req.params.id);
+    }
+
+    let matchedStaff: any = null;
+    if (staffId && mongoose.Types.ObjectId.isValid(staffId)) {
+      matchedStaff = await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope });
+    }
+    if (!matchedStaff && existing?.staffId && mongoose.Types.ObjectId.isValid(existing.staffId)) {
+      matchedStaff = await SalonStaff.findById(existing.staffId);
+    }
+    if (!matchedStaff && (staffName || existing?.staffName)) {
+      matchedStaff = await SalonStaff.findOne({
+        name: String(staffName || existing?.staffName).trim(),
+        tenantId: tenantScope,
+      });
     }
 
     if (!existing && (staffId || staffName)) {
@@ -4411,28 +4758,21 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
       if (!existing && isDemo && staffName) {
         existing = await SalonAttendance.findOne({ staffName: String(staffName).trim(), date: targetDate });
       }
-      if (!existing) {
-        let staff = staffId && mongoose.Types.ObjectId.isValid(staffId)
-          ? await SalonStaff.findOne({ _id: staffId, tenantId: tenantScope })
-          : null;
-        if (!staff && staffName) {
-          staff = await SalonStaff.findOne({ name: String(staffName).trim(), tenantId: tenantScope });
-          if (!staff && isDemo) {
-            staff = await SalonStaff.findOne({ name: String(staffName).trim() });
-          }
-        }
-        if (staff) {
-          existing = await SalonAttendance.create({
-            tenantId: staff.tenantId || tenantId,
-            branchId: staff.branchId || branchId,
-            staffId: String(staff._id),
-            staffName: staff.name,
-            staffRole: staff.role,
-            date: targetDate,
-            status: status || 'Present',
-            workingHours: status === 'Absent' || status === 'On_Leave' ? 0 : status === 'Half_Day' ? 4.5 : 8.5,
-          });
-        }
+      if (!existing && matchedStaff) {
+        existing = await SalonAttendance.create({
+          tenantId: matchedStaff.tenantId || tenantId,
+          branchId: matchedStaff.branchId || branchId,
+          staffId: String(matchedStaff._id),
+          staffName: matchedStaff.name,
+          staffRole: matchedStaff.role,
+          shiftStart: matchedStaff.shiftHours?.start || '09:30',
+          shiftEnd: matchedStaff.shiftHours?.end || '19:30',
+          breakMinutes: matchedStaff.breakMinutesDefault ?? 60,
+          date: targetDate,
+          status: status || 'Present',
+          leaveType: status === 'On_Leave' ? (leaveType || 'CL') : '',
+          workingHours: 0,
+        });
       }
     }
 
@@ -4441,28 +4781,68 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
     }
 
     const nextStatus = status || existing.status;
-    const isOffStatus = nextStatus === 'Absent' || nextStatus === 'On_Leave';
-    const setFields: Record<string, any> = { status: nextStatus };
+    const statusChanged = Boolean(status && status !== existing.status);
+    const isOffStatus =
+      nextStatus === 'Absent' || nextStatus === 'On_Leave' || nextStatus === 'Weekly_Off';
+    const nextBreakMinutes =
+      breakMinsInput !== undefined
+        ? Math.max(0, Number(breakMinsInput))
+        : Number(existing.breakMinutes ?? matchedStaff?.breakMinutesDefault ?? 60);
+    const shiftStart = existing.shiftStart || matchedStaff?.shiftHours?.start || '09:30';
+    const shiftEnd = existing.shiftEnd || matchedStaff?.shiftHours?.end || '19:30';
+    const scheduledHours = computeShiftHoursDuration(shiftStart, shiftEnd, nextBreakMinutes);
+
+    const parsedCheckIn =
+      checkInInput !== undefined
+        ? parseDateAndTimeToDate(existing.date || targetDate, checkInInput)
+        : existing.checkInTime;
+    const parsedCheckOut =
+      checkOutInput !== undefined
+        ? parseDateAndTimeToDate(existing.date || targetDate, checkOutInput)
+        : existing.checkOutTime;
+
+    const { workingHours, overtimeHours } = computeWorkedAndOvertimeHours({
+      checkInTime: isOffStatus ? null : parsedCheckIn,
+      checkOutTime: isOffStatus ? null : parsedCheckOut,
+      breakMinutes: nextBreakMinutes,
+      status: nextStatus,
+      workingHoursOverride:
+        isOffStatus
+          ? 0
+          : workingHoursOverride !== undefined
+            ? Number(workingHoursOverride)
+            : checkInInput !== undefined || checkOutInput !== undefined || statusChanged
+              ? undefined
+              : existing.workingHours || scheduledHours,
+      scheduledHours,
+    });
+
+    const setFields: Record<string, any> = {
+      status: nextStatus,
+      leaveType: nextStatus === 'On_Leave' ? (leaveType || existing.leaveType || 'CL') : '',
+      breakMinutes: nextBreakMinutes,
+      shiftStart,
+      shiftEnd,
+      scheduledHours,
+      workingHours,
+      overtimeHours,
+    };
     const unsetFields: Record<string, any> = {};
 
     if (notes !== undefined) {
       setFields.notes = notes;
     }
-    if (workingHours !== undefined) {
-      setFields.workingHours = Number(workingHours);
-    } else if (isOffStatus) {
-      setFields.workingHours = 0;
-    } else if (nextStatus === 'Half_Day') {
-      setFields.workingHours = 4.5;
-    } else if (!existing.workingHours || existing.workingHours === 0) {
-      setFields.workingHours = nextStatus === 'Late' ? 7.8 : 8.5;
-    }
 
     if (isOffStatus) {
       unsetFields.checkInTime = 1;
       unsetFields.checkOutTime = 1;
-    } else if (!existing.checkInTime) {
-      setFields.checkInTime = new Date();
+    } else {
+      setFields.checkInTime = parsedCheckIn || new Date();
+      if (parsedCheckOut) {
+        setFields.checkOutTime = parsedCheckOut;
+      } else if (checkOutInput === '' || checkOutInput === null) {
+        unsetFields.checkOutTime = 1;
+      }
     }
 
     const updateDoc: Record<string, any> = { $set: setFields };
@@ -4476,12 +4856,20 @@ router.put('/attendance/:id', async (req: Request, res: Response) => {
       { new: true }
     );
 
-    const todayStr = new Date().toISOString().slice(0, 10);
+    const todayStr = getLocalIsoDateString();
     if (record && record.date === todayStr && record.staffId && mongoose.Types.ObjectId.isValid(record.staffId)) {
       await SalonStaff.updateOne(
         { _id: record.staffId },
         { $set: { status: isOffStatus ? 'off_duty' : 'available' } }
       );
+    }
+
+    if (record?.staffId) {
+      await reconcileStaffLeaveLedger({
+        tenantId: record.tenantId || tenantId,
+        staffId: String(record.staffId),
+        year: (record.date || targetDate).slice(0, 4),
+      });
     }
 
     return res.status(200).json({ success: true, record });
@@ -4983,9 +5371,11 @@ router.post('/products', async (req: Request, res: Response) => {
       costPrice: costPrice !== undefined ? Math.max(0, Number(costPrice) || 0) : 0,
       commissionRate: isBackbar
         ? 0
-        : commissionRate !== undefined
-          ? Math.min(100, Math.max(0, Number(commissionRate) || 0))
-          : 10,
+        : commissionRate === null || commissionRate === undefined || commissionRate === ''
+          ? null
+          : Number.isFinite(Number(commissionRate))
+            ? Math.min(100, Math.max(0, Number(commissionRate)))
+            : null,
       description: description ? String(description).trim() : '',
       autoRestockEnabled: Boolean(autoRestockEnabled),
       autoRestockQuantity: autoRestockQuantity !== undefined ? Math.max(1, Number(autoRestockQuantity) || 10) : 10,
@@ -5057,8 +5447,14 @@ router.put('/products/:id', async (req: Request, res: Response) => {
     const targetCategory = updateData.category || existing.category;
     if (targetCategory === 'Professional_Supply') {
       updateData.commissionRate = 0;
-    } else if (updateData.commissionRate !== undefined) {
-      updateData.commissionRate = Math.min(100, Math.max(0, Number(updateData.commissionRate) || 0));
+    } else if (req.body.commissionRate !== undefined) {
+      const rawProdRate = req.body.commissionRate;
+      updateData.commissionRate =
+        rawProdRate === null || rawProdRate === ''
+          ? null
+          : Number.isFinite(Number(rawProdRate))
+            ? Math.min(100, Math.max(0, Number(rawProdRate)))
+            : null;
     }
     if (updateData.autoRestockEnabled !== undefined) {
       updateData.autoRestockEnabled = Boolean(updateData.autoRestockEnabled);
@@ -5385,6 +5781,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
     const branchId = extractBranchId(req);
     const {
       clientId,
+      appointmentId,
       clientName,
       clientPhone,
       clientEmail,
@@ -5436,17 +5833,86 @@ router.post('/invoices', async (req: Request, res: Response) => {
       }
     }
 
+    // Resolve authoritative Staff & Product commission rates onto invoice line items
+    const [invStaffDocs, invServiceDocs, invProductDocs] = await Promise.all([
+      SalonStaff.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
+        .select('_id name commissionRate commissionRules')
+        .lean(),
+      SalonService.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
+        .select('_id name category')
+        .lean(),
+      SalonProduct.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
+        .select('_id name category commissionRate')
+        .lean(),
+    ]);
+    const invStaffById = new Map<string, any>();
+    const invStaffByName = new Map<string, any>();
+    invStaffDocs.forEach((s: any) => {
+      invStaffById.set(String(s._id), s);
+      if (s.name) invStaffByName.set(String(s.name).trim().toLowerCase(), s);
+    });
+    const invSvcById = new Map<string, any>();
+    const invSvcByName = new Map<string, any>();
+    invServiceDocs.forEach((sv: any) => {
+      invSvcById.set(String(sv._id), sv);
+      if (sv.name) invSvcByName.set(String(sv.name).trim().toLowerCase(), sv);
+    });
+    const invProdById = new Map<string, any>();
+    const invProdByName = new Map<string, any>();
+    invProductDocs.forEach((pr: any) => {
+      invProdById.set(String(pr._id), pr);
+      if (pr.name) invProdByName.set(String(pr.name).trim().toLowerCase(), pr);
+    });
+
+    const resolvedLineItems = (Array.isArray(lineItems) ? lineItems : []).map((li: any) => {
+      const matchedStaff =
+        (li.staffId ? invStaffById.get(String(li.staffId)) : undefined) ||
+        (li.staffName ? invStaffByName.get(String(li.staffName).trim().toLowerCase()) : undefined);
+      if (li.itemType === 'product') {
+        const matchedProd =
+          (li.itemId ? invProdById.get(String(li.itemId)) : undefined) ||
+          (li.name ? invProdByName.get(String(li.name).trim().toLowerCase()) : undefined);
+        const effRate = resolveProductRetailCommissionRate(matchedProd, li.commissionRate ?? null);
+        return {
+          ...li,
+          ...(matchedStaff?._id && !li.staffId ? { staffId: String(matchedStaff._id) } : {}),
+          commissionRate: effRate,
+        };
+      }
+      const matchedSvc =
+        (li.itemId ? invSvcById.get(String(li.itemId)) : undefined) ||
+        (li.name ? invSvcByName.get(String(li.name).trim().toLowerCase()) : undefined);
+      const effCategory =
+        li.category && li.category !== 'General' ? li.category : matchedSvc?.category || li.category || '';
+      const effRate = resolveStaffServiceCommissionRate(matchedStaff, {
+        itemId: li.itemId ? String(li.itemId) : matchedSvc?._id ? String(matchedSvc._id) : undefined,
+        itemName: li.name,
+        category: effCategory,
+      });
+      return {
+        ...li,
+        category: effCategory || 'General',
+        ...(matchedStaff?._id && !li.staffId ? { staffId: String(matchedStaff._id) } : {}),
+        commissionRate: effRate,
+      };
+    });
+
     const invoiceId = generateSalonCode('INV-SLN');
+    const validAppointmentId =
+      appointmentId && mongoose.Types.ObjectId.isValid(String(appointmentId))
+        ? String(appointmentId)
+        : undefined;
 
     const newInvoice = await SalonInvoice.create({
       tenantId,
       branchId,
       invoiceId,
       clientId,
+      ...(validAppointmentId ? { appointmentId: validAppointmentId } : {}),
       clientName: String(clientName).trim(),
       clientPhone: normalizedPhone,
       clientEmail,
-      lineItems,
+      lineItems: resolvedLineItems,
       subtotal: Number(subtotal) || 0,
       discountType: discountType || 'fixed',
       discountValue: Number(discountValue) || 0,
@@ -5550,6 +6016,33 @@ router.post('/invoices', async (req: Request, res: Response) => {
       console.warn('[SalonRouter] Could not update client CRM stats after sale:', clientErr);
     }
 
+    // 3. If linked to an appointment, mark Completed + prevent double CRM sync; then reconcile Payroll
+    let updatedAppointment: any = null;
+    if (validAppointmentId) {
+      try {
+        updatedAppointment = await SalonAppointment.findOneAndUpdate(
+          { _id: validAppointmentId, tenantId: tenantScope },
+          {
+            $set: {
+              status: 'completed',
+              completedAt: new Date(),
+              crmRecordedByInvoice: true,
+            }
+          },
+          { new: true }
+        );
+      } catch (apptErr) {
+        console.warn('[SalonRouter] Linked appointment completion update warning:', apptErr);
+      }
+    }
+
+    try {
+      const nowMonth = new Date().toISOString().slice(0, 7);
+      await reconcileSalonPayrollForMonth({ tenantId, branchId, month: nowMonth });
+    } catch (payErr) {
+      console.warn('[SalonRouter] Auto payroll reconciliation warning:', payErr);
+    }
+
     systemLogService.logInfo(
       'SALON',
       'SALON_POS_INVOICE_CREATED',
@@ -5563,7 +6056,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
       }
     );
 
-    return res.status(201).json({ success: true, invoice: newInvoice });
+    return res.status(201).json({ success: true, invoice: newInvoice, appointment: updatedAppointment });
   } catch (err: any) {
     console.error('[SalonRouter] POST /invoices error:', err);
     return res.status(500).json({ success: false, error: err.message });

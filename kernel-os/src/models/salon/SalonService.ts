@@ -26,7 +26,7 @@ const SalonServiceSchema = new Schema<ISalonService>(
     durationMinutes: { type: Number, required: true, default: 45 },
     price: { type: Number, required: true, min: 0 },
     costPrice: { type: Number, default: 0 },
-    commissionRate: { type: Number, required: true, default: 15, min: 0, max: 100 },
+    commissionRate: { type: Number, default: 0, min: 0, max: 100 },
     isActive: { type: Boolean, default: true, index: true },
     bufferTimeMinutes: { type: Number, default: 5 }
   },

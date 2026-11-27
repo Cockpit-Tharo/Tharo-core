@@ -5,6 +5,8 @@ import SalonService from '../../models/salon/SalonService';
 import SalonClient from '../../models/salon/SalonClient';
 import SalonStaff from '../../models/salon/SalonStaff';
 import SalonAttendance from '../../models/salon/SalonAttendance';
+import SalonPayroll from '../../models/salon/SalonPayroll';
+import { ensureStaffStatutoryFields } from '../salon/salonStaffPayrollEngine';
 import SalonProduct from '../../models/salon/SalonProduct';
 import SalonInventorySettings from '../../models/salon/SalonInventorySettings';
 import SalonInvoice from '../../models/salon/SalonInvoice';
@@ -50,6 +52,7 @@ export async function seedSalonDataset(
       SalonClient.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonStaff.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonAttendance.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
+      SalonPayroll.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonProduct.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonAppointment.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
       SalonInvoice.deleteMany({ tenantId: { $in: tenantIdsToClean } }),
@@ -296,6 +299,7 @@ export async function seedSalonDataset(
     });
   }
   const insertedStaff = await SalonStaff.insertMany(staffToSeed.slice(0, targetCount));
+  await ensureStaffStatutoryFields(insertedStaff);
 
   // 5. Salon Attendance (10 in medium, 100 in large; 1 per seeded staff member on todayStr -> unique { tenantId, date, staffId })
   const attStatuses: Array<'Present' | 'Late' | 'Half_Day' | 'On_Leave' | 'Absent'> = ['Present', 'Present', 'Late', 'Half_Day', 'On_Leave', 'Absent'];
@@ -742,6 +746,7 @@ async function seedSecondaryCatalogBranchRecords(
           { tenantId, branchId, name: 'Tanya Hegde', phone: '+919880001003', email: 'tanya.blr@auraluxury.com', role: 'Nail & Lash Specialist', chairNumber: 'Nail Bar B1', specialties: ['BIAB Gel', 'Lash Lift'], commissionRate: 18, salaryBase: 27000, status: 'break' as const, rating: 4.8, avatarColor: 'rose', shiftHours: { start: '11:00', end: '21:00' }, isActive: true },
         ]
   );
+  await ensureStaffStatutoryFields(branchStaff);
 
   await SalonAttendance.insertMany(
     branchStaff.map((st: any, idx: number) => ({

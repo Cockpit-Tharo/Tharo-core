@@ -4,6 +4,7 @@ export type SalonSubTab =
   | 'schedule'
   | 'clients'
   | 'staff'
+  | 'payroll'
   | 'pos'
   | 'invoices'
   | 'inventory'
@@ -52,10 +53,12 @@ export interface SalonStylist {
 export interface SalonAppointment {
   _id: string;
   tenantId: string;
+  clientId?: string;
   clientName: string;
   clientPhone: string;
   serviceId: string;
   serviceName: string;
+  serviceCategory?: string;
   stylistId: string;
   stylistName: string;
   chairNumber: string;
@@ -63,6 +66,7 @@ export interface SalonAppointment {
   durationMinutes: number;
   price: number;
   status: 'pending' | 'booked' | 'confirmed' | 'checked_in' | 'in_chair' | 'completed' | 'cancelled' | 'no_show';
+  crmRecordedByInvoice?: boolean;
   notes?: string;
 }
 
@@ -111,43 +115,237 @@ export interface SalonClient {
   updatedAt?: string;
 }
 
+export interface SalonStaffDocumentAttachment {
+  fileName: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  uploadedAt?: string;
+  dataUrl?: string;
+  verified?: boolean;
+}
+
+export interface SalonStaffCommissionRule {
+  targetType: 'category' | 'service';
+  targetId?: string;
+  targetName: string;
+  rate: number;
+}
+
 export interface SalonStaff {
   _id: string;
   tenantId: string;
+  branchId?: string;
+  employeeCode?: string;
   name: string;
   phone: string;
   email?: string;
   role: string;
   chairNumber: string;
   specialties: string[];
-  commissionRate: number;
+  commissionRate?: number | null;
+  commissionRules?: SalonStaffCommissionRule[];
   salaryBase: number;
   status: 'available' | 'in_chair' | 'break' | 'off_duty';
   isActive: boolean;
   rating?: number;
   avatarColor?: string;
+  hireDate?: string;
+  joiningDate?: string;
+  employmentType?: 'Full-Time' | 'Part-Time' | 'Consultant';
+  weeklyOffDay?: 'Monday' | 'Tuesday' | 'Wednesday' | 'Thursday' | 'Friday' | 'Saturday' | 'Sunday';
+  breakMinutesDefault?: number;
   shiftHours?: {
     start: string;
     end: string;
+  };
+  fatherOrSpouseName?: string;
+  dateOfBirth?: string;
+  gender?: 'Female' | 'Male' | 'Other';
+  bloodGroup?: string;
+  maritalStatus?: 'Single' | 'Married' | 'Divorced' | 'Widowed';
+  currentAddress?: string;
+  permanentAddress?: string;
+  emergencyContact?: {
+    name?: string;
+    relation?: string;
+    phone?: string;
+  };
+  aadhaarNumber?: string;
+  panNumber?: string;
+  photoUrl?: string;
+  documents?: {
+    aadhaarCard?: SalonStaffDocumentAttachment;
+    panCard?: SalonStaffDocumentAttachment;
+    appointmentLetter?: SalonStaffDocumentAttachment;
+    policeVerification?: SalonStaffDocumentAttachment;
+    certificates?: SalonStaffDocumentAttachment;
+    profilePhoto?: SalonStaffDocumentAttachment;
+  };
+  education?: {
+    highestDegree?: string;
+    passingYear?: string;
+    academyName?: string;
+    certifications?: string;
+    licenseNumber?: string;
+  };
+  experience?: {
+    totalYears?: number;
+    previousSalonName?: string;
+    lastRole?: string;
+  };
+  leaveLedger?: {
+    earnedTotal: number;
+    earnedUsed: number;
+    sickTotal: number;
+    sickUsed: number;
+    casualTotal: number;
+    casualUsed: number;
+    lopDays: number;
+  };
+  bankDetails?: {
+    bankName?: string;
+    accountNumber?: string;
+    ifscCode?: string;
+    upiId?: string;
+  };
+  salaryStructure?: {
+    basicWage: number;
+    hraAllowance: number;
+    otherAllowance: number;
+    professionalTax: number;
+    tdsRate: number;
+    epfEnabled: boolean;
+    esicEnabled: boolean;
   };
   createdAt?: string;
   updatedAt?: string;
 }
 
+export type SalonAttendanceStatus =
+  | 'Present'
+  | 'Absent'
+  | 'Late'
+  | 'Half_Day'
+  | 'On_Leave'
+  | 'Weekly_Off';
+
+export type SalonLeaveType = 'EL' | 'SL' | 'CL' | 'LOP' | '';
+
 export interface SalonAttendance {
   _id: string;
   tenantId: string;
+  branchId?: string;
   staffId: string;
   staffName: string;
   staffRole?: string;
   date: string;
   checkInTime?: string;
   checkOutTime?: string;
-  status: 'Present' | 'Absent' | 'Late' | 'Half_Day' | 'On_Leave';
+  shiftStart?: string;
+  shiftEnd?: string;
+  breakMinutes?: number;
+  scheduledHours?: number;
+  status: SalonAttendanceStatus;
+  leaveType?: SalonLeaveType;
   notes?: string;
   workingHours?: number;
+  overtimeHours?: number;
   createdAt?: string;
   updatedAt?: string;
+}
+
+export interface SalonPayrollAttributedItem {
+  invoiceId: string;
+  date: string;
+  itemType: 'service' | 'product';
+  itemName: string;
+  amount: number;
+  rate: number;
+  commission: number;
+}
+
+export type SalonPayrollStatus = 'draft' | 'approved' | 'paid';
+export type SalonPayrollPaymentMode = 'NEFT/IMPS' | 'UPI' | 'Cash' | 'Cheque';
+
+export interface SalonPayrollRecord {
+  _id: string;
+  tenantId: string;
+  branchId: string;
+  staffId: string;
+  staffName: string;
+  employeeCode?: string;
+  role: string;
+  chairNumber: string;
+  employmentType: 'Full-Time' | 'Part-Time' | 'Consultant';
+  month: string;
+  panNumber?: string;
+  bankDetails?: {
+    bankName?: string;
+    accountNumber?: string;
+    ifscCode?: string;
+    upiId?: string;
+  };
+  workingDaysInMonth: number;
+  presentDays: number;
+  lateDays: number;
+  halfDays: number;
+  paidLeaveDays: number;
+  weeklyOffDays: number;
+  absentDays: number;
+  lopDays: number;
+  totalWorkedHours: number;
+  overtimeHours: number;
+  salaryBase: number;
+  basicWage: number;
+  hraAllowance: number;
+  otherAllowance: number;
+  overtimePay: number;
+  bonus: number;
+  serviceCount: number;
+  serviceRevenue: number;
+  serviceCommissionRate: number;
+  serviceCommissionEarned: number;
+  productCount: number;
+  productRevenue: number;
+  productCommissionRate: number;
+  productCommissionEarned: number;
+  attributedItems: SalonPayrollAttributedItem[];
+  professionalTax: number;
+  epfEmployee: number;
+  epfEmployer: number;
+  esicEmployee: number;
+  esicEmployer: number;
+  tdsRate: number;
+  tdsAmount: number;
+  lopDeduction: number;
+  advanceDeduction: number;
+  totalDeductions: number;
+  grossEarnings: number;
+  netPayable: number;
+  status: SalonPayrollStatus;
+  paymentMode: SalonPayrollPaymentMode;
+  transactionRef?: string;
+  paidAt?: string;
+  linkedExpenseId?: string;
+  notes?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonPayrollSummary {
+  month: string;
+  totalStaff: number;
+  paidCount: number;
+  approvedCount: number;
+  draftCount: number;
+  totalFixedBase: number;
+  totalBasicWage: number;
+  totalServiceCommission: number;
+  totalProductCommission: number;
+  totalCommissionsPayable: number;
+  totalDeductions: number;
+  totalNetPayoutPool: number;
+  totalGrossSales: number;
 }
 
 export interface SalonCommissionItem {
@@ -198,7 +396,7 @@ export interface SalonProduct {
   lowStockThreshold: number;
   price: number;
   costPrice: number;
-  commissionRate?: number;
+  commissionRate?: number | null;
   description?: string;
   autoRestockEnabled?: boolean;
   autoRestockQuantity?: number;
@@ -237,6 +435,7 @@ export interface SalonInvoice {
   tenantId: string;
   invoiceId: string;
   clientId?: string;
+  appointmentId?: string;
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
@@ -270,6 +469,7 @@ export type SalonExpenseCategory =
   | 'Utilities & Electricity'
   | 'Salon Supplies & Products'
   | 'Staff Advance & Petty Cash'
+  | 'Staff Payroll & Commissions'
   | 'Marketing & Ads'
   | 'Maintenance & Repairs'
   | 'Laundry & Towel Service'

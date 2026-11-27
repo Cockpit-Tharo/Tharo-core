@@ -3796,6 +3796,36 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 143. Salon OS Staff HR, 4-Way Payroll & Commissions Reconciliation, Non-Stacking Service Rules, Inventory Retail Commissions & Schedule/POS Checkout Overhaul
+* **Author / Contributor**: Khush Joshi (`KhushJ-17`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 27 November 2026
+* **What was added / modified**:
+  * **Backend Schemas, Reconciliation Engine & Routes (`kernel-os/src/core/salon/salonStaffPayrollEngine.ts`, `salonRouter.ts`, `salonSeed.ts`, `SalonStaff.ts`, `SalonPayroll.ts`, `SalonAttendance.ts`, `SalonProduct.ts`, `SalonService.ts`, `SalonAppointment.ts`, `SalonInvoice.ts`, `SalonExpense.ts`)**:
+    * Separated monthly payroll and commission ledger calculation into dedicated `SalonPayroll` schema and 4-way reconciliation engine (`reconcileSalonPayrollForMonth`), syncing POS invoices (`status !== 'draft'`), completed appointments (deduplicated via `invoicedAppointmentIds`), Attendance (`Present`, `Late`, `Half_Day`, `On_Leave` with `EL`/`SL`/`CL`/`LOP` ledger adjustments, `Weekly_Off`, >9h overtime), and Staff statutory rules (`50%` Basic floor, HRA, Allowances, Prof. Tax, TDS, EPF, ESIC).
+    * Added atomic salary & commission disbursement (`POST /api/salon/payroll/:id/pay`) syncing idempotently to `'Staff Payroll & Commissions'` expenses in `SalonExpense` (`linkedExpenseId`) without duplicating expense documents on reopen/re-pay.
+    * Implemented optional, non-stacking Staff service commission precedence (`Specific Service > Category > All Services Base`, cleared/`null` = `0%`) via `commissionRules` + `resolveStaffServiceCommissionRate`, removed per-staff `productCommissionRate` enforcement, made Inventory `Retail` product `commissionRate` optional salon-wide (`Professional_Supply` fixed at `0%`), and defaulted `SalonService.commissionRate` to `0`.
+    * Added optional `appointmentId` on `SalonInvoice` and `crmRecordedByInvoice` on `SalonAppointment` so `POST /api/salon/invoices` resolves authoritative commission rates server-side, marks linked appointments `completed`, decrements stock, and prevents CRM visit/spend double-counting when follow-up review actions run via `PATCH /api/salon/appointments/:id/status`.
+  * **Staff & Shifts HR + Dedicated Payroll & Commissions Module (`web/src/config/verticals/salonConfig.tsx`, `SalonHubView.tsx`, `web/src/components/salon/staff/*`, `web/src/components/salon/payroll/SalonPayrollView.tsx`, `SalonExpensesView.tsx`, `SalonPagedForm.tsx`, `SalonSplitInspector.tsx`, `web/src/types/salon.ts`)**:
+    * Upgraded `SalonPagedForm` with explicit semantic `pageGroup` / `pageTitle` pagination and added `min-h-0` scroll fixes in `SalonSplitInspector` so right-side drawers never overflow past the viewport bottom or stall mid-scroll.
+    * Structured Staff & Shifts (`SalonStaffView.tsx`, `buildSalonStaffFormBlocks.tsx`, `SalonStaffDossierPanel.tsx`, `SalonAttendanceInspectorPanel.tsx`, `salonStaffHelpers.ts`) with clean 4-page Add/Edit forms, editable salary breakdown (50% Basic, HRA, Allowances), statutory/leave ledgers, non-stacking `<SalonSelect>` Service Category / Specific Service commission rule builder (optional, no retail field), and `SalonDocumentPreviewModal` for uploaded KYC/certificate documents.
+    * Added standalone **Payroll & Commissions** vertical module (`SalonPayrollView.tsx`) with month/year filter drawer, payroll reconciliation KPI strip, editable Bonus/Advance adjustments, printable payslips, and settlement disbursement into `SalonExpensesView`.
+  * **Inventory Retail Commission, Services Cleanup, Schedule Compact POS & Main POS Live Queue (`SalonInventoryView.tsx`, `SalonServicesView.tsx`, `SalonScheduleCompletionPosPanel.tsx`, `SalonScheduleView.tsx`, `SalonPOSView.tsx`)**:
+    * Added optional salon-wide `Retail Commission (%)` in `SalonInventoryView.tsx` for Retail items (clears to `null` -> `0%`) and removed redundant Service commission fields from `SalonServicesView.tsx` (replacing `Avg Commission` KPI with `Service Categories`).
+    * Built paginated Compact POS completion checkout (`SalonScheduleCompletionPosPanel.tsx` in `SalonScheduleView.tsx`) transitioning payment directly to receipt, Google Review link, and Thank You dispatch while keeping `Skip Billing` optional.
+    * Added **Live Floor Queue (`On Chair · Prev · Next`)** inside `SalonPOSView.tsx` billing cart (showing all same-day `in_chair` appointments plus up to 2 previous and 2 upcoming appointments), one-click client/service/stylist pre-fill with live non-stacking commission display (`{rate}% comm`), `appointmentId` invoice linking, and an inline **Review & Thank You** card on post-checkout receipts.
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npm run build` -> **`0` errors** (verified after fast-forwarding to `2c7083c`).
+  * Verified `verify_salon_payroll_e2e.js` (`MongoMemoryServer` + Express `salonRouter`) -> **`ALL_E2E_BACKEND_CHECKS_PASSED`** (all 5 suites: statutory/50% Basic, staff CRUD/soft-delete, attendance/OT/leave ledger, non-stacking service + salon-wide retail commissions + `appointmentId` checkout without CRM double-count + payroll recalculation, and atomic expense sync).
+  * `cd web && npx eslint` across `src/components/salon/staff/`, `SalonPayrollView.tsx`, and `SalonScheduleCompletionPosPanel.tsx` -> **`0` errors** (`1` hook dependency warning).
+  * `cd web && npx tsc --noEmit && npm run build` -> **`0` errors** (`Next.js 16.4.6` Turbopack, `10/10` routes compiled cleanly after merge).
+* **Why it was added**:
+  * Eliminates staff/payroll confusion and double commission configuration by cleanly separating HR/attendance/commission rules (**Staff & Shifts**) from monthly calculation and payout (**Payroll & Commissions**), ensuring accurate non-stacking service rules, fixed salon-wide retail product commissions, and frictionless chair-to-checkout billing in both Schedule and POS.
+* **Decision Rationale**:
+  * Reconciling draft `SalonPayroll` records live from Staff rules, Inventory retail rates, Attendance, and Invoices until locked/paid guarantees mid-month HR or attendance corrections immediately reflect in payable amounts while preserving immutable paid slips and expense links.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

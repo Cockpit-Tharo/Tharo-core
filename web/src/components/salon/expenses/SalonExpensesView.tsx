@@ -85,6 +85,12 @@ const CATEGORY_COLORS: Record<SalonExpenseCategory, { bg: string; text: string; 
     border: 'border-emerald-200/80 dark:border-emerald-800/80',
     dot: 'bg-emerald-500'
   },
+  'Staff Payroll & Commissions': {
+    bg: 'bg-teal-50 dark:bg-teal-950/40',
+    text: 'text-teal-700 dark:text-teal-300',
+    border: 'border-teal-200/80 dark:border-teal-800/80',
+    dot: 'bg-teal-600'
+  },
   'Marketing & Ads': {
     bg: 'bg-rose-50 dark:bg-rose-950/40',
     text: 'text-rose-700 dark:text-rose-300',
@@ -124,6 +130,7 @@ const EXPENSE_CATEGORIES: SalonExpenseCategory[] = [
   'Utilities & Electricity',
   'Salon Supplies & Products',
   'Staff Advance & Petty Cash',
+  'Staff Payroll & Commissions',
   'Marketing & Ads',
   'Maintenance & Repairs',
   'Laundry & Towel Service',

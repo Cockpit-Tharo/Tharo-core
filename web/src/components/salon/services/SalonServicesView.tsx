@@ -38,7 +38,6 @@ import {
   Plus,
   Clock,
   CreditCard,
-  Percent,
   CheckCircle2,
   X,
   Edit2,
@@ -311,7 +310,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     description: '',
     durationMinutes: 45,
     price: 850,
-    commissionRate: 15,
+    commissionRate: 0,
     isActive: true
   });
 
@@ -419,7 +418,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       description: '',
       durationMinutes: 45,
       price: 850,
-      commissionRate: 15,
+      commissionRate: 0,
       isActive: true
     });
     setIsModalOpen(true);
@@ -664,12 +663,8 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
       count > 0
         ? Math.round(services.reduce((s, item) => s + (item.durationMinutes || 0), 0) / count)
         : 0;
-    const avgCommission =
-      count > 0
-        ? Math.round(services.reduce((s, item) => s + (item.commissionRate || 0), 0) / count)
-        : 0;
     const quickCount = services.filter((s) => s.durationMinutes <= 45).length;
-    return { count, avgPrice, avgDuration, avgCommission, quickCount };
+    return { count, avgPrice, avgDuration, quickCount };
   }, [services]);
   const activeFilterCount =
     (selectedCategory !== 'All' ? 1 : 0) +
@@ -797,10 +792,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           isActive={durationScope === 'quick'}
         />
         <SalonKpiCard
-          label="Avg Commission"
-          value={`${serviceKpiStats.avgCommission}%`}
-          subtext="Add treatment & set share"
-          icon={<Percent className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          label="Service Categories"
+          value={allCategories.length}
+          subtext="Add new treatment"
+          icon={<Tag className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
           onClick={() => {
             setEditingService(null);
             setIsModalOpen(true);
@@ -1608,36 +1603,21 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           {
             id: 'srv-category-commission',
             content: (
-              <div className="grid grid-cols-2 gap-2.5">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Category *
-                  </label>
-                  <SalonSelect
-                    value={formData.category}
-                    onChange={e => setFormData({ ...formData, category: e.target.value })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
-                  >
-                    {allCategories.map(cat => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                    Commission (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={formData.commissionRate}
-                    onChange={e => setFormData({ ...formData, commissionRate: parseFloat(e.target.value) || 0 })}
-                    className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 focus:outline-none focus:ring-1 focus:ring-slate-400 text-slate-900 dark:text-white tabular-nums"
-                  />
-                </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Category *
+                </label>
+                <SalonSelect
+                  value={formData.category}
+                  onChange={e => setFormData({ ...formData, category: e.target.value })}
+                  className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white cursor-pointer"
+                >
+                  {allCategories.map(cat => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </SalonSelect>
               </div>
             ),
           },

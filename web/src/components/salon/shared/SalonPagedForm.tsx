@@ -25,6 +25,29 @@ import {
 export interface SalonPagedFormBlock {
   id: string;
   content: React.ReactNode;
+  /** Optional explicit semantic page group (0-based). Keeps related fields on dedicated pages from frame 0 without jumping. */
+  pageGroup?: number;
+  /** Optional short section title shown beside "Page X of Y" in the footer. */
+  pageTitle?: string;
+}
+
+function buildGroupedPages(blocks: SalonPagedFormBlock[]): number[][] {
+  if (blocks.length === 0) return [[]];
+  const hasExplicitGroups = blocks.some((b) => b.pageGroup !== undefined);
+  if (!hasExplicitGroups) return [blocks.map((_, idx) => idx)];
+
+  const grouped: number[][] = [];
+  let lastGroup: number | undefined;
+  blocks.forEach((blk, idx) => {
+    const grp = blk.pageGroup ?? (lastGroup ?? 0);
+    if (grouped.length === 0 || grp !== lastGroup) {
+      grouped.push([idx]);
+      lastGroup = grp;
+    } else {
+      grouped[grouped.length - 1].push(idx);
+    }
+  });
+  return grouped.length > 0 ? grouped : [[]];
 }
 
 interface SalonPagedFormProps {
@@ -77,9 +100,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   const activePageRef = useRef<HTMLDivElement>(null);
 
   const [measureWidth, setMeasureWidth] = useState<number>(340);
-  const [pages, setPages] = useState<number[][]>(() =>
-    blocks.length > 0 ? [blocks.map((_, idx) => idx)] : [[]]
-  );
+  const [pages, setPages] = useState<number[][]>(() => buildGroupedPages(blocks));
   const [pageIndex, setPageIndex] = useState<number>(0);
   const [validationError, setValidationError] = useState<SalonValidationError | null>(null);
   const [prevResetKey, setPrevResetKey] = useState(resetKey);
@@ -88,16 +109,22 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     setPrevResetKey(resetKey);
     setPageIndex(0);
     setValidationError(null);
+    if (blocks.some((b) => b.pageGroup !== undefined)) {
+      setPages(buildGroupedPages(blocks));
+    }
   }
 
-  const structureKey = useMemo(() => blocks.map((b) => b.id).join('|'), [blocks]);
+  const structureKey = useMemo(
+    () => blocks.map((b) => `${b.id}:${b.pageGroup ?? ''}`).join('|'),
+    [blocks]
+  );
 
   const recomputePages = useCallback(() => {
     const form = formRef.current;
     const viewport = bodyViewportRef.current;
     const host = measureHostRef.current;
     if (!form || !viewport || !host || blocks.length === 0) {
-      setPages(blocks.length > 0 ? [blocks.map((_, i) => i)] : [[]]);
+      setPages(buildGroupedPages(blocks));
       return;
     }
 
@@ -118,15 +145,19 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       host.querySelectorAll<HTMLElement>('[data-salon-paged-block]')
     );
     if (measuredEls.length !== blocks.length) {
-      setPages([blocks.map((_, i) => i)]);
+      setPages(buildGroupedPages(blocks));
       return;
     }
 
-    const nextPages = packPagedFormBlocks(
-      measuredEls.map((el) => el.offsetHeight || 54),
-      availableBudget,
-      BLOCK_STACK_GAP_PX
-    );
+    const heights = measuredEls.map((el) => el.offsetHeight || 54);
+    const hasExplicitGroups = blocks.some((b) => b.pageGroup !== undefined);
+    const nextPages: number[][] = hasExplicitGroups
+      ? buildGroupedPages(blocks).flatMap((groupIndices) => {
+          const groupHeights = groupIndices.map((idx) => heights[idx]);
+          const packed = packPagedFormBlocks(groupHeights, availableBudget, BLOCK_STACK_GAP_PX);
+          return packed.map((localIdxs) => localIdxs.map((localIdx) => groupIndices[localIdx]));
+        })
+      : packPagedFormBlocks(heights, availableBudget, BLOCK_STACK_GAP_PX);
 
     setPages((prev) => {
       if (
@@ -275,13 +306,19 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   );
 
   const activeIndices = pages[safePage] || blocks.map((_, i) => i);
+  const activePageTitle = useMemo(() => {
+    for (const idx of activeIndices) {
+      if (blocks[idx]?.pageTitle) return blocks[idx].pageTitle;
+    }
+    return undefined;
+  }, [activeIndices, blocks]);
 
   return (
     <form
       ref={formRef}
       noValidate
       onSubmit={handleFormSubmit}
-      className="flex flex-col flex-initial w-full min-w-0 max-h-full relative"
+      className="flex flex-col flex-initial w-full min-w-0 min-h-0 max-h-full relative"
     >
       {/* Hidden offscreen measuring host using settled drawer width */}
       <div
@@ -302,7 +339,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       {/* Active Page Viewport */}
       <div
         ref={bodyViewportRef}
-        className={`flex-initial w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none p-4 ${bodyClassName}`}
+        className={`flex-initial min-h-0 w-full min-w-0 overflow-y-auto overflow-x-hidden overscroll-contain scrollbar-none p-4 ${bodyClassName}`}
       >
         <MotionConfig reducedMotion="user">
           <AnimatePresence mode="wait" initial={false}>
@@ -337,8 +374,9 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       >
         <div className="min-w-0">
           {totalPages > 1 && (
-            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums select-none">
+            <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400 tabular-nums select-none whitespace-normal break-words">
               Page {safePage + 1} of {totalPages}
+              {activePageTitle ? ` · ${activePageTitle}` : ''}
             </span>
           )}
         </div>

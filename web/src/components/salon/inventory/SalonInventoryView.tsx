@@ -1047,7 +1047,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     lowStockThreshold: 5,
     price: 1500,
     costPrice: 900,
-    commissionRate: 10,
+    commissionRate: '',
     description: '',
     autoRestockEnabled: false,
     autoRestockQuantity: 5,
@@ -1723,7 +1723,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       lowStockThreshold: 4,
       price: 1800,
       costPrice: 1100,
-      commissionRate: 10,
+      commissionRate: '',
       description: '',
       autoRestockEnabled: false,
       autoRestockQuantity: 5,
@@ -1752,7 +1752,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       lowStockThreshold: product.lowStockThreshold,
       price: product.price,
       costPrice: product.costPrice || 0,
-      commissionRate: product.commissionRate !== undefined ? product.commissionRate : 10,
+      commissionRate:
+        product.commissionRate !== undefined && product.commissionRate !== null && product.category !== 'Professional_Supply'
+          ? String(product.commissionRate)
+          : '',
       description: product.description || '',
       autoRestockEnabled: Boolean(product.autoRestockEnabled),
       autoRestockQuantity: product.autoRestockQuantity !== undefined ? product.autoRestockQuantity : 5,
@@ -1773,8 +1776,15 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
     setActionLoading(true);
     try {
+      const parsedCommRate =
+        productForm.category === 'Professional_Supply'
+          ? 0
+          : productForm.commissionRate.trim() === ''
+            ? null
+            : Math.min(100, Math.max(0, parseFloat(productForm.commissionRate) || 0));
       const payload = {
         ...productForm,
+        commissionRate: parsedCommRate,
         autoRestockDate: productForm.autoRestockDate ? new Date(productForm.autoRestockDate).toISOString() : null,
         autoRestockInterval: productForm.autoRestockDate ? productForm.autoRestockInterval : 'none'
       };
@@ -4969,7 +4979,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   ...prev,
                                   category: nextCat,
                                   price: !editingProduct && nextCat === 'Professional_Supply' ? 0 : prev.price,
-                                  commissionRate: nextCat === 'Professional_Supply' ? 0 : prev.commissionRate || 10
+                                  commissionRate: nextCat === 'Professional_Supply' ? '' : prev.commissionRate
                                 }));
                               }}
                               className="w-full h-9 px-2.5 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer font-medium"
@@ -5152,16 +5162,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         productForm.category === 'Retail' ? (
                           <div className="grid grid-cols-2 gap-3 items-end">
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1 truncate">
-                                Retail POS Commission (%)
+                              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                Retail Commission (%)
                               </label>
                               <input
                                 type="number"
                                 min="0"
                                 max="100"
+                                step="0.5"
+                                placeholder="Optional e.g. 10 (Salon-wide)"
                                 value={productForm.commissionRate}
                                 onChange={(e) =>
-                                  setProductForm({ ...productForm, commissionRate: parseFloat(e.target.value) || 0 })
+                                  setProductForm({ ...productForm, commissionRate: e.target.value })
                                 }
                                 className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:ring-1 focus:ring-slate-400"
                               />
@@ -5177,7 +5189,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         ) : (
                           <div className="h-9 px-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
                             <span>{channelSettings.backbarLabel || 'Backbar'} Supply</span>
-                            <span>Excluded from POS retail commission</span>
+                            <span>Excluded from retail commission</span>
                           </div>
                         ),
                     },

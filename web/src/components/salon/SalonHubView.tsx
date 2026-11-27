@@ -50,6 +50,7 @@ import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { SalonClientsView } from './clients/SalonClientsView';
 import { SalonScheduleView } from './schedule/SalonScheduleView';
 import { SalonStaffView } from './staff/SalonStaffView';
+import { SalonPayrollView } from './payroll/SalonPayrollView';
 import { SalonPOSView } from './pos/SalonPOSView';
 import { SalonInvoicesView } from './invoices/SalonInvoicesView';
 import { SalonInventoryView } from './inventory/SalonInventoryView';
@@ -305,7 +306,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           avgWaitDetail: 'Consistent across 4 working weeks',
           avgWaitStatus: 'Well managed queue buffer',
           recommendationTitle: 'Retail Product Margin Leverage',
-          recommendationIdea: 'Retail haircare (MoroccanOil, Shampoos) contributed ₹1,12,000 (20.4% of total earnings) with zero added labor cost. Recommended: Offer stylists a 5% retail commission kicker to push retail share past 25% next month.',
+          recommendationIdea: 'Retail haircare (MoroccanOil, Shampoos) contributed ₹1,12,000 (20.4% of total earnings) with zero added labor cost. Recommended: Set an optional 5% retail commission on select shampoos & serums in Inventory to boost upsells past 25%.',
           points: [
             { label: 'Week 1', subLabel: 'Days 1-7', revenue: 124000, expenses: 28500, bookings: 82, waitMins: 14, note: 'Solid month start' },
             { label: 'Week 2', subLabel: 'Days 8-14', revenue: 132500, expenses: 30000, bookings: 88, waitMins: 15, note: 'Color re-touches' },
@@ -1268,7 +1269,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
               {currentSubTab === 'clients' && 'Client CRM & Dossier'}
               {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
-              {currentSubTab === 'staff' && 'Attendance & Commissions'}
+              {currentSubTab === 'staff' && 'Staff Roster, Shifts & Attendance'}
+              {currentSubTab === 'payroll' && 'Payroll, Commissions & Payslips'}
               {currentSubTab === 'pos' && 'Point of Sale (POS)'}
               {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
               {currentSubTab === 'expenses' && 'Operating Expenses'}
@@ -1358,6 +1360,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               'clients',
               'schedule',
               'staff',
+              'payroll',
               'pos',
               'invoices',
               'inventory',
@@ -1697,6 +1700,19 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             tenant={tenant}
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
+            onNavigateToPayroll={() => onSubTabChange?.('payroll')}
+          />
+        )}
+
+        {/* Subtab: Payroll & Commissions (Dedicated Operation) */}
+        {currentSubTab === 'payroll' && (
+          <SalonPayrollView
+            key={`payroll-${currentBranch?.id || 'main'}`}
+            tenant={tenant}
+            isDarkMode={isDarkMode}
+            showKpiWidgets={showKpiWidgets}
+            onNavigateToStaff={() => onSubTabChange?.('staff')}
+            onNavigateToExpenses={() => onSubTabChange?.('expenses')}
           />
         )}
 
@@ -1794,6 +1810,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           currentSubTab !== 'clients' &&
           currentSubTab !== 'schedule' &&
           currentSubTab !== 'staff' &&
+          currentSubTab !== 'payroll' &&
           currentSubTab !== 'pos' &&
           currentSubTab !== 'invoices' &&
           currentSubTab !== 'inventory' &&

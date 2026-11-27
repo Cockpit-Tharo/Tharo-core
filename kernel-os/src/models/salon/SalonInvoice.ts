@@ -18,6 +18,7 @@ export interface ISalonInvoice extends Document {
   branchId?: string;
   invoiceId: string; // e.g. "INV-SLN-1001"
   clientId?: string;
+  appointmentId?: string;
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
@@ -57,7 +58,7 @@ const SalonInvoiceLineItemSchema = new Schema<ISalonInvoiceLineItem>(
     totalPrice: { type: Number, required: true, default: 0 },
     staffId: { type: String },
     staffName: { type: String },
-    commissionRate: { type: Number, default: 15 }
+    commissionRate: { type: Number }
   },
   { _id: false }
 );
@@ -68,6 +69,7 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
     branchId: { type: String, trim: true, default: 'main', index: true },
     invoiceId: { type: String, required: true, index: true },
     clientId: { type: String },
+    appointmentId: { type: String, trim: true, index: true },
     clientName: { type: String, required: true, trim: true },
     clientPhone: { type: String, required: true, trim: true, index: true },
     clientEmail: { type: String, trim: true },

@@ -12,7 +12,8 @@ import {
   Clock,
   Sparkles,
   Star,
-  ClipboardList
+  ClipboardList,
+  Wallet
 } from 'lucide-react';
 import { VerticalConfig } from './types';
 
@@ -45,7 +46,8 @@ export const salonConfig: VerticalConfig = {
     { id: 'schedule', label: 'Schedule', sublabel: 'Stylists & Appointments', icon: <CalendarDays className="w-4 h-4" /> },
     { id: 'clients', label: 'Clients', sublabel: 'CRM & Treatment History', icon: <Users className="w-4 h-4" /> },
     { id: 'services', label: 'Service Menu', sublabel: 'Treatments & Pricing', icon: <Scissors className="w-4 h-4" /> },
-    { id: 'staff', label: 'Staff & Shifts', sublabel: 'Attendance & Commissions', icon: <UserCheck className="w-4 h-4" /> },
+    { id: 'staff', label: 'Staff & Shifts', sublabel: 'Roster, Attendance & Leaves', icon: <UserCheck className="w-4 h-4" /> },
+    { id: 'payroll', label: 'Payroll & Commissions', sublabel: 'Salaries, Splits & Payslips', icon: <Wallet className="w-4 h-4" /> },
     { id: 'pos', label: 'Point of Sale (POS)', sublabel: 'Checkout & Dynamic Pay', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'invoices', label: 'Invoices', sublabel: 'GST Billing & Ledgers', icon: <FileText className="w-4 h-4" /> },
     { id: 'inventory', label: 'Inventory', sublabel: 'Products & Reorder Alerts', icon: <Package className="w-4 h-4" /> },
