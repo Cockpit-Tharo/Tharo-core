@@ -38,7 +38,7 @@ export const brokerConfig: VerticalConfig = {
   },
   navGroupTitle: 'Channel Partner Menu',
   navPages: [
-    { id: 'dashboard', label: 'Overview', sublabel: 'Deals, sales and pipeline', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'dashboard', label: 'Dashboard', sublabel: 'Cockpit & Daily Pulse', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'properties', label: 'Properties', sublabel: 'Mandated projects, stacking and resale', icon: <Building2 className="w-4 h-4" /> },
     { id: 'leads', label: 'Clients', sublabel: 'Database, leads, tags and calls', icon: <Users className="w-4 h-4" /> },
     { id: 'deals', label: 'Deals', sublabel: 'Offers, tokens and closings', icon: <FileCheck className="w-4 h-4" /> },

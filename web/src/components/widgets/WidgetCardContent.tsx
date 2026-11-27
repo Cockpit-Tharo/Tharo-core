@@ -44,7 +44,9 @@ import {
   MessageCircle,
   Copy,
   Check,
-  Settings
+  Settings,
+  Lock,
+  Send
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
 
@@ -159,6 +161,42 @@ export interface WidgetPayload {
   recallPct?: number;
   newCount?: number;
   recallCount?: number;
+  mandatesCount?: number;
+  unitsAvailable?: number;
+  unitsBooked?: number;
+  loansInProgress?: number;
+  pendingCollectionsAmount?: number;
+  openSnagsCount?: number;
+  managedAssetsCount?: number;
+  openTicketsCount?: number;
+  gstLiability?: string;
+  tdsDeducted?: string;
+  ancillaryRevenue?: string;
+  accountingStatus?: string;
+  overdueTranchesCount?: number;
+  overdueAmountFormatted?: string;
+  overdueTranches?: Array<{
+    id?: string;
+    dealId?: string;
+    dealNumber?: string;
+    developerName?: string;
+    propertyTitle?: string;
+    clientName?: string;
+    amount?: number;
+    formattedAmount?: string;
+    trancheName?: string;
+  }>;
+  visits?: Array<{
+    id?: string;
+    _id?: string;
+    clientName?: string;
+    clientPhone?: string;
+    projectName?: string;
+    agentName?: string;
+    visitDate?: string;
+    time?: string;
+    status?: string;
+  }>;
   doctors?: Array<{
     name?: string;
     specialization?: string;
@@ -176,6 +214,8 @@ export interface WidgetPayload {
   }>;
   leads?: Array<{ name?: string; requirement?: string; stage?: string; budget?: string }>;
   deals?: Array<{
+    id?: string;
+    _id?: string;
     project?: string;
     propertyOrUnitTitle?: string;
     dealNumber?: string;
@@ -289,6 +329,15 @@ export interface WidgetInteractionHandlers {
   onOpenGoogleConfig?: () => void;
   onCopyReviewLink?: () => void;
   copiedReviewLink?: boolean;
+  onAdvanceBrokerDealStage?: (dealId: string, nextStage: string) => void;
+  onUpdateBrokerVisitStatus?: (visitId: string, nextStatus: string) => void;
+  onOpenBrokerInspector?: (mode: 'parser' | 'brochure' | 'split_lock' | 'tally') => void;
+  onSendBrokerTrancheNudge?: (tranche: {
+    developerName?: string;
+    amount?: number;
+    formattedAmount?: string;
+    dealNumber?: string;
+  }) => void;
 }
 
 interface WidgetCardContentProps {
@@ -367,6 +416,7 @@ function extractPrimaryValue(d: WidgetPayload | null | undefined): string {
   }
   if (d.total !== undefined) return `${d.total}`;
   if (d.totalAvailable !== undefined) return `${d.totalAvailable} Avail`;
+  if (d.mandatesCount !== undefined && d.unitsAvailable !== undefined) return `${d.unitsAvailable} Avail`;
   if (d.activeChairsCount !== undefined) return `${d.activeChairsCount} Chairs`;
   if (d.dueCount !== undefined) return `${d.dueCount} Due`;
   if (d.pendingOrders !== undefined) return `${d.pendingOrders} Orders`;
@@ -374,9 +424,13 @@ function extractPrimaryValue(d: WidgetPayload | null | undefined): string {
   if (d.scheduledShowings !== undefined) return `${d.scheduledShowings} Showings`;
   if (d.activeBrokers !== undefined) return `${d.activeBrokers} Brokers`;
   if (d.lowStockCount !== undefined) return `${d.lowStockCount} Low`;
+  if (d.openSnagsCount !== undefined) return `${d.openSnagsCount} Snags`;
+  if (d.overdueTranchesCount !== undefined) return `${d.overdueTranchesCount} Overdue`;
+  if (d.pendingCollectionsAmount !== undefined) return formatCompactMoney(d.pendingCollectionsAmount);
   if (d.totalPayoutsDue !== undefined) return `₹ ${Number(d.totalPayoutsDue).toLocaleString('en-IN')}`;
   if (d.designatedBalance !== undefined) return String(d.designatedBalance);
   if (d.tokenedGrossValue !== undefined) return `₹ ${d.tokenedGrossValue}`;
+  if (d.gstLiability !== undefined) return String(d.gstLiability);
   if (d.percentage !== undefined) return `${d.percentage}%`;
   if (d.payoutClearancePercent !== undefined) return `${d.payoutClearancePercent}%`;
   if (d.completionRate !== undefined) return String(d.completionRate);
@@ -398,6 +452,11 @@ function extractSecondaryLine(d: WidgetPayload | null | undefined, def: WidgetDe
   if (d.occupancyLabel) return String(d.occupancyLabel);
   if (d.velocity) return String(d.velocity);
   if (d.avgSla) return String(d.avgSla);
+  if (d.mandatesCount !== undefined) return `${d.mandatesCount} active builder mandates`;
+  if (d.loansInProgress !== undefined) return `${d.loansInProgress} home loans in progress`;
+  if (d.managedAssetsCount !== undefined) return `${d.managedAssetsCount} managed owner assets`;
+  if (d.overdueAmountFormatted) return `${d.overdueAmountFormatted} overdue`;
+  if (d.tdsDeducted) return `TDS 194H: ${d.tdsDeducted}`;
   if (d.percentOfGross) return `${d.percentOfGross} of gross`;
   if (d.margin) return `${d.margin} margin`;
   if (d.peakHour) return `Peak ${d.peakHour}`;
@@ -427,6 +486,9 @@ function extractSmallFooter(d: WidgetPayload | null | undefined, def: WidgetDefi
   if (d.inUse !== undefined && d.totalStations !== undefined) return `${d.inUse} of ${d.totalStations} busy`;
   if (d.inChairCount !== undefined && d.totalDoctors !== undefined) return `${d.inChairCount} in chair`;
   if (d.booked !== undefined && d.totalInventory !== undefined) return `${d.booked} of ${d.totalInventory} booked`;
+  if (d.unitsAvailable !== undefined && d.unitsBooked !== undefined) return `${d.unitsAvailable} open · ${d.unitsBooked} booked`;
+  if (d.openTicketsCount !== undefined) return `${d.openTicketsCount} open service tickets`;
+  if (d.ancillaryRevenue) return `DSA ${d.ancillaryRevenue} · ${d.accountingStatus || 'Tally XML'}`;
   if (d.confirmedToday !== undefined) return `${d.confirmedToday} confirmed today`;
   if (d.avgTokenSize) return String(d.avgTokenSize);
   if (d.upcomingNext) return String(d.upcomingNext);
@@ -717,6 +779,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
   const [selectedPointIdx, setSelectedPointIdx] = useState<number | null>(null);
   const [hoveredSlice, setHoveredSlice] = useState<string | null>(null);
   const [salonQueueFilter, setSalonQueueFilter] = useState<string>('all');
+  const [brokerDealFilter, setBrokerDealFilter] = useState<'all' | 'token' | 'agreement' | 'closing'>('all');
 
   const d: WidgetPayload = (data && typeof data === 'object' ? data : {}) as WidgetPayload;
   const primaryValue = extractPrimaryValue(d);
@@ -1041,6 +1104,27 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
               ))}
             </div>
           </div>
+        ) : definition.id === 'broker_tax_tds_ledger' ? (
+          <div className="grid grid-cols-3 gap-2 my-auto pt-1 min-w-0">
+            <div className={`p-2 rounded-xl min-w-0 ${subTileClass}`}>
+              <div className="text-[13.5px] font-semibold tabular-nums text-slate-900 dark:text-white truncate">
+                {d.gstLiability || primaryValue}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">GST 18%</div>
+            </div>
+            <div className={`p-2 rounded-xl min-w-0 ${subTileClass}`}>
+              <div className="text-[13.5px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 truncate">
+                {d.tdsDeducted || '₹0'}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">TDS 194H</div>
+            </div>
+            <div className={`p-2 rounded-xl min-w-0 ${subTileClass}`}>
+              <div className="text-[13.5px] font-semibold tabular-nums text-sky-600 dark:text-sky-400 truncate">
+                {d.ancillaryRevenue || '₹0'}
+              </div>
+              <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">DSA Income</div>
+            </div>
+          </div>
         ) : definition.id === 'salon_google_reputation' ? (
           <div className="grid grid-cols-3 gap-2 my-auto pt-1 min-w-0">
             <div className={`p-2 rounded-xl min-w-0 ${subTileClass}`}>
@@ -1149,7 +1233,9 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
       {/* Contextual Rich Body by Widget Archetype */}
       <div className="flex-1 min-h-0 flex flex-col justify-between pt-3 overflow-y-auto overflow-x-hidden [scrollbar-width:thin]">
         {/* A. MULTI-SERIES VERTICAL BAR CHART (Trend & Comparative Timelines) */}
-        {(definition.id === 'clinic_production_trend' || definition.id === 'salon_revenue_expense_trend') &&
+        {(definition.id === 'clinic_production_trend' ||
+          definition.id === 'salon_revenue_expense_trend' ||
+          definition.id === 'broker_brokerage_velocity_trend') &&
         Array.isArray(d.points) &&
         d.points.length > 0 ? (
           <div className={`h-full grid gap-3 min-w-0 ${isXl ? 'grid-cols-1 lg:grid-cols-12' : 'grid-cols-1'}`}>
@@ -1180,7 +1266,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                         : 'text-slate-500 dark:text-zinc-400'
                     }`}
                   >
-                    Revenue
+                    {definition.id === 'broker_brokerage_velocity_trend' ? 'Brokerage' : 'Revenue'}
                   </button>
                   <button
                     type="button"
@@ -1249,7 +1335,7 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                   <span className="text-slate-600 dark:text-zinc-300 truncate">
                     Gross ₹{Number(d.points[selectedPointIdx].billed ?? d.points[selectedPointIdx].revenue ?? 0).toLocaleString('en-IN')} ·{' '}
                     {d.points[selectedPointIdx].collected !== undefined
-                      ? `Collected ₹${Number(d.points[selectedPointIdx].collected).toLocaleString('en-IN')}`
+                      ? `${definition.id === 'broker_brokerage_velocity_trend' ? 'Cleared' : 'Collected'} ₹${Number(d.points[selectedPointIdx].collected).toLocaleString('en-IN')}`
                       : `Expenses ₹${Number(d.points[selectedPointIdx].expenses ?? 0).toLocaleString('en-IN')}`}
                   </span>
                 </div>
@@ -1266,23 +1352,32 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
             {isXl && (
               <div className="lg:col-span-4 flex flex-col justify-between gap-2 min-w-0">
                 <div className={`p-3 rounded-xl space-y-0.5 ${subTileClass}`}>
-                  <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">Gross Period Volume</span>
+                  <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                    {definition.id === 'broker_brokerage_velocity_trend' ? 'Gross Brokerage' : 'Gross Period Volume'}
+                  </span>
                   <div className="text-[16px] font-semibold tabular-nums text-slate-900 dark:text-white">
                     {formatCompactMoney(d.totalBilled ?? d.points.reduce((s, p) => s + Number(p.billed ?? p.revenue ?? 0), 0))}
                   </div>
                 </div>
                 <div className={`p-3 rounded-xl space-y-0.5 ${subTileClass}`}>
                   <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
-                    {definition.id === 'clinic_production_trend' ? 'Collected' : 'Expenses'}
+                    {definition.id === 'clinic_production_trend'
+                      ? 'Collected'
+                      : definition.id === 'broker_brokerage_velocity_trend'
+                        ? 'Cleared Payouts'
+                        : 'Expenses'}
                   </span>
                   <div className="text-[16px] font-semibold tabular-nums text-[#008069] dark:text-emerald-400">
                     {formatCompactMoney(d.totalCollected ?? d.points.reduce((s, p) => s + Number(p.collected ?? p.expenses ?? 0), 0))}
                   </div>
                 </div>
                 <div className={`p-3 rounded-xl space-y-0.5 ${subTileClass}`}>
-                  <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">Period Rate & Visits</span>
+                  <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                    {definition.id === 'broker_brokerage_velocity_trend' ? 'Clearance & Activity' : 'Period Rate & Visits'}
+                  </span>
                   <div className="text-[13px] font-semibold tabular-nums text-slate-900 dark:text-white truncate">
-                    {primaryValue} · {d.points.reduce((s, p) => s + Number(p.visits ?? p.bookings ?? 0), 0)} visits
+                    {primaryValue} · {d.points.reduce((s, p) => s + Number(p.visits ?? p.bookings ?? 0), 0)}{' '}
+                    {definition.id === 'broker_brokerage_velocity_trend' ? 'tours & deals' : 'visits'}
                   </div>
                 </div>
               </div>
@@ -1904,6 +1999,428 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
                 </div>
               ))}
             </div>
+          </div>
+        ) : definition.id === 'broker_live_deal_negotiations' ? (
+          /* H2. CHANNEL PARTNER LIVE DEAL NEGOTIATIONS (Filterable + 1-Click Stage Advance & Split Lock) */
+          (() => {
+            const dealItems = d.deals ?? [];
+            const filteredDeals = dealItems.filter((dl) => {
+              const st = String(dl.stage || '');
+              if (brokerDealFilter === 'token') {
+                return ['Qualified', 'Proposal', 'Negotiation', 'Token Received', 'Token In-Progress'].includes(st);
+              }
+              if (brokerDealFilter === 'agreement') {
+                return ['Agreement Executed', 'Agreement Review'].includes(st);
+              }
+              if (brokerDealFilter === 'closing') {
+                return st === 'Closed Won';
+              }
+              return true;
+            });
+
+            const getNextBrokerDealStage = (stage?: string): { nextStage: string; ctaLabel: string } | null => {
+              const st = String(stage || '');
+              if (['Qualified', 'Proposal', 'Negotiation'].includes(st)) {
+                return { nextStage: 'Token Received', ctaLabel: 'Mark Token' };
+              }
+              if (st === 'Token Received' || st === 'Token In-Progress') {
+                return { nextStage: 'Agreement Executed', ctaLabel: 'Execute BBA' };
+              }
+              if (st === 'Agreement Executed' || st === 'Agreement Review') {
+                return { nextStage: 'Closed Won', ctaLabel: 'Close Won' };
+              }
+              return null;
+            };
+
+            if (dealItems.length === 0) {
+              return renderEmptyOperationalCard(
+                'No active brokerage deals in negotiation right now',
+                'Open Deals'
+              );
+            }
+
+            return (
+              <div className="h-full flex flex-col justify-between gap-2.5 min-w-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 shrink-0">
+                  <div
+                    className={`inline-flex p-0.5 rounded-full text-[11px] ${
+                      isDarkMode ? styles.segmentedTrackDark : styles.segmentedTrackLight
+                    }`}
+                  >
+                    {[
+                      { id: 'all' as const, label: 'All' },
+                      { id: 'token' as const, label: 'Token' },
+                      { id: 'agreement' as const, label: 'Agreement' },
+                      { id: 'closing' as const, label: 'Closed' },
+                    ].map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setBrokerDealFilter(t.id)}
+                        className={`px-2.5 py-0.5 rounded-full font-medium transition-colors cursor-pointer ${
+                          brokerDealFilter === t.id
+                            ? 'bg-white dark:bg-zinc-700 text-slate-900 dark:text-white shadow-2xs'
+                            : 'text-slate-500 dark:text-zinc-400'
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                    {filteredDeals.length} shown
+                  </span>
+                </div>
+
+                {filteredDeals.length === 0 ? (
+                  renderEmptyOperationalCard('No deals match this stage filter', 'Open Deals')
+                ) : (
+                  <div className={`grid gap-2 ${isXl ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} flex-1`}>
+                    {filteredDeals.slice(0, isXl ? 6 : 4).map((dl, idx) => {
+                      const dealId = dl.id || dl._id;
+                      const transition = getNextBrokerDealStage(dl.stage);
+                      return (
+                        <div
+                          key={dealId || dl.dealNumber || idx}
+                          className={`p-2.5 rounded-xl flex items-center justify-between gap-2 text-[12px] min-w-0 ${subTileClass}`}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <span className="font-semibold text-slate-900 dark:text-white truncate">
+                                {dl.project || dl.propertyOrUnitTitle || dl.dealNumber}
+                              </span>
+                              {dl.stage && (
+                                <span className="text-[10px] font-medium text-[#008069] dark:text-emerald-400 shrink-0">
+                                  {dl.stage}
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                              {dl.buyer || dl.clientName}
+                              {dl.commission ? ` · ${dl.commission}` : ''}
+                            </div>
+                          </div>
+                          <div className="text-right shrink-0 tabular-nums">
+                            <div className="font-semibold text-slate-900 dark:text-white">
+                              {dl.offer || dl.value || ''}
+                            </div>
+                            {dl.dealNumber && (
+                              <div className="text-[10px] text-slate-500 dark:text-zinc-400">{dl.dealNumber}</div>
+                            )}
+                          </div>
+                          {!isPreview && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              {dealId && transition && handlers?.onAdvanceBrokerDealStage && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handlers.onAdvanceBrokerDealStage?.(dealId, transition.nextStage);
+                                  }}
+                                  className="px-2 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer whitespace-nowrap"
+                                >
+                                  {transition.ctaLabel}
+                                </button>
+                              )}
+                              {handlers?.onOpenBrokerInspector && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handlers.onOpenBrokerInspector?.('split_lock');
+                                  }}
+                                  className="p-1.5 rounded-lg bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                                  title="Lock Co-Broking Split"
+                                  aria-label="Lock Co-Broking Split"
+                                >
+                                  <Lock className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()
+        ) : definition.id === 'broker_today_showings' && Array.isArray(d.visits) ? (
+          /* H3. CHANNEL PARTNER SITE VISITS & 1-CLICK COMPLETION */
+          (() => {
+            const visitItems = d.visits ?? [];
+            if (visitItems.length === 0) {
+              return renderEmptyOperationalCard(
+                'No property walkthroughs scheduled for this scope yet',
+                'Open Site Visits'
+              );
+            }
+            return (
+              <div className="h-full flex flex-col justify-between gap-2 min-w-0">
+                <div className="space-y-2 flex-1">
+                  {visitItems.slice(0, 4).map((v, idx) => {
+                    const visitId = v.id || v._id;
+                    const canComplete =
+                      visitId &&
+                      v.status !== 'Completed' &&
+                      v.status !== 'Cancelled' &&
+                      v.status !== 'No Show';
+                    return (
+                      <div
+                        key={visitId || idx}
+                        className={`p-2.5 rounded-xl flex items-center justify-between gap-2 text-[12px] min-w-0 ${subTileClass}`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-2">
+                            <span className="font-semibold text-slate-900 dark:text-white truncate">
+                              {v.clientName || 'Buyer'}
+                            </span>
+                            {v.time && (
+                              <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                                {v.time}
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                            {v.projectName || 'Property Tour'}
+                            {v.agentName ? ` · ${v.agentName}` : ''}
+                          </div>
+                        </div>
+                        {!isPreview && canComplete && handlers?.onUpdateBrokerVisitStatus ? (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handlers.onUpdateBrokerVisitStatus?.(visitId, 'Completed');
+                            }}
+                            className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer shrink-0"
+                          >
+                            Mark Visited
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-medium text-[#008069] dark:text-emerald-400 shrink-0">
+                            {v.status || 'Scheduled'}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()
+        ) : definition.id === 'broker_tax_tds_ledger' ? (
+          /* H4. CHANNEL PARTNER TAXATION, TDS 194H & RIGHT-INSPECTOR WORKFLOW DECK */
+          <div className="h-full flex flex-col justify-between gap-3 min-w-0">
+            <div className={`grid gap-2.5 ${isXl ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'}`}>
+              <div className={`p-3 rounded-xl min-w-0 ${subTileClass}`}>
+                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">GST 18% Output Liability</div>
+                <div className="text-[16px] font-semibold tabular-nums text-slate-900 dark:text-white mt-0.5 truncate">
+                  {d.gstLiability || primaryValue}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">CGST 9% + SGST 9% Split</div>
+              </div>
+              <div className={`p-3 rounded-xl min-w-0 ${subTileClass}`}>
+                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">TDS Section 194H (5%)</div>
+                <div className="text-[16px] font-semibold tabular-nums text-slate-900 dark:text-white mt-0.5 truncate">
+                  {d.tdsDeducted || '₹0'}
+                </div>
+                <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 truncate">Form 26AS Matched</div>
+              </div>
+              <div className={`p-3 rounded-xl min-w-0 ${subTileClass}`}>
+                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">Ancillary DSA Income</div>
+                <div className="text-[16px] font-semibold tabular-nums text-emerald-600 dark:text-emerald-400 mt-0.5 truncate">
+                  {d.ancillaryRevenue || '₹0'}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">Home Loan &amp; Legal Referrals</div>
+              </div>
+              <div className={`p-3 rounded-xl min-w-0 ${subTileClass}`}>
+                <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">Accounting Status</div>
+                <div className="text-[15px] font-semibold text-slate-900 dark:text-white mt-0.5 truncate">
+                  {d.accountingStatus || 'Tally Prime XML'}
+                </div>
+                <div className="text-[10px] text-slate-500 dark:text-zinc-400 truncate">Dual Entry Sales/Journal</div>
+              </div>
+            </div>
+
+            {!isPreview && handlers?.onOpenBrokerInspector && (
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlers.onOpenBrokerInspector?.('tally');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Tally XML</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlers.onOpenBrokerInspector?.('split_lock');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>Split Lock</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handlers.onOpenBrokerInspector?.('brochure');
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 hover:bg-slate-900/12 dark:hover:bg-white/15 cursor-pointer"
+                  >
+                    <Building2 className="w-3.5 h-3.5" />
+                    <span>Branded Brochure</span>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlers.onOpenBrokerInspector?.('parser');
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-[#008069] hover:bg-[#006e5a] text-white cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Parse WhatsApp</span>
+                </button>
+              </div>
+            )}
+          </div>
+        ) : definition.id === 'broker_overdue_tranches' ? (
+          /* H5. OVERDUE DEVELOPER TRANCHES & 1-CLICK BUILDER NUDGE */
+          (() => {
+            const tranches = d.overdueTranches ?? [];
+            if (tranches.length === 0) {
+              return renderEmptyOperationalCard(
+                'All developer commission tranches are on schedule',
+                'Open Payouts'
+              );
+            }
+            return (
+              <div className="h-full flex flex-col justify-between gap-2.5 min-w-0">
+                <div className={`px-3 py-2 rounded-xl flex items-center justify-between gap-2 text-[11.5px] shrink-0 ${subTileClass}`}>
+                  <span className="font-semibold text-amber-700 dark:text-amber-300 truncate">
+                    {tranches.length} Overdue Tranche{tranches.length === 1 ? '' : 's'}
+                  </span>
+                  <span className="font-semibold tabular-nums text-slate-900 dark:text-white shrink-0">
+                    {d.overdueAmountFormatted || primaryValue}
+                  </span>
+                </div>
+                <div className="space-y-2 flex-1">
+                  {tranches.slice(0, 4).map((tr, idx) => (
+                    <div
+                      key={tr.id || tr.dealNumber || idx}
+                      className={`p-2.5 rounded-xl flex items-center justify-between gap-2 text-[12px] min-w-0 ${subTileClass}`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-slate-900 dark:text-white truncate">
+                          {tr.developerName || 'Developer'}
+                        </div>
+                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
+                          {tr.dealNumber || tr.propertyTitle || tr.trancheName || 'Tranche Due'}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0 font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                        {tr.formattedAmount || (tr.amount ? formatCompactMoney(tr.amount) : '')}
+                      </div>
+                      {!isPreview && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {handlers?.onSendBrokerTrancheNudge && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handlers.onSendBrokerTrancheNudge?.({
+                                  developerName: tr.developerName,
+                                  amount: tr.amount,
+                                  formattedAmount: tr.formattedAmount,
+                                  dealNumber: tr.dealNumber,
+                                });
+                              }}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-amber-600 hover:bg-amber-700 text-white cursor-pointer"
+                            >
+                              <Send className="w-3 h-3" />
+                              <span>Nudge</span>
+                            </button>
+                          )}
+                          {handlers?.onOpenBrokerInspector && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handlers.onOpenBrokerInspector?.('split_lock');
+                              }}
+                              className="p-1.5 rounded-lg bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                              title="Split Lock"
+                              aria-label="Split Lock"
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })()
+        ) : definition.id === 'broker_inventory_hot_picks' && listRows.length > 0 ? (
+          /* H6. EXCLUSIVE MANDATES & FLYERS WITH BROCHURE / WHATSAPP PARSER TRIGGERS */
+          <div className="h-full flex flex-col justify-between gap-2.5 min-w-0">
+            <div className="space-y-2 flex-1">
+              {listRows.slice(0, 4).map((row, i) => (
+                <div
+                  key={i}
+                  className={`px-3 py-2 rounded-xl flex items-center justify-between gap-2.5 text-[12px] min-w-0 ${subTileClass}`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="font-semibold text-slate-900 dark:text-white truncate">{row.primary}</div>
+                    {row.secondary && (
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">{row.secondary}</div>
+                    )}
+                  </div>
+                  {row.right && (
+                    <div className="font-semibold tabular-nums text-slate-900 dark:text-white shrink-0">{row.right}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+            {!isPreview && handlers?.onOpenBrokerInspector && (
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlers.onOpenBrokerInspector?.('brochure');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-medium bg-slate-900/6 dark:bg-white/10 text-slate-700 dark:text-zinc-200 cursor-pointer"
+                >
+                  <Building2 className="w-3.5 h-3.5" />
+                  <span>Branded Brochure</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handlers.onOpenBrokerInspector?.('parser');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-semibold bg-[#008069] text-white cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Parse WhatsApp</span>
+                </button>
+              </div>
+            )}
           </div>
         ) : listRows.length > 0 ? (
           /* M. RICH POPULATED LIST / LEADERBOARD / COMPLIANCE VIEW (LARGE & XL) */

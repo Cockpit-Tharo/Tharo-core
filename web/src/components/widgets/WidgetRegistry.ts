@@ -1079,7 +1079,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   },
 
   // ─────────────────────────────────────────────────────────────────────────────
-  // 4. BROKER OS (REAL ESTATE AGENCIES & BROKERAGES)
+  // 4. BROKER OS (CHANNEL PARTNER OS — REAL ESTATE AGENCIES & MANDATES)
   // ─────────────────────────────────────────────────────────────────────────────
   broker_active_leads: {
     id: 'broker_active_leads',
@@ -1089,7 +1089,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     vertical: 'broker_os',
     iconName: 'Users',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'lg',
+    defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'leads',
@@ -1112,11 +1112,30 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'site_visits',
-    description: 'Monitor confirmed property walkthroughs and the next scheduled buyer viewing.',
+    description: 'Monitor confirmed property walkthroughs and mark scheduled site visits complete in 1 click.',
     sizeSummaries: {
       sm: 'Showings scheduled today and confirmed walkthrough count',
       md: 'Confirmed count alongside next scheduled property time & project',
-      lg: 'Full tour confirmation overview with direct Site Visits schedule shortcut'
+      lg: 'Interactive walkthrough list with 1-click completion and Site Visits schedule link'
+    }
+  },
+  broker_mandate_inventory_pulse: {
+    id: 'broker_mandate_inventory_pulse',
+    title: 'Mandated Project Stock',
+    sublabel: 'Builder mandates & unit holds',
+    category: 'pulse',
+    vertical: 'broker_os',
+    iconName: 'Building2',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'properties',
+    description: 'Track available mandate units, active developer mandates, and unit holds across towers.',
+    sizeSummaries: {
+      sm: 'Available mandate units count and active developer mandates tally',
+      md: 'Mandated stock ratio paired with active builder mandates and units booked',
+      lg: 'Developer mandate inventory breakdown with absorption bar and Properties shortcut'
     }
   },
   broker_gross_brokerage_revenue: {
@@ -1135,7 +1154,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     sizeSummaries: {
       sm: 'Total invoiced brokerage commission and clearance percentage',
       md: 'Brokerage earnings beside developer payout clearance progress bar',
-      lg: 'Commission billing overview with clearance velocity and Commissions shortcut'
+      lg: 'Commission billing overview with clearance velocity and Payouts shortcut'
     }
   },
   broker_payout_clearances: {
@@ -1145,15 +1164,16 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     category: 'financials',
     vertical: 'broker_os',
     iconName: 'CheckCircle2',
-    supportedSizes: ['sm', 'md'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'commissions',
     description: 'Track percentage of earned developer commissions deposited into agency accounts.',
     sizeSummaries: {
-      sm: 'Payout clearance rate and cleared rupee amount',
-      md: 'Cleared vs pending developer commission split with realization progress bar'
+      sm: 'Payout clearance rate and cleared amount',
+      md: 'Cleared vs pending developer commission split with realization progress bar',
+      lg: 'Full payout clearance breakdown with realization gauge and Payouts ledger link'
     }
   },
   broker_total_pipeline_value: {
@@ -1170,9 +1190,48 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     targetSubTab: 'deals',
     description: 'Follow aggregate capital value of active buy/lease mandates under negotiation.',
     sizeSummaries: {
-      sm: 'Total active property value and month-over-month velocity',
-      md: 'Capital deal value alongside deals-in-flight count and MoM growth',
-      lg: 'Executive deal value card with active pipeline count and Kanban navigation'
+      sm: 'Total active property value and deal velocity',
+      md: 'Capital deal value alongside deals-in-flight count and collection rate',
+      lg: 'Executive deal value card with active pipeline count and Deals navigation'
+    }
+  },
+  broker_post_booking_collections: {
+    id: 'broker_post_booking_collections',
+    title: 'Demand Collections & Loans',
+    sublabel: 'Builder demands & home loans',
+    category: 'financials',
+    vertical: 'broker_os',
+    iconName: 'Receipt',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'sm',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'deals',
+    description: 'Monitor post-booking developer demand receivables and active home loan DSA files.',
+    sizeSummaries: {
+      sm: 'Pending demand collections total and home loans in progress',
+      md: 'Receivables figure paired with loan DSA count and collection progress',
+      lg: 'Post-booking demand and home loan desk summary with Deals shortcut'
+    }
+  },
+  broker_tax_tds_ledger: {
+    id: 'broker_tax_tds_ledger',
+    title: 'Taxation, TDS 194H & Tally',
+    sublabel: 'GST 18%, Form 26AS & DSA ledger',
+    category: 'financials',
+    vertical: 'broker_os',
+    iconName: 'FileText',
+    supportedSizes: ['sm', 'md', 'lg', 'xl'],
+    defaultSize: 'lg',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'commissions',
+    description: 'Track GST 18% output liability, TDS Section 194H credits, ancillary DSA income, and quick inspector tools.',
+    sizeSummaries: {
+      sm: 'GST output liability and TDS Form 26AS status',
+      md: 'GST 18% split paired with TDS 194H credit and Ancillary DSA income',
+      lg: '4-tile Taxation & DSA ledger with Tally XML, Split Lock, Brochure & WhatsApp Parser triggers',
+      xl: 'Wide compliance & accounting ledger with instant right-inspector workflow triggers'
     }
   },
   broker_live_deal_negotiations: {
@@ -1182,20 +1241,21 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     category: 'operations',
     vertical: 'broker_os',
     iconName: 'FileSpreadsheet',
-    supportedSizes: ['md', 'lg'],
+    supportedSizes: ['md', 'lg', 'xl'],
     defaultSize: 'lg',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'deals',
-    description: 'Inspect closing-stage deals showing buyer bid, seller ask, broker split, and stage.',
+    description: 'Filter active deals by closing stage, advance tokens/agreements in 1 click, or lock co-broker splits.',
     sizeSummaries: {
       md: 'Active closing deals summary with bid/ask spread highlights',
-      lg: 'Full active deal rows displaying code, property, client, commission, and stage'
+      lg: 'Stage-filterable deal rows with 1-click stage progression and Split Lock trigger',
+      xl: 'Wide deal closing board showing value, split %, stage advance CTA, and Split Lock'
     }
   },
   broker_inventory_hot_picks: {
     id: 'broker_inventory_hot_picks',
-    title: 'Exclusive Mandates',
+    title: 'Exclusive Mandates & Flyers',
     sublabel: 'High-commission inventory',
     category: 'operations',
     vertical: 'broker_os',
@@ -1205,27 +1265,66 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'properties',
-    description: 'Surface exclusive developer mandates offering elevated commission slabs and fast payouts.',
+    description: 'Surface exclusive mandates and open Branded Brochure or WhatsApp Parser inspectors.',
     sizeSummaries: {
       sm: 'Exclusive mandate count and top commission slab percentage',
       md: 'Mandates list highlighting project, unit class, commission %, and payout cycle',
-      lg: 'Full exclusive inventory showcase with direct Market Listings access'
+      lg: 'Exclusive inventory showcase with Branded Brochure and WhatsApp Parser shortcuts'
+    }
+  },
+  broker_handover_snags_assets: {
+    id: 'broker_handover_snags_assets',
+    title: 'Handover Snags & Assets',
+    sublabel: 'Walkthrough snags & owner assets',
+    category: 'operations',
+    vertical: 'broker_os',
+    iconName: 'Wrench',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'rental_mgmt',
+    description: 'Track open pre-handover quality snags, managed investor assets, and service tickets.',
+    sizeSummaries: {
+      sm: 'Open handover snags count and managed owner assets tally',
+      md: 'Snag and managed asset counters with top unresolved inspection tickets',
+      lg: 'Full pre-handover snag & managed asset watchlist with Assets & Leases shortcut'
+    }
+  },
+  broker_brokerage_velocity_trend: {
+    id: 'broker_brokerage_velocity_trend',
+    title: 'Brokerage & Deal Velocity',
+    sublabel: 'Invoiced vs cleared commission',
+    category: 'analytics',
+    vertical: 'broker_os',
+    iconName: 'BarChart3',
+    supportedSizes: ['md', 'lg', 'xl'],
+    defaultSize: 'xl',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'commissions',
+    description: 'Analyze invoiced brokerage against cleared payouts or deal & visit volume across intervals.',
+    sizeSummaries: {
+      md: 'Clearance ratio readout with compact multi-interval bar preview',
+      lg: 'Interactive interval bar visualizer with clickable columns and Brokerage/Volume toggle',
+      xl: 'Full-width comparative trend visualizer with gross vs cleared totals and interval drilldown'
     }
   },
   broker_agent_closing_leaderboard: {
     id: 'broker_agent_closing_leaderboard',
-    title: 'Agent Closing Leaderboard',
+    title: 'Advisor & Sub-Broker Roster',
     sublabel: 'Deals & commission rank',
     category: 'analytics',
     vertical: 'broker_os',
     iconName: 'Award',
-    supportedSizes: ['md', 'lg'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'md',
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'commissions',
-    description: 'Rank real estate advisors by closed transactions, generated commission, and conversion.',
+    description: 'Rank property advisors and sub-brokers by closed transactions, brokerage earned, and conversion.',
     sizeSummaries: {
+      sm: 'Active team count and top closer summary',
       md: 'Team count beside top 2 closing advisors and commission totals',
       lg: 'Full advisor ranking showing deals closed, commission earned, and close rate'
     }
@@ -1237,7 +1336,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     category: 'analytics',
     vertical: 'broker_os',
     iconName: 'Globe',
-    supportedSizes: ['sm', 'md'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
@@ -1245,7 +1344,8 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     description: 'Track live portal listings syndicated across 99acres and MagicBricks alongside auto-branded flyers.',
     sizeSummaries: {
       sm: 'Live syndicated portal listings and branded flyer collateral count',
-      md: 'Conversion metric alongside top performing property portal feed'
+      md: 'Conversion metric alongside top performing property portal feed',
+      lg: 'Syndicated portal coverage breakdown with conversion rate and Portals shortcut'
     }
   },
   broker_pipo_ai_insights: {
@@ -1266,6 +1366,25 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
       lg: 'Three actionable closer insights covering Buyer Match, Velocity, and Portal Feeds'
     }
   },
+  broker_overdue_tranches: {
+    id: 'broker_overdue_tranches',
+    title: 'Overdue Tranches & Splits',
+    sublabel: 'Builder recovery & split locks',
+    category: 'compliance',
+    vertical: 'broker_os',
+    iconName: 'ShieldAlert',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'commissions',
+    description: 'Spot overdue developer commission tranches and dispatch instant builder nudges or lock co-broker splits.',
+    sizeSummaries: {
+      sm: 'Overdue developer tranche count and total receivables at risk',
+      md: 'Overdue receivables total alongside top delayed developer tranche',
+      lg: 'Interactive recovery list with 1-click Send Builder Nudge and Split Lock actions'
+    }
+  },
   broker_rental_renewals: {
     id: 'broker_rental_renewals',
     title: 'Lease Renewals & Arrears',
@@ -1275,7 +1394,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     iconName: 'KeyRound',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
-    isStaffDefault: false,
+    isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'rental_mgmt',
     description: 'Monitor tenancy agreements expiring within 30 days and overdue monthly rent ledgers.',
@@ -1294,7 +1413,7 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     iconName: 'ShieldCheck',
     supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
-    isStaffDefault: false,
+    isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'deal_room',
     description: 'Track buyer KYC attestations, society NOCs, and RERA/DLD Form F clearances in review.',

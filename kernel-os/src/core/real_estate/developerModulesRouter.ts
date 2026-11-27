@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express';
+import mongoose from 'mongoose';
 import RealEstateMilestone from '../../models/real_estate/RealEstateMilestone';
 import RealEstateSnag from '../../models/real_estate/RealEstateSnag';
 import RealEstateChannelPartner from '../../models/real_estate/RealEstateChannelPartner';
@@ -13,7 +14,12 @@ import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
 import RealEstateCommission from '../../models/real_estate/RealEstateCommission';
 import RealEstateLease from '../../models/real_estate/RealEstateLease';
 import RealEstateProperty from '../../models/real_estate/RealEstateProperty';
+import RealEstateMandate from '../../models/real_estate/RealEstateMandate';
+import RealEstateSubBroker from '../../models/real_estate/RealEstateSubBroker';
+import RealEstateManagedAsset from '../../models/real_estate/RealEstateManagedAsset';
 import { getOrCreateRealEstateSettings } from '../../models/real_estate/RealEstateSettings';
+import { Tenant } from '../tenant/Tenant';
+import User from '../auth/User';
 import { buildTimeScopeWindow, isDateInRange, normalizeWidgetTimeScope } from '../analytics/timeScopeBuckets';
 import {
   clampNumber,
@@ -1304,6 +1310,137 @@ router.post('/intelligence/nudge', async (req: Request, res: Response) => {
   }
 });
 
+const BROKER_WEEKDAY_NAMES = [
+  'Sunday',
+  'Monday',
+  'Tuesday',
+  'Wednesday',
+  'Thursday',
+  'Friday',
+  'Saturday'
+];
+
+interface NormalizedHolidayItem {
+  date: string;
+  name: string;
+  isFullDay: boolean;
+  closedFrom?: string;
+  closedTo?: string;
+}
+
+function toLocalDateIso(d: Date): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function parseBrokerAnchorDate(raw: unknown, now: Date): { anchorDate: Date; selectedDateIso: string } {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  const match = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (match) {
+    const parsed = new Date(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds()
+    );
+    if (!Number.isNaN(parsed.getTime())) {
+      return { anchorDate: parsed, selectedDateIso: s };
+    }
+  }
+  return { anchorDate: now, selectedDateIso: toLocalDateIso(now) };
+}
+
+function normalizeHolidaysList(raw: unknown): NormalizedHolidayItem[] {
+  if (!Array.isArray(raw)) return [];
+  const out: NormalizedHolidayItem[] = [];
+  for (const item of raw) {
+    if (typeof item === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.trim())) {
+      out.push({ date: item.trim(), name: 'Office Holiday', isFullDay: true });
+    } else if (item && typeof item === 'object') {
+      const rec = item as Record<string, unknown>;
+      const dateStr = typeof rec.date === 'string' ? rec.date.trim() : '';
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) continue;
+      out.push({
+        date: dateStr,
+        name: typeof rec.name === 'string' && rec.name.trim() ? rec.name.trim() : 'Office Holiday',
+        isFullDay: rec.isFullDay !== false,
+        closedFrom: typeof rec.closedFrom === 'string' ? rec.closedFrom : undefined,
+        closedTo: typeof rec.closedTo === 'string' ? rec.closedTo : undefined
+      });
+    }
+  }
+  return out;
+}
+
+function evaluateBrokerHolidayStatus(
+  dateIso: string,
+  holidays: NormalizedHolidayItem[],
+  weeklyOffDays: number[]
+) {
+  const m = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const dayName = BROKER_WEEKDAY_NAMES[d.getDay()] || '';
+  const specific = holidays.find((h) => h.date === dateIso);
+  if (specific) {
+    return {
+      isHoliday: true,
+      isFullDay: specific.isFullDay !== false,
+      name: specific.name || 'Office Holiday',
+      dayName,
+      closedFrom: !specific.isFullDay ? specific.closedFrom : undefined,
+      closedTo: !specific.isFullDay ? specific.closedTo : undefined
+    };
+  }
+  if (weeklyOffDays.includes(d.getDay())) {
+    return {
+      isHoliday: true,
+      isFullDay: true,
+      isWeeklyOff: true,
+      name: `${dayName} Holiday`,
+      dayName
+    };
+  }
+  return null;
+}
+
+function formatMoneyShort(val: number, currency: 'INR' | 'AED' = 'INR'): string {
+  if (currency === 'AED') {
+    if (val >= 1000000) return `AED ${(val / 1000000).toFixed(2)}M`;
+    if (val >= 1000) return `AED ${(val / 1000).toFixed(1)}K`;
+    return `AED ${Math.round(val).toLocaleString('en-US')}`;
+  }
+  if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
+  if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
+  return `₹${Math.round(val).toLocaleString('en-IN')}`;
+}
+
+function inferServerBrokerRoleScope(
+  roleId?: string,
+  personaRole?: string,
+  jwtRole?: string
+): 'principal_broker' | 'sales_director' | 'advisor' {
+  const combined = `${roleId || ''} ${personaRole || ''}`.toLowerCase();
+  if (/(owner|super_admin|admin|principal|managing|partner)/.test(combined)) {
+    return 'principal_broker';
+  }
+  if (/(director|manager|head|lead)/.test(combined)) {
+    return 'sales_director';
+  }
+  if (/(advisor|agent|broker_rep|sales|viewer|staff)/.test(combined)) {
+    return 'advisor';
+  }
+  const jwt = String(jwtRole || '').toUpperCase();
+  if (jwt === 'OWNER' || jwt === 'ADMIN' || jwt === 'SUPER_ADMIN') return 'principal_broker';
+  if (jwt === 'MANAGER') return 'sales_director';
+  if (jwt === 'AGENT' || jwt === 'VIEWER') return 'advisor';
+  return 'principal_broker';
+}
+
 router.get('/telemetry', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
@@ -1311,12 +1448,57 @@ router.get('/telemetry', async (req: Request, res: Response) => {
     await ensureDeveloperModulesSeeded(tenantId);
 
     const timeScope = normalizeWidgetTimeScope(req.query.timeScope, 'month');
-    const country = typeof req.query.country === 'string' ? req.query.country.toUpperCase() : 'GLOBAL';
+    const rawCountry = typeof req.query.country === 'string' ? req.query.country.toUpperCase() : 'GLOBAL';
+    const branchId = typeof req.query.branchId === 'string' ? req.query.branchId.trim() : '';
+    const branchName = typeof req.query.branchName === 'string' ? req.query.branchName.trim() : '';
+    const roleIdQuery = typeof req.query.roleId === 'string' ? req.query.roleId.trim() : '';
+    const personaRoleQuery = typeof req.query.personaRole === 'string' ? req.query.personaRole.trim() : '';
+    const staffIdQuery = typeof req.query.staffId === 'string' ? req.query.staffId.trim() : '';
+    const staffNameQuery = typeof req.query.staffName === 'string' ? req.query.staffName.trim() : '';
+    const staffEmailQuery = typeof req.query.staffEmail === 'string' ? req.query.staffEmail.trim() : '';
+
     const activeVertical = resolveModulesVertical(req) || 'developer_os';
     const vertFilter = buildVerticalScope(activeVertical);
-    const win = buildTimeScopeWindow(timeScope);
     const now = new Date();
+    const { anchorDate, selectedDateIso } = parseBrokerAnchorDate(req.query.selectedDate, now);
+    const localTodayIso = toLocalDateIso(now);
+    const win = buildTimeScopeWindow(timeScope, anchorDate);
     const thirtyDaysLater = new Date(now.getTime() + 30 * 86400000);
+    const fortyFiveDaysLater = new Date(now.getTime() + 45 * 86400000);
+
+    const branchLower = branchName.toLowerCase();
+    const resolvedBranchId =
+      branchId && branchId !== 'all'
+        ? branchId
+        : rawCountry === 'AE' || branchLower.includes('dubai')
+        ? 'branch_brk_dubai'
+        : 'branch_brk_mumbai';
+    const isDubaiScope =
+      resolvedBranchId === 'branch_brk_dubai' || rawCountry === 'AE' || branchLower.includes('dubai');
+    const isMumbaiScope =
+      resolvedBranchId === 'branch_brk_mumbai' || rawCountry === 'IN' || branchLower.includes('mumbai');
+    const effectiveCountry =
+      branchId === 'all' && rawCountry === 'GLOBAL'
+        ? 'GLOBAL'
+        : isDubaiScope
+        ? 'AE'
+        : isMumbaiScope && branchId
+        ? 'IN'
+        : rawCountry;
+    const brokerCurrency: 'INR' | 'AED' = isDubaiScope ? 'AED' : 'INR';
+    const resolvedBranchName =
+      branchName || (isDubaiScope ? 'Dubai DIFC Desk (DLD)' : 'Mumbai Flagship (BKC)');
+
+    const tenantLookupPromise = mongoose.Types.ObjectId.isValid(tenantId)
+      ? Tenant.findById(tenantId).select('settings.holidays settings.weeklyOffDays').lean().catch(() => null)
+      : Tenant.findOne({ slug: tenantId }).select('settings.holidays settings.weeklyOffDays').lean().catch(() => null);
+
+    const userLookupPromise =
+      staffIdQuery && mongoose.Types.ObjectId.isValid(staffIdQuery)
+        ? User.findById(staffIdQuery).select('name email role createdAt').lean().catch(() => null)
+        : staffEmailQuery
+        ? User.findOne({ email: staffEmailQuery.toLowerCase() }).select('name email role createdAt').lean().catch(() => null)
+        : Promise.resolve(null);
 
     const [
       rawLeads,
@@ -1328,10 +1510,15 @@ router.get('/telemetry', async (req: Request, res: Response) => {
       demands,
       cps,
       snags,
-      commissions,
-      leases,
-      properties,
-      campaigns
+      rawCommissions,
+      rawLeases,
+      rawProperties,
+      campaigns,
+      rawMandates,
+      subBrokers,
+      rawAssets,
+      tenantSettingsDoc,
+      operatorDoc
     ] = await Promise.all([
       RealEstateLead.find({ tenantId, ...vertFilter }).lean(),
       RealEstateUnit.find({ tenantId, ...vertFilter }).lean(),
@@ -1345,25 +1532,47 @@ router.get('/telemetry', async (req: Request, res: Response) => {
       RealEstateCommission.find({ tenantId }).lean(),
       RealEstateLease.find({ tenantId }).lean(),
       RealEstateProperty.find({ tenantId }).lean(),
-      RealEstateCampaign.find({ tenantId }).lean()
+      RealEstateCampaign.find({ tenantId }).lean(),
+      RealEstateMandate.find({ tenantId, vertical: 'broker_os' }).lean(),
+      RealEstateSubBroker.find({ tenantId, vertical: 'broker_os', active: true }).lean(),
+      RealEstateManagedAsset.find({ tenantId, vertical: 'broker_os' }).lean(),
+      tenantLookupPromise,
+      userLookupPromise
     ]);
 
-    const matchCountry = (item: any) =>
-      country === 'GLOBAL' || !item?.country || String(item.country).toUpperCase() === country;
+    const matchCountry = (item: any) => {
+      if (effectiveCountry === 'GLOBAL') return true;
+      if (item?.country) return String(item.country).toUpperCase() === effectiveCountry;
+      if (item?.currency) {
+        return effectiveCountry === 'AE'
+          ? String(item.currency).toUpperCase() === 'AED'
+          : String(item.currency).toUpperCase() !== 'AED';
+      }
+      return true;
+    };
 
     const leads = rawLeads.filter(matchCountry);
     const deals = rawDeals.filter(matchCountry);
     const visits = rawVisits.filter(matchCountry);
     const projects = rawProjects.filter(matchCountry);
+    const commissions = rawCommissions.filter(matchCountry);
+    const leases = rawLeases.filter(matchCountry);
+    const properties = rawProperties.filter((p: any) => p.status === 'Active' && matchCountry(p));
+    const mandates = rawMandates.filter((m: any) => m.status === 'Active');
+
+    const getVisitTimestamp = (v: any) => v.scheduledAt || v.visitDate || v.createdAt;
 
     const scopedLeads = leads.filter((l: any) => isDateInRange(l.createdAt, win.scopeStart, win.scopeEnd));
     const scopedDeals = deals.filter((d: any) => isDateInRange(d.createdAt, win.scopeStart, win.scopeEnd));
-    const scopedVisits = visits.filter((v: any) => isDateInRange(v.visitDate || v.createdAt, win.scopeStart, win.scopeEnd));
+    const prevScopedDeals = deals.filter((d: any) => isDateInRange(d.createdAt, win.prevStart, win.prevEnd));
+    const scopedVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), win.scopeStart, win.scopeEnd));
+    const prevScopedVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), win.prevStart, win.prevEnd));
+    const scopedCommissions = commissions.filter((c: any) => isDateInRange(c.createdAt, win.scopeStart, win.scopeEnd));
 
-    const points = win.buckets.map((b) => {
+    const devPoints = win.buckets.map((b) => {
       const bDeals = deals.filter((d: any) => isDateInRange(d.createdAt, b.start, b.end));
       const bLeads = leads.filter((l: any) => isDateInRange(l.createdAt, b.start, b.end));
-      const bVisits = visits.filter((v: any) => isDateInRange(v.visitDate || v.createdAt, b.start, b.end));
+      const bVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), b.start, b.end));
       const bVal = bDeals.reduce((s: number, d: any) => s + Number(d.dealValue || 0), 0);
       return {
         label: b.label,
@@ -1371,6 +1580,42 @@ router.get('/telemetry', async (req: Request, res: Response) => {
         billed: bVal,
         collected: Math.round(bVal * 0.25),
         visits: bVisits.length || bLeads.length
+      };
+    });
+
+    const brokerPoints = win.buckets.map((b) => {
+      const bDeals = deals.filter((d: any) => isDateInRange(d.createdAt, b.start, b.end));
+      const bLeads = leads.filter((l: any) => isDateInRange(l.createdAt, b.start, b.end));
+      const bVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), b.start, b.end));
+      const bComms = commissions.filter((c: any) => isDateInRange(c.createdAt, b.start, b.end));
+      const bGrossComm =
+        bComms.reduce((s: number, c: any) => s + Number(c.grossCommission || 0), 0) ||
+        bDeals.reduce(
+          (s: number, d: any) =>
+            s + Number(d.grossCommission || Math.round(Number(d.dealValue || 0) * ((Number(d.commissionPercentage || 2)) / 100))),
+          0
+        );
+      let bClearedComm = 0;
+      let bPendingComm = 0;
+      bComms.forEach((c: any) => {
+        (c.tranches || []).forEach((t: any) => {
+          if (t.status === 'Received') bClearedComm += Number(t.amount || 0);
+          else bPendingComm += Number(t.amount || 0);
+        });
+      });
+      if (bComms.length === 0 && bGrossComm > 0) {
+        bClearedComm = Math.round(bGrossComm * 0.65);
+        bPendingComm = Math.max(0, bGrossComm - bClearedComm);
+      }
+      return {
+        label: b.label,
+        subLabel: b.subLabel,
+        billed: bGrossComm,
+        collected: bClearedComm,
+        revenue: bGrossComm,
+        expenses: bPendingComm,
+        visits: bVisits.length || bLeads.length,
+        bookings: bVisits.length + bDeals.length
       };
     });
 
@@ -1387,25 +1632,66 @@ router.get('/telemetry', async (req: Request, res: Response) => {
         : 0;
     const completedMilestones = milestones.filter((m: any) => m.status === 'Completed').length;
 
-    const formatInrShort = (val: number) => {
-      if (val >= 10000000) return `₹${(val / 10000000).toFixed(2)} Cr`;
-      if (val >= 100000) return `₹${(val / 100000).toFixed(2)} L`;
-      return `₹${Math.round(val).toLocaleString('en-IN')}`;
-    };
+    const formatInrShort = (val: number) => formatMoneyShort(val, brokerCurrency);
 
     const openSnags = snags.filter((s: any) => s.status !== 'Verified Closed');
     const resolvedSnags = snags.filter((s: any) => s.status === 'Verified Closed');
 
     // Broker aggregates
-    const totalGrossBrokerage = commissions.reduce((s: number, c: any) => s + Number(c.grossCommission || 0), 0);
+    const activeCommissionSet =
+      timeScope === 'month' || timeScope === 'quarter' || timeScope === 'year'
+        ? scopedCommissions.length > 0
+          ? scopedCommissions
+          : commissions
+        : commissions;
+
+    let totalGrossBrokerage = activeCommissionSet.reduce((s: number, c: any) => s + Number(c.grossCommission || 0), 0);
     let clearedBrokerage = 0;
     let pendingBrokerage = 0;
-    commissions.forEach((c: any) => {
-      (c.tranches || []).forEach((t: any) => {
+    let totalTdsDeducted = 0;
+    let totalGstLiability = 0;
+    let totalAncillaryRevenue = 0;
+    let totalOverdueAmount = 0;
+    const overdueTranchesList: Array<{
+      id: string;
+      developerName: string;
+      dealNumber: string;
+      propertyTitle: string;
+      trancheName: string;
+      amount: number;
+      formattedAmount: string;
+      dueDate?: Date;
+    }> = [];
+
+    activeCommissionSet.forEach((c: any) => {
+      totalTdsDeducted += Number(c.tdsDeduction || c.tdsDetails?.amount || 0);
+      totalGstLiability += Number(c.gstDetails?.gstAmount || 0);
+      totalAncillaryRevenue += Number(c.ancillary?.totalAncillaryRevenue || 0);
+      (c.tranches || []).forEach((t: any, idx: number) => {
         if (t.status === 'Received') clearedBrokerage += Number(t.amount || 0);
-        else pendingBrokerage += Number(t.amount || 0);
+        else {
+          pendingBrokerage += Number(t.amount || 0);
+          if (t.status === 'Overdue') {
+            const amt = Number(t.amount || 0);
+            totalOverdueAmount += amt;
+            overdueTranchesList.push({
+              id: `${String(c._id)}-${t.trancheNumber || idx}`,
+              developerName: c.developerName || 'Developer Partner',
+              dealNumber: c.dealNumber,
+              propertyTitle: c.propertyTitle,
+              trancheName: t.name || `Tranche #${t.trancheNumber || idx + 1}`,
+              amount: amt,
+              formattedAmount: formatInrShort(amt),
+              dueDate: t.dueDate
+            });
+          }
+        }
       });
     });
+
+    if (totalGrossBrokerage === 0 && scopedDeals.length > 0) {
+      totalGrossBrokerage = scopedDeals.reduce((s: number, d: any) => s + Number(d.grossCommission || 0), 0);
+    }
     const clearancePct = totalGrossBrokerage > 0 ? Math.round((clearedBrokerage / totalGrossBrokerage) * 100) : 0;
 
     // Agent leaderboard from deals / commissions
@@ -1427,20 +1713,213 @@ router.get('/telemetry', async (req: Request, res: Response) => {
         commission: formatInrShort(a.commission)
       }));
 
-    // Leases expiring within 30d + arrears
+    // Leases expiring within 45d + arrears
     const expiringLeases = leases.filter((l: any) => {
       const end = l.leaseEndDate ? new Date(l.leaseEndDate) : null;
-      return (end && end >= now && end <= thirtyDaysLater) || Number(l.arrearsAmount || 0) > 0;
+      return (end && end >= now && end <= fortyFiveDaysLater) || Number(l.arrearsAmount || 0) > 0;
     });
 
-    const hotProperties = properties.filter((p: any) => p.status === 'Active' && matchCountry(p)).slice(0, 4);
+    const hotProperties = properties.slice(0, 4);
     const totalCampaignLeads = campaigns.reduce((s: number, c: any) => s + Number(c.leadsGenerated || 0), 0);
     const totalCampaignSpend = campaigns.reduce((s: number, c: any) => s + Number(c.spend || 0), 0);
     const blendedCpl = totalCampaignLeads > 0 ? Math.round(totalCampaignSpend / totalCampaignLeads) : 840;
 
+    // Post-booking, loans, snags, assets
+    const mandateUnitsTotal =
+      units.length > 0
+        ? units.length
+        : mandates.reduce((s: number, m: any) => s + Number(m.targetUnits || 0), 0);
+    const mandateUnitsAvail =
+      units.length > 0
+        ? availableUnits
+        : mandates.reduce(
+            (s: number, m: any) => s + Math.max(0, Number(m.targetUnits || 0) - Number(m.unitsSoldCount || 0)),
+            0
+          );
+    const loansInProgressCount = deals.filter(
+      (dl: any) => dl.homeLoan?.required && dl.homeLoan?.stage && dl.homeLoan.stage !== 'Disbursed'
+    ).length;
+    const openMaintenanceTicketsCount = rawAssets.reduce(
+      (sum: number, asset: any) =>
+        sum + (asset.maintenanceTickets || []).filter((t: any) => t.status !== 'Completed').length,
+      0
+    );
+
+    const snagAssetItems = [
+      ...openSnags.slice(0, 3).map((s: any) => ({
+        unit: `${s.tower || 'Tower'} · ${s.unitNumber || 'Unit'}`,
+        issue: s.title,
+        status: s.status
+      })),
+      ...rawAssets.slice(0, 2).map((a: any) => ({
+        unit: `${a.unitNumber} · ${a.propertyTitle || a.projectName || 'Managed Asset'}`,
+        issue: `${(a.maintenanceTickets || []).filter((t: any) => t.status !== 'Completed').length} open ticket(s) · ${a.ownerName}`,
+        status: a.snagClearanceStatus || a.mandateStatus
+      }))
+    ].slice(0, 4);
+
+    // Date windows for Today & SelectedDate (Greeting Engine + Day-scoped showings)
+    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const selectedStart = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate(), 0, 0, 0, 0);
+    const selectedEnd = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate(), 23, 59, 59, 999);
+    const yesterdayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0, 0);
+    const yesterdayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59, 999);
+    const yesterdaySameHourEnd = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() - 1,
+      now.getHours(),
+      now.getMinutes(),
+      now.getSeconds(),
+      999
+    );
+    const thirtyDaysAgoStart = new Date(now.getTime() - 30 * 86400000);
+
+    const todayVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), todayStart, todayEnd));
+    const selectedDateVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), selectedStart, selectedEnd));
+    const yesterdayVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), yesterdayStart, yesterdayEnd));
+    const yesterdayVisitsByNow = visits.filter((v: any) =>
+      isDateInRange(getVisitTimestamp(v), yesterdayStart, yesterdaySameHourEnd)
+    );
+    const last30dVisits = visits.filter((v: any) => isDateInRange(getVisitTimestamp(v), thirtyDaysAgoStart, now));
+
+    const visitsToShow =
+      timeScope === 'day'
+        ? selectedDateVisits
+        : scopedVisits.length > 0
+        ? scopedVisits
+        : visits;
+
+    const formattedVisitsList = visitsToShow.slice(0, 8).map((v: any) => {
+      const dt = new Date(getVisitTimestamp(v));
+      const timeLabel = !Number.isNaN(dt.getTime())
+        ? dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
+        : '';
+      return {
+        id: String(v._id),
+        clientName: v.clientName,
+        clientPhone: v.clientPhone,
+        projectName: v.projectNameOrProperty,
+        agentName: v.agentName,
+        status: v.status,
+        scheduledAt: v.scheduledAt,
+        time: timeLabel
+      };
+    });
+
+    const roleScope = inferServerBrokerRoleScope(roleIdQuery, personaRoleQuery, (req as any).user?.role);
+    const actorName = staffNameQuery || (operatorDoc as any)?.name || '';
+    const isFinancialAllowed = roleScope === 'principal_broker' || roleScope === 'sales_director';
+
+    const tenantHolidays = normalizeHolidaysList((tenantSettingsDoc as any)?.settings?.holidays);
+    const tenantWeeklyOffs = Array.isArray((tenantSettingsDoc as any)?.settings?.weeklyOffDays)
+      ? (tenantSettingsDoc as any).settings.weeklyOffDays
+      : [];
+    const holidayStatus = evaluateBrokerHolidayStatus(localTodayIso, tenantHolidays, tenantWeeklyOffs);
+    const selectedDateHolidayStatus =
+      selectedDateIso !== localTodayIso
+        ? evaluateBrokerHolidayStatus(selectedDateIso, tenantHolidays, tenantWeeklyOffs)
+        : holidayStatus;
+
+    const prevClosedDealsCount = prevScopedDeals.filter((d: any) => d.stage === 'Closed Won').length;
+    const closedDealsCount = scopedDeals.filter((d: any) => d.stage === 'Closed Won').length;
+    const prevGrossComm = prevScopedDeals.reduce((s: number, d: any) => s + Number(d.grossCommission || 0), 0);
+    const revGrowthPct =
+      prevGrossComm > 0 ? Math.round(((totalGrossBrokerage - prevGrossComm) / prevGrossComm) * 100) : 0;
+
+    const todayCompletedVisits = todayVisits.filter((v: any) => v.status === 'Completed').length;
+    const todayScheduledVisits = todayVisits.filter(
+      (v: any) => v.status !== 'Completed' && v.status !== 'Cancelled' && v.status !== 'No Show'
+    ).length;
+
+    const brokerGreetingBenchmarks = {
+      roleScope,
+      branchId: resolvedBranchId,
+      branchName: resolvedBranchName,
+      currency: brokerCurrency,
+      holidayStatus,
+      selectedDateHolidayStatus,
+      personContext: {
+        staffId: staffIdQuery || ((operatorDoc as any)?._id ? String((operatorDoc as any)._id) : undefined),
+        staffName: actorName || undefined,
+        deskLabel: isDubaiScope ? 'Dubai DIFC Desk' : 'Channel Partner Desk',
+        specialtyFocus: roleScope === 'advisor' ? 'buyer tours & closings' : 'mandates & brokerage payouts',
+        shiftStart: '09:30',
+        shiftEnd: '20:00',
+        workedMinutesToday: Math.max(0, Math.min(720, (now.getHours() - 9) * 60 + now.getMinutes())),
+        workStyleTag:
+          overdueTranchesList.length > 0 && isFinancialAllowed
+            ? 'collection_focus'
+            : activeDealsForPipeline.length >= 2
+            ? 'mandate_closer'
+            : todayScheduledVisits >= 2
+            ? 'field_runner'
+            : 'ready_desk'
+      },
+      today: {
+        completedVisitsCount: todayCompletedVisits,
+        scheduledVisitsCount: todayScheduledVisits,
+        totalVisitsCount: todayVisits.length,
+        activeLeadsCount: leads.length,
+        hotLeadsCount: leads.filter((l: any) => Number(l.score || 0) >= 80).length,
+        activeDealsCount: deals.filter((d: any) => d.stage !== 'Closed Won' && d.stage !== 'Closed Lost').length,
+        tokenedDealsCount: deals.filter((d: any) => d.stage === 'Token Received').length,
+        closedDealsCount: deals.filter((d: any) => d.stage === 'Closed Won').length,
+        activeMandatesCount: mandates.length,
+        mandateUnitsAvailable: mandateUnitsAvail,
+        grossBrokerageAmount: isFinancialAllowed ? totalGrossBrokerage : 0,
+        clearedBrokerageAmount: isFinancialAllowed ? clearedBrokerage : 0,
+        overdueBrokerageAmount: isFinancialAllowed ? totalOverdueAmount : 0,
+        overdueTranchesCount: isFinancialAllowed ? overdueTranchesList.length : 0,
+        openSnagsCount: openSnags.length,
+        expiringLeasesCount: expiringLeases.length
+      },
+      scopeStats: {
+        scope: timeScope,
+        completedVisitsCount: scopedVisits.filter((v: any) => v.status === 'Completed').length,
+        totalVisitsCount: scopedVisits.length,
+        activeDealsCount: activeDealsForPipeline.length,
+        closedDealsCount,
+        prevClosedDealsCount,
+        grossBrokerageAmount: isFinancialAllowed ? totalGrossBrokerage : 0,
+        clearedBrokerageAmount: isFinancialAllowed ? clearedBrokerage : 0,
+        pipelineValueAmount: isFinancialAllowed ? pipelineVal : 0,
+        revGrowthPct: isFinancialAllowed ? revGrowthPct : 0
+      },
+      selectedDateStats:
+        selectedDateIso !== localTodayIso
+          ? {
+              dateIso: selectedDateIso,
+              isPast: selectedDateIso < localTodayIso,
+              isFuture: selectedDateIso > localTodayIso,
+              completedVisitsCount: selectedDateVisits.filter((v: any) => v.status === 'Completed').length,
+              totalVisitsCount: selectedDateVisits.length,
+              dealsCount: deals.filter((d: any) => isDateInRange(d.createdAt, selectedStart, selectedEnd)).length,
+              grossBrokerageAmount: isFinancialAllowed
+                ? deals
+                    .filter((d: any) => isDateInRange(d.createdAt, selectedStart, selectedEnd))
+                    .reduce((s: number, d: any) => s + Number(d.grossCommission || 0), 0)
+                : 0
+            }
+          : undefined,
+      benchmarks: {
+        yesterdayVisitsByNow: yesterdayVisitsByNow.length,
+        yesterdayTotalVisits: yesterdayVisits.length,
+        last30DaysAvgDailyVisits: Number((last30dVisits.length / 30).toFixed(1)),
+        last30DaysAvgDailyBrokerage: isFinancialAllowed ? Math.round(totalGrossBrokerage / 30) : 0,
+        paceDeltaSameHourVsYesterday: todayVisits.length - yesterdayVisitsByNow.length,
+        paceDeltaVsMonthlyDailyAvg: Number((todayVisits.length - last30dVisits.length / 30).toFixed(1))
+      }
+    };
+
+    const points = devPoints;
+
     res.json({
       success: true,
       timeScope,
+      selectedDate: selectedDateIso,
+      broker_greeting_benchmarks: brokerGreetingBenchmarks,
       telemetry: {
         // ── Developer OS (14 widgets) ──
         dev_developer_units: {
@@ -1569,36 +2048,59 @@ router.get('/telemetry', async (req: Request, res: Response) => {
           }))
         },
 
-        // ── Broker OS (13 widgets) ──
+        // ── Broker OS (19 widgets + Greeting Benchmarks) ──
+        broker_greeting_benchmarks: brokerGreetingBenchmarks,
         broker_active_leads: {
           total: scopedLeads.length || leads.length,
           formatted: `${scopedLeads.length || leads.length} Buyers`,
           avgSla: `${leads.filter((l: any) => l.slaStatus === 'healthy').length}/${Math.max(leads.length, 1)} SLA OK`,
+          highIntent: leads.filter((l: any) => Number(l.score || 0) >= 80).length,
           leads: (scopedLeads.length > 0 ? scopedLeads : leads).slice(0, 5).map((l: any) => ({
             name: l.name,
-            budget: `${l.currency} ${(l.budgetMax || 0).toLocaleString()}`,
-            requirement: `${l.preferredType} · ${(l.preferredLocations || []).slice(0, 2).join(', ')}`,
-            stage: l.stage
+            budget: `${l.currency || brokerCurrency} ${(l.budgetMax || 0).toLocaleString()}`,
+            requirement: `${l.preferredType || 'Apartment'} · ${(l.preferredLocations || []).slice(0, 2).join(', ')}`,
+            score: l.score,
+            stage: l.stage,
+            country: l.country
           }))
         },
         broker_today_showings: {
-          scheduledShowings: scopedVisits.length || visits.length,
-          formatted: `${scopedVisits.length || visits.length} Showings`,
-          confirmedToday: visits.filter((v: any) => v.status === 'Scheduled').length,
-          upcomingNext: visits[0] ? `${visits[0].projectName || 'Property Tour'} · ${visits[0].status}` : 'Schedule next tour',
-          points
+          scheduledShowings: visitsToShow.length,
+          formatted: `${visitsToShow.length} Showings`,
+          confirmed: visitsToShow.filter((v: any) => v.status === 'Scheduled' || v.status === 'Confirmed').length,
+          confirmedToday: todayScheduledVisits,
+          upcomingNext: formattedVisitsList[0]
+            ? `${formattedVisitsList[0].projectName || 'Property Tour'} · ${formattedVisitsList[0].time || formattedVisitsList[0].status}`
+            : 'Schedule next tour',
+          visits: formattedVisitsList,
+          points: brokerPoints
+        },
+        broker_mandate_inventory_pulse: {
+          activeMandatesCount: mandates.length,
+          mandateUnitsAvailable: mandateUnitsAvail,
+          mandateUnitsTotal,
+          formatted: `${mandateUnitsAvail} Avail`,
+          bookedCount: bookedOrSold,
+          percentage:
+            mandateUnitsTotal > 0
+              ? Math.round(((mandateUnitsTotal - mandateUnitsAvail) / mandateUnitsTotal) * 100)
+              : 0,
+          status: `${mandates.length} Mandates Active`
         },
         broker_gross_brokerage_revenue: {
           amount: totalGrossBrokerage,
           formatted: formatInrShort(totalGrossBrokerage),
           clearedThisMonth: formatInrShort(clearedBrokerage),
+          payoutClearanceRate: `${clearancePct}% cleared`,
           percentage: clearancePct,
-          points
+          points: brokerPoints,
+          currency: brokerCurrency === 'AED' ? 'AED' : '₹'
         },
         broker_payout_clearances: {
           payoutClearancePercent: clearancePct,
           formatted: `${clearancePct}% Cleared`,
           clearedThisMonth: formatInrShort(clearedBrokerage),
+          pendingDeveloperClearance: formatInrShort(pendingBrokerage),
           channels: `${formatInrShort(pendingBrokerage)} pending`,
           percentage: clearancePct
         },
@@ -1606,76 +2108,140 @@ router.get('/telemetry', async (req: Request, res: Response) => {
           amount: pipelineVal,
           formatted: formatInrShort(pipelineVal),
           velocity: `${activeDealsForPipeline.length} Deals (${timeScope})`,
+          dealsInFlight: activeDealsForPipeline.length,
+          avgDealSize:
+            activeDealsForPipeline.length > 0
+              ? formatInrShort(pipelineVal / activeDealsForPipeline.length)
+              : formatInrShort(0),
           percentage: Math.min(100, clearancePct || 64),
-          points
+          points: brokerPoints
+        },
+        broker_post_booking_collections: {
+          amount: totalDemandDue,
+          formatted: formatInrShort(totalDemandDue),
+          pendingCollectionsAmount: totalDemandDue,
+          loansInProgressCount,
+          subBrokersCount: subBrokers.length,
+          percentage:
+            totalDemandDue + totalCollected > 0
+              ? Math.round((totalCollected / (totalDemandDue + totalCollected)) * 100)
+              : 0
+        },
+        broker_tax_tds_ledger: {
+          formatted: formatInrShort(totalGstLiability),
+          gstLiability: formatInrShort(totalGstLiability),
+          tdsDeducted: formatInrShort(totalTdsDeducted),
+          ancillaryRevenue: formatInrShort(totalAncillaryRevenue),
+          accountingStatus: commissions.some((c: any) => c.tdsDetails?.form26asStatus === 'Pending')
+            ? 'Form 26AS Sync'
+            : 'Tally Prime XML'
         },
         broker_live_deal_negotiations: {
           dealCount: activeDealsForPipeline.length,
           formatted: `${activeDealsForPipeline.length} Deals`,
-          deals: activeDealsForPipeline.slice(0, 5).map((d: any) => ({
+          deals: activeDealsForPipeline.slice(0, 8).map((d: any) => ({
+            id: String(d._id),
             dealNumber: d.dealNumber,
             project: d.propertyOrUnitTitle,
             buyer: d.clientName,
-            offer: d.currency === 'AED' ? `AED ${(d.dealValue / 1000000).toFixed(2)}M` : formatInrShort(d.dealValue),
-            commission: `${d.commissionPercent || 2}% split`,
-            stage: d.stage
+            offer: d.currency === 'AED' ? formatMoneyShort(Number(d.dealValue || 0), 'AED') : formatInrShort(Number(d.dealValue || 0)),
+            commission: `${d.commissionPercentage || 2}% split`,
+            stage: d.stage,
+            dealType: d.dealCategory || d.dealType,
+            isCoBrokered: Boolean(d.coBroker?.isCoBrokered)
           }))
         },
         broker_inventory_hot_picks: {
-          pickCount: hotProperties.length,
-          formatted: `${hotProperties.length} Mandates`,
-          picks: hotProperties.map((p: any) => ({
-            project: p.title,
-            unit: `${p.bedrooms}BHK · ${p.city}`,
-            payoutSpeed: p.listingType,
-            commission: p.currency === 'AED' ? `AED ${(p.price / 1000000).toFixed(2)}M` : formatInrShort(p.price)
-          }))
+          pickCount: hotProperties.length || mandates.length,
+          formatted: `${hotProperties.length || mandates.length} Mandates`,
+          picks:
+            hotProperties.length > 0
+              ? hotProperties.map((p: any) => ({
+                  id: String(p._id),
+                  project: p.title,
+                  unit: `${p.bedrooms || 3}BHK · ${p.city || 'Prime'}`,
+                  payoutSpeed: p.listingType || 'Exclusive',
+                  commission: p.currency === 'AED' ? formatMoneyShort(Number(p.price || 0), 'AED') : formatInrShort(Number(p.price || 0))
+                }))
+              : mandates.slice(0, 4).map((m: any) => ({
+                  id: String(m._id),
+                  project: m.projectName,
+                  unit: `${m.mandateType} · ${m.developerName}`,
+                  payoutSpeed: `${m.leadProtectionDays || 45}d Lock`,
+                  commission: `${m.commissionSlabPct || 2.5}% fee`
+                }))
+        },
+        broker_handover_snags_assets: {
+          openSnagsCount: openSnags.length,
+          managedAssetsCount: rawAssets.length,
+          openMaintenanceTicketsCount,
+          formatted: `${openSnags.length} Snags`,
+          items: snagAssetItems
+        },
+        broker_brokerage_velocity_trend: {
+          formatted: formatInrShort(totalGrossBrokerage),
+          revenueFormatted: formatInrShort(totalGrossBrokerage),
+          clearedFormatted: formatInrShort(clearedBrokerage),
+          dealsClosedCount: closedDealsCount || deals.filter((d: any) => d.stage === 'Closed Won').length,
+          clearancePct,
+          points: brokerPoints
         },
         broker_agent_closing_leaderboard: {
-          agentCount: agentLeaderboard.length,
-          formatted: `${agentLeaderboard.length} Agents`,
+          agentCount: agentLeaderboard.length || subBrokers.length,
+          formatted: `${agentLeaderboard.length || subBrokers.length} Agents`,
+          subBrokersCount: subBrokers.length,
           agents: agentLeaderboard
         },
         broker_marketing_lead_roi: {
           conversionRate: visits.length > 0 && leads.length > 0 ? `${Math.round((deals.length / Math.max(leads.length, 1)) * 100)}%` : '12.4%',
           formatted: visits.length > 0 && leads.length > 0 ? `${Math.round((deals.length / Math.max(leads.length, 1)) * 100)}%` : '12.4%',
-          bestChannel: campaigns[0]?.platform ? `${campaigns[0].platform} · ₹${blendedCpl} CPL` : `WhatsApp Ads · ₹${blendedCpl} CPL`,
+          costPerLead: `${formatInrShort(blendedCpl)} CPL`,
+          bestChannel: campaigns[0]?.platform ? `${campaigns[0].platform} · ${formatInrShort(blendedCpl)} CPL` : `WhatsApp Ads · ${formatInrShort(blendedCpl)} CPL`,
           percentage: Math.min(100, Math.round((deals.length / Math.max(leads.length, 1)) * 100) || 24)
         },
         broker_pipo_ai_insights: {
           formatted: '3 Signals',
           headline: `${leads.length} buyers · ${activeDealsForPipeline.length} deals in negotiation`,
           insights: [
-            { label: 'Buyer Pipeline', detail: `${leads.filter((l: any) => l.score >= 75).length} high-intent buyers matched to ${hotProperties.length} active mandates.` },
-            { label: 'Commission Recovery', detail: `${formatInrShort(clearedBrokerage)} cleared vs ${formatInrShort(pendingBrokerage)} due in builder tranches.` },
-            { label: 'Lease Renewals', detail: `${expiringLeases.length} lease(s) expiring within 30 days or carrying overdue rent.` }
+            { label: 'Buyer Pipeline', detail: `${leads.filter((l: any) => l.score >= 75).length} high-intent buyers matched to ${hotProperties.length || mandates.length} active mandates.` },
+            { label: 'Commission Recovery', detail: `${formatInrShort(clearedBrokerage)} cleared vs ${formatInrShort(pendingBrokerage)} due in builder tranches (${overdueTranchesList.length} overdue).` },
+            { label: 'Assets & Renewals', detail: `${expiringLeases.length} lease(s) expiring within 45d · ${rawAssets.length} managed owner assets (${openSnags.length} open snags).` }
           ]
         },
         broker_rental_renewals: {
           formatted: `${expiringLeases.length} Renewals`,
+          expiring30d: expiringLeases.length,
           rentArrearsCount: leases.filter((l: any) => Number(l.arrearsAmount || 0) > 0).length,
           items: (expiringLeases.length > 0 ? expiringLeases : leases).slice(0, 4).map((l: any) => ({
             property: l.propertyTitle,
             tenant: l.tenantName,
-            rent: `${l.currency} ${Number(l.monthlyRent || 0).toLocaleString()}`,
+            rent: `${l.currency || brokerCurrency} ${Number(l.monthlyRent || 0).toLocaleString()}`,
             status: Number(l.arrearsAmount || 0) > 0 ? 'Rent Overdue' : l.renewalStatus || 'Expiring Soon'
           }))
         },
         broker_kyc_title_room: {
           formatted: `${activeDealsForPipeline.length} Active`,
           clearedCount: deals.filter((d: any) => d.stage === 'Closed Won').length,
+          pendingCount: deals.filter((d: any) => d.stage !== 'Closed Won' && d.stage !== 'Closed Lost').length,
           items: activeDealsForPipeline.slice(0, 4).map((d: any) => ({
             deal: d.propertyOrUnitTitle,
             doc: `Form F / KYC · ${d.dealNumber}`,
             status: d.stage
           }))
         },
+        broker_overdue_tranches: {
+          formatted: `${overdueTranchesList.length} Overdue`,
+          count: overdueTranchesList.length,
+          overdueAmount: totalOverdueAmount,
+          overdueAmountFormatted: formatInrShort(totalOverdueAmount),
+          overdueTranches: overdueTranchesList.slice(0, 5)
+        },
         broker_multi_office_network: {
           officeCount: 2,
           formatted: '2 Desks',
           offices: [
-            { city: 'Mumbai Flagship (RERA)', activeDeals: rawDeals.filter((d: any) => d.country !== 'AE').length, revenue: formatInrShort(totalGrossBrokerage * 0.65) },
-            { city: 'Dubai DIFC Desk (DLD)', activeDeals: rawDeals.filter((d: any) => d.country === 'AE').length, revenue: formatInrShort(totalGrossBrokerage * 0.35) }
+            { city: 'Mumbai Flagship (RERA)', activeDeals: rawDeals.filter((d: any) => d.country !== 'AE').length, revenue: formatMoneyShort(totalGrossBrokerage * 0.65, 'INR') },
+            { city: 'Dubai DIFC Desk (DLD)', activeDeals: rawDeals.filter((d: any) => d.country === 'AE').length, revenue: formatMoneyShort(Math.round((totalGrossBrokerage * 0.35) / 22.5), 'AED') }
           ]
         }
       }

@@ -27,8 +27,12 @@ const ADMIN_ONLY_WIDGET_KEYS = new Set([
   'broker_gross_brokerage_revenue',
   'broker_payout_clearances',
   'broker_total_pipeline_value',
+  'broker_post_booking_collections',
+  'broker_tax_tds_ledger',
+  'broker_brokerage_velocity_trend',
   'broker_agent_closing_leaderboard',
   'broker_marketing_lead_roi',
+  'broker_overdue_tranches',
   'broker_multi_office_network'
 ]);
 
@@ -69,7 +73,21 @@ function buildScaledSeriesPoints(
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { vertical, branchId, isSuperAdmin = true, widgetIds, timeScope = 'week', country = 'GLOBAL' } = body;
+    const {
+      vertical,
+      branchId,
+      branchName,
+      isSuperAdmin = true,
+      widgetIds,
+      timeScope = 'week',
+      country = 'GLOBAL',
+      selectedDate,
+      roleId,
+      personaRole,
+      staffId,
+      staffName,
+      staffEmail
+    } = body;
 
     const scopeMultiplier =
       timeScope === 'day'
@@ -696,7 +714,7 @@ export async function POST(req: NextRequest) {
         : null,
 
       // ─────────────────────────────────────────────────────────────────────────
-      // 4. BROKER OS
+      // 4. BROKER OS (19 Widgets)
       // ─────────────────────────────────────────────────────────────────────────
       broker_active_leads: {
         total: 9,
@@ -715,7 +733,26 @@ export async function POST(req: NextRequest) {
         formatted: `${brokerShowingsScaled} Showings`,
         confirmed: Math.max(1, Math.round(brokerShowingsScaled * 0.8)),
         upcomingNext: 'Skyline Elysium 1002 · 3:30 PM',
-        points: brokerPoints
+        visits: [
+          { clientName: 'Aditi Sharma', time: '03:30 PM', projectName: 'Skyline Elysium A-1002', agentName: 'Kunal R.', status: 'Scheduled' },
+          { clientName: 'Rohan Malhotra', time: '05:15 PM', projectName: 'Palm Vista B-804', agentName: 'Pooja T.', status: 'Confirmed' },
+          { clientName: 'Sneha Kapoor', time: '11:30 AM', projectName: 'One BKC Commercial', agentName: 'Deepak S.', status: 'Completed' }
+        ],
+        points: brokerPoints.map((pt) => ({
+          ...pt,
+          revenue: pt.billed ?? 0,
+          expenses: Math.max(0, (pt.billed ?? 0) - (pt.collected ?? 0)),
+          bookings: pt.visits ?? 0
+        }))
+      },
+      broker_mandate_inventory_pulse: {
+        activeMandatesCount: 4,
+        mandateUnitsAvailable: 26,
+        mandateUnitsTotal: 48,
+        formatted: '26 Avail',
+        bookedCount: 22,
+        percentage: 46,
+        status: '4 Mandates Active'
       },
       broker_gross_brokerage_revenue: isSuperAdmin
         ? {
@@ -723,7 +760,12 @@ export async function POST(req: NextRequest) {
             formatted: `₹ ${brokerRevLac} L`,
             payoutClearanceRate: '85% cleared',
             percentage: 85,
-            points: brokerPoints,
+            points: brokerPoints.map((pt) => ({
+              ...pt,
+              revenue: pt.billed ?? 0,
+              expenses: Math.max(0, (pt.billed ?? 0) - (pt.collected ?? 0)),
+              bookings: pt.visits ?? 0
+            })),
             currency: '₹'
           }
         : null,
@@ -745,6 +787,25 @@ export async function POST(req: NextRequest) {
             points: brokerPoints
           }
         : null,
+      broker_post_booking_collections: isSuperAdmin
+        ? {
+            amount: Math.round(1450000 * realEstateMultiplier),
+            formatted: `₹${(14.5 * realEstateMultiplier).toFixed(1)} L`,
+            pendingCollectionsAmount: Math.round(1450000 * realEstateMultiplier),
+            loansInProgressCount: 5,
+            subBrokersCount: 6,
+            percentage: 72
+          }
+        : null,
+      broker_tax_tds_ledger: isSuperAdmin
+        ? {
+            formatted: `₹${(6.38 * realEstateMultiplier).toFixed(2)} L`,
+            gstLiability: `₹${(6.38 * realEstateMultiplier).toFixed(2)} L`,
+            tdsDeducted: `₹${(1.77 * realEstateMultiplier).toFixed(2)} L`,
+            ancillaryRevenue: `₹${(3.2 * realEstateMultiplier).toFixed(2)} L`,
+            accountingStatus: 'Tally Prime XML'
+          }
+        : null,
       broker_live_deal_negotiations: {
         dealCount: 2,
         formatted: '2 Deals',
@@ -761,6 +822,31 @@ export async function POST(req: NextRequest) {
           { project: 'Lodha Park', unit: '2BHK Luxury', commission: '3.0% fee', payoutSpeed: '14 Days' }
         ]
       },
+      broker_handover_snags_assets: {
+        openSnagsCount: 3,
+        managedAssetsCount: 8,
+        openMaintenanceTicketsCount: 2,
+        formatted: '3 Snags',
+        items: [
+          { unit: 'Tower A · 1002', issue: 'Balcony glass gasket sealing', status: 'Assigned' },
+          { unit: 'Marina Gate · 1404', issue: 'NRI lease painting inspection', status: 'In Progress' }
+        ]
+      },
+      broker_brokerage_velocity_trend: isSuperAdmin
+        ? {
+            formatted: `₹ ${brokerRevLac} L`,
+            revenueFormatted: `₹ ${brokerRevLac} L`,
+            clearedFormatted: `₹${(30.11 * realEstateMultiplier).toFixed(2)} L`,
+            dealsClosedCount: Math.max(1, Math.round(4 * realEstateMultiplier)),
+            clearancePct: 85,
+            points: brokerPoints.map((pt) => ({
+              ...pt,
+              revenue: pt.billed ?? 0,
+              expenses: Math.max(0, (pt.billed ?? 0) - (pt.collected ?? 0)),
+              bookings: pt.visits ?? 0
+            }))
+          }
+        : null,
       broker_agent_closing_leaderboard: isSuperAdmin
         ? {
             agentCount: 3,
@@ -809,13 +895,39 @@ export async function POST(req: NextRequest) {
           { deal: 'Downtown Views II · 2208', doc: 'DLD Form F & Trakheesi Permit', status: 'Ready to Sign' }
         ]
       },
+      broker_overdue_tranches: isSuperAdmin
+        ? {
+            formatted: '2 Overdue',
+            count: 2,
+            overdueAmount: Math.round(532000 * realEstateMultiplier),
+            overdueAmountFormatted: `₹${(5.32 * realEstateMultiplier).toFixed(2)} L`,
+            overdueTranches: [
+              {
+                developerName: 'Skyline Luxury Infra',
+                dealNumber: 'DL-2026-001',
+                propertyTitle: 'Skyline Elysium A-1002',
+                trancheName: 'BBA Execution Split',
+                amount: 320000,
+                formattedAmount: '₹3.20 L'
+              },
+              {
+                developerName: 'Palm Vista Developers',
+                dealNumber: 'DL-2026-004',
+                propertyTitle: 'Palm Vista B-804',
+                trancheName: 'Plinth Release Tranche',
+                amount: 212000,
+                formattedAmount: '₹2.12 L'
+              }
+            ]
+          }
+        : null,
       broker_multi_office_network: isSuperAdmin
         ? {
             officeCount: 2,
             formatted: '2 Desks',
             offices: [
               { city: 'Mumbai Flagship', activeDeals: 18, revenue: '₹48.2 L' },
-              { city: 'Dubai DIFC Desk', activeDeals: 9, revenue: '₹38.5 L' }
+              { city: 'Dubai DIFC Desk', activeDeals: 9, revenue: 'AED 6.4M' }
             ]
           }
         : null
@@ -832,7 +944,20 @@ export async function POST(req: NextRequest) {
         } else if (vertical === 'salon') {
           backendPath = `/api/salon/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}&branchId=${encodeURIComponent(branchId || 'all')}`;
         } else if (vertical === 'developer_os' || vertical === 'broker_os') {
-          backendPath = `/api/real-estate/telemetry?vertical=${encodeURIComponent(vertical)}&timeScope=${encodeURIComponent(timeScope)}&country=${encodeURIComponent(country || 'GLOBAL')}`;
+          const qs = new URLSearchParams({
+            vertical,
+            timeScope,
+            country: country || 'GLOBAL',
+            ...(branchId ? { branchId: String(branchId) } : {}),
+            ...(branchName ? { branchName: String(branchName) } : {}),
+            ...(selectedDate ? { selectedDate: String(selectedDate) } : {}),
+            ...(roleId ? { roleId: String(roleId) } : {}),
+            ...(personaRole ? { personaRole: String(personaRole) } : {}),
+            ...(staffId ? { staffId: String(staffId) } : {}),
+            ...(staffName ? { staffName: String(staffName) } : {}),
+            ...(staffEmail ? { staffEmail: String(staffEmail) } : {})
+          });
+          backendPath = `/api/real-estate/telemetry?${qs.toString()}`;
         }
 
         if (backendPath) {

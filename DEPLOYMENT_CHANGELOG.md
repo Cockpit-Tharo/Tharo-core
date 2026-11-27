@@ -3826,6 +3826,36 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 144. Channel Partner OS `Overview` → `Dashboard` Rename & 1:1 Salon OS Bento Dashboard Parity with Live MongoDB Telemetry
+* **Author / Contributor**: Ronak Rathod & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 27 November 2026
+* **What was added / modified**:
+  * **Navigation & Hub Shell Parity (`web/src/config/verticals/brokerConfig.tsx`, `web/src/components/real_estate/broker/BrokerOSHubView.tsx`)**:
+    * Renamed the primary Channel Partner OS navigation item (`id: 'dashboard'`) in `brokerConfig.tsx` from `Overview` (`Deals, sales and pipeline`) to `Dashboard` (`Cockpit & Daily Pulse`) while keeping all other Channel Partner OS sub-modules (`Properties`, `Clients`, `Deals`, `Site Visits`, `Payouts`, `Assets & Leases`, `Portals`, `Documents & KYC`, `Floor Plan Studio`) and all other verticals unchanged.
+    * Updated `BrokerOSHubView.tsx` to subscribe to `useTenantRealtimeEvents(tenant?.id)`, mount `<TahoeDelegatedTooltips />`, pin the dashboard header via `overflow-hidden` on `<main>` when `currentSubTab === 'dashboard'`, and pass `tenant` and `isDarkMode` into `BrokerCockpitView`.
+  * **Role-Isolated Greeting Engine & Salon OS Header/Grid Parity (`web/src/lib/brokerDashboardGreeting.ts`, `web/src/components/real_estate/broker/BrokerCockpitView.tsx`)**:
+    * Created `brokerDashboardGreeting.ts` (`resolveBrokerActorIdentity`, `computeBrokerClockPhase`, `buildBrokerGreetingSequence`, `buildFallbackBrokerGreetingBenchmarks`, `getBrokerPhaseArrivalStorageKey`, `getBrokerIsolatedUsageStorageKey`) mirroring Salon OS with role isolation (`principal_broker`, `sales_director`, `advisor`), market/currency scoping (`branch_brk_mumbai` -> `INR`, `branch_brk_dubai` -> `AED`), Tenant holiday/weekly-off awareness, 30-minute arrival greeting windows, and 16-second slide rotation.
+    * Rebuilt `BrokerCockpitView.tsx` to match `SalonHubView.tsx` 1:1: Unified Top Action Header (`DM_Sans` headline + `Plus_Jakarta_Sans` operational subtitle inside Framer Motion `AnimatePresence`, paired with `<SalonSegmentedControl>` for `Day | Week | Month | Quarter | Year` and `<SalonDatePicker>` `< DD-MM-YYYY >` date stepper with auto-switch to `day` on date change), pure Bento `<DashboardWidgetGrid vertical="broker_os" ... />` body, SSE & cross-module event synchronization (`broker-data-updated`, `tharo:realtime`, `tharo:metadata_updated`, `tharo:branch_changed`, `tharo:auth_changed`), `tharo:widget-drilldown` routing, and 1-click inline actions (`PUT /api/real-estate/deals/:id`, `PATCH /api/real-estate/site-visits/:id/status`, right Split Inspector triggers, and builder tranche nudges).
+  * **19-Widget Channel Partner Bento Catalog & Interactive Renderers (`web/src/components/widgets/WidgetRegistry.ts`, `web/src/components/widgets/WidgetCardContent.tsx`)**:
+    * Expanded `broker_os` in `WIDGET_REGISTRY` from `13` to `19` widgets (`18` standard + `1` `isCustomPlanOnly` `broker_multi_office_network`), adding `broker_mandate_inventory_pulse`, `broker_post_booking_collections`, `broker_tax_tds_ledger`, `broker_handover_snags_assets`, `broker_brokerage_velocity_trend` (`xl` interval chart), and `broker_overdue_tranches`.
+    * Updated `WidgetCardContent.tsx` with interactive `broker_live_deal_negotiations` stage filters (`All | Token | Agreement | Closed`) and 1-click stage progression + Split Lock triggers, `broker_today_showings` 1-click `Mark Visited` walkthrough completion, `broker_tax_tds_ledger` Split Inspector workflow triggers (`Tally XML`, `Split Lock`, `Branded Brochure`, `Parse WhatsApp`), `broker_overdue_tranches` 1-click builder nudges, `broker_inventory_hot_picks` brochure/WhatsApp parser actions, and `broker_brokerage_velocity_trend` multi-interval charts; removed duplicate `md` / shadowing conditional branches inside `WidgetCardContent.tsx`.
+  * **Live Backend MongoDB Telemetry & Next.js Proxy (`kernel-os/src/core/real_estate/developerModulesRouter.ts`, `web/src/app/api/widgets/telemetry/route.ts`)**:
+    * Upgraded `GET /api/real-estate/telemetry` in `developerModulesRouter.ts` to query `RealEstateMandate`, `RealEstateSubBroker`, `RealEstateManagedAsset`, `Tenant` holiday/weekly-off settings, and `User` alongside existing collections, evaluate `RealEstateSiteVisit` via `v.scheduledAt || v.visitDate || v.createdAt`, scope data by `branchId`/`branchName`/`selectedDate`/actor identity, populate all `19` `broker_*` telemetry keys with multi-interval `brokerPoints`, and emit live `broker_greeting_benchmarks`.
+    * Updated `web/src/app/api/widgets/telemetry/route.ts` (`ADMIN_ONLY_WIDGET_KEYS`) to gate all `10` `isSuperAdminOnly` `broker_*` keys, forward branch/date/role parameters to `kernel-os`, and return fallback telemetry across all `19` widgets and all `5` time horizons.
+* **Verification**:
+  * `cd kernel-os && npm run type-check && npm run build` -> **`0` errors**.
+  * `cd web && npx tsc --noEmit` and `npx eslint` on all `7` modified/new files -> **`0` errors, `0` warnings**.
+  * `cd web && npm run build` -> Passed (`Next.js 16.4.6` Turbopack, compiled in `4.0s`, `10/10` static pages generated cleanly).
+  * Standalone `MongoMemoryServer` + Express `developerModulesRouter` integration test verified HTTP `200` returning all `19` `broker_*` keys + `broker_greeting_benchmarks` across Mumbai (`INR`, `principal_broker`, `day`) and Dubai (`AED`, `advisor`, `month`), overdue tranches, TDS 194H / GST / DSA totals, mandate inventory, managed asset tickets, live deal IDs, and timed walkthrough rows.
+  * `POST http://localhost:3000/api/widgets/telemetry` verified `success: true` across all `19` `broker_*` keys, gating of all `10` admin-only keys when `isSuperAdmin: false`, and interval buckets across `day`, `week`, `month`, `quarter`, and `year`.
+* **Why it was added**:
+  * Aligns Channel Partner OS Dashboard UI/UX 1:1 with Salon OS and macOS 26 Tahoe design rules (`DashboardWidgetGrid`, segmented time horizon controls, unified greeting header) while migrating all brokerage mandates, overdue tranche nudges, TDS/Tally ledgers, and walkthrough workflows into real-time interactive Bento cards.
+* **Decision Rationale**:
+  * Converting static dashboard banners and footers into configurable `WIDGET_REGISTRY` cards wired to `GET /api/real-estate/telemetry` and cross-module events delivers complete Salon OS Bento consistency without dropping any Channel Partner ERP capability.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

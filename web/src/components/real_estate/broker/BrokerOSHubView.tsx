@@ -7,7 +7,9 @@ import { BrokerInspectorProvider, useBrokerInspector } from './BrokerInspectorCo
 import { BrokerInspectorContainer } from './BrokerInspectorPanels';
 import { RealEstateComplianceDrawer } from '../shared/RealEstateComplianceDrawer';
 import { DesktopFolderExplorer } from '../shared/DesktopFolderExplorer';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
+import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import type { RealEstateProperty } from '@/types/realEstate';
 
 const BROKER_PROPERTIES_WIDGETS_KEY = 'tharo_broker_properties_widgets_visible';
@@ -87,6 +89,7 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
   const currentSubTab = controlledSubTab === 'intelligence' ? 'dashboard' : controlledSubTab;
   const pageHeaderTitle = HEADERED_SUBTAB_TITLES[currentSubTab];
   const { isPipoOpen } = useAdaptiveWorkspaceLayout('broker-os-workspace');
+  useTenantRealtimeEvents(tenant?.id);
   const showKpiWidgets = useSyncExternalStore(
     subscribeWidgetsStorage,
     () => {
@@ -126,9 +129,14 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
           data-tahoe-tooltip-scope="true"
           className="@container relative flex-1 flex h-full overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans"
         >
+          <TahoeDelegatedTooltips />
           <main
             className={`flex-1 flex flex-col min-h-0 ${
-              pageHeaderTitle ? 'overflow-y-auto lg:overflow-hidden' : 'overflow-y-auto'
+              pageHeaderTitle
+                ? 'overflow-y-auto lg:overflow-hidden'
+                : currentSubTab === 'dashboard'
+                ? 'overflow-hidden'
+                : 'overflow-y-auto'
             }`}
           >
           {pageHeaderTitle && (
@@ -173,7 +181,11 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
             </header>
           )}
           {currentSubTab === 'dashboard' && (
-            <BrokerCockpitView onNavigateSubTab={navigateTab} />
+            <BrokerCockpitView
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              onNavigateSubTab={navigateTab}
+            />
           )}
           {currentSubTab === 'properties' && (
             <BrokerPropertiesWorkspace
