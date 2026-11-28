@@ -1010,23 +1010,23 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           </div>
 
           {/* Scrollable Dossier Body */}
-          <div className="flex-1 overflow-y-auto overscroll-contain scrollbar-none p-4 space-y-4">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none p-4 space-y-4">
             {/* Direct Contact Links */}
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-600 dark:text-zinc-300">
               <a
                 href={`tel:${selectedClient.phone.replace(/\s+/g, '')}`}
                 className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white tabular-nums transition"
               >
-                <Phone className="w-3.5 h-3.5 text-slate-400" />
+                <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                 <span>{selectedClient.phone}</span>
               </a>
               {selectedClient.email && (
                 <a
                   href={`mailto:${selectedClient.email}`}
-                  className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition truncate"
+                  className="inline-flex items-center gap-1.5 hover:text-slate-900 dark:hover:text-white transition min-w-0"
                 >
-                  <Mail className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="truncate">{selectedClient.email}</span>
+                  <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                  <span className="whitespace-normal break-all">{selectedClient.email}</span>
                 </a>
               )}
             </div>
@@ -1392,7 +1392,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           <div className="px-4 py-3 flex items-center justify-between gap-2 shrink-0 bg-transparent">
             {confirmingDeleteId === selectedClient._id ? (
               <div className="flex items-center justify-between w-full gap-2">
-                <span className="text-xs text-rose-700 dark:text-rose-400 font-medium truncate">
+                <span className="text-xs text-rose-700 dark:text-rose-400 font-medium whitespace-normal break-words">
                   Remove client permanently?
                 </span>
                 <div className="flex items-center gap-1.5 shrink-0">

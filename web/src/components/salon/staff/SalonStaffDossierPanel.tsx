@@ -46,7 +46,6 @@ interface SalonStaffDossierPanelProps {
   onClose: () => void;
   onEdit: (staff: SalonStaff) => void;
   onRequestDelete: (staff: SalonStaff, anchorEl: HTMLElement | null) => void;
-  onFloorStatusChange: (staff: SalonStaff, nextStatus: SalonStaff['status']) => Promise<void>;
   onUploadDocument: (
     staff: SalonStaff,
     docKey: keyof NonNullable<SalonStaff['documents']>,
@@ -62,7 +61,6 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
   onClose,
   onEdit,
   onRequestDelete,
-  onFloorStatusChange,
   onUploadDocument,
   onPreviewDocument,
   onNavigateToPayroll,
@@ -196,43 +194,8 @@ export const SalonStaffDossierPanel: React.FC<SalonStaffDossierPanelProps> = ({
         </button>
       </div>
 
-      {/* Live Floor Status Switcher */}
-      <div className="px-4 pb-2.5 shrink-0 space-y-2">
-        <div className="p-2 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/85 dark:border-white/10">
-          <div className="flex items-center justify-between text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 mb-1.5">
-            <span>Live Floor Status</span>
-            <span className="tabular-nums text-slate-700 dark:text-slate-300">{staff.chairNumber}</span>
-          </div>
-          <div className="grid grid-cols-4 gap-1">
-            {(
-              [
-                { id: 'available', label: 'Available' },
-                { id: 'in_chair', label: 'On Chair' },
-                { id: 'break', label: 'Break' },
-                { id: 'off_duty', label: 'Off Duty' },
-              ] as const
-            ).map((opt) => {
-              const active = staff.status === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  disabled={isBusy}
-                  onClick={() => onFloorStatusChange(staff, opt.id)}
-                  className={`h-7 px-1 rounded-lg text-[10.5px] font-semibold transition cursor-pointer ${
-                    active
-                      ? 'bg-teal-700 text-white shadow-2xs dark:bg-teal-600'
-                      : 'bg-white/80 dark:bg-white/[0.06] text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.12]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* 4-Tab Segmented Dossier Switcher */}
+      {/* 4-Tab Segmented Dossier Switcher */}
+      <div className="px-4 pb-2.5 shrink-0">
         <SalonSegmentedControl
           layoutId={`staff-dossier-tabs-${staff._id}`}
           ariaLabel="Staff dossier sections"

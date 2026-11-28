@@ -34,6 +34,8 @@ import {
   Building2,
   Check,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Download,
   IndianRupee,
   LayoutGrid,
@@ -138,9 +140,9 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   );
   const [openSections, setOpenSections] = useState({
     period: true,
-    status: true,
-    empType: true,
-    role: true,
+    status: false,
+    empType: false,
+    role: false,
   });
 
   // Right Inspector State
@@ -647,21 +649,28 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   onToggle={() => setOpenSections((p) => ({ ...p, period: !p.period }))}
                 >
                   <div className="space-y-2">
-                    <div className="grid grid-cols-2 gap-1">
-                      {[new Date().getFullYear() - 1, new Date().getFullYear()].map((yr) => (
-                        <button
-                          key={yr}
-                          type="button"
-                          onClick={() => setPickerYear(yr)}
-                          className={`h-7 rounded-lg text-[11.5px] font-semibold tabular-nums cursor-pointer ${
-                            pickerYear === yr
-                              ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
-                              : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
-                          }`}
-                        >
-                          {yr}
-                        </button>
-                      ))}
+                    <div className="flex items-center justify-between gap-1 h-7 px-1 rounded-lg bg-white/70 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setPickerYear((y) => Math.max(2000, y - 1))}
+                        aria-label="Previous year"
+                        data-tahoe-tooltip="Previous year"
+                        className="h-5 w-6 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white/80 dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-[11.5px] font-semibold tabular-nums text-slate-800 dark:text-slate-100 select-none">
+                        {pickerYear}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setPickerYear((y) => y + 1)}
+                        aria-label="Next year"
+                        data-tahoe-tooltip="Next year"
+                        className="h-5 w-6 rounded-md flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-100 hover:bg-white/80 dark:hover:bg-white/[0.08] cursor-pointer transition-colors"
+                      >
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                     <div className="grid grid-cols-4 gap-1">
                       {MONTH_SHORT_LABELS.map((lbl, idx) => {

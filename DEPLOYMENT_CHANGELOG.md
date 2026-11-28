@@ -3856,6 +3856,33 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 145. Salon Operations Drawer Scroll/Paged-Form Standardization, Staff/Payroll Filter & Year-Stepper UX, and Standalone Salon OS & Clinic OS Master Context Blueprints
+* **Author / Contributor**: Khush Joshi (`KhushJ-17`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 28 November 2026
+* **What was added / modified**:
+  * **Salon Operations Right Split Inspector Scroll Fixes & Action/Add Paged Forms (`SalonSplitInspector.tsx`, `SalonScheduleView.tsx`, `SalonInventoryView.tsx`, `SalonClientsView.tsx`, `SalonInvoicesView.tsx`, `ViewSubmissionModal.tsx`)**:
+    * Updated `SalonSplitInspector.tsx` `surface="slate"` docked and floating wrapper constraints (`self-stretch lg:h-full` with inner `h-fit` and `flex-auto`) and added `min-h-0` scrollable body bounds in read-only inspection drawers (`SalonClientsView.tsx`, `SalonInvoicesView.tsx`, `ViewSubmissionModal.tsx`) so headers, footers, and action bars never clip or overflow off-screen while preserving smooth scrolling for read-only views.
+    * Standardized Add/Edit/Action operational drawers in `SalonScheduleView.tsx` (booking, reschedule, send booking link, working days & holidays) and `SalonInventoryView.tsx` (product add/edit, stock adjustment, batch/threshold config, channels/categories, smart category builder) on height-budgeted `<SalonPagedForm>` blocks while leaving Dashboard and POS untouched.
+    * Replaced remaining header/label `truncate` styles with `whitespace-normal break-words` multi-line wrapping in `ViewSubmissionModal.tsx`, `SalonClientsView.tsx`, and `SalonInvoicesView.tsx`.
+  * **Staff & Payroll Progressive Filters, `< Year >` Stepper & Dossier Cleanup (`SalonStaffView.tsx`, `SalonStaffDossierPanel.tsx`, `SalonPayrollView.tsx`)**:
+    * Removed the redundant 4-button `Live Floor Status` switcher from `SalonStaffDossierPanel.tsx` (`onFloorStatusChange` prop removed from read-only staff dossier).
+    * Replaced the fixed 2-year (`2025 | 2026`) button toggle inside `SalonPayrollView.tsx` (`Payroll Month`) with a `< {pickerYear} >` stepper bar (`ChevronLeft` / `ChevronRight`, `Previous year` / `Next year` tooltips, `tabular-nums`, lower-clamped at `2000`) above the 1-click `Jan–Dec` month grid.
+    * Configured progressive-disclosure defaults so only the primary (`#1`) filter section starts open in both `SalonPayrollView.tsx` (`Payroll Month` open; `Settlement Status`, `Employment Type`, `Role & Department` collapsed) and `SalonStaffView.tsx` (`Floor Status` open on Roster; `Date & Financial Year` open on Attendance; all secondary sections collapsed).
+  * **Standalone Master Context & Architecture Blueprints (`SALON_OS_CONTEXT.md`, `CLINIC_OS_CONTEXT.md`)**:
+    * Added two self-contained technical & functional reference files in the workspace root (`SALON_OS_CONTEXT.md`: `1,104` lines covering all `13` Salon modules, `18` Bento widgets, `36` frontend files, `14` Mongoose models, `94` `/api/salon/*` routes & GST/commission/statutory payroll formulas; `CLINIC_OS_CONTEXT.md`: `872` lines covering all `16` Clinic/Dental modules, `20` Bento widgets, `29` frontend files, `24` Mongoose models & `131` `/api/dental/*` routes), plus shared WhatsApp/Automation/Connectors/Settings/Pipo AI platform documentation, RBAC/PII guards, public portals, and external AI benchmarking prompts.
+* **Verification**:
+  * `cd web && npx tsc --noEmit && npm run build` -> **`0` errors** (`Next.js 16.4.6` Turbopack compiled cleanly, `10/10` routes built).
+  * `cd kernel-os && npm run type-check && npm run build` -> **`0` errors**.
+  * `cd web && npx eslint src/components/salon/payroll/SalonPayrollView.tsx src/components/salon/staff/SalonStaffView.tsx` -> **`0` errors** (`1` pre-existing unused-variable warning on `handleFloorStatusChange` in `SalonStaffView.tsx`).
+  * Full-system context audit confirmed **`0` missing** frontend files (`36/36` Salon, `29/29` Dental) and **`0` missing** backend routes (`94/94` Salon, `131/131` Dental).
+* **Why it was added**:
+  * Resolves Salon Operations right-drawer footer clipping and scroll lock, keeps add/edit forms paginated while read-only dossiers scroll smoothly, simplifies Staff & Payroll filter drawers to `#1`-open progressive disclosure with multi-year payroll browsing, and establishes verified standalone master specs for Salon OS and Clinic OS.
+* **Decision Rationale**:
+  * Applying layout fixes strictly within Salon Operations components preserves Dashboard and POS exemptions (`surface="default"`), while a single `< Year >` stepper in Payroll scales across any fiscal year without widening the `252px` filter rail.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

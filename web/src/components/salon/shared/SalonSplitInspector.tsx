@@ -139,13 +139,13 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                 }}
                 className={
                   surface === 'slate'
-                    ? 'hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 shrink-0 overflow-hidden z-30'
+                    ? 'hidden lg:flex lg:flex-col self-stretch lg:h-full max-h-full min-h-0 shrink-0 overflow-hidden z-30'
                     : `hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 ml-3 shrink-0 rounded-2xl overflow-hidden z-30 ${resolvedWidthClass}`
                 }
               >
                 <div
                   className={`${
-                    surface === 'slate' ? `${resolvedWidthClass} shrink-0` : 'w-full'
+                    surface === 'slate' ? `${resolvedWidthClass} shrink-0 h-fit` : 'w-full'
                   } min-w-0 min-h-0 ${heightClassName} flex flex-col flex-initial rounded-2xl ${
                     surface === 'slate'
                       ? 'bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs'
@@ -159,7 +159,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                       animate={{ opacity: 1 }}
                       exit={{ opacity: 0 }}
                       transition={{ duration: 0.12 }}
-                      className={`flex flex-col flex-initial w-full min-w-0 min-h-0 ${heightClassName} overflow-hidden`}
+                      className={`flex flex-col flex-auto w-full min-w-0 min-h-0 ${heightClassName} overflow-hidden`}
                     >
                       {children}
                     </motion.div>
@@ -200,24 +200,41 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
                   animate={{ opacity: 1, x: 0, scale: 1 }}
                   exit={{ opacity: 0, x: 16, scale: 0.99 }}
                   transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-                  className={`${isDark ? 'dark' : ''
-                    } hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] min-h-0 z-[45] w-[360px] max-w-[calc(100%-1.5rem)] rounded-2xl ${surface === 'slate'
-                      ? 'bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)]'
-                      : 'bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),-12px_16px_42px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),-16px_20px_48px_rgba(0,0,0,0.62)]'
-                    } overflow-hidden`}
+                  className={
+                    surface === 'slate'
+                      ? `${isDark ? 'dark' : ''} hidden lg:flex flex-col justify-start absolute top-3 bottom-3 right-3 pointer-events-none min-h-0 z-[45] w-[360px] max-w-[calc(100%-1.5rem)]`
+                      : `${isDark ? 'dark' : ''} hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] min-h-0 z-[45] w-[360px] max-w-[calc(100%-1.5rem)] rounded-2xl bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),-12px_16px_42px_rgba(15,23,42,0.16)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),-16px_20px_48px_rgba(0,0,0,0.62)] overflow-hidden`
+                  }
                 >
-                  <AnimatePresence mode="wait" initial={false}>
-                    <motion.div
-                      key={panelKey || 'empty'}
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ duration: 0.12 }}
-                      className="flex flex-col flex-initial w-full min-w-0 min-h-0 max-h-full overflow-hidden"
-                    >
-                      {children}
-                    </motion.div>
-                  </AnimatePresence>
+                  {surface === 'slate' ? (
+                    <div className="pointer-events-auto w-full h-fit max-h-full min-h-0 flex flex-col rounded-2xl bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)] overflow-hidden">
+                      <AnimatePresence mode="wait" initial={false}>
+                        <motion.div
+                          key={panelKey || 'empty'}
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          exit={{ opacity: 0 }}
+                          transition={{ duration: 0.12 }}
+                          className="flex flex-col flex-auto w-full min-w-0 min-h-0 max-h-full overflow-hidden"
+                        >
+                          {children}
+                        </motion.div>
+                      </AnimatePresence>
+                    </div>
+                  ) : (
+                    <AnimatePresence mode="wait" initial={false}>
+                      <motion.div
+                        key={panelKey || 'empty'}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.12 }}
+                        className="flex flex-col flex-initial w-full min-w-0 min-h-0 max-h-full overflow-hidden"
+                      >
+                        {children}
+                      </motion.div>
+                    </AnimatePresence>
+                  )}
                 </motion.aside>
               )}
             </AnimatePresence>

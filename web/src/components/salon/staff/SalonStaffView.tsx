@@ -140,13 +140,13 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     [attendanceFilterKey]
   );
   const [openFilterSections, setOpenFilterSections] = useState({
-    role: true,
+    role: false,
     floorStatus: true,
-    employment: true,
-    kyc: true,
+    employment: false,
+    kyc: false,
     date: true,
-    attStatus: true,
-    compliance: true,
+    attStatus: false,
+    compliance: false,
   });
 
   // Right Inspector State (Dossier | Form | Attendance Timecard)
@@ -2104,7 +2104,6 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 onClose={closeInspector}
                 onEdit={handleOpenEdit}
                 onRequestDelete={(st, el) => setStaffToDelete({ staff: st, anchorEl: el })}
-                onFloorStatusChange={handleFloorStatusChange}
                 onUploadDocument={handleUploadStaffDocument}
                 onPreviewDocument={(target) => setDocPreviewState({ source: 'dossier', target })}
                 onNavigateToPayroll={onNavigateToPayroll}

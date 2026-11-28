@@ -294,7 +294,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
             animate={{ width: 'auto', marginLeft: 12, opacity: 1, x: 0 }}
             exit={{ width: 0, marginLeft: 0, opacity: 0, x: 12 }}
             transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className="hidden lg:flex lg:flex-col self-start sticky top-0 h-fit max-h-full min-h-0 shrink-0 overflow-hidden z-30"
+            className="hidden lg:flex lg:flex-col self-stretch lg:h-full max-h-full min-h-0 shrink-0 overflow-hidden z-30"
           >
             <div
               className={`${INVENTORY_INSPECTOR_WIDTH[size]} shrink-0 min-w-0 h-fit max-h-full min-h-0 flex flex-col flex-initial rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs overflow-hidden`}
@@ -306,7 +306,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                   transition={{ duration: 0.12 }}
-                  className="flex flex-col flex-initial w-full min-w-0 max-h-full overflow-hidden"
+                  className="flex flex-col flex-auto w-full min-w-0 min-h-0 max-h-full overflow-hidden"
                 >
                   {children}
                 </motion.div>
@@ -343,20 +343,22 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
               animate={{ opacity: 1, x: 0, scale: 1 }}
               exit={{ opacity: 0, x: 16, scale: 0.99 }}
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-              className="hidden lg:flex flex-col absolute top-3 right-3 h-fit max-h-[calc(100%-1.5rem)] z-[45] w-[360px] max-w-[calc(100%-1.5rem)] rounded-2xl bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)] overflow-hidden"
+              className="hidden lg:flex flex-col justify-start absolute top-3 bottom-3 right-3 pointer-events-none min-h-0 z-[45] w-[360px] max-w-[calc(100%-1.5rem)]"
             >
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={panelKey || 'empty'}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.12 }}
-                  className="flex flex-col flex-initial w-full min-w-0 max-h-full overflow-hidden"
-                >
-                  {children}
-                </motion.div>
-              </AnimatePresence>
+              <div className="pointer-events-auto w-full h-fit max-h-full min-h-0 flex flex-col rounded-2xl bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)] overflow-hidden">
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={panelKey || 'empty'}
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 1 }}
+                    exit={{ opacity: 0 }}
+                    transition={{ duration: 0.12 }}
+                    className="flex flex-col flex-auto w-full min-w-0 min-h-0 max-h-full overflow-hidden"
+                  >
+                    {children}
+                  </motion.div>
+                </AnimatePresence>
+              </div>
             </motion.aside>
           )}
         </AnimatePresence>
@@ -4620,7 +4622,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </div>
 
                   {/* Body */}
-                  <div className="p-3.5 sm:p-4 flex-1 space-y-3 overflow-y-auto overscroll-contain scrollbar-none">
+                  <div className="p-3.5 sm:p-4 flex-1 min-h-0 space-y-3 overflow-y-auto overscroll-contain scrollbar-none">
                     {inspectTab === 'overview' ? (
                       <>
                         {/* Top Metrics Stack (Clean single-column inside split inspector) */}
@@ -4696,24 +4698,24 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             </span>
                             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                               <div className="bg-white/85 dark:bg-white/[0.06] p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/70 dark:border-white/10 text-center">
-                                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Price</span>
-                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
+                                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Price</span>
+                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 whitespace-normal break-words">
                                   {inspectProduct.category === 'Retail'
                                     ? `₹${inspectProduct.price.toLocaleString('en-IN')}`
                                     : 'Internal'}
                                 </span>
                               </div>
                               <div className="bg-white/85 dark:bg-white/[0.06] p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/70 dark:border-white/10 text-center">
-                                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">Cost</span>
-                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
+                                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">Cost</span>
+                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 whitespace-normal break-words">
                                   ₹{(inspectProduct.costPrice || 0).toLocaleString('en-IN')}
                                 </span>
                               </div>
                               <div className="bg-white/85 dark:bg-white/[0.06] p-1.5 sm:p-2 rounded-lg sm:rounded-xl border border-slate-200/70 dark:border-white/10 text-center">
-                                <span className="text-[9px] sm:text-[10px] uppercase font-bold text-slate-400 block tracking-wider">
+                                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 block">
                                   {inspectProduct.category === 'Retail' ? 'Margin' : 'Channel'}
                                 </span>
-                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 truncate">
+                                <span className="text-xs sm:text-sm font-extrabold tabular-nums text-slate-900 dark:text-white block mt-0.5 whitespace-normal break-words">
                                   {inspectProduct.category === 'Retail'
                                     ? `+₹${Math.max(0, inspectProduct.price - (inspectProduct.costPrice || 0)).toLocaleString('en-IN')}`
                                     : channelSettings.backbarLabel || 'Backbar'}
@@ -4744,7 +4746,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 truncate mt-0.5">
+                            <p className="text-[10px] sm:text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug mt-0.5">
                               {inspectProduct.autoRestockEnabled
                                 ? `Auto-replenishes +${inspectProduct.autoRestockQuantity || 5} units when stock ≤ ${inspectProduct.lowStockThreshold}.`
                                 : `Alerts & shortcuts restock +${inspectProduct.autoRestockQuantity || 5} units.`}
@@ -4773,74 +4775,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           </div>
                         </div>
 
-                        {/* Bottom Row: Action Buttons */}
-                        <div className="space-y-1.5 sm:space-y-2 pt-0.5">
-                          {onNavigateToPOS && inspectProduct.category === 'Retail' && (
-                            <button
-                              type="button"
-                              disabled={inspectProduct.stockLevel <= 0}
-                              onClick={() => {
-                                const target = inspectProduct;
-                                setInspectProduct(null);
-                                onNavigateToPOS(target);
-                              }}
-                              className="w-full h-8 sm:h-9 px-3 sm:px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs transition"
-                            >
-                              <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-300" />
-                              <span>Sell in POS Billing</span>
-                            </button>
-                          )}
-
-                          <div className="grid grid-cols-2 gap-2">
-                            {/* 1-Tap Restock Set Batch */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                const target = inspectProduct;
-                                handleInlineStockAdjust(target, target.autoRestockQuantity || 5, e);
-                              }}
-                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shadow-2xs cursor-pointer transition truncate"
-                            >
-                              <PlusCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
-                              <span className="truncate">Restock (+{inspectProduct.autoRestockQuantity || 5})</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                const target = inspectProduct;
-                                setInspectProduct(null);
-                                handleOpenAdjustModal(target, e);
-                              }}
-                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
-                            >
-                              <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
-                              <span className="truncate">Custom Adjust</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                const target = inspectProduct;
-                                setInspectProduct(null);
-                                handleOpenEditModal(target, e);
-                              }}
-                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
-                            >
-                              <Edit2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
-                              <span className="truncate">Edit SKU</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={(e) => handleDeleteProduct(inspectProduct, e)}
-                              className="h-8 sm:h-9.5 px-2 sm:px-3 rounded-xl border border-rose-200/80 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-700 dark:text-rose-400 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition truncate"
-                            >
-                              <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
-                              <span className="truncate">Remove SKU</span>
-                            </button>
-                          </div>
-                        </div>
                       </>
                     ) : (
                       <div className="space-y-2.5">
@@ -4872,7 +4806,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   {entry.notes && (
                                     <p className="text-[11px] text-slate-500 dark:text-slate-400">{entry.notes}</p>
                                   )}
-                                  <p className="text-[10px] text-slate-400">
+                                  <p className="text-[10px] text-slate-400 tabular-nums">
                                     {new Date(entry.date).toLocaleString('en-IN', {
                                       day: '2-digit',
                                       month: 'short',
@@ -4899,6 +4833,76 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       </div>
                     )}
                   </div>
+
+                  {/* Pinned Borderless Footer Actions (Overview Tab) */}
+                  {inspectTab === 'overview' && (
+                    <div className="px-3.5 sm:px-4 pt-1 pb-3.5 space-y-1.5 sm:space-y-2 shrink-0 bg-transparent">
+                      {onNavigateToPOS && inspectProduct.category === 'Retail' && (
+                        <button
+                          type="button"
+                          disabled={inspectProduct.stockLevel <= 0}
+                          onClick={() => {
+                            const target = inspectProduct;
+                            setInspectProduct(null);
+                            onNavigateToPOS(target);
+                          }}
+                          className="w-full h-8 sm:h-9 px-3 sm:px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs transition"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-300" />
+                          <span>Sell in POS Billing</span>
+                        </button>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            const target = inspectProduct;
+                            handleInlineStockAdjust(target, target.autoRestockQuantity || 5, e);
+                          }}
+                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shadow-2xs cursor-pointer transition"
+                        >
+                          <PlusCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
+                          <span className="tabular-nums">Restock (+{inspectProduct.autoRestockQuantity || 5})</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            const target = inspectProduct;
+                            setInspectProduct(null);
+                            handleOpenAdjustModal(target, e);
+                          }}
+                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition"
+                        >
+                          <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
+                          <span>Custom Adjust</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            const target = inspectProduct;
+                            setInspectProduct(null);
+                            handleOpenEditModal(target, e);
+                          }}
+                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition"
+                        >
+                          <Edit2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
+                          <span>Edit SKU</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteProduct(inspectProduct, e)}
+                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-rose-200/80 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/30 text-rose-700 dark:text-rose-400 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition"
+                        >
+                          <Trash2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0" />
+                          <span>Remove SKU</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               );
             })()}
@@ -4912,10 +4916,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       <Package className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                         {editingProduct ? 'Edit Inventory Product' : 'Add New Inventory Product'}
                       </h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
                         Configure SKU, pricing, supplier, and reorder thresholds
                       </p>
                     </div>
@@ -5170,7 +5174,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 min="0"
                                 max="100"
                                 step="0.5"
-                                placeholder="Optional e.g. 10 (Salon-wide)"
+                                placeholder="Optional (e.g. 10%)"
                                 value={productForm.commissionRate}
                                 onChange={(e) =>
                                   setProductForm({ ...productForm, commissionRate: e.target.value })
@@ -5779,11 +5783,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             {activeInspectorKey?.startsWith('batch-') && batchModalProduct && (
               <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
                 <div className="px-4 py-3.5 flex items-start justify-between gap-3 shrink-0">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                      Adjust Restock Batch & Low Stock Alert Limit
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                      Adjust Restock Batch &amp; Low Stock Alert Limit
                     </h3>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 whitespace-normal break-words leading-snug">
                       Configure the low stock threshold and restock batch for <strong>{batchModalProduct.name}</strong>.
                     </p>
                   </div>
@@ -5793,253 +5797,255 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       setBatchModalProduct(null);
                       playInventorySound('close', isSoundEnabled);
                     }}
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                    className="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-                  {/* Mode: Auto Set vs Without Auto */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Mode:
-                    </span>
-                    <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold">
-                      <button
-                        type="button"
-                        onClick={() => setBatchModalAuto(false)}
-                        className={`px-2.5 py-1 rounded-md transition cursor-pointer border ${!batchModalAuto
-                          ? 'border-2 border-slate-800 dark:border-white bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
-                          : 'border-transparent text-slate-600 dark:text-slate-400'
-                          }`}
-                      >
-                        Without Auto
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setBatchModalAuto(true)}
-                        className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border ${batchModalAuto
-                          ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-bold'
-                          : 'border-transparent text-slate-600 dark:text-slate-400'
-                          }`}
-                      >
-                        <span>Auto Set</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Low Stock Alert Limit (Threshold) */}
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Low Stock Alert Limit (Threshold)
-                          </label>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/60">
-                            ≤ {batchModalThreshold} units
+                <SalonPagedForm
+                  resetKey={`batch-${batchModalProduct._id}`}
+                  onSubmit={handleSaveBatchModal}
+                  onCancel={() => {
+                    setBatchModalProduct(null);
+                    playInventorySound('close', isSoundEnabled);
+                  }}
+                  submitLabel="Save Settings"
+                  submittingLabel="Saving..."
+                  isSubmitting={actionLoading}
+                  submitIcon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                  footerClassName="!bg-transparent !border-t-0"
+                  blocks={[
+                    {
+                      id: 'batch-mode-row',
+                      content: (
+                        <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            Mode
                           </span>
+                          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold">
+                            <button
+                              type="button"
+                              onClick={() => setBatchModalAuto(false)}
+                              className={`px-2.5 py-1 rounded-md transition cursor-pointer border ${!batchModalAuto
+                                ? 'border-slate-800 dark:border-white bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                                : 'border-transparent text-slate-600 dark:text-slate-400'
+                                }`}
+                            >
+                              Manual
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setBatchModalAuto(true)}
+                              className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border ${batchModalAuto
+                                ? 'border-slate-800 dark:border-white bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-bold'
+                                : 'border-transparent text-slate-600 dark:text-slate-400'
+                                }`}
+                            >
+                              <span>Auto Set</span>
+                            </button>
+                          </div>
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          When stock drops to {batchModalThreshold} or below, it triggers the amber Low Stock badge & Watchlist alert.
-                        </p>
-                      </div>
+                      ),
+                    },
+                    {
+                      id: 'batch-threshold',
+                      content: (
+                        <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                  Low Stock Alert Limit
+                                </label>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-400 border border-amber-200/80 dark:border-amber-800/60">
+                                  ≤ {batchModalThreshold} units
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                Triggers Low Stock alert when stock reaches {batchModalThreshold} or below.
+                              </p>
+                            </div>
 
-                      <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setBatchModalThreshold((prev) => Math.max(0, prev - 1))}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                          aria-label="Decrease low stock threshold"
-                        >
-                          −
-                        </button>
-                        <input
-                          type="number"
-                          min="0"
-                          value={batchModalThreshold}
-                          onChange={(e) => setBatchModalThreshold(Math.max(0, parseInt(e.target.value) || 0))}
-                          className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setBatchModalThreshold((prev) => prev + 1)}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                          aria-label="Increase low stock threshold"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Batch Quantity Stepper & Presets */}
-                  <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
-                    <div className="flex items-center justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Restock Batch Quantity
-                          </label>
-                          <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/60">
-                            +{batchModalQty} units
-                          </span>
+                            <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setBatchModalThreshold((prev) => Math.max(0, prev - 1))}
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                aria-label="Decrease low stock threshold"
+                              >
+                                −
+                              </button>
+                              <input
+                                type="number"
+                                min="0"
+                                value={batchModalThreshold}
+                                onChange={(e) => setBatchModalThreshold(Math.max(0, parseInt(e.target.value) || 0))}
+                                className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setBatchModalThreshold((prev) => prev + 1)}
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                aria-label="Increase low stock threshold"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
                         </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                          {batchModalAuto ? (
-                            <>When stock drops ≤ {batchModalThreshold}, auto-adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong>.</>
-                          ) : (
-                            <>1-click restock adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong> to stock.</>
-                          )}
-                        </p>
-                      </div>
+                      ),
+                    },
+                    {
+                      id: 'batch-quantity',
+                      content: (
+                        <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-2">
+                          <div className="flex items-center justify-between gap-3">
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                  Restock Batch Quantity
+                                </label>
+                                <span className="text-[10px] px-1.5 py-0.5 rounded tabular-nums font-bold bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 border border-teal-200/80 dark:border-teal-800/60">
+                                  +{batchModalQty} units
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                {batchModalAuto ? (
+                                  <>When stock drops ≤ {batchModalThreshold}, auto-adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong>.</>
+                                ) : (
+                                  <>1-click restock adds <strong className="text-teal-700 dark:text-teal-300">+{batchModalQty} units</strong> to stock.</>
+                                )}
+                              </p>
+                            </div>
 
-                      <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setBatchModalQty((prev) => Math.max(1, prev - 1))}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                          aria-label="Decrease batch quantity"
-                        >
-                          −
-                        </button>
-                        <input
-                          type="number"
-                          min="1"
-                          value={batchModalQty}
-                          onChange={(e) => setBatchModalQty(Math.max(1, parseInt(e.target.value) || 1))}
-                          className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setBatchModalQty((prev) => prev + 1)}
-                          className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
-                          aria-label="Increase batch quantity"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
+                            <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setBatchModalQty((prev) => Math.max(1, prev - 1))}
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                aria-label="Decrease batch quantity"
+                              >
+                                −
+                              </button>
+                              <input
+                                type="number"
+                                min="1"
+                                value={batchModalQty}
+                                onChange={(e) => setBatchModalQty(Math.max(1, parseInt(e.target.value) || 1))}
+                                className="w-10 text-center text-sm font-black tabular-nums bg-transparent text-slate-900 dark:text-white focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setBatchModalQty((prev) => prev + 1)}
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                aria-label="Increase batch quantity"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
 
-                    {/* Presets */}
-                    <div className="flex items-center gap-1 pt-1.5 border-t border-slate-200/60 dark:border-slate-800">
-                      <span className="text-[10px] text-slate-400 font-medium mr-0.5">Presets:</span>
-                      {[3, 5, 10, 15, 20].map((preset) => (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => setBatchModalQty(preset)}
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer ${batchModalQty === preset
-                            ? 'border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold shadow-2xs'
-                            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
-                            }`}
-                        >
-                          +{preset}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Optional Auto-Restock by Date (Not compulsory) */}
-                  <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-1.5">
-                        <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
-                        <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Auto-Restock by Date <span className="text-[10px] font-normal text-slate-400">(Optional / Not Compulsory)</span>
-                        </label>
-                      </div>
-                      {batchModalDate && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setBatchModalDate('');
-                            setBatchModalInterval('none');
-                          }}
-                          className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium"
-                        >
-                          Clear Date
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <div>
-                        <span className="block text-[10px] text-slate-500 mb-0.5">Target Date:</span>
-                        <SalonDatePicker
-                          value={batchModalDate}
-                          onChange={(e) => setBatchModalDate(e.target.value)}
-                          className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
-                        />
-                      </div>
-                      {batchModalDate && (
-                        <div>
-                          <span className="block text-[10px] text-slate-500 mb-0.5">Repeat Interval:</span>
-                          <SalonSelect
-                            value={batchModalInterval}
-                            onChange={(e) => setBatchModalInterval(e.target.value as any)}
-                            className="w-full px-2 py-1.5 rounded-lg text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
-                          >
-                            <option value="none">One-time only</option>
-                            <option value="weekly">Every week</option>
-                            <option value="biweekly">Every 2 weeks</option>
-                            <option value="monthly">Every month</option>
-                          </SalonSelect>
+                          <div className="flex items-center gap-1 pt-1.5 border-t border-slate-200/60 dark:border-white/10">
+                            <span className="text-[10px] text-slate-400 font-medium mr-0.5">Presets:</span>
+                            {[3, 5, 10, 15, 20].map((preset) => (
+                              <button
+                                key={preset}
+                                type="button"
+                                onClick={() => setBatchModalQty(preset)}
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer tabular-nums ${batchModalQty === preset
+                                  ? 'border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold shadow-2xs'
+                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                                  }`}
+                              >
+                                +{preset}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      )}
-                    </div>
+                      ),
+                    },
+                    {
+                      id: 'batch-date-schedule',
+                      content: (
+                        <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 min-w-0">
+                              <Calendar className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                                Scheduled Auto-Restock <span className="text-[10px] font-normal text-slate-400">(Optional)</span>
+                              </label>
+                            </div>
+                            {batchModalDate && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBatchModalDate('');
+                                  setBatchModalInterval('none');
+                                }}
+                                className="text-[10px] text-rose-600 dark:text-rose-400 hover:underline cursor-pointer font-medium shrink-0"
+                              >
+                                Clear Date
+                              </button>
+                            )}
+                          </div>
 
-                    <p className="text-[10px] text-slate-400">
-                      {batchModalDate ? (
-                        <>
-                          Auto-replenishes <strong className="text-indigo-600 dark:text-indigo-400">+{batchModalQty} units</strong> on{' '}
-                          <strong>{new Date(batchModalDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}</strong>
-                          {batchModalInterval !== 'none' ? ` (${batchModalInterval})` : ''}.
-                        </>
-                      ) : (
-                        'Not compulsory. If set, system will automatically restock on this date.'
-                      )}
-                    </p>
-                  </div>
-                </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <div>
+                              <span className="block text-[10px] text-slate-500 mb-0.5">Target Date</span>
+                              <SalonDatePicker
+                                value={batchModalDate}
+                                onChange={(e) => setBatchModalDate(e.target.value)}
+                                className="w-full px-2.5 py-1.5 rounded-lg text-xs bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer tabular-nums"
+                              />
+                            </div>
+                            {batchModalDate && (
+                              <div>
+                                <span className="block text-[10px] text-slate-500 mb-0.5">Repeat Interval</span>
+                                <SalonSelect
+                                  value={batchModalInterval}
+                                  onChange={(e) => setBatchModalInterval(e.target.value as any)}
+                                  className="w-full px-2 py-1.5 rounded-lg text-xs bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                                >
+                                  <option value="none">One-time only</option>
+                                  <option value="weekly">Every week</option>
+                                  <option value="biweekly">Every 2 weeks</option>
+                                  <option value="monthly">Every month</option>
+                                </SalonSelect>
+                              </div>
+                            )}
+                          </div>
 
-                <div className="p-4 px-5 flex items-center justify-between gap-2 shrink-0 bg-transparent">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const target = batchModalProduct;
-                      setBatchModalProduct(null);
-                      handleOpenAdjustModal(target);
-                    }}
-                    className="px-3 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/[0.08] transition cursor-pointer flex items-center gap-1.5"
-                    title="Open full Stock Adjustment modal with expense tracking"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Open Stock Adjustment</span>
-                  </button>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBatchModalProduct(null);
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.1] active:scale-95 transition cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleSaveBatchModal}
-                      disabled={actionLoading}
-                      className="px-4 py-2 rounded-xl text-xs font-bold border border-teal-300 dark:border-teal-700 bg-teal-50 dark:bg-teal-950/60 hover:bg-teal-100 dark:hover:bg-teal-900/60 text-teal-800 dark:text-teal-200 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />}
-                      <span>Save Settings</span>
-                    </button>
-                  </div>
-                </div>
+                          <div className="pt-1.5 border-t border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2 flex-wrap">
+                            <p className="text-[10px] text-slate-400">
+                              {batchModalDate ? (
+                                <>
+                                  Auto-adds <strong className="text-indigo-600 dark:text-indigo-400">+{batchModalQty} units</strong> on{' '}
+                                  <strong className="tabular-nums">{new Date(batchModalDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric', year: 'numeric' })}</strong>
+                                  {batchModalInterval !== 'none' ? ` (${batchModalInterval})` : ''}.
+                                </>
+                              ) : (
+                                'Optional automatic replenishment date.'
+                              )}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const target = batchModalProduct;
+                                setBatchModalProduct(null);
+                                handleOpenAdjustModal(target);
+                              }}
+                              className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer flex items-center gap-1 shrink-0"
+                            >
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Stock Adjustment</span>
+                            </button>
+                          </div>
+                        </div>
+                      ),
+                    },
+                  ] satisfies SalonPagedFormBlock[]}
+                />
               </div>
             )}
 
@@ -6761,16 +6767,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             {activeInspectorKey === 'category-settings' && isCategorySettingsModalOpen && (
               <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
                 {/* Header */}
-                <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
-                      <Tag className="w-5 h-5" />
+                <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-9 h-9 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
+                      <Tag className="w-4 h-4" />
                     </div>
-                    <div>
-                      <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                         Channels &amp; Product Categories
                       </h3>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
                         Customize your channel labels and organize salon departments
                       </p>
                     </div>
@@ -6781,190 +6787,186 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       setIsCategorySettingsModalOpen(false);
                       playInventorySound('close', isSoundEnabled);
                     }}
-                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition"
+                    className="p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer transition shrink-0"
                   >
                     <X className="w-4 h-4" />
                   </button>
                 </div>
 
-                {/* Scrollable Form Body */}
-                <form noValidate onSubmit={handleSaveChannelSettings} className="flex-1 overflow-hidden flex flex-col min-h-0">
-                  <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-                    {/* Section 1: Operational Channel Display Names */}
-                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                            Operational Channel Names
-                          </h4>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Rename how these two inventory channels appear across your salon operations
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setChannelForm((prev) => ({
-                              ...prev,
-                              retailLabel: 'Retail',
-                              backbarLabel: 'Backbar'
-                            }));
-                            playInventorySound('toggle', isSoundEnabled);
-                          }}
-                          className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
-                        >
-                          Reset Names
-                        </button>
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                            Retail Channel Label
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={channelForm.retailLabel}
-                            onChange={(e) => setChannelForm({ ...channelForm, retailLabel: e.target.value })}
-                            placeholder="e.g. Retail, Boutique, Take-Home"
-                            className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
-                          />
-                          <span className="block text-[10px] text-slate-400 mt-1">
-                            Used for items sold at POS checkout to clients
-                          </span>
-                        </div>
-
-                        <div>
-                          <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                            Backbar Channel Label
-                          </label>
-                          <input
-                            type="text"
-                            required
-                            value={channelForm.backbarLabel}
-                            onChange={(e) => setChannelForm({ ...channelForm, backbarLabel: e.target.value })}
-                            placeholder="e.g. Backbar, In-Salon Use, Supplies"
-                            className="w-full px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
-                          />
-                          <span className="block text-[10px] text-slate-400 mt-1">
-                            Used for consumables used by stylists during services
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Live Tab Preview */}
-                      <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800">
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-1.5">
-                          Live Tab Preview:
-                        </span>
-                        <div className="inline-flex items-center rounded-xl bg-slate-200/70 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
-                          <span className="px-2.5 py-1 text-slate-500">All (16)</span>
-                          <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold">
-                            {channelForm.retailLabel.trim() || 'Retail'} (10)
-                          </span>
-                          <span className="px-2.5 py-1 text-slate-500">
-                            {channelForm.backbarLabel.trim() || 'Backbar'} (6)
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Section 2: Department / Product Categories */}
-                    <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <div>
-                          <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                            Department &amp; Product Categories ({channelForm.customCategories.length})
-                          </h4>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            Used to categorize products into filterable salon departments
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={handleResetCategoriesToDefault}
-                          className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer"
-                        >
-                          Reset Defaults
-                        </button>
-                      </div>
-
-                      {/* Add New Category Input */}
-                      <div className="flex items-center gap-2">
-                        <input
-                          type="text"
-                          value={newCategoryInput}
-                          onChange={(e) => setNewCategoryInput(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter') {
-                              e.preventDefault();
-                              handleAddCategoryToForm();
-                            }
-                          }}
-                          placeholder="e.g. Beard & Shave, Extensions, Pedicure..."
-                          className="flex-1 px-3 py-2 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleAddCategoryToForm}
-                          className="px-3.5 py-2 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:bg-slate-800 text-xs font-bold shadow-2xs active:scale-95 transition cursor-pointer flex items-center gap-1.5 shrink-0"
-                        >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Add</span>
-                        </button>
-                      </div>
-
-                      {/* Categories Chip Flow List */}
-                      <div className="flex flex-wrap gap-1.5 pt-1">
-                        {channelForm.customCategories.map((cat) => {
-                          const itemCount = products.filter((p) => (p.subCategory || 'Hair Care') === cat).length;
-                          return (
-                            <div
-                              key={cat}
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-2xs"
-                            >
-                              <span>{cat}</span>
-                              <span className="text-[10px] tabular-nums px-1 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">
-                                {itemCount}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => handleRemoveCategoryFromForm(cat)}
-                                title={`Remove category "${cat}"`}
-                                className="w-4 h-4 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer ml-0.5"
-                              >
-                                <X className="w-3 h-3" />
-                              </button>
+                <SalonPagedForm
+                  resetKey={`cat-settings-${isCategorySettingsModalOpen}`}
+                  onSubmit={handleSaveChannelSettings}
+                  onCancel={() => {
+                    setIsCategorySettingsModalOpen(false);
+                    playInventorySound('close', isSoundEnabled);
+                  }}
+                  submitLabel="Save Settings"
+                  submittingLabel="Saving..."
+                  isSubmitting={actionLoading}
+                  submitIcon={<Check className="w-3.5 h-3.5" />}
+                  footerClassName="!bg-transparent !border-t-0"
+                  blocks={[
+                    {
+                      id: 'cat-channel-names',
+                      pageGroup: 0,
+                      pageTitle: 'Channel Names',
+                      content: (
+                        <div className="p-3.5 rounded-2xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <h4 className="text-xs font-bold text-slate-900 dark:text-white">
+                                Operational Channel Names
+                              </h4>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Rename how these two inventory channels appear across operations
+                              </p>
                             </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setChannelForm((prev) => ({
+                                  ...prev,
+                                  retailLabel: 'Retail',
+                                  backbarLabel: 'Backbar'
+                                }));
+                                playInventorySound('toggle', isSoundEnabled);
+                              }}
+                              className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer shrink-0"
+                            >
+                              Reset Names
+                            </button>
+                          </div>
 
-                  {/* Footer */}
-                  <div className="p-3.5 px-5 flex items-center justify-between gap-2 shrink-0 bg-transparent">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setIsCategorySettingsModalOpen(false);
-                        playInventorySound('close', isSoundEnabled);
-                      }}
-                      className="px-3.5 py-2 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/85 dark:bg-white/[0.06] text-slate-700 dark:text-slate-300 hover:bg-white dark:hover:bg-white/[0.1] active:scale-95 transition cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={actionLoading}
-                      className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                      <span>Save Settings</span>
-                    </button>
-                  </div>
-                </form>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                Retail Channel Label
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={channelForm.retailLabel}
+                                onChange={(e) => setChannelForm({ ...channelForm, retailLabel: e.target.value })}
+                                placeholder="e.g. Retail, Boutique, Take-Home"
+                                className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
+                              />
+                              <span className="block text-[10px] text-slate-400 mt-1">
+                                Used for items sold at POS checkout
+                              </span>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                                Backbar Channel Label
+                              </label>
+                              <input
+                                type="text"
+                                required
+                                value={channelForm.backbarLabel}
+                                onChange={(e) => setChannelForm({ ...channelForm, backbarLabel: e.target.value })}
+                                placeholder="e.g. Backbar, In-Salon Use, Supplies"
+                                className="w-full h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-medium focus:outline-none focus:ring-1 focus:ring-slate-400"
+                              />
+                              <span className="block text-[10px] text-slate-400 mt-1">
+                                Used for consumables during services
+                              </span>
+                            </div>
+                          </div>
+
+                          <div className="pt-2 border-t border-slate-200/70 dark:border-white/10">
+                            <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block mb-1.5">
+                              Live Tab Preview
+                            </span>
+                            <div className="inline-flex items-center rounded-xl bg-slate-200/70 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
+                              <span className="px-2.5 py-1 text-slate-500">All (16)</span>
+                              <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold">
+                                {channelForm.retailLabel.trim() || 'Retail'} (10)
+                              </span>
+                              <span className="px-2.5 py-1 text-slate-500">
+                                {channelForm.backbarLabel.trim() || 'Backbar'} (6)
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      ),
+                    },
+                    {
+                      id: 'cat-departments',
+                      pageGroup: 1,
+                      pageTitle: 'Categories',
+                      content: (
+                        <div className="p-3.5 rounded-2xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <div>
+                              <h4 className="text-xs font-bold text-slate-900 dark:text-white tabular-nums">
+                                Department &amp; Product Categories ({channelForm.customCategories.length})
+                              </h4>
+                              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Organize products into filterable salon departments
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={handleResetCategoriesToDefault}
+                              className="text-[10px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 underline cursor-pointer shrink-0"
+                            >
+                              Reset Defaults
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              value={newCategoryInput}
+                              onChange={(e) => setNewCategoryInput(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  handleAddCategoryToForm();
+                                }
+                              }}
+                              placeholder="e.g. Beard & Shave, Extensions, Pedicure"
+                              className="flex-1 h-9 px-3 rounded-xl text-xs bg-white/82 focus:bg-white dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-1 focus:ring-slate-400 font-medium"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleAddCategoryToForm}
+                              className="h-9 px-3.5 rounded-xl bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:bg-slate-800 text-xs font-bold shadow-2xs active:scale-95 transition cursor-pointer flex items-center gap-1.5 shrink-0"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>Add</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap gap-1.5 pt-1 max-h-[220px] overflow-y-auto overscroll-contain scrollbar-none">
+                            {channelForm.customCategories.map((cat) => {
+                              const itemCount = products.filter((p) => (p.subCategory || 'Hair Care') === cat).length;
+                              return (
+                                <div
+                                  key={cat}
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-2xs"
+                                >
+                                  <span>{cat}</span>
+                                  <span className="text-[10px] tabular-nums px-1 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">
+                                    {itemCount}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveCategoryFromForm(cat)}
+                                    title={`Remove category "${cat}"`}
+                                    className="w-4 h-4 rounded-full flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition cursor-pointer ml-0.5"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ),
+                    },
+                  ] satisfies SalonPagedFormBlock[]}
+                />
               </div>
             )}
 

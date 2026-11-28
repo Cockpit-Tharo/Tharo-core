@@ -98,10 +98,10 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                 {submission.formTitle}
               </h3>
-              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+              <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
                 submission.status === 'signed'
                   ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80'
                   : submission.status === 'flagged'
@@ -111,7 +111,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                 {submission.status === 'signed' ? 'Signed & Verified' : submission.status === 'flagged' ? 'Allergy Flagged' : 'Pending Signature'}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 whitespace-normal break-words leading-snug">
               Official Digital Consultation & Consent Record
             </p>
           </div>
@@ -137,7 +137,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
       </div>
 
       {/* Document Content */}
-      <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+      <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
           {/* Allergy / Sensitivity Alert Banner */}
           {submission.hasAllergies && (
             <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 space-y-1.5">
@@ -162,22 +162,22 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           )}
 
           {/* Client & Metadata Card */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
-            <div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Client Name</div>
-              <div className="font-bold text-slate-900 dark:text-white mt-0.5">{submission.clientName}</div>
-              <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">{submission.clientPhone}</div>
+          <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Client Name</div>
+              <div className="font-bold text-slate-900 dark:text-white mt-0.5 whitespace-normal break-words">{submission.clientName}</div>
+              <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-all">{submission.clientPhone}</div>
             </div>
 
-            <div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Attending Stylist</div>
-              <div className="font-bold text-slate-900 dark:text-white mt-0.5">{submission.stylistName}</div>
-              <div className="text-[11px] text-teal-600 font-semibold mt-0.5">{submission.category}</div>
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Attending Stylist</div>
+              <div className="font-bold text-slate-900 dark:text-white mt-0.5 whitespace-normal break-words">{submission.stylistName}</div>
+              <div className="text-[11px] text-teal-600 font-semibold mt-0.5 whitespace-normal break-words">{submission.category}</div>
             </div>
 
-            <div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Submitted On</div>
-              <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Submitted On</div>
+              <div className="font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
                 {submission.submittedAt ? new Date(submission.submittedAt).toLocaleDateString() : 'Today'}
               </div>
               <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
@@ -185,10 +185,10 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               </div>
             </div>
 
-            <div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Consent Validity</div>
+            <div className="min-w-0">
+              <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Consent Validity</div>
               <div className="font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">Valid (6 Months)</div>
-              <div className="text-[10px] text-slate-400 mt-0.5">
+              <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
                 Expires: {submission.expiresAt ? new Date(submission.expiresAt).toLocaleDateString() : 'In 180 Days'}
               </div>
             </div>
@@ -214,8 +214,8 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
 
           {/* Consultation Responses Log */}
           <div className="space-y-3">
-            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
-              Client Declarations & Questionnaire Answers
+            <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200">
+              Client Declarations &amp; Questionnaire Answers
             </h4>
 
             <div className="divide-y divide-slate-100 dark:divide-white/5 rounded-xl border border-slate-200/80 dark:border-white/10 overflow-hidden bg-white/80 dark:bg-white/[0.04]">
@@ -266,11 +266,11 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
 
           {/* Digital Signature & Certification Box */}
           <div className="p-4 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/75 dark:bg-white/[0.05] space-y-3">
-            <div className="flex items-center justify-between text-xs">
+            <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
               <span className="font-bold text-slate-900 dark:text-white">
                 Client E-Signature Verification
               </span>
-              <span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+              <span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Legally Binding Consent Stamp</span>
               </span>
@@ -303,7 +303,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
         </div>
 
         {/* Footer */}
-        <div className="p-4 sm:p-5 flex items-center justify-between gap-2 flex-wrap bg-transparent">
+        <div className="px-4 py-3 flex items-center justify-between gap-2 flex-wrap shrink-0 bg-transparent">
           <div className="text-[11px] text-slate-500 dark:text-slate-400">
             Encrypted in Salon Records Vault
           </div>

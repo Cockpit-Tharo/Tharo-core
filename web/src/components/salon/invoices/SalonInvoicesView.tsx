@@ -2118,11 +2118,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     <FileText className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-white truncate">
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                       GST Tax Invoice • {activeInvoice.invoiceId}
                     </h3>
-                    <p className="text-[10px] text-slate-400 tabular-nums truncate">
-                      Official Settlement Receipt & Audit Voucher
+                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-normal break-words leading-snug">
+                      Official Settlement Receipt &amp; Audit Voucher
                     </p>
                   </div>
                 </div>
@@ -2137,7 +2137,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               </div>
 
           {/* Modal Scrollable Body: Realistic Tax Receipt Layout */}
-          <div className="p-4 flex-1 overflow-y-auto overscroll-contain scrollbar-none space-y-4 text-xs">
+          <div className="p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-4 text-xs">
               {/* Salon Clinic Header */}
               <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-center space-y-1">
                 <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
@@ -2254,7 +2254,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             </div>
 
             {/* Modal Action Buttons */}
-            <div className="px-4 pb-3.5 pt-1 space-y-2">
+            <div className="px-4 pb-3.5 pt-2 space-y-2 shrink-0 bg-transparent">
               <button
                 type="button"
                 onClick={() => handleSendWhatsApp(activeInvoice)}
