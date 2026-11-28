@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
@@ -18,6 +18,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   Sparkles,
   Award,
@@ -532,6 +539,29 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
   const isTemplatesTab = activeTab === 'templates';
   const isLoyaltyInspectorOpen = Boolean(loyaltyPanelKey);
+  const [highlightedLoyaltyId, triggerLoyaltyPulse] = useSalonAtlasReturnPulse();
+  const loyaltyCanvasRef = useRef<HTMLDivElement>(null);
+  const activeLoyaltyViewMode =
+    activeTab === 'members'
+      ? membersViewMode
+      : activeTab === 'templates'
+      ? templatesViewMode
+      : passesViewMode;
+  const setActiveLoyaltyViewMode = useCallback(
+    (nextMode: SalonViewMode) => {
+      if (activeTab === 'members') setMembersViewMode(nextMode);
+      else if (activeTab === 'templates') setTemplatesViewMode(nextMode);
+      else setPassesViewMode(nextMode);
+    },
+    [activeTab]
+  );
+  useSalonGridZoomGesture({
+    containerRef: loyaltyCanvasRef,
+    isGrid: activeLoyaltyViewMode === 'grid',
+    isAtlas: activeLoyaltyViewMode === 'atlas',
+    onZoomOut: () => setActiveLoyaltyViewMode('atlas'),
+    onZoomIn: () => setActiveLoyaltyViewMode('grid'),
+  });
   const activeLoyaltyFilterCount =
     activeTab === 'members'
       ? (selectedTier !== 'all' ? 1 : 0)
@@ -847,6 +877,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     else if (activeTab === 'templates') setTemplatesPage(next);
                     else setPassesPage(next);
                   }}
+                  onOpenAtlas={() => setActiveLoyaltyViewMode('atlas')}
                 />
                 <SalonToolbarOverflowMenu
                   items={[
@@ -873,22 +904,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   viewToggle={{
                     layoutId: 'salon-loyalty-view-mode',
                     ariaLabel: 'Loyalty view layout',
-                    value:
-                      activeTab === 'members'
-                        ? membersViewMode
-                        : activeTab === 'templates'
-                        ? templatesViewMode
-                        : passesViewMode,
-                    onChange: (next) => {
-                      const mode = next as SalonViewMode;
-                      if (activeTab === 'members') setMembersViewMode(mode);
-                      else if (activeTab === 'templates') setTemplatesViewMode(mode);
-                      else setPassesViewMode(mode);
-                    },
-                    options: [
+                    value: activeLoyaltyViewMode,
+                    onChange: (next) => setActiveLoyaltyViewMode(next as SalonViewMode),
+                    options: appendAtlasViewOption([
                       { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                       { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                    ],
+                    ]),
                   }}
                 />
                 {!(isCreateTemplateModalOpen && !editingTemplate) && (
@@ -909,12 +930,49 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
           {/* Members Table / Grid */}
           <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-            {membersViewMode === 'grid' && members.length > 0 ? (
-              <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            {membersViewMode === 'atlas' && members.length > 0 ? (
+              <div ref={loyaltyCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <SalonSemanticAtlas
+                  layoutId="salon-loyalty-members-atlas"
+                  domainLabel="Tier"
+                  gridPageSize={dynamicPageSize}
+                  items={members.map((client, index) => ({
+                    id: client._id,
+                    index,
+                    title: client.name,
+                    subtitle: client.phone,
+                    metric: `${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts`,
+                    statusLabel: client.membershipTier === 'None' ? 'Standard' : client.membershipTier,
+                    statusTone:
+                      client.membershipTier === 'Platinum' || client.membershipTier === 'Gold'
+                        ? 'teal'
+                        : 'neutral',
+                    domainGroup: client.membershipTier === 'None' ? 'Standard' : client.membershipTier,
+                    dateValue: client.lastVisit || client.createdAt,
+                  }))}
+                  onSelectItem={(item, targetPage) => {
+                    const target = members[item.index];
+                    setCurrentPage(targetPage);
+                    setMembersViewMode('grid');
+                    triggerLoyaltyPulse(`member-${item.id}`);
+                    if (target) handleToggleAdjustPoints(target);
+                  }}
+                  onFocusGroup={(groupKey) => {
+                    setSelectedTier(groupKey === 'Standard' ? 'None' : groupKey);
+                    setCurrentPage(1);
+                    setMembersViewMode('grid');
+                  }}
+                  onExitAtlas={() => setMembersViewMode('grid')}
+                />
+              </div>
+            ) : membersViewMode === 'grid' && members.length > 0 ? (
+              <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+                <SalonZoomCanvas modeKey="loyalty-members-grid">
+                <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
                 {paginatedMembers.map(client => (
                   <div
                     key={`grid_${client._id}`}
-                    className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3"
+                    className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedLoyaltyId === `member-${client._id}` ? 'salon-atlas-target-ring' : ''}`}
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
@@ -990,6 +1048,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     </div>
                   </div>
                 ))}
+                </div>
+                </SalonZoomCanvas>
               </div>
             ) : (
             <>
@@ -1148,7 +1208,33 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 2: PACKAGE TEMPLATES ── */}
       {activeTab === 'templates' && (
-        templatesViewMode === 'table' ? (
+        templatesViewMode === 'atlas' ? (
+          <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container">
+            <SalonSemanticAtlas
+              layoutId="salon-loyalty-templates-atlas"
+              domainLabel="Category"
+              gridPageSize={dynamicPageSize}
+              items={filteredTemplates.map((tmpl, index) => ({
+                id: tmpl._id,
+                index,
+                title: tmpl.name,
+                subtitle: `${tmpl.sessionsCount} sessions · ${tmpl.validityDays} days`,
+                metric: `₹${Math.round(tmpl.price || 0).toLocaleString('en-IN')}`,
+                statusLabel: tmpl.badgeText || tmpl.category,
+                statusTone: 'teal',
+                domainGroup: tmpl.category || 'Packages',
+              }))}
+              onSelectItem={(item, targetPage) => {
+                const target = filteredTemplates[item.index];
+                setTemplatesPage(targetPage);
+                setTemplatesViewMode('grid');
+                triggerLoyaltyPulse(`tpl-${item.id}`);
+                if (target) handleOpenEditTemplate(target);
+              }}
+              onExitAtlas={() => setTemplatesViewMode('grid')}
+            />
+          </div>
+        ) : templatesViewMode === 'table' ? (
           <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
             <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
@@ -1240,12 +1326,13 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             </div>
           </div>
         ) : (
-        <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+        <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+        <SalonZoomCanvas modeKey="loyalty-templates-grid">
         <div className="grid gap-4 grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1140px]:grid-cols-4">
           {paginatedTemplates.map(tmpl => (
             <div
               key={tmpl._id}
-              className="p-4 rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between space-y-3 relative group"
+              className={`p-4 rounded-3xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col justify-between space-y-3 relative group ${highlightedLoyaltyId === `tpl-${tmpl._id}` ? 'salon-atlas-target-ring' : ''}`}
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
@@ -1327,6 +1414,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             </div>
           ))}
         </div>
+        </SalonZoomCanvas>
         </div>
         )
       )}
@@ -1334,12 +1422,44 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {/* ── TAB 3: ACTIVE CLIENT PACKAGES & PASSES ── */}
       {activeTab === 'active_packages' && (
         <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-          {passesViewMode === 'grid' && filteredActivePackages.length > 0 ? (
-            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          {passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
+            <div ref={loyaltyCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonSemanticAtlas
+                layoutId="salon-loyalty-passes-atlas"
+                domainLabel="Status"
+                gridPageSize={dynamicPageSize}
+                items={filteredActivePackages.map((pkg, index) => ({
+                  id: `${pkg.clientId}-${pkg.packageId}-${index}`,
+                  index,
+                  title: pkg.clientName,
+                  subtitle: [pkg.packageName, pkg.clientPhone].filter(Boolean).join(' · '),
+                  metric: `${pkg.remainingSessions}/${pkg.totalSessions} left`,
+                  statusLabel: pkg.remainingSessions > 0 ? 'Active Pass' : 'Exhausted',
+                  statusTone: pkg.remainingSessions > 0 ? 'teal' : 'neutral',
+                  domainGroup: pkg.remainingSessions > 0 ? 'Active Pass' : 'Exhausted',
+                  dateValue: pkg.expiryDate,
+                }))}
+                onSelectItem={(item, targetPage) => {
+                  setPassesPage(targetPage);
+                  setPassesViewMode('grid');
+                  triggerLoyaltyPulse(`pass-${item.index}`);
+                }}
+                onFocusGroup={(groupKey) => {
+                  setSelectedPassStatus(groupKey === 'Active Pass' ? 'active' : 'exhausted');
+                  setPassesPage(1);
+                  setPassesViewMode('grid');
+                }}
+                onExitAtlas={() => setPassesViewMode('grid')}
+              />
+            </div>
+          ) : passesViewMode === 'grid' && filteredActivePackages.length > 0 ? (
+            <div ref={loyaltyCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonZoomCanvas modeKey="loyalty-passes-grid">
+              <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
               {paginatedActivePackages.map((pkg, idx) => (
                 <div
                   key={`grid_pass_${idx}`}
-                  className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3"
+                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedLoyaltyId === `pass-${(passesPage - 1) * dynamicPageSize + idx}` ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -1394,6 +1514,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   )}
                 </div>
               ))}
+              </div>
+              </SalonZoomCanvas>
             </div>
           ) : (
           <>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSelect } from '../shared/SalonSelect';
 import {
@@ -17,6 +17,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   Clock,
   UserPlus,
@@ -336,11 +343,20 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
   };
 
   const isWaitlistInspectorOpen = isAddModalOpen || (isNotifyModalOpen && Boolean(selectedEntry));
+  const [highlightedWaitlistId, triggerWaitlistPulse] = useSalonAtlasReturnPulse();
+  const waitlistCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     WAITLIST_LEFT_RAIL_STORAGE_KEY,
     true,
     isWaitlistInspectorOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: waitlistCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
@@ -537,6 +553,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 currentPage={currentPage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
                 items={[
@@ -557,10 +574,10 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                   ariaLabel: 'Waitlist view mode',
                   value: viewMode,
                   onChange: (next) => setViewMode(next as SalonViewMode),
-                  options: [
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
               />
               {!(isAddModalOpen && !editingEntry) && (
@@ -595,12 +612,61 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
       {/* ── Waitlist Queue Table (Desktop) / Grid / Cards (Mobile) ── */}
       <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-        {viewMode === 'grid' && waitlist.length > 0 ? (
-          <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+        {viewMode === 'atlas' && waitlist.length > 0 ? (
+          <div ref={waitlistCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <SalonSemanticAtlas
+              layoutId="salon-waitlist-atlas"
+              domainLabel="Status"
+              gridPageSize={dynamicPageSize}
+              items={waitlist.map((entry, index) => ({
+                id: entry._id,
+                index,
+                title: entry.clientName,
+                subtitle: [entry.serviceName, entry.preferredTime].filter(Boolean).join(' · '),
+                metric: entry.stylistName === 'Any Available Senior Stylist' ? 'Any Stylist' : entry.stylistName,
+                statusLabel: entry.status,
+                statusTone:
+                  entry.status === 'Booked'
+                    ? 'teal'
+                    : entry.status === 'Waiting'
+                    ? 'amber'
+                    : entry.status === 'Cancelled'
+                    ? 'rose'
+                    : 'neutral',
+                domainGroup: entry.status || 'Waiting',
+                dateValue: entry.requestedDate,
+                isSelected: editingEntry?._id === entry._id && isAddModalOpen,
+              }))}
+              onSelectItem={(item, targetPage) => {
+                const target = waitlist[item.index];
+                setCurrentPage(targetPage);
+                setViewMode('grid');
+                triggerWaitlistPulse(item.id);
+                if (target) handleOpenEditEntry(target);
+              }}
+              onFocusGroup={(groupKey) => {
+                if (
+                  groupKey === 'Waiting' ||
+                  groupKey === 'Notified' ||
+                  groupKey === 'Booked' ||
+                  groupKey === 'Cancelled'
+                ) {
+                  setSelectedStatus(groupKey);
+                  setCurrentPage(1);
+                }
+                setViewMode('grid');
+              }}
+              onExitAtlas={() => setViewMode('grid')}
+            />
+          </div>
+        ) : viewMode === 'grid' && waitlist.length > 0 ? (
+          <div ref={waitlistCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <SalonZoomCanvas modeKey="waitlist-grid">
+            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
             {paginatedWaitlist.map(entry => (
               <div
                 key={`grid_${entry._id}`}
-                className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3"
+                className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedWaitlistId === entry._id ? 'salon-atlas-target-ring' : ''}`}
               >
                 <div className="space-y-2.5">
                   <div className="flex items-start justify-between gap-2">
@@ -708,6 +774,8 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 </div>
               </div>
             ))}
+            </div>
+            </SalonZoomCanvas>
           </div>
         ) : (
         <>

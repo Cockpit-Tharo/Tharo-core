@@ -3883,6 +3883,49 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 146. Salon OS Semantic Zoom Atlas (`SalonSemanticAtlas`), Interactive Page-Jump Pagination Popover, Pagination Rules Sync & Channel Partner / Developer OS Master Context Blueprints
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 28 November 2026
+* **What was added / modified**:
+  * **Interactive Page-Jump Popover & 3-Mode View Switcher (`web/src/components/salon/shared/SalonToolbarPrimitives.tsx`)**:
+    * Upgraded `SalonListPagination` (`1–N of M  <  >`) to keep a static `<span>` for single-page results (`totalPages <= 1`) while rendering an interactive `<button type="button" aria-haspopup="dialog">` on multi-page datasets (`data-tahoe-tooltip="Jump to any page"`), keeping all existing `28×28px` `<` and `>` stepping buttons unchanged.
+    * Clicking the `1–N of M` range opens a portaled (`document.body`, `z-index: 260`) `TAHOE_GLASS_MENU_SURFACE` Page-Jump popover (`w-64` / `256px` viewport-clamped placement, light/dark-aware wrapper, click-outside / `Escape` / outside-scroll auto-dismiss) containing a direct `pageInput` number form (`min={1}`, `max={totalPages}` + `Go`), 4-way quick jump bar (`First | −5 | +5 | Last`), scrollable 6-column centered page-number chip grid (`maxChips = 24`), and a conditional `<Grid3x3 /> Open Atlas Zoom View` action when `onOpenAtlas` is provided.
+    * Extended `SalonViewMode` and `SalonDynamicPageSizeOptions['viewMode']` to support `'table' | 'grid' | 'atlas'`, kept `useSalonDynamicPageSize` sizing parity between `'grid'` and `'atlas'`, and added the optional 3rd `<Grid3x3 />` (`Atlas Zoom View`) segment to `SalonViewModeToggle` (`includeAtlas = true`).
+  * **macOS 26 Tahoe Semantic Zoom Atlas Engine & Motion Choreography (`web/src/components/salon/shared/SalonSemanticAtlas.tsx`, `web/src/app/globals.css`)**:
+    * Created `SalonSemanticAtlas.tsx` (`528` lines) exporting `SALON_ATLAS_VIEW_OPTION`, `appendAtlasViewOption`, `computeAtlasTargetPage` (`Math.floor(index / gridPageSize) + 1`), `groupAtlasItems` (`domain` count-sorted, `alpha` `A–Z`/`#`, chronological `date` `MMM YYYY` + `Other Records`, and `page` slices), `useSalonAtlasReturnPulse` (`1300ms` highlight timer), `useSalonGridZoomGesture` (Chromium/macOS trackpad pinch `WheelEvent` with `ctrlKey && !metaKey`, delta threshold `±32`, `420ms` cooldown, plus `Alt + -` zoom-out and `Alt + =` / `Esc` zoom-in shortcuts), `SalonSemanticAtlas`, and `SalonZoomCanvas`.
+    * Implemented `@container` bird's-eye clustering (`scale: 1.045 -> 1` entry over `0.2s cubic-bezier(0.22, 1, 0.36, 1)` under `<MotionConfig reducedMotion="user">`), `SalonSegmentedControl` grouping selector (`Domain | A–Z | Month | Pages`), `Card Grid` return pill, sticky cluster headers with 1-click cluster focus, `CLUSTER_RENDER_CAP = 120` with `Show all N` expansion, responsive 2-to-6 column micro-tile grid (`content-visibility: auto`, `contain-intrinsic-size: 76px`), status tone pills (`neutral | teal | amber | rose`), and `SalonZoomCanvas` (`AnimatePresence mode="wait"`, `scale: 0.97 -> 1` zoom-in transition).
+    * Added `@keyframes salonAtlasTargetPulse` and `.salon-atlas-target-ring` (`1.2s cubic-bezier(0.22, 1, 0.36, 1)`) plus `prefers-reduced-motion: reduce` ring fallback in `web/src/app/globals.css` to visually spotlight clicked Atlas cards upon returning to Grid mode.
+  * **End-to-End Integration Across All 11 Paginated Salon OS Modules**:
+    * Wired `SalonSemanticAtlas`, `SalonZoomCanvas`, `useSalonGridZoomGesture`, `useSalonAtlasReturnPulse`, `appendAtlasViewOption`, `.salon-atlas-target-ring`, and `onOpenAtlas` across every paginated Salon workspace while preserving each module's filter state and right-drawer inspection flows:
+      1. `SalonClientsView.tsx`: Clusters by `Segment` (`getSegmentDisplayLabel`), focuses segment filter on cluster header click, jumps to target page & opens client dossier on tile click.
+      2. `SalonExpensesView.tsx`: Clusters by `Category`, focuses category filter on cluster click, zooms to target expense card.
+      3. `SalonFormsView.tsx`: Dual Atlas views for `Submissions` (`Status`: `Signed | Pending | Allergy Flagged`) and `Templates` (`Category`), disabling Atlas on `Allergies`.
+      4. `SalonInventoryView.tsx`: Clusters by `{ChannelLabel} · {subCategory}` (`Retail` / `Professional_Supply`), switches channel filter on cluster click, zooms to target SKU card & opens `'overview'` inspector.
+      5. `SalonInvoicesView.tsx`: Clusters by invoice `Status`, focuses status filter & opens receipt inspector on zoom-in.
+      6. `SalonLoyaltyView.tsx`: Triple Atlas views for `Members` (`Tier` + adjust-points drawer), `Templates` (`Category` + template editor), and `Passes` (`Active Pass | Exhausted`).
+      7. `SalonPayrollView.tsx`: Clusters by `Status` (`Draft | Approved | Paid`), sets `statusFilter` & opens payroll slip inspector.
+      8. `SalonPOSView.tsx`: Unified catalog Atlas (`domainLabel="Catalog"` grouping `Services` categories and `Retail · {subCategory}`), switching between `services`/`products` catalog tabs on cluster click.
+      9. `SalonServicesView.tsx`: Clusters by service `Category`, filters category on cluster click & opens service inspector.
+      10. `SalonStaffView.tsx`: Roster tab Atlas clustered by `Role` (`st.role || 'Staff'`), filtering `selectedRole` on cluster click & opening `SalonStaffDossierPanel` on tile click.
+      11. `SalonWaitlistView.tsx`: Clusters by queue `Status` (`Waiting | Notified | Booked | Cancelled`), filters queue status & opens waitlist inspector.
+  * **UI Design Rule Suite Sync (`.agents/rules/pagination-and-steppers.md`)**:
+    * Updated Section `1.3` (`Compact Inline Pagination Control (SalonListPagination) & Optional Page Jump Popover`) and added Section `1.4` (`Optional Semantic Zoom Atlas`) documenting all exact thresholds (`±32` pinch delta, `420ms` cooldown, `120` cluster cap, `maxChips = 24`, `.salon-atlas-target-ring`).
+  * **Standalone Channel Partner OS & Developer OS Master Context Blueprints (`CHANNEL_PARTNER_OS_CONTEXT.md`, `DEVELOPER_OS_CONTEXT.md`)**:
+    * Added `CHANNEL_PARTNER_OS_CONTEXT.md` (`491` lines): Complete self-contained technical, product, and reality-audit specification for `broker_os` documenting `brokerConfig.tsx` roles & dual branches (`Mumbai CP-BOM INR` / `Dubai CP-DXB AED`), the 4-zone Tahoe shell & 5 non-blocking Right Split Inspector workflows (`parser`, `brochure`, `split_lock` SHA256 hash, `expense`, `tally` XML), `19` `broker_*` Bento dashboard widgets, all `10` core modules + `/p/[...slug]` showcase + shared WhatsApp/Automation/Connectors/Pipo surfaces, full Mongoose models, Express API routes, custom window events & `localStorage` keys, and a 6-point Competitive CRM Reality Audit (`PropSpace` / `Sell.Do` / `LeadSquared`).
+    * Added `DEVELOPER_OS_CONTEXT.md` (`592` lines): Complete self-contained technical, product, and reality-audit specification for `developer_os` documenting `DEVELOPER_CONFIG` (`Mumbai DEV-BOM INR` / `Dubai DEV-DXB AED`), `DeveloperOSHubView.tsx` subtab alias routing, shared global shell & dual `PipoAIDrawer` vs live `SiteVisitPipoAssistant` wiring audit, `14` `dev_*` Bento widgets, all `10` developer modules (`Projects`, `Clients/Call Queue/Sales Pulse`, `Site Visits + Gate OTP`, `Bookings/BBA`, `Construction/Demand Milestones`, `Channel Partners`, `Sec 79A Society Redevelopment`, `70/30 RERA Escrow Deal Room`, `VastuFlow CAD`, `/p/[...slug]`), backend Mongoose models & Express routes, window events/`localStorage` keys, and a 6-point Competitive CRM Reality Audit (`Sell.Do` / `Anarock` / `Yardi`).
+* **Verification**:
+  * `cd web && npx tsc --noEmit` -> **`0` errors** across the full Next.js frontend.
+  * `cd web && npx eslint src/components/salon/shared/SalonSemanticAtlas.tsx src/components/salon/shared/SalonToolbarPrimitives.tsx src/components/salon/payroll/SalonPayrollView.tsx` -> **`0` errors, `0` warnings**; conflict marker scan (`git grep -n '<<<<<<<\|>>>>>>>' web/ .agents/`) -> **`0` markers**. *(Pre-existing lint diagnostics remain in older view files outside the popped Atlas/Pagination edits; `next build` could not download Google Fonts in this sandboxed shell due to external network restriction.)*
+  * `cd kernel-os && npm run type-check && npm run build` -> **`0` errors**.
+  * Rules byte-cap check confirmed all `29` `.agents/rules/*.md` files remain `< 24,000` bytes (`pagination-and-steppers.md`: `12,646` bytes; max file `ui-design-rules.md`: `23,916` bytes).
+* **Why it was added**:
+  * Gives operators running large multi-page Salon catalogs (hundreds of clients, SKUs, invoices, and services) instant non-linear page jumping (`1–N of M` popover) and a high-density spatial Semantic Zoom Atlas (`Table | Grid | Atlas` + pinch-to-zoom) without sacrificing existing `<` / `>` controls or toolbar compactness, while completing the 4-vertical standalone Context & Reality-Audit documentation suite alongside `SALON_OS_CONTEXT.md` and `CLINIC_OS_CONTEXT.md`.
+* **Decision Rationale**:
+  * Nesting Page Jump inside the existing `1–N of M` readout and mounting Semantic Atlas inside `SalonViewModeToggle` + `SalonToolbarOverflowMenu` adds zero new persistent toolbar buttons, renders hundreds of micro-tiles smoothly via `content-visibility: auto` and `120`-item cluster caps, and keeps `pagination-and-steppers.md` synced within the strict `< 24KB` rule budget for cross-OS reuse.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

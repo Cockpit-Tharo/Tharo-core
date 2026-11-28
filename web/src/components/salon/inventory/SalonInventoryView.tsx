@@ -11,10 +11,18 @@ import {
   SalonToolbarBar,
   SalonToolbarOverflowMenu,
   SalonToolbarPrimaryButton,
+  SalonViewMode,
   paginateSalonItems,
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import { createPortal } from 'react-dom';
 import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-motion';
@@ -467,7 +475,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     return now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
   });
   const [selectedFyQuarter, setSelectedFyQuarter] = useState<'full' | 'Q1' | 'Q2' | 'Q3' | 'Q4'>('full');
-  const [viewMode, setViewMode] = useState<'table' | 'grid'>('table');
+  const [viewMode, setViewMode] = useState<SalonViewMode>('table');
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [isWide2xl, setIsWide2xl] = useState<boolean>(false);
   const [adjustSearchQuery, setAdjustSearchQuery] = useState<string>('');
@@ -957,6 +965,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     playInventorySound('toggle', isSoundEnabled);
   };
 
+  const [highlightedProductId, triggerProductPulse] = useSalonAtlasReturnPulse();
+  const inventoryCanvasRef = useRef<HTMLDivElement>(null);
+
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
@@ -965,6 +976,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     tableRowHeight: 64,
     gridCardHeight: 190,
     maxGridCols: 3,
+  });
+
+  useSalonGridZoomGesture({
+    containerRef: inventoryCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
   });
 
   useEffect(() => {
@@ -3523,6 +3542,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   currentPage={safeInventoryPage}
                   pageSize={dynamicPageSize}
                   onPageChange={setCurrentPage}
+                  onOpenAtlas={() => setViewMode('atlas')}
                 />
 
                 <SalonToolbarOverflowMenu
@@ -3609,11 +3629,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     layoutId: 'salon-inventory-view-mode',
                     ariaLabel: 'Inventory view mode',
                     value: viewMode,
-                    onChange: (next) => setViewMode(next as 'table' | 'grid'),
-                    options: [
+                    onChange: (next) => setViewMode(next as SalonViewMode),
+                    options: appendAtlasViewOption([
                       { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                       { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                    ],
+                    ]),
                   }}
                 />
 
@@ -3686,6 +3706,63 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     <span>Add SKU</span>
                   </button>
                 </div>
+              </div>
+            ) : viewMode === 'atlas' ? (
+              <div
+                ref={inventoryCanvasRef}
+                className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2 @container"
+              >
+                <SalonSemanticAtlas
+                  layoutId="salon-inventory-atlas"
+                  domainLabel="Category"
+                  gridPageSize={dynamicPageSize}
+                  items={filteredProducts.map((p, index) => {
+                    const st = getStockVisualState(p.stockLevel, p.lowStockThreshold);
+                    const chLabel =
+                      p.category === 'Retail'
+                        ? channelSettings.retailLabel || 'Retail'
+                        : channelSettings.backbarLabel || 'Backbar';
+                    return {
+                      id: p._id,
+                      index,
+                      title: p.name,
+                      subtitle: [p.sku, p.brand, chLabel].filter(Boolean).join(' · '),
+                      metric:
+                        p.category === 'Retail'
+                          ? `₹${Math.round(p.price || 0).toLocaleString('en-IN')}`
+                          : `${p.stockLevel} ${p.volume || 'units'}`,
+                      statusLabel: `${p.stockLevel} left`,
+                      statusTone:
+                        st.tier === 'out'
+                          ? 'rose'
+                          : st.tier === 'low'
+                          ? 'amber'
+                          : 'teal',
+                      domainGroup: `${chLabel} · ${p.subCategory || 'General'}`,
+                      dateValue: p.updatedAt || p.createdAt,
+                      isSelected: inspectProduct?._id === p._id && isAnyModalActive,
+                    };
+                  })}
+                  onSelectItem={(item, targetPage) => {
+                    const target = filteredProducts[item.index];
+                    setCurrentPage(targetPage);
+                    setViewMode('grid');
+                    triggerProductPulse(item.id);
+                    if (target) handleOpenInspector(target, 'overview');
+                  }}
+                  onFocusGroup={(groupKey) => {
+                    const retailPrefix = `${channelSettings.retailLabel || 'Retail'} · `;
+                    const backbarPrefix = `${channelSettings.backbarLabel || 'Backbar'} · `;
+                    if (groupKey.startsWith(retailPrefix)) {
+                      setSelectedCategory('Retail');
+                    } else if (groupKey.startsWith(backbarPrefix)) {
+                      setSelectedCategory('Professional_Supply');
+                    }
+                    setCurrentPage(1);
+                    setViewMode('grid');
+                  }}
+                  onExitAtlas={() => setViewMode('grid')}
+                />
               </div>
             ) : (
               <>
@@ -4275,7 +4352,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </div>
                 ) : (
                   /* ── DESKTOP GRID CARDS VIEW (md+): Internal scroll container ── */
-                  <div className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none lg:pr-0.5 @container">
+                  <div
+                    ref={inventoryCanvasRef}
+                    className="hidden md:block lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none lg:pr-0.5 @container"
+                  >
+                    <SalonZoomCanvas modeKey="inventory-grid">
                     <div className="grid gap-3.5 pb-1 grid-cols-1 @[540px]:grid-cols-2 @[840px]:grid-cols-3 @[1140px]:grid-cols-4">
                       {paginatedProducts.map((p) => {
                         const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
@@ -4291,7 +4372,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             className={`p-4 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs transition flex flex-col justify-between cursor-pointer space-y-3 ${isInspectorMatch
                               ? 'border-teal-600/80 ring-1 ring-teal-600/20'
                               : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-400/60'
-                              }`}
+                              } ${highlightedProductId === p._id ? 'salon-atlas-target-ring' : ''}`}
                           >
                             <div>
                               <div className="flex items-center justify-between gap-1.5 mb-2 flex-wrap">
@@ -4402,6 +4483,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         );
                       })}
                     </div>
+                    </SalonZoomCanvas>
                   </div>
                 )}
               </>

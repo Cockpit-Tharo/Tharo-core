@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { apiClient } from '@/lib/api';
 import { Tenant } from '@/types';
@@ -29,6 +29,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   Award,
   Building2,
@@ -506,11 +513,20 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     (selectedRole !== 'All' ? 1 : 0);
 
   const isRightInspectorOpen = selectedRecord !== null;
+  const [highlightedPayrollId, triggerPayrollPulse] = useSalonAtlasReturnPulse();
+  const payrollCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     PAYROLL_LEFT_RAIL_STORAGE_KEY,
     true,
     isRightInspectorOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: payrollCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
 
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode,
@@ -828,6 +844,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   currentPage={currentPage}
                   pageSize={dynamicPageSize}
                   onPageChange={setCurrentPage}
+                  onOpenAtlas={() => setViewMode('atlas')}
                 />
                 <SalonToolbarOverflowMenu
                   items={[
@@ -871,10 +888,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     ariaLabel: 'Payroll view mode',
                     value: viewMode,
                     onChange: (next) => setViewMode(next as SalonViewMode),
-                    options: [
+                    options: appendAtlasViewOption([
                       { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                       { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                    ],
+                    ]),
                   }}
                 />
                 {(summary?.draftCount ?? 0) > 0 && (
@@ -901,6 +918,49 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                   No payroll slips found for {formatPayrollMonthLabel(selectedMonth)}
                 </p>
+              </div>
+            ) : viewMode === 'atlas' ? (
+              <div ref={payrollCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+                <SalonSemanticAtlas
+                  layoutId="salon-payroll-atlas"
+                  domainLabel="Status"
+                  gridPageSize={dynamicPageSize}
+                  items={filteredRecords.map((rec, index) => {
+                    const statusMeta = getPayrollStatusBadge(rec.status);
+                    return {
+                      id: rec._id,
+                      index,
+                      title: rec.staffName,
+                      subtitle: [rec.role, rec.bankDetails?.bankName || 'UPI'].filter(Boolean).join(' · '),
+                      metric: `₹${Math.round(rec.netPayable || 0).toLocaleString('en-IN')}`,
+                      statusLabel: statusMeta.label,
+                      statusTone:
+                        rec.status === 'paid'
+                          ? 'teal'
+                          : rec.status === 'approved'
+                          ? 'amber'
+                          : 'neutral',
+                      domainGroup: statusMeta.label,
+                      isSelected: selectedRecord?._id === rec._id,
+                    };
+                  })}
+                  onSelectItem={(item, targetPage) => {
+                    const target = filteredRecords[item.index];
+                    setCurrentPage(targetPage);
+                    setViewMode('grid');
+                    triggerPayrollPulse(item.id);
+                    if (target) handleOpenInspector(target);
+                  }}
+                  onFocusGroup={(groupKey) => {
+                    const normalized = groupKey.toLowerCase();
+                    if (normalized === 'draft' || normalized === 'approved' || normalized === 'paid') {
+                      setStatusFilter(normalized);
+                      setCurrentPage(1);
+                    }
+                    setViewMode('grid');
+                  }}
+                  onExitAtlas={() => setViewMode('grid')}
+                />
               </div>
             ) : viewMode === 'table' ? (
               <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
@@ -1031,7 +1091,8 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+              <div ref={payrollCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+                <SalonZoomCanvas modeKey="payroll-grid">
                 <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3.5">
                   {pagedItems.map((rec) => {
                     const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
@@ -1045,7 +1106,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           isSel
                             ? 'border-teal-600/80 ring-1 ring-teal-600/20'
                             : 'border-slate-200/80 dark:border-slate-800 hover:border-teal-500/35'
-                        }`}
+                        } ${highlightedPayrollId === rec._id ? 'salon-atlas-target-ring' : ''}`}
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
@@ -1121,6 +1182,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     );
                   })}
                 </div>
+                </SalonZoomCanvas>
               </div>
             )}
           </div>

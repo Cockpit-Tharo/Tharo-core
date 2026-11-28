@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import {
@@ -17,6 +17,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   ClipboardList,
   FileCheck2,
@@ -388,11 +395,20 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     (activeTab === 'submissions' && selectedStatus !== 'all' ? 1 : 0) +
     (selectedCategory !== 'all' ? 1 : 0);
 
+  const [highlightedFormId, triggerFormPulse] = useSalonAtlasReturnPulse();
+  const formsCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     FORMS_LEFT_RAIL_STORAGE_KEY,
     true,
     isFormsInspectorOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: formsCanvasRef,
+    isGrid: activeTab !== 'allergies' && viewMode === 'grid',
+    isAtlas: activeTab !== 'allergies' && viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode: activeTab === 'allergies' ? 'table' : viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
@@ -684,6 +700,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     else if (activeTab === 'templates') setTemplatesPage(next);
                     else setAllergiesPage(next);
                   }}
+                  onOpenAtlas={activeTab !== 'allergies' ? () => setViewMode('atlas') : undefined}
                 />
                 <SalonToolbarOverflowMenu
                   items={[
@@ -706,10 +723,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           ariaLabel: 'Forms view mode',
                           value: viewMode,
                           onChange: (next) => setViewMode(next as SalonViewMode),
-                          options: [
+                          options: appendAtlasViewOption([
                             { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                             { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                          ],
+                          ]),
                         }
                       : undefined
                   }
@@ -747,6 +764,55 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             ) : submissions.length === 0 ? (
               <div className="p-12 text-center text-slate-400 text-xs">
                 No consultation submissions found matching the selected filter.
+              </div>
+            ) : viewMode === 'atlas' ? (
+              <div ref={formsCanvasRef} className="min-w-0">
+                <SalonSemanticAtlas
+                  layoutId="salon-forms-submissions-atlas"
+                  domainLabel="Status"
+                  gridPageSize={dynamicPageSize}
+                  items={submissions.map((sub, index) => ({
+                    id: sub._id,
+                    index,
+                    title: sub.clientName,
+                    subtitle: [sub.formTitle, sub.stylistName].filter(Boolean).join(' · '),
+                    metric: sub.category || 'Form',
+                    statusLabel:
+                      sub.status === 'signed'
+                        ? 'Signed'
+                        : sub.status === 'flagged' || sub.hasAllergies
+                        ? 'Flagged'
+                        : 'Pending',
+                    statusTone:
+                      sub.hasAllergies || sub.status === 'flagged'
+                        ? 'rose'
+                        : sub.status === 'signed'
+                        ? 'teal'
+                        : 'amber',
+                    domainGroup:
+                      sub.status === 'signed'
+                        ? 'Signed'
+                        : sub.status === 'flagged' || sub.hasAllergies
+                        ? 'Allergy Flagged'
+                        : 'Pending',
+                    dateValue: sub.submittedAt,
+                  }))}
+                  onSelectItem={(item, targetPage) => {
+                    const target = submissions[item.index];
+                    setSubmissionsPage(targetPage);
+                    setViewMode('grid');
+                    triggerFormPulse(`sub-${item.id}`);
+                    if (target) handleToggleViewSubmission(target);
+                  }}
+                  onFocusGroup={(groupKey) => {
+                    if (groupKey === 'Signed') setSelectedStatus('signed');
+                    else if (groupKey === 'Pending') setSelectedStatus('pending');
+                    else if (groupKey === 'Allergy Flagged') setSelectedStatus('flagged');
+                    setSubmissionsPage(1);
+                    setViewMode('grid');
+                  }}
+                  onExitAtlas={() => setViewMode('grid')}
+                />
               </div>
             ) : viewMode === 'table' ? (
               <div className="overflow-x-auto scrollbar-none rounded-xl border border-slate-200/80 dark:border-slate-800">
@@ -854,6 +920,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 </table>
               </div>
             ) : (
+              <div ref={formsCanvasRef} className="min-w-0">
+              <SalonZoomCanvas modeKey="forms-submissions-grid">
               <div className="grid grid-cols-1 @[680px]:grid-cols-2 gap-3">
               {paginatedSubmissions.map((sub) => (
                 <div
@@ -865,7 +933,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       : sub.status === 'pending'
                       ? 'bg-amber-50/30 dark:bg-amber-950/20 border-amber-200/80 dark:border-amber-900/50 hover:border-amber-300'
                       : 'bg-slate-50/60 dark:bg-slate-900/40 border-slate-200/70 dark:border-slate-800 hover:border-slate-300'
-                  }`}
+                  } ${highlightedFormId === `sub-${sub._id}` ? 'salon-atlas-target-ring' : ''}`}
                 >
                   {/* Client & Form Details */}
                   <div className="min-w-0 flex items-start gap-3">
@@ -970,6 +1038,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 </div>
               ))}
               </div>
+              </SalonZoomCanvas>
+              </div>
             )}
           </div>
         )}
@@ -979,6 +1049,37 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           filteredTemplates.length === 0 ? (
             <div className="p-12 text-center text-slate-400 text-xs">
               No consultation templates found matching the selected filter.
+            </div>
+          ) : viewMode === 'atlas' ? (
+            <div ref={formsCanvasRef} className="min-w-0">
+              <SalonSemanticAtlas
+                layoutId="salon-forms-templates-atlas"
+                domainLabel="Category"
+                gridPageSize={dynamicPageSize}
+                items={filteredTemplates.map((tpl, index) => ({
+                  id: tpl._id,
+                  index,
+                  title: tpl.title,
+                  subtitle: `${tpl.estimatedMinutes} mins`,
+                  metric: `${tpl.activeSubmissionsCount || 0} Signed`,
+                  statusLabel: tpl.requiresPatchTest ? '48h Test' : 'Ready',
+                  statusTone: tpl.requiresPatchTest ? 'amber' : 'teal',
+                  domainGroup: tpl.category || 'General',
+                }))}
+                onSelectItem={(item, targetPage) => {
+                  const target = filteredTemplates[item.index];
+                  setTemplatesPage(targetPage);
+                  setViewMode('grid');
+                  triggerFormPulse(`tpl-${item.id}`);
+                  if (target) handleToggleFillTemplate(target);
+                }}
+                onFocusGroup={(groupKey) => {
+                  setSelectedCategory(groupKey);
+                  setTemplatesPage(1);
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
             </div>
           ) : viewMode === 'table' ? (
             <div className="overflow-x-auto scrollbar-none rounded-xl border border-slate-200/80 dark:border-slate-800">
@@ -1067,11 +1168,13 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
               </table>
             </div>
           ) : (
+          <div ref={formsCanvasRef} className="min-w-0">
+          <SalonZoomCanvas modeKey="forms-templates-grid">
           <div className="grid grid-cols-1 @[560px]:grid-cols-2 gap-4">
             {paginatedTemplates.map((tpl) => (
               <div
                 key={tpl._id}
-                className="p-4 sm:p-5 rounded-2xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between space-y-4 hover:border-slate-300 dark:hover:border-slate-700 transition"
+                className={`p-4 sm:p-5 rounded-2xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 flex flex-col justify-between space-y-4 hover:border-slate-300 dark:hover:border-slate-700 transition ${highlightedFormId === `tpl-${tpl._id}` ? 'salon-atlas-target-ring' : ''}`}
               >
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">
@@ -1158,6 +1261,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 </div>
               </div>
             ))}
+          </div>
+          </SalonZoomCanvas>
           </div>
           )
         )}

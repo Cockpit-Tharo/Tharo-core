@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
@@ -21,6 +21,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   Receipt,
   Download,
@@ -187,11 +194,20 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingExpense, setEditingExpense] = useState<SalonExpense | null>(null);
 
+  const [highlightedExpenseId, triggerExpensePulse] = useSalonAtlasReturnPulse();
+  const expensesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     EXPENSES_LEFT_RAIL_STORAGE_KEY,
     true,
     isModalOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: expensesCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
@@ -1282,6 +1298,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 currentPage={currentPage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
                 items={[
@@ -1309,10 +1326,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   ariaLabel: 'Expenses view mode',
                   value: viewMode,
                   onChange: (next) => setViewMode(next as SalonViewMode),
-                  options: [
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
               />
               {!(isModalOpen && !editingExpense) && (
@@ -1343,8 +1360,43 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               Try adjusting your search criteria or log a new operational cost using the button above.
             </p>
           </div>
+        ) : viewMode === 'atlas' ? (
+          <div ref={expensesCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <SalonSemanticAtlas
+              layoutId="salon-expenses-atlas"
+              domainLabel="Category"
+              gridPageSize={dynamicPageSize}
+              items={filteredExpenses.map((expense, index) => ({
+                id: expense._id,
+                index,
+                title: expense.title,
+                subtitle: [expense.paidTo, expense.invoiceRefNumber ? `Ref #${expense.invoiceRefNumber}` : ''].filter(Boolean).join(' · ') || expense.paymentMethod,
+                metric: `₹${Math.round(expense.amount || 0).toLocaleString('en-IN')}`,
+                statusLabel: expense.status || 'Paid',
+                statusTone: expense.status === 'pending' ? 'amber' : 'teal',
+                domainGroup: expense.category || 'Miscellaneous',
+                dateValue: expense.expenseDate || expense.createdAt,
+                isSelected: editingExpense?._id === expense._id && isModalOpen,
+              }))}
+              onSelectItem={(item, targetPage) => {
+                const target = filteredExpenses[item.index];
+                setCurrentPage(targetPage);
+                setViewMode('grid');
+                triggerExpensePulse(item.id);
+                if (target) handleOpenEditModal(target);
+              }}
+              onFocusGroup={(groupKey) => {
+                setSelectedCategory(groupKey);
+                setCurrentPage(1);
+                setViewMode('grid');
+              }}
+              onExitAtlas={() => setViewMode('grid')}
+            />
+          </div>
         ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={expensesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <SalonZoomCanvas modeKey="expenses-grid">
+            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
             {paginatedExpenses.map(expense => {
               const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
@@ -1355,7 +1407,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               return (
                 <div
                   key={`grid_exp_${expense._id}`}
-                  className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3"
+                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -1440,6 +1492,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 </div>
               );
             })}
+            </div>
+            </SalonZoomCanvas>
           </div>
         ) : (
           <>

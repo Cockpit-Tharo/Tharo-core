@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Image from 'next/image';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
@@ -20,6 +20,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   Clock,
   Edit2,
@@ -789,11 +796,20 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
         (complianceFilter !== 'all' ? 1 : 0);
 
   const isRightInspectorOpen = panelMode !== null;
+  const [highlightedStaffId, triggerStaffPulse] = useSalonAtlasReturnPulse();
+  const staffCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     STAFF_LEFT_RAIL_STORAGE_KEY,
     true,
     isRightInspectorOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: staffCanvasRef,
+    isGrid: activeTab === 'roster' && rosterViewMode === 'grid',
+    isAtlas: activeTab === 'roster' && rosterViewMode === 'atlas',
+    onZoomOut: () => setRosterViewMode('atlas'),
+    onZoomIn: () => setRosterViewMode('grid'),
+  });
 
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode: activeTab === 'roster' ? rosterViewMode : 'table',
@@ -1463,6 +1479,9 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                   onPageChange={(next) =>
                     activeTab === 'roster' ? setCurrentPage(next) : setAttendancePage(next)
                   }
+                  onOpenAtlas={
+                    activeTab === 'roster' ? () => setRosterViewMode('atlas') : undefined
+                  }
                 />
                 <SalonToolbarOverflowMenu
                   items={[
@@ -1493,10 +1512,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           ariaLabel: 'Staff roster view mode',
                           value: rosterViewMode,
                           onChange: (next) => setRosterViewMode(next as SalonViewMode),
-                          options: [
+                          options: appendAtlasViewOption([
                             { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                             { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                          ],
+                          ]),
                         }
                       : undefined
                   }
@@ -1527,6 +1546,47 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                       No staff match the active filters
                     </p>
+                  </div>
+                ) : rosterViewMode === 'atlas' ? (
+                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+                    <SalonSemanticAtlas
+                      layoutId="salon-staff-atlas"
+                      domainLabel="Role"
+                      gridPageSize={dynamicPageSize}
+                      items={filteredStaff.map((st, index) => {
+                        const floorMeta = getFloorStatusDisplay(st.status);
+                        return {
+                          id: st._id,
+                          index,
+                          title: st.name,
+                          subtitle: [st.role, st.phone].filter(Boolean).join(' · '),
+                          metric: `₹${Math.round(st.salaryBase || 0).toLocaleString('en-IN')}`,
+                          statusLabel: floorMeta.label,
+                          statusTone:
+                            st.status === 'available' || st.status === 'in_chair'
+                              ? 'teal'
+                              : st.status === 'off_duty'
+                              ? 'rose'
+                              : 'amber',
+                          domainGroup: st.role || 'Staff',
+                          dateValue: st.joiningDate,
+                          isSelected: selectedStaff?._id === st._id && panelMode !== null,
+                        };
+                      })}
+                      onSelectItem={(item, targetPage) => {
+                        const target = filteredStaff[item.index];
+                        setCurrentPage(targetPage);
+                        setRosterViewMode('grid');
+                        triggerStaffPulse(item.id);
+                        if (target) handleOpenDossier(target);
+                      }}
+                      onFocusGroup={(groupKey) => {
+                        setSelectedRole(groupKey);
+                        setCurrentPage(1);
+                        setRosterViewMode('grid');
+                      }}
+                      onExitAtlas={() => setRosterViewMode('grid')}
+                    />
                   </div>
                 ) : rosterViewMode === 'table' ? (
                   <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
@@ -1715,7 +1775,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+                  <div ref={staffCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+                    <SalonZoomCanvas modeKey="staff-roster-grid">
                     <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 @[1180px]:grid-cols-4 gap-3.5">
                       {paginatedStaff.map((st) => {
                         const isPresent = st.status === 'available' || st.status === 'in_chair';
@@ -1734,7 +1795,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               isSelected
                                 ? 'border-teal-600/80 ring-1 ring-teal-600/20 dark:border-teal-500/80'
                                 : 'border-slate-200/80 dark:border-slate-800 hover:border-teal-500/35'
-                            }`}
+                            } ${highlightedStaffId === st._id ? 'salon-atlas-target-ring' : ''}`}
                           >
                             <div>
                               <div className="flex items-start justify-between gap-2">
@@ -1891,6 +1952,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                         );
                       })}
                     </div>
+                    </SalonZoomCanvas>
                   </div>
                 )}
               </div>

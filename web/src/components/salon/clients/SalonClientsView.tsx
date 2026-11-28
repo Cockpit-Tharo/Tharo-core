@@ -15,6 +15,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import { SalonPagedForm } from '../shared/SalonPagedForm';
@@ -64,7 +71,7 @@ interface SalonClientsViewProps {
   onBack?: () => void;
 }
 
-type ViewMode = 'grid' | 'list';
+type ViewMode = 'grid' | 'list' | 'atlas';
 type PanelMode = 'details' | 'form' | null;
 type SortField = 'lastVisit' | 'totalSpent' | 'totalVisits' | 'loyaltyPoints' | 'name' | 'alerts';
 type SortDirection = 'asc' | 'desc';
@@ -618,11 +625,20 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
   const isAnyPanelOpen = panelMode !== null;
   const [isSegmentDisclosureOpen, setIsSegmentDisclosureOpen] = useState<boolean>(true);
   const [isSortDisclosureOpen, setIsSortDisclosureOpen] = useState<boolean>(true);
+  const [highlightedClientId, triggerClientPulse] = useSalonAtlasReturnPulse();
+  const clientsCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     'tharo_salon_clients_rail_open',
     true,
     isAnyPanelOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: clientsCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode: viewMode === 'list' ? 'table' : 'grid',
     isFilterRailDocked: filterController.isInlineDocked,
@@ -1675,6 +1691,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   currentPage={safeClientPage}
                   pageSize={dynamicPageSize}
                   onPageChange={setCurrentPage}
+                  onOpenAtlas={() => setViewMode('atlas')}
                 />
 
                 <SalonToolbarOverflowMenu
@@ -1697,7 +1714,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     ariaLabel: 'View layout',
                     value: viewMode,
                     onChange: (next) => setViewMode(next as ViewMode),
-                    options: [
+                    options: appendAtlasViewOption([
                       {
                         value: 'list',
                         label: 'List View',
@@ -1708,7 +1725,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         label: 'Grid View',
                         icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
                       },
-                    ],
+                    ]),
                   }}
                 />
 
@@ -1728,6 +1745,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
           {/* Main Scrollable Client List / Cards Container */}
           <div
+            ref={clientsCanvasRef}
             className={`flex-1 min-w-0 lg:min-h-0 pb-2 @container ${
               viewMode === 'list' && pagedClients.length > 0
                 ? 'lg:flex lg:flex-col lg:overflow-hidden'
@@ -1774,33 +1792,77 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   )}
                 </div>
               </div>
+            ) : viewMode === 'atlas' ? (
+              <SalonSemanticAtlas
+                layoutId="salon-clients-atlas"
+                domainLabel="Segment"
+                gridPageSize={dynamicPageSize}
+                items={visibleClients.map((client, index) => ({
+                  id: client._id,
+                  index,
+                  title: client.name,
+                  subtitle: [client.phone, client.preferredStylist].filter(Boolean).join(' · '),
+                  metric: `₹${Math.round(client.totalSpent || 0).toLocaleString('en-IN')}`,
+                  statusLabel: getSegmentDisplayLabel(client.segment),
+                  statusTone:
+                    client.segment === 'VIP'
+                      ? 'teal'
+                      : client.segment === 'At-Risk'
+                      ? 'rose'
+                      : client.segment === 'Inactive'
+                      ? 'amber'
+                      : 'neutral',
+                  domainGroup: getSegmentDisplayLabel(client.segment),
+                  dateValue: client.lastVisit || client.createdAt,
+                  isSelected: selectedClient?._id === client._id && panelMode !== null,
+                }))}
+                onSelectItem={(item, targetPage) => {
+                  const target = visibleClients[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  triggerClientPulse(item.id);
+                  if (target) handleSelectClient(target);
+                }}
+                onFocusGroup={(groupKey) => {
+                  const matchedSeg = SEGMENT_FILTERS.find(
+                    (s) => s !== 'All' && getSegmentDisplayLabel(s) === groupKey
+                  );
+                  if (matchedSeg) {
+                    setSelectedSegment(matchedSeg);
+                    setCurrentPage(1);
+                  }
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
             ) : viewMode === 'grid' ? (
               /* ── GRID VIEW (Calm Monochrome Clickable Cards) ── */
-              <div className="grid gap-3 grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3">
-                {pagedClients.map((client) => {
-                  const isSelected = selectedClient?._id === client._id && panelMode !== null;
-                  const activePasses = (client.packages || []).filter(
-                    (p) => p.isActive && p.remainingSessions > 0
-                  ).length;
+              <SalonZoomCanvas modeKey="clients-grid">
+                <div className="grid gap-3 grid-cols-1 @[560px]:grid-cols-2 @[900px]:grid-cols-3">
+                  {pagedClients.map((client) => {
+                    const isSelected = selectedClient?._id === client._id && panelMode !== null;
+                    const activePasses = (client.packages || []).filter(
+                      (p) => p.isActive && p.remainingSessions > 0
+                    ).length;
 
-                  return (
-                    <div
-                      key={client._id}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => handleSelectClient(client)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          handleSelectClient(client);
-                        }
-                      }}
-                      className={`group rounded-2xl p-4 bg-white dark:bg-[#121216] border transition flex flex-col justify-between gap-3 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
-                        isSelected
-                          ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                          : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
-                      }`}
-                    >
+                    return (
+                      <div
+                        key={client._id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleSelectClient(client)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleSelectClient(client);
+                          }
+                        }}
+                        className={`group rounded-2xl p-4 bg-white dark:bg-[#121216] border transition flex flex-col justify-between gap-3 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                          isSelected
+                            ? 'border-teal-600/80 ring-1 ring-teal-600/20'
+                            : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                        } ${highlightedClientId === client._id ? 'salon-atlas-target-ring' : ''}`}
+                      >
                       <div className="space-y-2.5">
                         {/* Identity Header */}
                         <div className="flex items-start justify-between gap-2">
@@ -1906,7 +1968,8 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     </div>
                   );
                 })}
-              </div>
+                </div>
+              </SalonZoomCanvas>
             ) : (
               /* ── LIST / TABLE VIEW (Apple HIG Sortable Desktop Table + Zero-Scroll Mobile Rows) ── */
               <div className="@container h-fit max-h-full flex flex-col rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 overflow-hidden">

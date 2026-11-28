@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
@@ -17,6 +17,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   FileText,
   Download,
@@ -715,11 +722,20 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   const isInvoiceInspectorOpen = (isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen;
+  const [highlightedInvoiceId, triggerInvoicePulse] = useSalonAtlasReturnPulse();
+  const invoicesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     INVOICES_LEFT_RAIL_STORAGE_KEY,
     true,
     isInvoiceInspectorOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: invoicesCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
@@ -1308,6 +1324,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 currentPage={currentPage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
                 items={[
@@ -1336,10 +1353,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   ariaLabel: 'Invoices view mode',
                   value: viewMode,
                   onChange: (next) => setViewMode(next as SalonViewMode),
-                  options: [
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
               />
               {!isNewBillOpen && (
@@ -1373,19 +1390,60 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
               Try adjusting your search query, status filters, or check out a client in the POS module.
             </p>
           </div>
+        ) : viewMode === 'atlas' ? (
+          <div ref={invoicesCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <SalonSemanticAtlas
+              layoutId="salon-invoices-atlas"
+              domainLabel="Status"
+              gridPageSize={dynamicPageSize}
+              items={filteredInvoices.map((inv, index) => ({
+                id: inv._id || inv.invoiceId,
+                index,
+                title: inv.clientName || inv.invoiceId,
+                subtitle: [inv.invoiceId, inv.paymentMethod].filter(Boolean).join(' · '),
+                metric: `₹${Math.round(inv.totalAmount || 0).toLocaleString('en-IN')}`,
+                statusLabel: inv.status,
+                statusTone:
+                  inv.status === 'paid'
+                    ? 'teal'
+                    : inv.status === 'refunded'
+                    ? 'rose'
+                    : 'amber',
+                domainGroup: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
+                dateValue: inv.paidAt || inv.createdAt,
+                isSelected: isDetailModalOpen && activeInvoice?._id === inv._id,
+              }))}
+              onSelectItem={(item, targetPage) => {
+                const target = filteredInvoices[item.index];
+                setCurrentPage(targetPage);
+                setViewMode('grid');
+                triggerInvoicePulse(item.id);
+                if (target) handleToggleInvoiceDetail(target);
+              }}
+              onFocusGroup={(groupKey) => {
+                setSelectedStatus(groupKey.toLowerCase());
+                setCurrentPage(1);
+                setViewMode('grid');
+              }}
+              onExitAtlas={() => setViewMode('grid')}
+            />
+          </div>
         ) : viewMode === 'grid' ? (
-          <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+          <div ref={invoicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <SalonZoomCanvas modeKey="invoices-grid">
+            <div className="grid grid-cols-1 @[520px]:grid-cols-2 @[860px]:grid-cols-3 gap-3.5 p-3.5 sm:p-4">
             {paginatedInvoices.map(inv => {
               const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
               const firstItem = inv.lineItems?.[0];
               const additionalCount = (inv.lineItems?.length || 0) - 1;
               const taxTotal = (inv.cgstAmount || 0) + (inv.sgstAmount || 0);
+              const invKey = inv._id || inv.invoiceId;
 
               return (
                 <div
-                  key={`grid_${inv._id || inv.invoiceId}`}
+                  key={`grid_${invKey}`}
                   onClick={() => handleToggleInvoiceDetail(inv)}
-                  className="p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 hover:shadow-xs transition cursor-pointer flex flex-col justify-between gap-3"
+                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 hover:shadow-xs transition cursor-pointer flex flex-col justify-between gap-3 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -1482,6 +1540,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 </div>
               );
             })}
+            </div>
+            </SalonZoomCanvas>
           </div>
         ) : (
           <>

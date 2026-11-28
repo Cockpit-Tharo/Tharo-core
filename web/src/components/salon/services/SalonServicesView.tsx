@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
@@ -26,6 +26,13 @@ import {
   useSalonDynamicPageSize,
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import {
   SALON_STYLISTS,
   ALL_SALON_SERVICES,
@@ -631,11 +638,20 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     });
 
   const isAnyServicePanelOpen = Boolean((isDirectBookOpen && selectedServiceForBooking) || isModalOpen);
+  const [highlightedServiceId, triggerServicePulse] = useSalonAtlasReturnPulse();
+  const servicesCanvasRef = useRef<HTMLDivElement>(null);
   const filterController = useSalonFilterController(
     'tharo_salon_services_rail_open',
     true,
     isAnyServicePanelOpen
   );
+  useSalonGridZoomGesture({
+    containerRef: servicesCanvasRef,
+    isGrid: viewMode === 'grid',
+    isAtlas: viewMode === 'atlas',
+    onZoomOut: () => setViewMode('atlas'),
+    onZoomIn: () => setViewMode('grid'),
+  });
   const dynamicPageSize = useSalonDynamicPageSize({
     viewMode,
     isFilterRailDocked: filterController.isInlineDocked,
@@ -998,6 +1014,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 currentPage={currentPage}
                 pageSize={dynamicPageSize}
                 onPageChange={setCurrentPage}
+                onOpenAtlas={() => setViewMode('atlas')}
               />
               <SalonToolbarOverflowMenu
                 compact={filterController.isToolbarCompact || isAnyServicePanelOpen ? true : undefined}
@@ -1019,10 +1036,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   ariaLabel: 'Services view mode',
                   value: viewMode,
                   onChange: (next) => setViewMode(next as SalonViewMode),
-                  options: [
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
               />
               {!(isModalOpen && !editingService) && (
@@ -1056,6 +1073,38 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 <Plus className="w-3.5 h-3.5" />
                 <span>Create Service</span>
               </button>
+            </div>
+          ) : viewMode === 'atlas' ? (
+            <div ref={servicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2 @container">
+              <SalonSemanticAtlas
+                layoutId="salon-services-atlas"
+                domainLabel="Category"
+                gridPageSize={dynamicPageSize}
+                items={filteredServices.map((srv, index) => ({
+                  id: srv._id,
+                  index,
+                  title: srv.name,
+                  subtitle: `${srv.durationMinutes} min${srv.description ? ` · ${srv.description}` : ''}`,
+                  metric: `₹${Math.round(srv.price || 0).toLocaleString('en-IN')}`,
+                  statusLabel: srv.category,
+                  statusTone: 'teal',
+                  domainGroup: srv.category || 'General',
+                  isSelected: selectedServiceForBooking?._id === srv._id && isDirectBookOpen,
+                }))}
+                onSelectItem={(item, targetPage) => {
+                  const target = filteredServices[item.index];
+                  setCurrentPage(targetPage);
+                  setViewMode('grid');
+                  triggerServicePulse(item.id);
+                  if (target) handleOpenDirectBook(target);
+                }}
+                onFocusGroup={(groupKey) => {
+                  setSelectedCategory(groupKey);
+                  setCurrentPage(1);
+                  setViewMode('grid');
+                }}
+                onExitAtlas={() => setViewMode('grid')}
+              />
             </div>
           ) : viewMode === 'table' ? (
             <div className="@container lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
@@ -1189,13 +1238,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2 @container">
+            <div ref={servicesCanvasRef} className="lg:flex-1 lg:min-h-0 lg:overflow-y-auto scrollbar-none pb-2 @container">
+              <SalonZoomCanvas modeKey="services-grid">
               <div className="grid gap-4 grid-cols-1 @[580px]:grid-cols-2 @[880px]:grid-cols-3 @[1180px]:grid-cols-4">
                 {paginatedServices.map(srv => (
                     <div
                       key={srv._id}
                       onClick={() => handleOpenDirectBook(srv)}
-                      className="p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-xs hover:border-teal-500/50 hover:bg-teal-50/10 dark:hover:bg-teal-950/5 transition duration-200 flex flex-col justify-between group h-full min-h-[168px] min-w-0 cursor-pointer"
+                      className={`p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-xs hover:border-teal-500/50 hover:bg-teal-50/10 dark:hover:bg-teal-950/5 transition duration-200 flex flex-col justify-between group h-full min-h-[168px] min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       {/* Card Header & Description */}
                       <div className="space-y-1.5">
@@ -1284,6 +1334,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             </div>
         ))}
               </div>
+              </SalonZoomCanvas>
             </div>
           )}
 

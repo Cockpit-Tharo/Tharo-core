@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Funnel,
+  Grid3x3,
   LayoutGrid,
   MoreHorizontal,
   Search,
@@ -1036,7 +1037,7 @@ export const SalonToolbarPrimaryButton: React.FC<SalonToolbarPrimaryButtonProps>
 export const SALON_LIST_PAGE_SIZE = 15;
 
 export interface SalonDynamicPageSizeOptions {
-  viewMode?: 'table' | 'grid' | 'list';
+  viewMode?: 'table' | 'grid' | 'list' | 'atlas';
   isFilterRailDocked?: boolean;
   isRightInspectorOpen?: boolean;
   hasKpiRow?: boolean;
@@ -1103,7 +1104,7 @@ export function useSalonDynamicPageSize({
   const chromeHeight = 56 + (hasKpiRow ? 98 : 0) + toolbarHeight + (extraTopOffset || 0) + 56;
   const availableHeight = Math.max(240, viewportHeight - chromeHeight);
 
-  if (viewMode === 'grid') {
+  if (viewMode === 'grid' || viewMode === 'atlas') {
     let cols = 1;
     if (maxGridCols === 2) {
       cols = availableWidth >= 560 ? 2 : 1;
@@ -1149,34 +1150,129 @@ interface SalonListPaginationProps {
   currentPage: number;
   pageSize?: number;
   onPageChange: (nextPage: number) => void;
+  onOpenAtlas?: () => void;
   className?: string;
 }
 
 /**
  * Compact Gmail-style inline pagination (`1–8 of 152  <  >`), shown whenever a list has items.
+ * Preserves standard `<` and `>` page-by-page stepping while optionally opening a Tahoe Liquid Glass
+ * Page Jump popover when clicking the `1–N of M` range readout across multi-page datasets.
  */
 export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
   totalItems,
   currentPage,
   pageSize = SALON_LIST_PAGE_SIZE,
   onPageChange,
+  onOpenAtlas,
   className = '',
 }) => {
-  if (totalItems <= 0) return null;
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [pageInput, setPageInput] = useState('');
+  const [coords, setCoords] = useState<{ left: number; top: number; isDark: boolean }>({
+    left: 0,
+    top: 0,
+    isDark: false,
+  });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
 
   const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
   const safePage = Math.min(Math.max(1, currentPage), totalPages);
   const start = (safePage - 1) * pageSize + 1;
   const end = Math.min(safePage * pageSize, totalItems);
 
+  useEffect(() => {
+    if (!jumpOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (triggerRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
+      setJumpOpen(false);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setJumpOpen(false);
+    };
+    const handleScroll = (e: Event) => {
+      if (popoverRef.current?.contains(e.target as Node)) return;
+      setJumpOpen(false);
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('keydown', handleKeyDown);
+    window.addEventListener('scroll', handleScroll, true);
+    return () => {
+      window.removeEventListener('pointerdown', handlePointerDown);
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('scroll', handleScroll, true);
+    };
+  }, [jumpOpen]);
+
+  if (totalItems <= 0) return null;
+
+  const toggleJumpPopover = () => {
+    if (totalPages <= 1) return;
+    if (jumpOpen) {
+      setJumpOpen(false);
+      return;
+    }
+    if (!triggerRef.current || typeof window === 'undefined') return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const isDark = Boolean(
+      triggerRef.current.closest('.dark') || document.documentElement.classList.contains('dark')
+    );
+    const estWidth = 256;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - estWidth - 8));
+    const top = Math.min(window.innerHeight - 280, rect.bottom + 6);
+    setCoords({ left, top, isDark });
+    setPageInput(String(safePage));
+    setJumpOpen(true);
+  };
+
+  const commitJump = (target: number) => {
+    const clamped = Math.min(Math.max(1, Math.round(target)), totalPages);
+    onPageChange(clamped);
+    setJumpOpen(false);
+  };
+
+  // Show up to 24 page chips centered cleanly around safePage
+  const maxChips = 24;
+  let chipStart = 1;
+  let chipEnd = totalPages;
+  if (totalPages > maxChips) {
+    const half = Math.floor(maxChips / 2);
+    chipStart = Math.max(1, safePage - half);
+    chipEnd = Math.min(totalPages, chipStart + maxChips - 1);
+    if (chipEnd - chipStart + 1 < maxChips) {
+      chipStart = Math.max(1, chipEnd - maxChips + 1);
+    }
+  }
+  const pageChips: number[] = [];
+  for (let p = chipStart; p <= chipEnd; p++) {
+    pageChips.push(p);
+  }
+
   return (
     <div
       className={`inline-flex items-center gap-0.5 text-xs text-slate-600 dark:text-zinc-300 tabular-nums shrink-0 ${className}`}
     >
-      <span className="px-1.5 font-medium whitespace-nowrap select-none">
-        {start.toLocaleString('en-IN')}–{end.toLocaleString('en-IN')} of{' '}
-        {totalItems.toLocaleString('en-IN')}
-      </span>
+      {totalPages > 1 ? (
+        <button
+          ref={triggerRef}
+          type="button"
+          onClick={toggleJumpPopover}
+          aria-haspopup="dialog"
+          aria-expanded={jumpOpen}
+          data-tahoe-tooltip="Jump to any page"
+          className="px-1.5 py-0.5 rounded-lg font-medium whitespace-nowrap select-none hover:bg-slate-900/6 dark:hover:bg-white/10 transition-colors cursor-pointer"
+        >
+          {start.toLocaleString('en-IN')}–{end.toLocaleString('en-IN')} of{' '}
+          {totalItems.toLocaleString('en-IN')}
+        </button>
+      ) : (
+        <span className="px-1.5 font-medium whitespace-nowrap select-none">
+          {start.toLocaleString('en-IN')}–{end.toLocaleString('en-IN')} of{' '}
+          {totalItems.toLocaleString('en-IN')}
+        </span>
+      )}
       <button
         type="button"
         disabled={safePage <= 1}
@@ -1197,26 +1293,153 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
       >
         <ChevronRight className="w-4 h-4" />
       </button>
+
+      {jumpOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className={coords.isDark ? 'dark' : ''}>
+            <div
+              ref={popoverRef}
+              role="dialog"
+              aria-label="Jump to page"
+              style={{
+                position: 'fixed',
+                left: `${coords.left}px`,
+                top: `${coords.top}px`,
+                zIndex: 260,
+              }}
+              className={`w-64 rounded-2xl p-3 ${TAHOE_GLASS_MENU_SURFACE} text-xs space-y-2.5 select-none animate-in fade-in zoom-in-95 duration-120`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-white">
+                  Jump to Page
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
+                  {safePage} / {totalPages}
+                </span>
+              </div>
+
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const parsed = Number(pageInput);
+                  if (Number.isFinite(parsed) && parsed >= 1) {
+                    commitJump(parsed);
+                  }
+                }}
+                className="flex items-center gap-1.5"
+              >
+                <input
+                  type="number"
+                  min={1}
+                  max={totalPages}
+                  value={pageInput}
+                  onChange={(e) => setPageInput(e.target.value)}
+                  aria-label="Page number"
+                  className="flex-1 min-w-0 h-8 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/15 text-xs font-medium text-slate-900 dark:text-white tabular-nums focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50"
+                />
+                <button
+                  type="submit"
+                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+                >
+                  Go
+                </button>
+              </form>
+
+              <div className="grid grid-cols-4 gap-1">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => commitJump(1)}
+                  className="h-7 rounded-lg text-[11px] font-medium bg-slate-900/[0.04] dark:bg-white/[0.06] hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                >
+                  First
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => commitJump(Math.max(1, safePage - 5))}
+                  className="h-7 rounded-lg text-[11px] font-medium bg-slate-900/[0.04] dark:bg-white/[0.06] hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer tabular-nums"
+                >
+                  −5
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => commitJump(Math.min(totalPages, safePage + 5))}
+                  className="h-7 rounded-lg text-[11px] font-medium bg-slate-900/[0.04] dark:bg-white/[0.06] hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer tabular-nums"
+                >
+                  +5
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => commitJump(totalPages)}
+                  className="h-7 rounded-lg text-[11px] font-medium bg-slate-900/[0.04] dark:bg-white/[0.06] hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 disabled:opacity-35 cursor-pointer"
+                >
+                  Last
+                </button>
+              </div>
+
+              <div className="grid grid-cols-6 gap-1 max-h-32 overflow-y-auto scrollbar-none pt-0.5">
+                {pageChips.map((p) => {
+                  const isActive = p === safePage;
+                  return (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => commitJump(p)}
+                      className={`h-7 rounded-lg text-[11px] font-semibold tabular-nums transition-colors cursor-pointer ${
+                        isActive
+                          ? 'bg-teal-700 text-white dark:bg-teal-600'
+                          : 'bg-white/75 dark:bg-white/[0.05] hover:bg-slate-900/[0.07] dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200'
+                      }`}
+                    >
+                      {p}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {onOpenAtlas && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setJumpOpen(false);
+                    onOpenAtlas();
+                  }}
+                  className="w-full h-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/70 dark:bg-white/[0.05] hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.1] text-[11.5px] font-semibold text-[#0f766e] dark:text-teal-300 inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Open Atlas Zoom View</span>
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 };
 
-export type SalonViewMode = 'table' | 'grid';
+export type SalonViewMode = 'table' | 'grid' | 'atlas';
 
 interface SalonViewModeToggleProps {
   value: SalonViewMode;
   onChange: (next: SalonViewMode) => void;
   layoutId: string;
+  includeAtlas?: boolean;
   className?: string;
 }
 
 /**
- * Compact [ Table | Grid ] view mode switcher matching Apple segmented control geometry.
+ * Compact [ Table | Grid | Atlas ] view mode switcher matching Apple segmented control geometry.
  */
 export const SalonViewModeToggle: React.FC<SalonViewModeToggleProps> = ({
   value,
   onChange,
   layoutId,
+  includeAtlas = true,
   className = '',
 }) => (
   <SalonSegmentedControl<SalonViewMode>
@@ -1241,6 +1464,16 @@ export const SalonViewModeToggle: React.FC<SalonViewModeToggleProps> = ({
         ariaLabel: 'Grid View',
         label: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
       },
+      ...(includeAtlas
+        ? [
+            {
+              value: 'atlas' as const,
+              title: 'Atlas Zoom View',
+              ariaLabel: 'Atlas Zoom View',
+              label: <Grid3x3 className="w-3.5 h-3.5 shrink-0" />,
+            },
+          ]
+        : []),
     ]}
   />
 );

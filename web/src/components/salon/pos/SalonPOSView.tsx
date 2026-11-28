@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
@@ -14,6 +14,13 @@ import {
   useSalonDynamicPageSize,
   useSalonWorkspaceMode,
 } from '../shared/SalonToolbarPrimitives';
+import {
+  SalonSemanticAtlas,
+  SalonZoomCanvas,
+  appendAtlasViewOption,
+  useSalonAtlasReturnPulse,
+  useSalonGridZoomGesture,
+} from '../shared/SalonSemanticAtlas';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
   CreditCard,
@@ -359,6 +366,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const isPosSearchCompact = Boolean(
     (posLayout.isPipoOpen && isPosInspectorOpen) || posLayout.workspaceWidth < 680
   );
+  const [highlightedPosId, triggerPosPulse] = useSalonAtlasReturnPulse();
+  const posCanvasRef = useRef<HTMLDivElement>(null);
   const dynamicPosPageSize = useSalonDynamicPageSize({
     viewMode: catalogViewMode,
     isFilterRailDocked: false,
@@ -367,6 +376,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     tableRowHeight: 56,
     gridCardHeight: 148,
     maxGridCols: 3,
+  });
+  useSalonGridZoomGesture({
+    containerRef: posCanvasRef,
+    isGrid: catalogViewMode === 'grid',
+    isAtlas: catalogViewMode === 'atlas',
+    onZoomOut: () => setCatalogViewMode('atlas'),
+    onZoomIn: () => setCatalogViewMode('grid'),
   });
 
   const { pagedItems: paginatedCatalogItems } = useMemo(
@@ -1070,6 +1086,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 currentPage={catalogPage}
                 pageSize={dynamicPosPageSize}
                 onPageChange={setCatalogPage}
+                onOpenAtlas={() => setCatalogViewMode('atlas')}
               />
               <button
                 type="button"
@@ -1115,10 +1132,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   ariaLabel: 'POS catalog view mode',
                   value: catalogViewMode,
                   onChange: (next) => setCatalogViewMode(next as SalonViewMode),
-                  options: [
+                  options: appendAtlasViewOption([
                     { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
-                  ],
+                  ]),
                 }}
               />
             </div>
@@ -1128,6 +1145,63 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           {isLoading ? (
             <div className="p-12 text-center text-xs text-slate-400">
               <span className="salon-active-shimmer">Loading salon catalog...</span>
+            </div>
+          ) : catalogViewMode === 'atlas' ? (
+            <div ref={posCanvasRef} className="@[820px]:flex-1 @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+              <SalonSemanticAtlas
+                layoutId="salon-pos-atlas"
+                domainLabel="Catalog"
+                gridPageSize={dynamicPosPageSize}
+                items={combinedCatalogItems.map((entry, index) => {
+                  if (entry.kind === 'service') {
+                    const srv = entry.item;
+                    const inCart = cartItems.find((ci) => ci.itemId === srv._id && ci.itemType === 'service');
+                    return {
+                      id: srv._id,
+                      index,
+                      title: srv.name,
+                      subtitle: `${srv.category} · ${srv.durationMinutes}m`,
+                      metric: `₹${Math.round(srv.price || 0).toLocaleString('en-IN')}`,
+                      statusLabel: inCart ? `${inCart.quantity} in cart` : 'Service',
+                      statusTone: inCart ? 'teal' : 'neutral',
+                      domainGroup: srv.category || 'Services',
+                    };
+                  }
+                  const prod = entry.item;
+                  const inCart = cartItems.find((ci) => ci.itemId === prod._id && ci.itemType === 'product');
+                  return {
+                    id: prod._id,
+                    index,
+                    title: prod.name,
+                    subtitle: [prod.brand, `${prod.stockLevel} left`].filter(Boolean).join(' · '),
+                    metric: `₹${Math.round(prod.price || 0).toLocaleString('en-IN')}`,
+                    statusLabel: prod.stockLevel <= 0 ? 'Out of stock' : inCart ? `${inCart.quantity} in cart` : 'Retail',
+                    statusTone: prod.stockLevel <= 0 ? 'rose' : inCart ? 'teal' : 'amber',
+                    domainGroup: `Retail · ${prod.subCategory || 'Products'}`,
+                  };
+                })}
+                onSelectItem={(item, targetPage) => {
+                  const entry = combinedCatalogItems[item.index];
+                  setCatalogPage(targetPage);
+                  setCatalogViewMode('grid');
+                  triggerPosPulse(item.id);
+                  if (entry?.kind === 'service') {
+                    handleAddToCart(entry.item, 'service');
+                  } else if (entry?.kind === 'product' && entry.item.stockLevel > 0) {
+                    handleAddToCart(entry.item, 'product');
+                  }
+                }}
+                onFocusGroup={(groupKey) => {
+                  if (groupKey.startsWith('Retail · ')) {
+                    setCatalogTab('products');
+                  } else {
+                    setCatalogTab('services');
+                  }
+                  setCatalogPage(1);
+                  setCatalogViewMode('grid');
+                }}
+                onExitAtlas={() => setCatalogViewMode('grid')}
+              />
             </div>
           ) : catalogViewMode === 'table' ? (
             <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
@@ -1234,7 +1308,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               </div>
             </div>
           ) : (
-            <div className="@[820px]:flex-1 @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <div ref={posCanvasRef} className="@[820px]:flex-1 @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <SalonZoomCanvas modeKey="pos-catalog-grid">
             <div className="grid grid-cols-1 @[480px]:grid-cols-2 @[780px]:grid-cols-3 gap-3">
               {paginatedCatalogItems.map(entry => {
                 if (entry.kind === 'service') {
@@ -1244,7 +1319,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <div
                       key={`srv_${srv._id}`}
                       onClick={() => handleAddToCart(srv, 'service')}
-                      className="p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-teal-500/40 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group"
+                      className={`p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-teal-500/40 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === srv._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-1.5 mb-1.5">
@@ -1296,7 +1371,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       isOutOfStock
                         ? 'opacity-60 cursor-not-allowed'
                         : 'hover:border-teal-500/40 hover:shadow-sm cursor-pointer'
-                    }`}
+                    } ${highlightedPosId === prod._id ? 'salon-atlas-target-ring' : ''}`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-1.5 mb-1.5">
@@ -1343,6 +1418,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 );
               })}
             </div>
+            </SalonZoomCanvas>
             </div>
           )}
         </div>

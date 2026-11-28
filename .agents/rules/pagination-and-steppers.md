@@ -61,16 +61,22 @@ Lists and card grids across all operational modules never use arbitrary static p
 | **Invoices & GST Billing (`SalonInvoicesView`)** | `62px` | `205px` | `3` | `0px` |
 | **Inventory & Stock (`SalonInventoryView`)** | `64px` | `190px` | `3` | `0px` |
 
-### 1.3 Compact Inline Pagination Control (`SalonListPagination`)
+### 1.3 Compact Inline Pagination Control (`SalonListPagination`) & Optional Page Jump Popover
 
-Placed directly inside the module's upper toolbar (on the trailing side before the overflow/primary CTA or in the sub-bar) so it consumes zero vertical footer height:
+Placed directly inside the module's upper toolbar (on the trailing side before the overflow/primary CTA or in the sub-bar) so it consumes zero vertical footer height while preserving standard `<` and `>` page-by-page navigation everywhere:
 
 - **Container:** `inline-flex items-center gap-0.5 text-xs text-slate-600 dark:text-zinc-300 tabular-nums shrink-0`
 - **Range Label (`1–12 of 152`):**
-  - `<span className="px-1.5 font-medium whitespace-nowrap select-none">{start.toLocaleString('en-IN')}–{end.toLocaleString('en-IN')} of {totalItems.toLocaleString('en-IN')}</span>`
-- **Previous & Next Circular Buttons (`28×28px`):**
+  - Renders static `<span>` when `totalPages <= 1`; when `totalPages > 1`, renders an interactive `<button type="button" aria-haspopup="dialog">` so users can *optionally* click `1–12 of 152` to open a portaled `TAHOE_GLASS_MENU_SURFACE` Page Jump popover (`Go to page #`, `First / −5 / +5 / Last`, clickable page chips, and `Open Atlas Zoom View` when supported).
+- **Previous & Next Circular Buttons (`28×28px`, Unchanged):**
   - `relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden`
   - Icons: `<ChevronLeft className="w-4 h-4" />` and `<ChevronRight className="w-4 h-4" />`.
+
+### 1.4 Optional Semantic Zoom Atlas (`SalonSemanticAtlas.tsx`, `SalonViewMode = 'table' | 'grid' | 'atlas'`)
+
+- **Strictly Optional 3rd Segment (`<Grid3x3 />`):** Appended alongside `Table` and `Grid` inside `SalonViewModeToggle` and `SalonToolbarOverflowMenu` `viewToggle` (`SALON_ATLAS_VIEW_OPTION` / `appendAtlasViewOption`, zero extra toolbar buttons, auto-folds into `...` when compact).
+- **Pinch & Keyboard Shortcuts (`useSalonGridZoomGesture`):** Supports trackpad pinch (`ctrlKey` wheel delta threshold `±32` with `420ms` cooldown), `Alt + -` (zoom out to Atlas), and `Alt + =` / `Escape` (return to Grid).
+- **Clustered Bird's-Eye Canvas (`groupAtlasItems`):** Groups active filtered records by `Domain`, `A–Z`, `Month` (when dated), or `Pages` inside matte micro-tiles (`content-visibility: auto`, capped at `120` per cluster with `Show all`). Clicking any micro-tile computes `targetPage = Math.floor(index / gridPageSize) + 1`, zooms back to Grid (`scale: 0.97 -> 1`), applies `.salon-atlas-target-ring`, and opens the record's inspector.
 
 ---
 

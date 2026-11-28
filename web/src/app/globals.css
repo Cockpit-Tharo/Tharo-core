@@ -923,3 +923,24 @@ table[data-tahoe-grid-table="true"]:not(.no-grid-lines) :is(th:not(:last-child),
 :is(#dental-os-workspace, .dental-os-root, #salon-os-workspace, #broker-os-workspace, #developer-os-workspace, [data-paged-form-root="true"], [role="dialog"]) :is(.grid-cols-2, .sm\:grid-cols-2, .md\:grid-cols-2) > div:has(> label):not(.flex-row):not(.items-center) > label + :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea, div, button) {
   margin-top: auto;
 }
+
+/* ── SALON ATLAS TARGET CARD ZOOM-IN PULSE ── */
+@keyframes salonAtlasTargetPulse {
+  0% {
+    box-shadow: 0 0 0 3px rgba(15, 118, 110, 0.36);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(15, 118, 110, 0);
+  }
+}
+
+.salon-atlas-target-ring {
+  animation: salonAtlasTargetPulse 1.2s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .salon-atlas-target-ring {
+    animation: none;
+    box-shadow: 0 0 0 2px rgba(15, 118, 110, 0.45);
+  }
+}
