@@ -717,6 +717,20 @@ export const BrokerCommissionsView: React.FC<BrokerCommissionsViewProps> = ({
     void Promise.resolve().then(() => fetchFinance(true));
   }, [fetchFinance]);
 
+  useEffect(() => {
+    const handleSync = () => {
+      void fetchFinance(false);
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('salon-data-updated', handleSync);
+    return () => {
+      window.removeEventListener('tharo:broker_data_updated', handleSync);
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('salon-data-updated', handleSync);
+    };
+  }, [fetchFinance]);
+
   const advisorOptions = useMemo(() => {
     const set = new Set<string>();
     staffList.forEach((s) => set.add(s.name));
@@ -1133,8 +1147,8 @@ export const BrokerCommissionsView: React.FC<BrokerCommissionsViewProps> = ({
             )}
 
             <div className="flex-1 min-w-0 w-full @container space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-              <BrokerToolbarBar nowrap className="shrink-0">
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+              <BrokerToolbarBar nowrap compactThreshold={860} className="shrink-0">
+                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                   {activeTab === 'ledger' && !filterController.isInlineDocked && (
                     <BrokerFiltersToggleButton
                       isOpen={filterController.isFilterVisible}

@@ -425,6 +425,20 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
   }, [fetchExplorerData]);
 
   useEffect(() => {
+    const handleSync = () => {
+      void fetchExplorerData();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('salon-data-updated', handleSync);
+    return () => {
+      window.removeEventListener('tharo:broker_data_updated', handleSync);
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('salon-data-updated', handleSync);
+    };
+  }, [fetchExplorerData]);
+
+  useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
       if (!active) return;
@@ -2261,10 +2275,10 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
             (filterController.isInlineDocked ? 264 : 0) -
             (isBrokerDrawerOpen ? 360 : 0)
         );
-  const isOverflowMenuCompact = effectiveToolbarWidth < 400;
-  const isModeControlCompact = effectiveToolbarWidth < 430;
-  const isFilterToggleCompact = effectiveToolbarWidth < (isBrokerDrawerOpen ? 680 : 620);
-  const isPrimaryButtonCompact = effectiveToolbarWidth < (isBrokerDrawerOpen ? 680 : 580);
+  const isOverflowMenuCompact = effectiveToolbarWidth < 680 || filterController.isToolbarCompact;
+  const isModeControlCompact = effectiveToolbarWidth < 880 || filterController.isToolbarCompact;
+  const isFilterToggleCompact = effectiveToolbarWidth < (isBrokerDrawerOpen ? 760 : 720);
+  const isPrimaryButtonCompact = effectiveToolbarWidth < (isBrokerDrawerOpen ? 740 : 680);
 
   const handleCloseBrokerFilterDrawer = useCallback(() => {
     if (filterController.mode === 'docked') {
@@ -3162,12 +3176,13 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
           >
             {scope === 'broker' ? (
               <BrokerToolbarBar
-                compact={effectiveToolbarWidth < 430}
+                compact={isModeControlCompact}
+                compactThreshold={880}
                 nowrap
                 onWidthChange={setToolbarWidth}
                 className="shrink-0"
               >
-                <div className="flex items-center gap-2 min-w-0 flex-1">
+                <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                   {!filterController.isInlineDocked && (
                     <BrokerFiltersToggleButton
                       isOpen={filterController.isFilterVisible}

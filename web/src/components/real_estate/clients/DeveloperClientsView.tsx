@@ -45,6 +45,7 @@ import {
   BrokerToolbarPrimaryButton,
   BrokerToolbarSearch,
   useBrokerFilterController,
+  useSalonDynamicPageSize,
 } from '../broker/BrokerFilterPrimitives';
 import {
   BrokerKpiCard,
@@ -289,6 +290,15 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
     workspaceId
   );
 
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode: viewMode === 'table' ? 'table' : 'grid',
+    hasKpiRow: showKpiWidgets,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen,
+    tableRowHeight: 62,
+  });
+  const effectivePageLimit = isCpOs ? dynamicPageSize : PAGE_LIMIT;
+
   useEffect(() => {
     const t = setTimeout(() => setNowTs(Date.now()), 0);
     return () => clearTimeout(t);
@@ -385,7 +395,7 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
         vertical,
         recordType: section,
         page: String(page),
-        limit: String(PAGE_LIMIT),
+        limit: String(effectivePageLimit),
       });
       if (debouncedSearch) params.set('search', debouncedSearch);
       if (segmentFilter !== 'all') params.set('segment', segmentFilter);
@@ -422,6 +432,7 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
     vertical,
     section,
     page,
+    effectivePageLimit,
     debouncedSearch,
     leadStatusFilter,
     contactStatusFilter,
@@ -452,9 +463,16 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
   useEffect(() => {
     const onUpdated = () => {
       void loadClients();
+      setPulseRefreshTick((v) => v + 1);
     };
     window.addEventListener('tharo:metadata_updated', onUpdated);
-    return () => window.removeEventListener('tharo:metadata_updated', onUpdated);
+    window.addEventListener('tharo:broker_data_updated', onUpdated);
+    window.addEventListener('salon-data-updated', onUpdated);
+    return () => {
+      window.removeEventListener('tharo:metadata_updated', onUpdated);
+      window.removeEventListener('tharo:broker_data_updated', onUpdated);
+      window.removeEventListener('salon-data-updated', onUpdated);
+    };
   }, [loadClients]);
 
   const handleSwitchSection = (nextSection: BrokerClientsSectionKey) => {
@@ -1148,8 +1166,13 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
           {/* Center Workspace Column */}
           <div className="flex-1 min-w-0 w-full @container space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
             {/* Unified Upper Concentric Toolbar */}
-            <BrokerToolbarBar nowrap workspaceId={workspaceId} className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+            <BrokerToolbarBar
+              nowrap
+              compactThreshold={isCpOs ? 900 : 820}
+              workspaceId={workspaceId}
+              className="shrink-0"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 {section !== 'pulse' && !filterController.isInlineDocked && (
                   <BrokerFiltersToggleButton
                     isOpen={filterController.isOverlayOpen}
@@ -1190,7 +1213,7 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
                   <BrokerListPagination
                     page={pagination.page}
                     totalItems={pagination.total}
-                    pageSize={pagination.limit || PAGE_LIMIT}
+                    pageSize={pagination.limit || effectivePageLimit}
                     onPageChange={(next) => {
                       setPage(next);
                       setSelectedIds([]);

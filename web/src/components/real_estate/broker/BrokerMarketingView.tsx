@@ -45,6 +45,8 @@ import {
   BrokerToolbarOverflowMenu,
   BrokerToolbarPrimaryButton,
   BrokerToolbarSearch,
+  paginateSalonItems,
+  useSalonDynamicPageSize,
 } from './BrokerFilterPrimitives';
 import {
   BrokerPortalsConnectDrawer,
@@ -135,7 +137,6 @@ interface BrokerMarketingViewProps {
   showKpiWidgets?: boolean;
 }
 
-const PAGE_SIZE = 12;
 const TABLE_CELL_BORDER =
   'border-b border-slate-200/80 dark:border-white/[0.085] [&:not(:last-child)]:border-r [&:not(:last-child)]:border-slate-200/75 dark:[&:not(:last-child)]:border-white/[0.075]';
 const SLATE_CARD =
@@ -282,6 +283,14 @@ export const BrokerMarketingView: React.FC<BrokerMarketingViewProps> = ({
 
   const isRightOpen = rightPanel !== null && activePanel === null;
 
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode: section === 'portals' ? 'grid' : 'table',
+    hasKpiRow: showKpiWidgets,
+    isFilterRailDocked: false,
+    isRightInspectorOpen: isRightOpen,
+    tableRowHeight: 62,
+  });
+
   const fetchData = useCallback(async () => {
     try {
       setLoading(true);
@@ -324,6 +333,20 @@ export const BrokerMarketingView: React.FC<BrokerMarketingViewProps> = ({
       void fetchData();
     }, 0);
     return () => window.clearTimeout(timer);
+  }, [fetchData]);
+
+  useEffect(() => {
+    const handleSync = () => {
+      void fetchData();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('salon-data-updated', handleSync);
+    return () => {
+      window.removeEventListener('tharo:broker_data_updated', handleSync);
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('salon-data-updated', handleSync);
+    };
   }, [fetchData]);
 
   const handleSectionChange = (next: GrowthSection) => {
@@ -705,16 +728,16 @@ export const BrokerMarketingView: React.FC<BrokerMarketingViewProps> = ({
       : PORTAL_CATALOG.length;
 
   const pagedAttribution = useMemo(
-    () => filteredAttribution.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredAttribution, page]
+    () => paginateSalonItems(filteredAttribution, page, dynamicPageSize).pagedItems,
+    [filteredAttribution, page, dynamicPageSize]
   );
   const pagedCampaigns = useMemo(
-    () => filteredCampaigns.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredCampaigns, page]
+    () => paginateSalonItems(filteredCampaigns, page, dynamicPageSize).pagedItems,
+    [filteredCampaigns, page, dynamicPageSize]
   );
   const pagedProperties = useMemo(
-    () => filteredProperties.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredProperties, page]
+    () => paginateSalonItems(filteredProperties, page, dynamicPageSize).pagedItems,
+    [filteredProperties, page, dynamicPageSize]
   );
 
   const requestByPortal = useMemo(() => {
@@ -778,8 +801,13 @@ export const BrokerMarketingView: React.FC<BrokerMarketingViewProps> = ({
         <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden w-full min-w-0">
           <div className="flex-1 min-w-0 w-full @container flex flex-col min-h-0 gap-3 overflow-hidden">
             {/* Concentric Upper Toolbar */}
-            <BrokerToolbarBar nowrap workspaceId="broker-os-workspace" className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+            <BrokerToolbarBar
+              nowrap
+              compactThreshold={860}
+              workspaceId="broker-os-workspace"
+              className="shrink-0"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 <BrokerSegmentedControl<GrowthSection>
                   layoutId="broker-growth-section"
                   ariaLabel="Growth and Portals sections"
@@ -817,7 +845,7 @@ export const BrokerMarketingView: React.FC<BrokerMarketingViewProps> = ({
                   <BrokerListPagination
                     page={page}
                     totalItems={activeTotalItems}
-                    pageSize={PAGE_SIZE}
+                    pageSize={dynamicPageSize}
                     onPageChange={setPage}
                   />
                 )}

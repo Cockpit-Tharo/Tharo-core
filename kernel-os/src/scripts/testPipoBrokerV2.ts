@@ -348,6 +348,57 @@ async function run() {
       'Auto-wired downstream clientQuery args to {{step_1.clientId}}'
     );
 
+    // Execute the staged auto-fixed plan (0 LLM calls) and verify populated records in MongoDB
+    const stgAutoId = `stg_auto_${crypto.randomBytes(6).toString('hex')}`;
+    await PipoStagedAction.create({
+      stagedActionId: stgAutoId,
+      tenantId,
+      userId,
+      rawJwtRole: 'TENANT_ADMIN',
+      branchId: 'main',
+      sessionId: 'test_auto_exec',
+      rawTranscript: hindiVoiceTranscript,
+      isVoice: true,
+      domains: ['CLIENTS_CRM', 'REQUIREMENTS_MATCH', 'VISITS_TASKS'],
+      planTitle: 'Onboard Client + Brief + Callback',
+      planSummary: 'Auto-created lead, brief, and callback task.',
+      riskTier: 'T1',
+      timerMode: 'AUTO_COUNTDOWN',
+      countdownSeconds: 8,
+      status: 'PENDING',
+      steps: autoFixed.map((s, idx) => ({
+        stepId: s.stepId,
+        order: idx + 1,
+        toolName: s.toolName,
+        domain: s.toolName.startsWith('clients')
+          ? 'CLIENTS_CRM'
+          : s.toolName.startsWith('requirements')
+          ? 'REQUIREMENTS_MATCH'
+          : 'VISITS_TASKS',
+        title: s.toolName,
+        riskTier: 'T1',
+        undoSupported: true,
+        enabledByDefault: true,
+        dependsOnStepIds: s.dependsOnStepIds || [],
+        validatedArgs: s.args,
+        previewFields: [],
+        preFlightWarnings: []
+      }))
+    });
+    const autoConfirm = await confirmBrokerStagedAction({
+      stagedActionId: stgAutoId,
+      tenantId,
+      userId,
+      rawJwtRole: 'TENANT_ADMIN'
+    });
+    assert(autoConfirm.success && autoConfirm.executedCount === 3, `Executed all 3 chained steps (${autoConfirm.executedCount}/3)`);
+    const createdLeadDoc = await RealEstateLead.findOne({ tenantId, phone: '+919167672850', vertical: 'broker_os', recordType: 'lead' }).lean() as any;
+    assert(Boolean(createdLeadDoc && createdLeadDoc.name && createdLeadDoc.budgetMax === 30000000), 'Persisted RealEstateLead populated cleanly for UI Leads tab');
+    const createdReqDoc = await RealEstateBuyerRequirement.findOne({ tenantId, leadId: String(createdLeadDoc?._id || '') }).lean() as any;
+    assert(Boolean(createdReqDoc && createdReqDoc.bhkConfig === '3 BHK' && createdReqDoc.preferredLocations?.includes('Thane West') && createdReqDoc.budgetMax === 30000000), 'Persisted RealEstateBuyerRequirement populated cleanly for Briefs tab');
+    const createdTaskDoc = await RealEstateActivityTask.findOne({ tenantId, leadId: String(createdLeadDoc?._id || '') }).lean() as any;
+    assert(Boolean(createdTaskDoc && createdTaskDoc.status === 'Open' && createdTaskDoc.dueAt && createdTaskDoc.clientName === 'हिमांग लालानी'), 'Persisted RealEstateActivityTask populated cleanly for Visits & Tasks tab');
+
     // 10. Live LLM (Gemini 3.1 Flash-Lite or Groq fallback) end-to-end eval
     if (
       process.env.SKIP_LIVE_LLM !== '1' &&

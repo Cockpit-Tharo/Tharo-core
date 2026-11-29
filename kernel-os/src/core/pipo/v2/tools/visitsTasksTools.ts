@@ -629,12 +629,17 @@ export const visitsTasksTools: BrokerToolDefinition[] = [
           ? new Date(args.dueAtIso)
           : parseIndianDateTime(args.dueDate || 'tomorrow', args.dueTime || '11:00 AM') || new Date(Date.now() + 86400000);
         const taskCode = `TSK-${Date.now().toString().slice(-5)}`;
+        const baseType = args.type || 'Follow-up';
+        const resolvedTitle =
+          args.title && args.title !== baseType
+            ? args.title
+            : `${baseType}${clientName ? ` with ${clientName}` : ''}`;
         const created = await RealEstateActivityTask.create({
           tenantId: ctx.tenantId,
           vertical: 'broker_os',
           taskCode,
-          title: args.title || `Follow-up${clientName ? ` with ${clientName}` : ''}`,
-          type: args.type || 'Follow-up',
+          title: resolvedTitle,
+          type: baseType,
           leadId,
           clientName,
           clientPhone,

@@ -31,6 +31,8 @@ import {
   BrokerToolbarOverflowMenu,
   BrokerToolbarPrimaryButton,
   BrokerToolbarSearch,
+  paginateSalonItems,
+  useSalonDynamicPageSize,
 } from './BrokerFilterPrimitives';
 import {
   BrokerKpiCard,
@@ -168,7 +170,6 @@ interface BrokerPropertiesIntelligenceWorkspaceProps {
   onNotify: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
-const PAGE_SIZE = 12;
 const TABLE_CELL_BORDER =
   'border-b border-slate-200/80 dark:border-white/[0.085] [&:not(:last-child)]:border-r [&:not(:last-child)]:border-slate-200/75 dark:[&:not(:last-child)]:border-white/[0.075]';
 const SLATE_CARD =
@@ -203,6 +204,15 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
   const [importStatusFilter, setImportStatusFilter] = useState<'all' | 'Pending Review' | 'Published' | 'Rejected'>('all');
 
   const [rightPanel, setRightPanel] = useState<RightInspectorState>(null);
+
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode: 'table',
+    hasKpiRow: showKpiWidgets,
+    isFilterRailDocked: false,
+    isRightInspectorOpen: Boolean(rightPanel),
+    tableRowHeight: 62,
+    extraTopOffset: mode !== 'matchmaker' ? 44 : 0,
+  });
 
   // Co-broking edit form state
   const [cbShared, setCbShared] = useState(true);
@@ -277,6 +287,20 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
     return () => window.clearTimeout(timer);
   }, [loadData]);
 
+  useEffect(() => {
+    const handleSync = () => {
+      void loadData();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('salon-data-updated', handleSync);
+    return () => {
+      window.removeEventListener('tharo:broker_data_updated', handleSync);
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('salon-data-updated', handleSync);
+    };
+  }, [loadData]);
+
   const queryLower = searchQuery.trim().toLowerCase();
 
   const filteredMatches = useMemo(() => {
@@ -347,20 +371,20 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
       : filteredImports.length;
 
   const pagedMatches = useMemo(
-    () => filteredMatches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredMatches, page]
+    () => paginateSalonItems(filteredMatches, page, dynamicPageSize).pagedItems,
+    [filteredMatches, page, dynamicPageSize]
   );
   const pagedCoBrokeProps = useMemo(
-    () => filteredCoBrokeProps.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredCoBrokeProps, page]
+    () => paginateSalonItems(filteredCoBrokeProps, page, dynamicPageSize).pagedItems,
+    [filteredCoBrokeProps, page, dynamicPageSize]
   );
   const pagedLaunches = useMemo(
-    () => filteredLaunches.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredLaunches, page]
+    () => paginateSalonItems(filteredLaunches, page, dynamicPageSize).pagedItems,
+    [filteredLaunches, page, dynamicPageSize]
   );
   const pagedImports = useMemo(
-    () => filteredImports.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredImports, page]
+    () => paginateSalonItems(filteredImports, page, dynamicPageSize).pagedItems,
+    [filteredImports, page, dynamicPageSize]
   );
 
   // KPIs
@@ -646,8 +670,13 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
         <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden w-full min-w-0">
           <div className="flex-1 min-w-0 w-full @container flex flex-col min-h-0 gap-3 overflow-hidden">
             {/* Unified Concentric Upper Toolbar */}
-            <BrokerToolbarBar nowrap workspaceId="broker-os-workspace" className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+            <BrokerToolbarBar
+              nowrap
+              compactThreshold={860}
+              workspaceId="broker-os-workspace"
+              className="shrink-0"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 <BrokerSegmentedControl<BrokerPropertiesMode>
                   layoutId="broker-properties-browse-mode"
                   ariaLabel="Properties workspace mode"
@@ -677,7 +706,7 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
                 <BrokerListPagination
                   page={page}
                   totalItems={activeTotalItems}
-                  pageSize={PAGE_SIZE}
+                  pageSize={dynamicPageSize}
                   onPageChange={setPage}
                 />
                 <BrokerToolbarOverflowMenu

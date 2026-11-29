@@ -9,6 +9,9 @@ interface UsePipoVoiceRecorderOptions {
   onMaxDurationReached?: () => void;
 }
 
+const DEFAULT_WAVEFORM_BARS = 20;
+const EMPTY_WAVEFORM = Array.from({ length: DEFAULT_WAVEFORM_BARS }, () => 0.12);
+
 export function usePipoVoiceRecorder({
   onRecordingComplete,
   keyboardShortcut = 'v',
@@ -18,6 +21,8 @@ export function usePipoVoiceRecorder({
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [waveformLevels, setWaveformLevels] = useState<number[]>(EMPTY_WAVEFORM);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
@@ -26,12 +31,17 @@ export function usePipoVoiceRecorder({
   const animationFrameRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const elapsedTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const startedAtRef = useRef<number>(0);
 
   const stopRecording = useCallback(() => {
     if (autoStopTimerRef.current) {
       clearTimeout(autoStopTimerRef.current);
       autoStopTimerRef.current = null;
+    }
+    if (elapsedTimerRef.current) {
+      clearInterval(elapsedTimerRef.current);
+      elapsedTimerRef.current = null;
     }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
       mediaRecorderRef.current.stop();
@@ -50,6 +60,8 @@ export function usePipoVoiceRecorder({
       audioContextRef.current = null;
     }
     setAudioLevel(0);
+    setWaveformLevels(EMPTY_WAVEFORM);
+    setElapsedSeconds(0);
   }, []);
 
   const startRecording = useCallback(async () => {
@@ -70,8 +82,15 @@ export function usePipoVoiceRecorder({
       });
       streamRef.current = stream;
       startedAtRef.current = Date.now();
+      setElapsedSeconds(0);
+      if (elapsedTimerRef.current) clearInterval(elapsedTimerRef.current);
+      elapsedTimerRef.current = setInterval(() => {
+        if (startedAtRef.current) {
+          setElapsedSeconds(Math.max(0, Math.floor((Date.now() - startedAtRef.current) / 1000)));
+        }
+      }, 250);
 
-      // Setup audio analyzer for responsive visual ring pulsation
+      // Setup audio analyzer for responsive visual ring & live bar waveform
       try {
         const AudioCtx =
           window.AudioContext ||
@@ -81,20 +100,36 @@ export function usePipoVoiceRecorder({
         const source = ctx.createMediaStreamSource(stream);
         const analyser = ctx.createAnalyser();
         analyser.fftSize = 64;
+        analyser.smoothingTimeConstant = 0.65;
         source.connect(analyser);
 
         const dataArray = new Uint8Array(analyser.frequencyBinCount);
-        const updateLevel = () => {
+        let lastBarUpdate = 0;
+        const updateLevel = (ts: number) => {
           analyser.getByteFrequencyData(dataArray);
           let sum = 0;
           for (let i = 0; i < dataArray.length; i++) {
             sum += dataArray[i];
           }
           const avg = sum / dataArray.length;
-          setAudioLevel(Math.min(1, avg / 128));
+          const normalized = Math.min(1, avg / 110);
+          setAudioLevel(normalized);
+
+          if (ts - lastBarUpdate >= 50) {
+            lastBarUpdate = ts;
+            const bars: number[] = [];
+            const binCount = dataArray.length;
+            for (let b = 0; b < DEFAULT_WAVEFORM_BARS; b++) {
+              const idx = Math.min(binCount - 1, Math.floor((b / DEFAULT_WAVEFORM_BARS) * (binCount * 0.75)));
+              const val = dataArray[idx] || 0;
+              bars.push(Math.max(0.12, Math.min(1, val / 160 + normalized * 0.25)));
+            }
+            setWaveformLevels(bars);
+          }
+
           animationFrameRef.current = requestAnimationFrame(updateLevel);
         };
-        updateLevel();
+        animationFrameRef.current = requestAnimationFrame(updateLevel);
       } catch {
         // AudioContext optional for visualizer
       }
@@ -125,6 +160,10 @@ export function usePipoVoiceRecorder({
           clearTimeout(autoStopTimerRef.current);
           autoStopTimerRef.current = null;
         }
+        if (elapsedTimerRef.current) {
+          clearInterval(elapsedTimerRef.current);
+          elapsedTimerRef.current = null;
+        }
         // Stop all tracks to turn off mic indicator
         stream.getTracks().forEach((track) => track.stop());
         if (streamRef.current === stream) {
@@ -136,6 +175,8 @@ export function usePipoVoiceRecorder({
         const durationSeconds = startedAtRef.current
           ? Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000))
           : 1;
+        setElapsedSeconds(0);
+        setWaveformLevels(EMPTY_WAVEFORM);
         if (audioBlob.size > 0) {
           setIsProcessing(true);
           try {
@@ -168,6 +209,10 @@ export function usePipoVoiceRecorder({
       if (autoStopTimerRef.current) {
         clearTimeout(autoStopTimerRef.current);
         autoStopTimerRef.current = null;
+      }
+      if (elapsedTimerRef.current) {
+        clearInterval(elapsedTimerRef.current);
+        elapsedTimerRef.current = null;
       }
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
@@ -222,6 +267,8 @@ export function usePipoVoiceRecorder({
     isRecording,
     isProcessing,
     audioLevel,
+    waveformLevels,
+    elapsedSeconds,
     error,
     startRecording,
     stopRecording,

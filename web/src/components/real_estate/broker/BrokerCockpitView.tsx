@@ -355,6 +355,8 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({
 
     syncTelemetry();
     window.addEventListener('broker-data-updated', syncTelemetry);
+    window.addEventListener('tharo:broker_data_updated', syncTelemetry);
+    window.addEventListener('salon-data-updated', syncTelemetry);
     window.addEventListener('tharo:realtime', syncTelemetry);
     window.addEventListener('tharo:metadata_updated', syncTelemetry);
     window.addEventListener('tharo:branch_changed', syncTelemetry);
@@ -363,6 +365,8 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({
     return () => {
       active = false;
       window.removeEventListener('broker-data-updated', syncTelemetry);
+      window.removeEventListener('tharo:broker_data_updated', syncTelemetry);
+      window.removeEventListener('salon-data-updated', syncTelemetry);
       window.removeEventListener('tharo:realtime', syncTelemetry);
       window.removeEventListener('tharo:metadata_updated', syncTelemetry);
       window.removeEventListener('tharo:branch_changed', syncTelemetry);

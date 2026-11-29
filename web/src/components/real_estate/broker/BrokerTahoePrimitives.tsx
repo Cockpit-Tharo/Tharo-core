@@ -74,7 +74,7 @@ export const BrokerWorkspaceShell: React.FC<BrokerWorkspaceShellProps> = ({
     <MotionConfig reducedMotion="user">
       <ToolbarCompactProvider value={{ isCompact: layout.isToolbarCompact }}>
         <div
-          className={`flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden px-5 sm:px-6 pt-3 pb-8 space-y-4 @container ${className}`}
+          className={`flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4 space-y-3 lg:space-y-0 lg:gap-3 @container ${className}`}
         >
           {children}
         </div>
@@ -153,7 +153,7 @@ export function BrokerSegmentedControl<T extends string>({
   value,
   onChange,
   ariaLabel,
-  equalWidth = true,
+  equalWidth = false,
   compact,
   className = '',
 }: BrokerSegmentedControlProps<T>) {

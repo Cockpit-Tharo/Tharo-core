@@ -6,8 +6,6 @@ import { AnimatePresence, motion, useDragControls } from 'framer-motion';
 import {
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Funnel,
   MoreHorizontal,
   Search,
@@ -24,6 +22,11 @@ import {
   type WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { BrokerSegmentedControl } from './BrokerTahoePrimitives';
+import {
+  SalonListPagination,
+  paginateSalonItems,
+  useSalonDynamicPageSize,
+} from '@/components/salon/shared/SalonToolbarPrimitives';
 
 export type BrokerFilterWorkspaceMode = 'docked' | 'overlay' | 'mobile';
 
@@ -399,6 +402,7 @@ interface BrokerToolbarBarProps {
   children: React.ReactNode;
   className?: string;
   compact?: boolean;
+  compactThreshold?: number;
   nowrap?: boolean;
   workspaceId?: WorkspaceId;
   onWidthChange?: (width: number) => void;
@@ -412,6 +416,7 @@ export const BrokerToolbarBar: React.FC<BrokerToolbarBarProps> = ({
   children,
   className = '',
   compact,
+  compactThreshold = 820,
   nowrap = false,
   workspaceId = 'broker-os-workspace',
   onWidthChange,
@@ -443,7 +448,7 @@ export const BrokerToolbarBar: React.FC<BrokerToolbarBarProps> = ({
   }, []);
 
   const isBarCompact = Boolean(
-    compact ?? (layout.isToolbarCompact || (measuredWidth > 0 && measuredWidth < 680))
+    compact ?? (layout.isToolbarCompact || (measuredWidth > 0 && measuredWidth < compactThreshold))
   );
 
   return (
@@ -455,8 +460,8 @@ export const BrokerToolbarBar: React.FC<BrokerToolbarBarProps> = ({
       >
         <div
           className={`p-2 rounded-2xl bg-white/88 dark:bg-[#14151a]/88 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-2xs flex ${
-            isBarCompact || nowrap ? 'flex-nowrap' : 'flex-nowrap'
-          } items-center justify-between gap-2 min-w-0 max-w-full ${sanitized}`}
+            isBarCompact || nowrap ? 'flex-nowrap' : 'flex-wrap @[680px]:flex-nowrap'
+          } items-center justify-between gap-2 min-w-0 max-w-full overflow-hidden ${sanitized}`}
         >
           {children}
         </div>
@@ -1011,55 +1016,30 @@ export interface BrokerListPaginationProps {
   totalItems: number;
   pageSize: number;
   onPageChange: (nextPage: number) => void;
+  compact?: boolean;
   className?: string;
 }
 
 /**
- * Compact Gmail-style inline pagination (`1–N of M < >`) inside upper toolbars.
+ * Compact Gmail-style inline pagination (`1–N of M < >`) with interactive Page Jump popover
+ * matching Salon OS (`SalonListPagination`) 1:1.
  */
 export const BrokerListPagination: React.FC<BrokerListPaginationProps> = ({
   page,
   totalItems,
   pageSize,
   onPageChange,
+  compact,
   className = '',
-}) => {
-  if (totalItems <= 0) return null;
-  const totalPages = Math.max(1, Math.ceil(totalItems / Math.max(1, pageSize)));
-  const safePage = Math.min(Math.max(1, page), totalPages);
-  const start = (safePage - 1) * pageSize + 1;
-  const end = Math.min(safePage * pageSize, totalItems);
+}) => (
+  <SalonListPagination
+    totalItems={totalItems}
+    currentPage={page}
+    pageSize={pageSize}
+    onPageChange={onPageChange}
+    compact={compact}
+    className={className}
+  />
+);
 
-  return (
-    <div
-      className={`inline-flex items-center gap-0.5 text-xs text-slate-600 dark:text-zinc-300 tabular-nums shrink-0 ${className}`}
-    >
-      <span className="px-1.5 font-medium whitespace-nowrap select-none">
-        {start.toLocaleString('en-IN')}–{end.toLocaleString('en-IN')} of{' '}
-        {totalItems.toLocaleString('en-IN')}
-      </span>
-      <button
-        type="button"
-        onClick={() => onPageChange(Math.max(1, safePage - 1))}
-        disabled={safePage <= 1}
-        aria-label="Previous page"
-        data-tahoe-tooltip="Previous page"
-        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
-      >
-        <ChevronLeft className="w-4 h-4" />
-      </button>
-      <button
-        type="button"
-        onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
-        disabled={safePage >= totalPages}
-        aria-label="Next page"
-        data-tahoe-tooltip="Next page"
-        className="relative w-7 h-7 rounded-full inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent after:content-[''] after:absolute after:-inset-1.5 md:after:hidden"
-      >
-        <ChevronRight className="w-4 h-4" />
-      </button>
-    </div>
-  );
-};
-
-export { BrokerSegmentedControl };
+export { BrokerSegmentedControl, useSalonDynamicPageSize, paginateSalonItems };

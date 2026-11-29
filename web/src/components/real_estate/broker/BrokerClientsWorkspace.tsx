@@ -29,7 +29,9 @@ import {
   BrokerToolbarOverflowMenu,
   BrokerToolbarPrimaryButton,
   BrokerToolbarSearch,
+  paginateSalonItems,
   useBrokerFilterController,
+  useSalonDynamicPageSize,
 } from './BrokerFilterPrimitives';
 import {
   BrokerKpiCard,
@@ -76,8 +78,6 @@ interface BrokerClientsWorkspaceProps {
   staffList: DeveloperStaffMember[];
   onNotify: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
-
-const PAGE_SIZE = 12;
 
 type RightPanelState =
   | { kind: 'req-add' }
@@ -166,9 +166,20 @@ export const BrokerClientsWorkspace: React.FC<BrokerClientsWorkspaceProps> = ({
     rightPanel?.kind === 'sb-add';
 
   const filterController = useBrokerFilterController(
-    'broker-os-workspace',
-    Boolean(rightPanel)
+    'tharo_broker_clients2_filter_open',
+    false,
+    Boolean(rightPanel),
+    'broker-os-workspace'
   );
+
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode: 'table',
+    hasKpiRow: showKpiWidgets,
+    isFilterRailDocked: filterController.isInlineDocked,
+    isRightInspectorOpen: Boolean(rightPanel),
+    tableRowHeight: 62,
+    extraTopOffset: section === 'cp_tags' || section === 'partners' ? 44 : 0,
+  });
 
   const handleSectionChange = useCallback(
     (next: BrokerClientsSectionKey) => {
@@ -227,6 +238,20 @@ export const BrokerClientsWorkspace: React.FC<BrokerClientsWorkspaceProps> = ({
       void loadAllData();
     }, 0);
     return () => window.clearTimeout(timer);
+  }, [loadAllData]);
+
+  useEffect(() => {
+    const handleSync = () => {
+      void loadAllData();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('salon-data-updated', handleSync);
+    return () => {
+      window.removeEventListener('tharo:broker_data_updated', handleSync);
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('salon-data-updated', handleSync);
+    };
   }, [loadAllData]);
 
   // ── Filtered & Sorted Lists ───────────────────────────────────────────────
@@ -353,20 +378,20 @@ export const BrokerClientsWorkspace: React.FC<BrokerClientsWorkspaceProps> = ({
       : filteredDevelopers.length;
 
   const pagedRequirements = useMemo(
-    () => filteredRequirements.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredRequirements, page]
+    () => paginateSalonItems(filteredRequirements, page, dynamicPageSize).pagedItems,
+    [filteredRequirements, page, dynamicPageSize]
   );
   const pagedCpTags = useMemo(
-    () => filteredCpTags.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredCpTags, page]
+    () => paginateSalonItems(filteredCpTags, page, dynamicPageSize).pagedItems,
+    [filteredCpTags, page, dynamicPageSize]
   );
   const pagedSubBrokers = useMemo(
-    () => filteredSubBrokers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredSubBrokers, page]
+    () => paginateSalonItems(filteredSubBrokers, page, dynamicPageSize).pagedItems,
+    [filteredSubBrokers, page, dynamicPageSize]
   );
   const pagedDevelopers = useMemo(
-    () => filteredDevelopers.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE),
-    [filteredDevelopers, page]
+    () => paginateSalonItems(filteredDevelopers, page, dynamicPageSize).pagedItems,
+    [filteredDevelopers, page, dynamicPageSize]
   );
 
   const activeFilterCount = useMemo(() => {
@@ -811,8 +836,13 @@ export const BrokerClientsWorkspace: React.FC<BrokerClientsWorkspaceProps> = ({
           {/* Center Workspace Column */}
           <div className="flex-1 min-w-0 w-full @container space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
             {/* Unified Upper Concentric Toolbar */}
-            <BrokerToolbarBar nowrap workspaceId="broker-os-workspace" className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+            <BrokerToolbarBar
+              nowrap
+              compactThreshold={900}
+              workspaceId="broker-os-workspace"
+              className="shrink-0"
+            >
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 {!filterController.isInlineDocked && (
                   <BrokerFiltersToggleButton
                     isOpen={filterController.isOverlayOpen}
@@ -850,7 +880,7 @@ export const BrokerClientsWorkspace: React.FC<BrokerClientsWorkspaceProps> = ({
                 <BrokerListPagination
                   page={page}
                   totalItems={activeTotalItems}
-                  pageSize={PAGE_SIZE}
+                  pageSize={dynamicPageSize}
                   onPageChange={setPage}
                 />
                 <BrokerToolbarOverflowMenu items={overflowItems} />

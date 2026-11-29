@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import RealEstateLead from '../../../../models/real_estate/RealEstateLead';
 import { escapeRegex } from '../../../real_estate/realEstateSecurity';
+import { syncDeveloperLeadToCustomer } from '../../../real_estate/developerClientSyncService';
 import { BrokerToolDefinition } from '../types';
 import { formatINR, formatIndianDate, normalizeIndianPhone, parseIndianCurrency, parseIndianDateTime } from '../formatters';
 import { isStepRef, resolveClient } from '../entityResolver';
@@ -252,6 +253,11 @@ export const clientsTools: BrokerToolDefinition[] = [
           }
         ]
       });
+
+      await syncDeveloperLeadToCustomer(created, {
+        createIfMissing: true,
+        syncTagsReplace: true
+      }).catch(() => null);
 
       return {
         success: true,

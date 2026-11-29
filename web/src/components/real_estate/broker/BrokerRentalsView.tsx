@@ -859,6 +859,20 @@ export const BrokerRentalsView: React.FC<BrokerRentalsViewProps> = ({
     void Promise.resolve().then(() => fetchAll(true));
   }, [fetchAll]);
 
+  useEffect(() => {
+    const handleSync = () => {
+      void fetchAll(false);
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    window.addEventListener('tharo:metadata_updated', handleSync);
+    window.addEventListener('salon-data-updated', handleSync);
+    return () => {
+      window.removeEventListener('tharo:broker_data_updated', handleSync);
+      window.removeEventListener('tharo:metadata_updated', handleSync);
+      window.removeEventListener('salon-data-updated', handleSync);
+    };
+  }, [fetchAll]);
+
   const filteredAssets = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return assets.filter((a) => {
@@ -1267,8 +1281,8 @@ export const BrokerRentalsView: React.FC<BrokerRentalsViewProps> = ({
           </BrokerAdaptiveFilterDrawer>
 
           <div className="flex-1 min-w-0 w-full @container space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-            <BrokerToolbarBar nowrap className="shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-1">
+            <BrokerToolbarBar nowrap compactThreshold={860} className="shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
                 {!filterController.isInlineDocked && (
                   <BrokerFiltersToggleButton
                     isOpen={filterController.isFilterVisible}

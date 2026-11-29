@@ -37,7 +37,7 @@ const BrokerPropertiesWorkspace: React.FC<{
   const { openInspector } = useBrokerInspector();
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4">
+    <div className="flex-1 flex flex-col min-h-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4">
       <DesktopFolderExplorer
         scope="broker"
         showKpiWidgets={showKpiWidgets}
@@ -131,11 +131,9 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
           <TahoeDelegatedTooltips />
           <main
             className={`flex-1 flex flex-col min-h-0 ${
-              pageHeaderTitle
-                ? 'overflow-y-auto lg:overflow-hidden'
-                : currentSubTab === 'dashboard'
+              currentSubTab === 'dashboard'
                 ? 'overflow-hidden'
-                : 'overflow-y-auto'
+                : 'overflow-y-auto overflow-x-hidden lg:overflow-hidden'
             }`}
           >
           {pageHeaderTitle && (

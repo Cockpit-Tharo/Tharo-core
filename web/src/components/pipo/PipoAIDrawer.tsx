@@ -183,6 +183,23 @@ const INITIAL_THREAD: PipoThread = {
   updatedAt: ''
 };
 
+const PIPO_WORKING_VERBS = [
+  'Thinking…',
+  'Cognitating…',
+  'Orchestrating…',
+  'Synthesizing…',
+  'Resolving records…',
+  'Routing domains…',
+  'Crafting plan…',
+  'Verifying guardrails…'
+];
+
+function formatRecordingTimer(totalSeconds: number): string {
+  const mins = Math.floor(Math.max(0, totalSeconds) / 60);
+  const secs = Math.floor(Math.max(0, totalSeconds) % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
 export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   isOpen,
   onClose,
@@ -198,6 +215,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   const [activeThreadId, setActiveThreadId] = useState<string>(INITIAL_THREAD.id);
   const [inputText, setInputText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [workingVerbIndex, setWorkingVerbIndex] = useState(0);
   const [showHistory, setShowHistory] = useState(false);
   const [showThreadSearch, setShowThreadSearch] = useState(false);
   const [threadSearchQuery, setThreadSearchQuery] = useState('');
@@ -434,6 +452,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     isRecording,
     isProcessing,
     audioLevel,
+    waveformLevels,
+    elapsedSeconds,
     error: recorderError,
     toggleRecording
   } = usePipoVoiceRecorder({
@@ -441,6 +461,19 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     keyboardShortcut: 'v',
     maxDurationSeconds: process.env.NODE_ENV === 'production' ? 30 : 120
   });
+
+  const isPipoWorking = isSubmitting || isProcessing || confirmingMsgId !== null;
+  useEffect(() => {
+    if (!isPipoWorking) return;
+    const resetTimer = window.setTimeout(() => setWorkingVerbIndex(0), 0);
+    const timer = window.setInterval(() => {
+      setWorkingVerbIndex((prev) => (prev + 1) % PIPO_WORKING_VERBS.length);
+    }, 1500);
+    return () => {
+      window.clearTimeout(resetTimer);
+      window.clearInterval(timer);
+    };
+  }, [isPipoWorking]);
 
   // Automatically open Pipo drawer when user invokes Alt+V shortcut
   useEffect(() => {
@@ -1274,14 +1307,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                           </div>
                         )}
 
-                        {(msg.action || msg.latencyMs || msg.creditsCharged) && (
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                        {(msg.affectedModel || msg.isUndone) && (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-zinc-500">
                             {msg.affectedModel && <span>{msg.affectedModel}</span>}
-                            {msg.creditsCharged ? <span>· -{msg.creditsCharged} Cr</span> : null}
-                            {msg.latencyMs ? <span>· {msg.latencyMs}ms</span> : null}
                             {msg.isUndone && (
                               <span className="text-amber-600 dark:text-amber-400 font-medium">
-                                · Action reverted
+                                Action reverted
                               </span>
                             )}
                           </div>
@@ -1336,10 +1367,14 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             ))
           )}
 
-          {(isSubmitting || isProcessing) && (
-            <div className="flex items-center gap-2 px-2 text-xs text-slate-500 dark:text-zinc-400">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>{isProcessing ? 'Transcribing voice instruction' : 'Processing command'}</span>
+          {isPipoWorking && (
+            <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-white/75 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] text-xs text-slate-600 dark:text-zinc-300 shadow-2xs w-fit">
+              <Sparkles className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400 animate-pulse shrink-0" />
+              <span className="font-medium tracking-tight animate-pulse">
+                {isProcessing
+                  ? 'Listening & transcribing…'
+                  : PIPO_WORKING_VERBS[workingVerbIndex]}
+              </span>
             </div>
           )}
 
@@ -1384,20 +1419,46 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           }}
           className="rounded-2xl bg-white/82 dark:bg-[#14161c]/90 border border-slate-200/80 dark:border-white/[0.10] focus-within:border-slate-400/70 dark:focus-within:border-white/25 focus-within:ring-1 focus-within:ring-slate-400/40 p-2.5 flex flex-col gap-2 transition-colors"
         >
-          <textarea
-            ref={textareaRef}
-            rows={2}
-            value={inputText}
-            onChange={(e) => setInputText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.shiftKey) {
-                e.preventDefault();
-                void dispatchTextCommand(inputText);
-              }
-            }}
-            placeholder="Ask anything, or command Pipo AI (Alt+V)"
-            className="w-full resize-none bg-transparent text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
-          />
+          {isRecording ? (
+            <div className="flex items-center justify-between gap-2.5 px-1.5 py-2 rounded-xl bg-rose-500/[0.07] dark:bg-rose-500/12 border border-rose-500/20 min-h-[46px]">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                <span className="text-[11.5px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                  {formatRecordingTimer(elapsedSeconds)}
+                </span>
+              </div>
+              <div
+                aria-label="Live voice waveform"
+                className="flex-1 flex items-center justify-center gap-[3px] h-7 px-1 overflow-hidden"
+              >
+                {waveformLevels.map((lvl, idx) => (
+                  <span
+                    key={idx}
+                    style={{ height: `${Math.round(Math.max(18, lvl * 100))}%` }}
+                    className="w-[3px] rounded-full bg-rose-500/85 dark:bg-rose-400 transition-[height] duration-75 ease-out"
+                  />
+                ))}
+              </div>
+              <span className="text-[10.5px] font-medium text-rose-600/85 dark:text-rose-300/90 shrink-0 whitespace-nowrap">
+                Listening
+              </span>
+            </div>
+          ) : (
+            <textarea
+              ref={textareaRef}
+              rows={2}
+              value={inputText}
+              onChange={(e) => setInputText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                  e.preventDefault();
+                  void dispatchTextCommand(inputText);
+                }
+              }}
+              placeholder="Ask anything, or command Pipo AI (Alt+V)"
+              className="w-full resize-none bg-transparent text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+            />
+          )}
 
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -1410,22 +1471,14 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
               >
                 <Plus className="w-4 h-4" />
               </button>
-              {quota?.pipoCredits ? (
+              {creditsExhausted ? (
                 <button
                   type="button"
                   onClick={() => setShowTopUpStrip((prev) => !prev)}
-                  data-tahoe-tooltip={`Monthly: ${quota.pipoCredits.monthlyRemaining.toLocaleString()} Cr · Top-Up: ${quota.pipoCredits.topUpBalance.toLocaleString()} Cr`}
-                  className={`inline-flex items-center gap-1 text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
-                    creditsExhausted || quota.pipoCredits.totalAvailable <= 50
-                      ? 'text-amber-700 dark:text-amber-300'
-                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
-                  }`}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 cursor-pointer"
                 >
-                  <Zap className="w-3 h-3 text-[#0f766e] dark:text-teal-400 shrink-0" />
-                  <span>AI Credits: {quota.pipoCredits.totalAvailable.toLocaleString()} Cr</span>
-                  <span className="text-[#0f766e] dark:text-teal-400 font-semibold ml-0.5">
-                    {showTopUpStrip ? 'Hide' : 'Top up'}
-                  </span>
+                  <Zap className="w-3 h-3 shrink-0" />
+                  <span>Top up credits</span>
                 </button>
               ) : (
                 <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
