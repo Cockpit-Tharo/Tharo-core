@@ -65,7 +65,7 @@ const HEADERED_SUBTAB_TITLES: Record<string, string> = {
   properties: 'Properties & Mandates',
   leads: 'Clients',
   rental_mgmt: 'Assets & Leases',
-  marketing: 'Property Portals',
+  marketing: 'Growth & Portals',
 };
 
 interface BrokerOSHubViewProps {

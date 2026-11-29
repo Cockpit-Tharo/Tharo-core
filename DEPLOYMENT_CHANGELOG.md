@@ -3956,6 +3956,27 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 148. Channel Partner OS (`broker_os`) Phase A0: 8-Tab India-Only Sidebar & Split Backend Routers
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 29 November 2026
+* **What was added / modified**:
+  * **8-Tab India-Only Sidebar (`web/src/config/verticals/brokerConfig.tsx`)**:
+    * Consolidated the Channel Partner OS sidebar from 10 tabs down to 8 tabs: `Dashboard`, `Clients`, `Properties`, `Visits & Tasks`, `Deals`, `Finance`, `Growth & Portals`, and `Assets & Leases`.
+    * Removed `deal_room` and `vastu_analyse` as top-level sidebar items, replaced the Dubai (`CP-DXB`) branch/staff with Bengaluru (`CP-BLR`), and removed UAE/DLD references.
+  * **Hub Header & Deep-Link Compatibility (`web/src/components/real_estate/broker/BrokerOSHubView.tsx`)**:
+    * Updated `HEADERED_SUBTAB_TITLES.marketing` to `'Growth & Portals'` while preserving the `deal_room` fallback until unified into `Deals`.
+  * **Isolated Parallel Backend Routers (`kernel-os/src/core/real_estate/`)**:
+    * Created `brokerFrontOfficeRouter.ts` (mounted at `/api/real-estate/broker/front-office`) and `brokerOperationsRouter.ts` (mounted at `/api/real-estate/broker/operations`) inside `realEstateRouter.ts` so parallel feature development has zero route-file overlap.
+* **Verification**:
+  * `npm run build --prefix web && npm run build --prefix kernel-os` -> **`0` errors**.
+* **Why it was added**:
+  * Establishes the clean 8-module India-only navigation baseline and isolates backend route files so two developers can build Front Office (Plan A) and Field Ops/Closing (Plan B) in parallel without merge conflicts.
+* **Decision Rationale**:
+  * Mounting dedicated sub-routers keeps the 5,685-line `realEstateRouter.ts` frozen during parallel sprint execution.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -47,6 +47,8 @@ import RealEstateSettings, {
 import developerModulesRouter from './developerModulesRouter';
 import developerClientsRouter from './developerClientsRouter';
 import channelPartnerWorkspaceRouter from './channelPartnerWorkspaceRouter';
+import brokerFrontOfficeRouter from './brokerFrontOfficeRouter';
+import brokerOperationsRouter from './brokerOperationsRouter';
 import { publicPortalRouter, authenticatedPortalRouter } from './portalIntegrationRouter';
 import { createVastuRouter } from './vastuRouter';
 import {
@@ -2059,6 +2061,8 @@ const ALLOWED_LEAD_FIELDS = [
 
 router.use('/', developerClientsRouter);
 router.use('/', channelPartnerWorkspaceRouter);
+router.use('/broker/front-office', brokerFrontOfficeRouter);
+router.use('/broker/operations', brokerOperationsRouter);
 
 router.get('/leads', async (req: Request, res: Response) => {
   try {
