@@ -795,7 +795,7 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
-                Records India PSTN audio natively at zero recording surcharge, transcribes via Soniox + Whisper backup, identifies Agent &amp; Buyer speakers with Gemini 2.5 Flash-Lite, and syncs action items into Chats.
+                Records India PSTN audio natively at zero recording surcharge, transcribes via Soniox + Whisper backup, identifies Agent &amp; Buyer speakers with Gemini 3.1 Flash-Lite, and syncs action items into Chats.
               </p>
             </div>
 

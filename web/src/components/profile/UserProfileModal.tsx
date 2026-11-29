@@ -3389,7 +3389,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     aiConfig: {
       enabled: true,
       provider: 'gemini',
-      model: 'gemini-2.5-flash-lite',
+      model: 'gemini-3.1-flash-lite',
       customEndpoint: '',
       systemPromptOverride: '',
       knowledgeBaseText: '',
@@ -3573,7 +3573,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
               }
               className={SETTINGS_FIELD_CLASS}
             >
-              <option value="gemini">Pipo Unified AI (Gemini 2.5 Flash-Lite)</option>
+              <option value="gemini">Pipo Unified AI (Gemini 3.1 Flash-Lite)</option>
               <option value="groq">Groq (Llama 3.3 70B Backup)</option>
               <option value="openai">OpenAI</option>
               <option value="custom">Custom Endpoint</option>

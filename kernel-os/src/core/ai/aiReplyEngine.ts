@@ -93,7 +93,7 @@ async function buildLiveVerticalCatalogContext(tenant: ITenant): Promise<string>
 
 /**
  * Universal WhatsApp AI Auto-Reply Engine:
- * - Gemini 2.5 Flash-Lite primary (temperature: 0.2, maxOutputTokens: 220, thinkingBudget: 0)
+ * - Gemini 3.1 Flash-Lite primary (temperature: 0.2, maxOutputTokens: 220, thinkingBudget: 0)
  * - 3-Path Safety Router: CoEx Mute -> High-Risk Escalation -> Grounded Catalog/KB Reply
  * - Meters 1 Pipo Credit (Wallet 1) atomically on successful send.
  */

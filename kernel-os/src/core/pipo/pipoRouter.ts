@@ -273,7 +273,7 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
       return;
     }
 
-    // 4. Parse Intent via Gemini 2.5 Flash-Lite (Legacy Salon & Clinic OS)
+    // 4. Parse Intent via Gemini 3.1 Flash-Lite (Legacy Salon & Clinic OS)
     const parsedCommand = await parsePipoVoiceIntent(transcript, vertical, mode);
 
     // 5. Execute Workspace Action / Q&A / Advice / Approved-Template Check

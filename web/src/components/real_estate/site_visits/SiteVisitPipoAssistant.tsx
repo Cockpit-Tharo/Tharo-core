@@ -1098,7 +1098,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                     ? 'Extracting entities'
                     : telemetry?.llm
                     ? `${telemetry.llm.model} (${telemetry.llm.durationMs}ms)`
-                    : 'Gemini 2.5 Flash-Lite'}
+                    : 'Gemini 3.1 Flash-Lite'}
                 </p>
               </div>
 

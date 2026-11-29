@@ -1,7 +1,7 @@
 import axios from 'axios';
 import { GoogleGenAI } from '@google/genai';
 
-export const GEMINI_DEFAULT_MODEL = 'gemini-2.5-flash-lite';
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 
 export function isGeminiConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY;
@@ -26,7 +26,7 @@ export interface GeminiJsonParams<T> {
 }
 
 /**
- * Deterministic structured JSON completion pinned to Gemini 2.5 Flash-Lite
+ * Deterministic structured JSON completion pinned to Gemini 3.1 Flash-Lite
  * (temperature: 0.0, thinkingBudget: 0) with optional native responseSchema and Groq/OpenAI fallback.
  */
 export async function runGeminiJson<T>(params: GeminiJsonParams<T>): Promise<{
@@ -138,7 +138,7 @@ export interface GeminiChatParams {
 }
 
 /**
- * Low-latency advisory / WhatsApp auto-reply completion using Gemini 2.5 Flash-Lite
+ * Low-latency advisory / WhatsApp auto-reply completion using Gemini 3.1 Flash-Lite
  * (temperature: 0.2, thinkingBudget: 0, maxOutputTokens: 220 default).
  */
 export async function runGeminiAdvisorOrChat(params: GeminiChatParams): Promise<{

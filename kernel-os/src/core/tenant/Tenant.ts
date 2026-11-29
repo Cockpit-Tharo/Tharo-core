@@ -325,7 +325,7 @@ const TenantSchema = new Schema<ITenant>({
   aiConfig: {
     enabled: { type: Boolean, default: true },
     provider: { type: String, enum: ['gemini', 'groq', 'openai', 'custom'], default: 'gemini' },
-    model: { type: String, default: 'gemini-2.5-flash-lite' },
+    model: { type: String, default: 'gemini-3.1-flash-lite' },
     customEndpoint: { type: String },
     customApiKey: { type: String },
     systemPromptOverride: { type: String },

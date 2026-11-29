@@ -276,7 +276,7 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
-                Direct mobile/landline call with Soniox + Whisper backup transcription and Gemini 2.5 Flash-Lite AI summary. Works on any Indian or international phone number.
+                Direct mobile/landline call with Soniox + Whisper backup transcription and Gemini 3.1 Flash-Lite AI summary. Works on any Indian or international phone number.
               </p>
             </div>
           </div>

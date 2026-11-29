@@ -166,7 +166,7 @@ function buildHeuristicAnalysis(transcript: string): ICallAIAnalysisResult {
 }
 
 /**
- * Gemini 2.5 Flash-Lite Call Summarizer & Speaker Role Resolver (Speaker 1/2 -> Agent:/Buyer:)
+ * Gemini 3.1 Flash-Lite Call Summarizer & Speaker Role Resolver (Speaker 1/2 -> Agent:/Buyer:)
  * Runs at temperature: 0.0, thinkingBudget: 0, with automatic secondary/heuristic fallback.
  */
 export async function analyzeCallTranscript(

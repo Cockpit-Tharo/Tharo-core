@@ -72,7 +72,7 @@ because u dont know w=if we have approved the templaete if backend fdoesnt find 
 
 1. Internal AI & Telecom Unit Cost Baseline ($1 = ₹95, ex-GST)
 Provider / Engine	Exact Wholesale Rate	Typical Usage Cost	Worst-Case Usage Cost
-Gemini 2.5 Flash-Lite (Text/JSON/Q&A/Summary)	$0.10/1M in (₹0.0095/1K) · $0.40/1M out (₹0.038/1K)	₹0.022 – ₹0.079 per call	₹0.065 – ₹0.140 (w/ 25-row DB cap)
+Gemini 3.1 Flash-Lite (Text/JSON/Q&A/Summary)	$0.25/1M in · $1.50/1M out	₹0.022 – ₹0.079 per call	₹0.065 – ₹0.140 (w/ 25-row DB cap)
 Soniox Async STT (Hinglish + free diarization)	$0.10/hr = ₹0.158 / min (Backup: Groq Whisper)	₹0.158 / min	₹0.182 / min (+15% retry buffer)
 Plivo India Normal +91 DID	₹200 / mo fixed rental	₹200 / mo	₹200 / mo
 Plivo Browser WebRTC + PSTN Calling + Recording	₹0.25 WebRTC + ₹0.38 PSTN + ₹0 Rec (30s pulse)	₹0.75 / min (+20% pulse/ring)	₹1.08 / min (35s drop + 25s ring)

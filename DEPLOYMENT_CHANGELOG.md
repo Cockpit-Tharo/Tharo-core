@@ -4071,7 +4071,7 @@ All team members contributing to Tharo Core must append their entries adhering t
     * **Per-Step Undo & Audit Rollbacks (`PipoAuditLog.ts`, `orchestrator.ts`)**: Persistent rollback snapshots (`beforeSnapshot`, `undoOperation`, `undoModelName`, `undoDocumentId`, `undoExpiresAt: +30min`) enabling granular, independent per-step Undo ("undo one step while letting the other executions stay").
     * **Deterministic Pipeline & Zero Hallucination Engine (`domainRouter.ts`, `entityResolver.ts`, `formatters.ts`, `toolRegistry.ts`)**:
       * Stage 1: Deterministic keyword-assisted domain classification across 9 brokerage domains.
-      * Stage 2: Structured tool plan generation using `gemini-2.5-flash-lite` with native `responseSchema` at strict `temperature: 0.0` and `thinkingBudget: 0`.
+      * Stage 2: Structured tool plan generation using `gemini-3.1-flash-lite` with native `responseSchema` at strict `temperature: 0.0` and `thinkingBudget: 0`.
       * Stage 3: Deterministic MongoDB entity resolution (`clients`, `properties`, `deals`, `visits`, `assets`, `sub_brokers`, `mandates`, `commissions`, `leases`, `tasks`, `cp_tags`, `templates`).
       * Pure TypeScript formatters: Indian currency parsing (`parseIndianCurrency`, `formatINR`), E.164 phone normalization with `+91` validation, date parsing, and brokerage split calculations (18% GST + 5% TDS Sec 194H/194M).
   * **Complete 53-Tool Catalog Across All 9 Brokerage Domains (`kernel-os/src/core/pipo/v2/tools/`)**:
@@ -4107,7 +4107,7 @@ All team members contributing to Tharo Core must append their entries adhering t
 * **Why it was added**:
   * Transforms Pipo AI from a simple voice assistant into an enterprise-grade autonomous operating copilot for Indian real estate brokerages, capable of executing complex multi-step workflows across all 9 modules with strict guardrails, zero data hallucination, full preview transparency, and granular per-step undo.
 * **Decision Rationale**:
-  * Decoupling domain planning from tool execution prevents LLM hallucination of database arguments. Structured schemas with Gemini 2.5 Flash Lite at temperature 0.0 deliver fast (<800ms) deterministic plans, while server-signed staged action tokens and MongoDB audit snapshots guarantee safe transactional execution.
+  * Decoupling domain planning from tool execution prevents LLM hallucination of database arguments. Structured schemas with Gemini 3.1 Flash Lite at temperature 0.0 deliver fast (<800ms) deterministic plans, while server-signed staged action tokens and MongoDB audit snapshots guarantee safe transactional execution.
 
 ---
 

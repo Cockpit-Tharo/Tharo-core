@@ -99,7 +99,7 @@ export interface BrokerToolDefinition {
   minRole: BrokerRole;
   undoSupported: boolean;
   deepLinkTab?: string;
-  /** Concise parameter & example guide injected into Domain Handbook for Gemini 2.5 Flash-Lite */
+  /** Concise parameter & example guide injected into Domain Handbook for Gemini 3.1 Flash-Lite */
   handbookHint: string;
   /** Zod schema validating sanitized input arguments */
   inputSchema: ZodTypeAny;

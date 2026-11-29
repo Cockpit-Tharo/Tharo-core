@@ -54,7 +54,7 @@ function isOffTopicPrompt(transcript: string): boolean {
 
 /**
  * Parses raw text or voice transcript into structured Pipo command.
- * Primary: Gemini 2.5 Flash-Lite (temperature: 0.0, thinkingBudget: 0).
+ * Primary: Gemini 3.1 Flash-Lite (temperature: 0.0, thinkingBudget: 0).
  * Secondary/Offline: Deterministic rule-based parser.
  */
 export async function parsePipoVoiceIntent(

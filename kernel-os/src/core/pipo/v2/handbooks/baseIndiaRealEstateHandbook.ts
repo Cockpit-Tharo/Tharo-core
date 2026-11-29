@@ -1,7 +1,7 @@
 import { getTodayIstIsoDate } from '../formatters';
 
 /**
- * Core India-only Real Estate Channel Partner OS handbook injected into Gemini 2.5 Flash-Lite
+ * Core India-only Real Estate Channel Partner OS handbook injected into Gemini 3.1 Flash-Lite
  * at temperature: 0.0. Enforces zero hallucination, strict India context, and multi-step DAG syntax.
  */
 export function getBaseIndiaRealEstateHandbook(contextSummary: string): string {

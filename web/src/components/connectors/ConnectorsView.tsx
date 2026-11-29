@@ -511,7 +511,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
       badgeActive: !!(telephonyStatus?.plivoConfigured || telephonyStatus?.didActive || telephonyStatus?.twilioConfigured),
       icon: <PhoneCall className="w-5 h-5 text-teal-600" />,
       iconBg: 'bg-teal-50/90 dark:bg-teal-950/40 border border-teal-150/60 dark:border-teal-800/60 text-teal-600 dark:text-teal-400',
-      tagline: 'Plivo India +91 Browser Dialer (₹279/mo + ₹400 Setup · 70m included) with Soniox & Gemini 2.5 AI notes.',
+      tagline: 'Plivo India +91 Browser Dialer (₹279/mo + ₹400 Setup · 70m included) with Soniox & Gemini 3.1 AI notes.',
       specs: ['+91 Cloud WebRTC', 'Soniox + Gemini AI', '12 Cr/min Calling Balance'],
       actionLabel: 'Simulate Call',
       onConfigure: () => {
@@ -1030,7 +1030,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
             <div className="font-semibold">India Managed Calling Line (Primary Dialer)</div>
             <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-400 tabular-nums">
               <li><strong>Dedicated +91 Line:</strong> ₹279/mo rental + ₹400 one-time KYC setup · includes 840 Calling Credits (70 mins/mo @ 12 Cr/min).</li>
-              <li><strong>AI Pipeline:</strong> Free native call recording + Soniox STT + Gemini 2.5 Flash-Lite speaker resolution.</li>
+              <li><strong>AI Pipeline:</strong> Free native call recording + Soniox STT + Gemini 3.1 Flash-Lite speaker resolution.</li>
               <li><strong>Special Numbers (1800 Toll-Free, 140 Telemarketing, 1600 BFSI):</strong> Custom Request Only.</li>
             </ul>
           </div>

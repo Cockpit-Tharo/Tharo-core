@@ -375,7 +375,7 @@ export async function transcribeWithGroqWhisperV3(
 }
 
 /**
- * Process text or voice input through the Gemini 2.5 Flash-Lite reasoning engine
+ * Process text or voice input through the Gemini 3.1 Flash-Lite reasoning engine
  * with multi-turn disambiguation and strict guardrails.
  */
 export async function processSiteVisitAgentTurn(
@@ -385,7 +385,7 @@ export async function processSiteVisitAgentTurn(
   let sttDurationMs = 0;
   let llmDurationMs = 0;
   let engineUsed: 'Google Gemini' | 'Groq Cloud' = 'Google Gemini';
-  let modelName = 'gemini-2.5-flash-lite';
+  let modelName = 'gemini-3.1-flash-lite';
 
   const sessionId = input.sessionId || `sv_session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   let session = sessionStore.get(sessionId);
@@ -644,7 +644,7 @@ Inspect the conversation and call extract_site_visit_details:
       const llmStart = Date.now();
       const ai = new GoogleGenAI({ apiKey: geminiApiKey });
       const geminiResponse = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-3.1-flash-lite',
         contents: [{ role: 'user', parts: [{ text: promptContent }] }],
         config: {
           systemInstruction: SITE_VISIT_SYSTEM_PROMPT,
@@ -656,7 +656,7 @@ Inspect the conversation and call extract_site_visit_details:
 
       llmDurationMs = Date.now() - llmStart;
       engineUsed = 'Google Gemini';
-      modelName = 'gemini-2.5-flash-lite';
+      modelName = 'gemini-3.1-flash-lite';
 
       const calls = geminiResponse.functionCalls;
       if (calls && calls.length > 0) {

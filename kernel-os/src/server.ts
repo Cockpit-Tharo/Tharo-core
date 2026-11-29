@@ -873,7 +873,7 @@ app.get('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
       aiConfig: tenant.aiConfig || {
         enabled: true,
         provider: 'gemini',
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-3.1-flash-lite',
         temperature: 0.2,
         maxTokens: 220
       }
@@ -908,7 +908,7 @@ app.put('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
       tenant.aiConfig = {
         enabled: true,
         provider: 'gemini',
-        model: 'gemini-2.5-flash-lite',
+        model: 'gemini-3.1-flash-lite',
         temperature: 0.2,
         maxTokens: 220
       };

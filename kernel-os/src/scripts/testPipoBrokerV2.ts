@@ -312,9 +312,9 @@ async function run() {
     const cancelRes = await cancelBrokerStagedAction({ stagedActionId: cancelStgId, tenantId, userId });
     assert(cancelRes.success === true, 'Pending staged action cancels cleanly with 0 credits');
 
-    // 10. Live LLM (Gemini 2.5 Flash-Lite or Groq fallback) end-to-end eval
+    // 10. Live LLM (Gemini 3.1 Flash-Lite or Groq fallback) end-to-end eval
     if (isGeminiConfigured() || (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.length > 10)) {
-      console.log(`\n🤖 Running Live LLM (temperature: 0.0, provider=${isGeminiConfigured() ? 'gemini-2.5-flash-lite' : 'groq-fallback'}) Routing Eval...`);
+      console.log(`\n🤖 Running Live LLM (temperature: 0.0, provider=${isGeminiConfigured() ? 'gemini-3.1-flash-lite' : 'groq-fallback'}) Routing Eval...`);
       const e1 = await handleBrokerPipoV2Command({
         tenantId,
         userId,

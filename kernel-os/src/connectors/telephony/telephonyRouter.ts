@@ -430,7 +430,7 @@ router.post('/manual-call/transcribe-mic', requireAuth, audioUpload.single('audi
 
 /**
  * POST /api/telephony/manual-call/assist
- * Structures rough typed call notes via Gemini 2.5 Flash-Lite -> debits 1 Cr (or 2 Cr if mic) from Wallet 1.
+ * Structures rough typed call notes via Gemini 3.1 Flash-Lite -> debits 1 Cr (or 2 Cr if mic) from Wallet 1.
  */
 router.post('/manual-call/assist', requireAuth, async (req: Request, res: Response) => {
   try {
