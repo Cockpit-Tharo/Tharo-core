@@ -18,9 +18,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -745,6 +747,17 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     gridCardHeight: 205,
     maxGridCols: 3,
   });
+  useSalonAnchorPage({
+    items: filteredInvoices,
+    getItemId: (inv) => inv._id || inv.invoiceId,
+    activeId:
+      highlightedInvoiceId ||
+      (isDetailModalOpen && activeInvoice ? activeInvoice._id || activeInvoice.invoiceId : null),
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
   const { pagedItems: paginatedInvoices } = useMemo(
     () => paginateSalonItems(filteredInvoices, currentPage, dynamicPageSize),
     [filteredInvoices, currentPage, dynamicPageSize]
@@ -893,7 +906,81 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
                   <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-                    {/* 1. Date & Financial Year Filter (Top of Filter Drawer) */}
+                    <SalonAtlasFilterSection
+                      layoutId="salon-invoices-atlas"
+                      domainLabel="Status"
+                      hasDateValues
+                      isVisible={viewMode === 'atlas'}
+                    />
+
+                    <SalonFilterDisclosureSection
+                      title="Status"
+                      summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
+                      isOpen={openFilterSections.status}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
+                    >
+                      <div className="space-y-0.5">
+                        {[
+                          { value: 'all', label: 'All Statuses', count: invoiceFacetCounts.statuses.all },
+                          { value: 'paid', label: 'Paid', count: invoiceFacetCounts.statuses.paid },
+                          { value: 'refunded', label: 'Refunded', count: invoiceFacetCounts.statuses.refunded },
+                          { value: 'cancelled', label: 'Cancelled', count: invoiceFacetCounts.statuses.cancelled },
+                        ].map(item => {
+                          const active = selectedStatus === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => setSelectedStatus(item.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
+                    <SalonFilterDisclosureSection
+                      title="Payment Mode"
+                      summary={!openFilterSections.payment && selectedPaymentMethod !== 'all' ? (selectedPaymentMethod === 'upi' ? 'UPI' : selectedPaymentMethod.charAt(0).toUpperCase() + selectedPaymentMethod.slice(1)) : undefined}
+                      isOpen={openFilterSections.payment}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, payment: !prev.payment }))}
+                    >
+                      <div className="space-y-0.5">
+                        {[
+                          { value: 'all', label: 'All Modes', count: invoiceFacetCounts.payments.all },
+                          { value: 'upi', label: 'UPI', count: invoiceFacetCounts.payments.upi },
+                          { value: 'card', label: 'Card', count: invoiceFacetCounts.payments.card },
+                          { value: 'cash', label: 'Cash', count: invoiceFacetCounts.payments.cash },
+                          { value: 'wallet', label: 'Wallet', count: invoiceFacetCounts.payments.wallet },
+                          { value: 'split', label: 'Split', count: invoiceFacetCounts.payments.split },
+                        ].map(item => {
+                          const active = selectedPaymentMethod === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => setSelectedPaymentMethod(item.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
                     <SalonFilterDisclosureSection
                       title="Date & Financial Year"
                       summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
@@ -1181,74 +1268,6 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     </SalonFilterDisclosureSection>
 
                     <SalonFilterDisclosureSection
-                      title="Status"
-                      summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
-                      isOpen={openFilterSections.status}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
-                    >
-                      <div className="space-y-0.5">
-                        {[
-                          { value: 'all', label: 'All Statuses', count: invoiceFacetCounts.statuses.all },
-                          { value: 'paid', label: 'Paid', count: invoiceFacetCounts.statuses.paid },
-                          { value: 'refunded', label: 'Refunded', count: invoiceFacetCounts.statuses.refunded },
-                          { value: 'cancelled', label: 'Cancelled', count: invoiceFacetCounts.statuses.cancelled },
-                        ].map(item => {
-                          const active = selectedStatus === item.value;
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              onClick={() => setSelectedStatus(item.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{item.label}</span>
-                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Payment Mode"
-                      summary={!openFilterSections.payment && selectedPaymentMethod !== 'all' ? (selectedPaymentMethod === 'upi' ? 'UPI' : selectedPaymentMethod.charAt(0).toUpperCase() + selectedPaymentMethod.slice(1)) : undefined}
-                      isOpen={openFilterSections.payment}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, payment: !prev.payment }))}
-                    >
-                      <div className="space-y-0.5">
-                        {[
-                          { value: 'all', label: 'All Modes', count: invoiceFacetCounts.payments.all },
-                          { value: 'upi', label: 'UPI', count: invoiceFacetCounts.payments.upi },
-                          { value: 'card', label: 'Card', count: invoiceFacetCounts.payments.card },
-                          { value: 'cash', label: 'Cash', count: invoiceFacetCounts.payments.cash },
-                          { value: 'wallet', label: 'Wallet', count: invoiceFacetCounts.payments.wallet },
-                          { value: 'split', label: 'Split', count: invoiceFacetCounts.payments.split },
-                        ].map(item => {
-                          const active = selectedPaymentMethod === item.value;
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              onClick={() => setSelectedPaymentMethod(item.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{item.label}</span>
-                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
                       title="Sort"
                       summary={
                         !openFilterSections.sort
@@ -1402,7 +1421,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 title: inv.clientName || inv.invoiceId,
                 subtitle: [inv.invoiceId, inv.paymentMethod].filter(Boolean).join(' · '),
                 metric: `₹${Math.round(inv.totalAmount || 0).toLocaleString('en-IN')}`,
-                statusLabel: inv.status,
+                statusLabel: String(inv.status || 'paid').replace(/^\w/, (c) => c.toUpperCase()),
+                secondaryBadge: String(inv.paymentMethod || 'UPI').toUpperCase(),
                 statusTone:
                   inv.status === 'paid'
                     ? 'teal'

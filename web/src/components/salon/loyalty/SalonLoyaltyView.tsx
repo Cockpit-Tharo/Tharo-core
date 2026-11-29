@@ -19,9 +19,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -537,7 +539,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     ? 'loyalty-sell-package'
     : null;
 
-  const isTemplatesTab = activeTab === 'templates';
+  const isTemplatesNoFilters = activeTab === 'templates' && templatesViewMode !== 'atlas';
   const isLoyaltyInspectorOpen = Boolean(loyaltyPanelKey);
   const [highlightedLoyaltyId, triggerLoyaltyPulse] = useSalonAtlasReturnPulse();
   const loyaltyCanvasRef = useRef<HTMLDivElement>(null);
@@ -580,12 +582,39 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         : activeTab === 'templates'
         ? templatesViewMode
         : passesViewMode,
-    isFilterRailDocked: !isTemplatesTab && filterController.isInlineDocked,
+    isFilterRailDocked: !isTemplatesNoFilters && filterController.isInlineDocked,
     isRightInspectorOpen: isLoyaltyInspectorOpen,
     hasKpiRow: showKpiWidgets,
     tableRowHeight: 58,
     gridCardHeight: 205,
     maxGridCols: 3,
+  });
+  useSalonAnchorPage({
+    items: members,
+    getItemId: (c) => `member-${c._id}`,
+    activeId: highlightedLoyaltyId?.startsWith('member-') ? highlightedLoyaltyId : null,
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: activeTab === 'members' && membersViewMode !== 'atlas',
+  });
+  useSalonAnchorPage({
+    items: filteredTemplates,
+    getItemId: (t) => `tpl-${t._id}`,
+    activeId: highlightedLoyaltyId?.startsWith('tpl-') ? highlightedLoyaltyId : null,
+    pageSize: dynamicPageSize,
+    currentPage: templatesPage,
+    onPageChange: setTemplatesPage,
+    isActive: activeTab === 'templates' && templatesViewMode !== 'atlas',
+  });
+  useSalonAnchorPage({
+    items: filteredActivePackages,
+    getItemId: (_, idx) => `pass-${idx}`,
+    activeId: highlightedLoyaltyId?.startsWith('pass-') ? highlightedLoyaltyId : null,
+    pageSize: dynamicPageSize,
+    currentPage: passesPage,
+    onPageChange: setPassesPage,
+    isActive: activeTab === 'active_packages' && passesViewMode !== 'atlas',
   });
 
   const { pagedItems: paginatedMembers } = useMemo(
@@ -677,8 +706,8 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
           <SalonAdaptiveFilterDrawer
             mode={filterController.mode}
-            isDockedOpen={!isTemplatesTab && filterController.isDockedOpen}
-            isOverlayOpen={!isTemplatesTab && filterController.isOverlayOpen}
+            isDockedOpen={!isTemplatesNoFilters && filterController.isDockedOpen}
+            isOverlayOpen={!isTemplatesNoFilters && filterController.isOverlayOpen}
             onCloseOverlay={filterController.closeOverlay}
             ariaLabel="Loyalty Filters and Operations"
           >
@@ -720,6 +749,25 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
                   {/* Scrollable Disclosure Sections */}
                   <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                    <SalonAtlasFilterSection
+                      layoutId={
+                        activeTab === 'members'
+                          ? 'salon-loyalty-members-atlas'
+                          : activeTab === 'templates'
+                          ? 'salon-loyalty-templates-atlas'
+                          : 'salon-loyalty-passes-atlas'
+                      }
+                      domainLabel={
+                        activeTab === 'members'
+                          ? 'Tier'
+                          : activeTab === 'templates'
+                          ? 'Category'
+                          : 'Status'
+                      }
+                      hasDateValues={activeTab !== 'templates'}
+                      isVisible={activeLoyaltyViewMode === 'atlas'}
+                    />
+
                     {activeTab === 'members' && (
                       <SalonFilterDisclosureSection
                         title="Membership Tier"
@@ -796,7 +844,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </SalonFilterDisclosureSection>
                     )}
 
-                    {activeTab === 'templates' && (
+                    {isTemplatesNoFilters && (
                       <div className="py-8 px-3 text-center text-xs text-slate-500 dark:text-slate-400 select-none">
                         No filters
                       </div>
@@ -809,14 +857,14 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             {/* Unified Responsive Loyalty Toolbar */}
             <SalonToolbarBar className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
-                {(!filterController.isInlineDocked || isTemplatesTab) && (
+                {(!filterController.isInlineDocked || isTemplatesNoFilters) && (
                   <SalonFiltersToggleButton
-                    isOpen={!isTemplatesTab && filterController.isFilterVisible}
-                    disabled={isTemplatesTab}
+                    isOpen={!isTemplatesNoFilters && filterController.isFilterVisible}
+                    disabled={isTemplatesNoFilters}
                     compact={filterController.isToolbarCompact}
-                    title={isTemplatesTab ? 'No filters available on Templates' : undefined}
+                    title={isTemplatesNoFilters ? 'No filters available on Templates' : undefined}
                     onClick={() => {
-                      if (!isTemplatesTab) filterController.toggleFilters();
+                      if (!isTemplatesNoFilters) filterController.toggleFilters();
                     }}
                     activeCount={activeLoyaltyFilterCount}
                   />
@@ -837,7 +885,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   ]}
                 />
 
-                {(filterController.showToolbarSearch || isTemplatesTab) && (
+                {(filterController.showToolbarSearch || isTemplatesNoFilters) && (
                   <SalonToolbarSearch
                     value={searchQuery}
                     onChange={setSearchQuery}
@@ -943,6 +991,10 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     subtitle: client.phone,
                     metric: `${(client.loyaltyPoints || 0).toLocaleString('en-IN')} pts`,
                     statusLabel: client.membershipTier === 'None' ? 'Standard' : client.membershipTier,
+                    secondaryBadge:
+                      client.walletBalance > 0
+                        ? `₹${Math.round(client.walletBalance).toLocaleString('en-IN')}`
+                        : `${client.totalVisits || 0} visits`,
                     statusTone:
                       client.membershipTier === 'Platinum' || client.membershipTier === 'Gold'
                         ? 'teal'
@@ -1221,6 +1273,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 subtitle: `${tmpl.sessionsCount} sessions · ${tmpl.validityDays} days`,
                 metric: `₹${Math.round(tmpl.price || 0).toLocaleString('en-IN')}`,
                 statusLabel: tmpl.badgeText || tmpl.category,
+                secondaryBadge: `${tmpl.sessionsCount} sessions`,
                 statusTone: 'teal',
                 domainGroup: tmpl.category || 'Packages',
               }))}
@@ -1435,6 +1488,12 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   subtitle: [pkg.packageName, pkg.clientPhone].filter(Boolean).join(' · '),
                   metric: `${pkg.remainingSessions}/${pkg.totalSessions} left`,
                   statusLabel: pkg.remainingSessions > 0 ? 'Active Pass' : 'Exhausted',
+                  secondaryBadge: pkg.expiryDate
+                    ? `Exp ${new Date(pkg.expiryDate).toLocaleDateString('en-IN', {
+                        day: '2-digit',
+                        month: 'short',
+                      })}`
+                    : undefined,
                   statusTone: pkg.remainingSessions > 0 ? 'teal' : 'neutral',
                   domainGroup: pkg.remainingSessions > 0 ? 'Active Pass' : 'Exhausted',
                   dateValue: pkg.expiryDate,

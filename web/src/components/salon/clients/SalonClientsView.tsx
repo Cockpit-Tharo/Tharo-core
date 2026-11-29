@@ -16,9 +16,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -647,6 +649,15 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     tableRowHeight: 62,
     gridCardHeight: 210,
     maxGridCols: 4,
+  });
+  useSalonAnchorPage({
+    items: visibleClients,
+    getItemId: (c) => c._id,
+    activeId: highlightedClientId || (panelMode !== null ? selectedClient?._id : null),
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
   });
 
   const { pagedItems: pagedClients, safePage: safeClientPage } = paginateSalonItems(
@@ -1578,6 +1589,13 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
 
               {/* Scrollable Filter Sections */}
               <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                <SalonAtlasFilterSection
+                  layoutId="salon-clients-atlas"
+                  domainLabel="Segment"
+                  hasDateValues
+                  isVisible={viewMode === 'atlas'}
+                />
+
                 <SalonFilterDisclosureSection
                   title="Client Segment"
                   summary={!isSegmentDisclosureOpen && selectedSegment !== 'All' ? (selectedSegment === 'At-Risk' ? 'Follow-Up' : selectedSegment) : undefined}
@@ -1804,6 +1822,9 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                   subtitle: [client.phone, client.preferredStylist].filter(Boolean).join(' · '),
                   metric: `₹${Math.round(client.totalSpent || 0).toLocaleString('en-IN')}`,
                   statusLabel: getSegmentDisplayLabel(client.segment),
+                  secondaryBadge: `${client.totalVisits || 0} ${
+                    (client.totalVisits || 0) === 1 ? 'visit' : 'visits'
+                  }`,
                   statusTone:
                     client.segment === 'VIP'
                       ? 'teal'

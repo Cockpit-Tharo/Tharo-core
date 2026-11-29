@@ -21,9 +21,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -821,6 +823,26 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     maxGridCols: 4,
   });
 
+  useSalonAnchorPage({
+    items: filteredStaff,
+    getItemId: (st) => st._id,
+    activeId: panelMode !== null && selectedStaff ? selectedStaff._id : null,
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: activeTab === 'roster' && (rosterViewMode === 'table' || rosterViewMode === 'grid'),
+  });
+
+  useSalonAnchorPage({
+    items: filteredAttendance,
+    getItemId: (att) => att._id,
+    activeId: panelMode !== null && selectedAttendance ? selectedAttendance._id : null,
+    pageSize: dynamicPageSize,
+    currentPage: attendancePage,
+    onPageChange: setAttendancePage,
+    isActive: activeTab === 'attendance',
+  });
+
   const { pagedItems: paginatedStaff } = useMemo(
     () => paginateSalonItems(filteredStaff, currentPage, dynamicPageSize),
     [filteredStaff, currentPage, dynamicPageSize]
@@ -1040,6 +1062,12 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
               </div>
 
               <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                <SalonAtlasFilterSection
+                  layoutId="salon-staff-atlas"
+                  domainLabel="Role"
+                  isVisible={activeTab === 'roster' && rosterViewMode === 'atlas'}
+                />
+
                 {activeTab === 'attendance' && (
                   <SalonFilterDisclosureSection
                     title="Date & Financial Year"
@@ -1236,92 +1264,38 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 )}
 
                 {activeTab === 'roster' && (
-                  <>
-                    <SalonFilterDisclosureSection
-                      title="Floor Status"
-                      summary={floorStatusFilter !== 'all' ? floorStatusFilter.replace('_', ' ') : undefined}
-                      isOpen={openFilterSections.floorStatus}
-                      onToggle={() => setOpenFilterSections((p) => ({ ...p, floorStatus: !p.floorStatus }))}
-                    >
-                      <div className="space-y-0.5">
-                        {(
-                          [
-                            { id: 'all', label: 'All Staff', count: staffList.length },
-                            { id: 'available', label: 'Available', count: availableCount },
-                            { id: 'in_chair', label: 'On Chair', count: inChairCount },
-                            { id: 'break', label: 'On Break', count: staffList.filter((s) => s.status === 'break').length },
-                            { id: 'off_duty', label: 'Off Duty', count: staffList.filter((s) => s.status === 'off_duty').length },
-                          ] as const
-                        ).map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => setFloorStatusFilter(opt.id)}
-                            className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                              floorStatusFilter === opt.id
-                                ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
-                                : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                            }`}
-                          >
-                            <span>{opt.label}</span>
-                            <span className="text-[11px] tabular-nums opacity-70">{opt.count}</span>
-                          </button>
-                        ))}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Employment & KYC"
-                      summary={
-                        employmentTypeFilter !== 'all' || kycFilter !== 'all'
-                          ? `${employmentTypeFilter !== 'all' ? employmentTypeFilter : ''} ${kycFilter !== 'all' ? kycFilter : ''}`.trim()
-                          : undefined
-                      }
-                      isOpen={openFilterSections.kyc}
-                      onToggle={() => setOpenFilterSections((p) => ({ ...p, kyc: !p.kyc }))}
-                    >
-                      <div className="space-y-1.5">
-                        <div className="grid grid-cols-2 gap-1">
-                          {(['all', 'Full-Time', 'Part-Time', 'Consultant'] as const).map((et) => (
-                            <button
-                              key={et}
-                              type="button"
-                              onClick={() => setEmploymentTypeFilter(et)}
-                              className={`h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
-                                employmentTypeFilter === et
-                                  ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
-                                  : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
-                              }`}
-                            >
-                              {et === 'all' ? 'All Types' : et}
-                            </button>
-                          ))}
-                        </div>
-                        <div className="grid grid-cols-3 gap-1 pt-1 border-t border-slate-200/70 dark:border-white/10">
-                          {(
-                            [
-                              { id: 'all', label: 'All KYC' },
-                              { id: 'verified', label: 'Verified' },
-                              { id: 'pending', label: 'Pending' },
-                            ] as const
-                          ).map((k) => (
-                            <button
-                              key={k.id}
-                              type="button"
-                              onClick={() => setKycFilter(k.id)}
-                              className={`h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
-                                kycFilter === k.id
-                                  ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
-                                  : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
-                              }`}
-                            >
-                              {k.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </SalonFilterDisclosureSection>
-                  </>
+                  <SalonFilterDisclosureSection
+                    title="Floor Status"
+                    summary={floorStatusFilter !== 'all' ? floorStatusFilter.replace('_', ' ') : undefined}
+                    isOpen={openFilterSections.floorStatus}
+                    onToggle={() => setOpenFilterSections((p) => ({ ...p, floorStatus: !p.floorStatus }))}
+                  >
+                    <div className="space-y-0.5">
+                      {(
+                        [
+                          { id: 'all', label: 'All Staff', count: staffList.length },
+                          { id: 'available', label: 'Available', count: availableCount },
+                          { id: 'in_chair', label: 'On Chair', count: inChairCount },
+                          { id: 'break', label: 'On Break', count: staffList.filter((s) => s.status === 'break').length },
+                          { id: 'off_duty', label: 'Off Duty', count: staffList.filter((s) => s.status === 'off_duty').length },
+                        ] as const
+                      ).map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setFloorStatusFilter(opt.id)}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            floorStatusFilter === opt.id
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-2xs'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          <span className="text-[11px] tabular-nums opacity-70">{opt.count}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </SalonFilterDisclosureSection>
                 )}
 
                 {activeTab === 'attendance' && (
@@ -1422,6 +1396,60 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     )}
                   </div>
                 </SalonFilterDisclosureSection>
+
+                {activeTab === 'roster' && (
+                  <SalonFilterDisclosureSection
+                    title="Employment & KYC"
+                    summary={
+                      employmentTypeFilter !== 'all' || kycFilter !== 'all'
+                        ? `${employmentTypeFilter !== 'all' ? employmentTypeFilter : ''} ${kycFilter !== 'all' ? kycFilter : ''}`.trim()
+                        : undefined
+                    }
+                    isOpen={openFilterSections.kyc}
+                    onToggle={() => setOpenFilterSections((p) => ({ ...p, kyc: !p.kyc }))}
+                  >
+                    <div className="space-y-1.5">
+                      <div className="grid grid-cols-2 gap-1">
+                        {(['all', 'Full-Time', 'Part-Time', 'Consultant'] as const).map((et) => (
+                          <button
+                            key={et}
+                            type="button"
+                            onClick={() => setEmploymentTypeFilter(et)}
+                            className={`h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
+                              employmentTypeFilter === et
+                                ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
+                            }`}
+                          >
+                            {et === 'all' ? 'All Types' : et}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="grid grid-cols-3 gap-1 pt-1 border-t border-slate-200/70 dark:border-white/10">
+                        {(
+                          [
+                            { id: 'all', label: 'All KYC' },
+                            { id: 'verified', label: 'Verified' },
+                            { id: 'pending', label: 'Pending' },
+                          ] as const
+                        ).map((k) => (
+                          <button
+                            key={k.id}
+                            type="button"
+                            onClick={() => setKycFilter(k.id)}
+                            className={`h-7 rounded-lg text-[11px] font-semibold cursor-pointer transition ${
+                              kycFilter === k.id
+                                ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
+                                : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
+                            }`}
+                          >
+                            {k.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </SalonFilterDisclosureSection>
+                )}
               </div>
             </div>
           </SalonAdaptiveFilterDrawer>
@@ -1562,6 +1590,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           subtitle: [st.role, st.phone].filter(Boolean).join(' · '),
                           metric: `₹${Math.round(st.salaryBase || 0).toLocaleString('en-IN')}`,
                           statusLabel: floorMeta.label,
+                          secondaryBadge: st.chairNumber || formatStaffCommissionSummary(st),
                           statusTone:
                             st.status === 'available' || st.status === 'in_chair'
                               ? 'teal'

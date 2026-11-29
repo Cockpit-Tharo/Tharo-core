@@ -22,9 +22,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -475,6 +477,16 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     setCurrentPage(1);
   }, [searchQuery, selectedCategory, selectedStatus, selectedPaymentMethod, expenseSort, activeDateWindow]);
 
+  useSalonAnchorPage({
+    items: filteredExpenses,
+    getItemId: (e) => e._id,
+    activeId: highlightedExpenseId || (isModalOpen ? editingExpense?._id : null),
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
+
   const { pagedItems: paginatedExpenses } = useMemo(
     () => paginateSalonItems(filteredExpenses, currentPage, dynamicPageSize),
     [filteredExpenses, currentPage, dynamicPageSize]
@@ -823,9 +835,125 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     </div>
                   </div>
 
-                  {/* Scrollable Disclosure Sections (all ON by default) */}
+                  {/* Scrollable Disclosure Sections */}
                   <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-                    {/* 1. Date & Financial Year Filter (Top of Filter Drawer) */}
+                    <SalonAtlasFilterSection
+                      layoutId="salon-expenses-atlas"
+                      domainLabel="Category"
+                      hasDateValues
+                      isVisible={viewMode === 'atlas'}
+                    />
+
+                    <SalonFilterDisclosureSection
+                      title="Category"
+                      summary={!openFilterSections.category && selectedCategory !== 'all' ? selectedCategory : undefined}
+                      isOpen={openFilterSections.category}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, category: !prev.category }))}
+                    >
+                      <div className="space-y-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCategory('all')}
+                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                            selectedCategory === 'all'
+                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                          }`}
+                        >
+                          <span className="truncate">All Categories</span>
+                          <span className="text-[11px] tabular-nums opacity-70">{expenseFacetCounts.categories.all}</span>
+                        </button>
+                        {EXPENSE_CATEGORIES.map(cat => {
+                          const active = selectedCategory === cat;
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setSelectedCategory(cat)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{cat}</span>
+                              <span className="text-[11px] tabular-nums opacity-70 shrink-0">
+                                {expenseFacetCounts.categories[cat] || 0}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
+                    <SalonFilterDisclosureSection
+                      title="Status"
+                      summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
+                      isOpen={openFilterSections.status}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
+                    >
+                      <div className="space-y-0.5">
+                        {[
+                          { value: 'all', label: 'All Statuses', count: expenseFacetCounts.statuses.all },
+                          { value: 'paid', label: 'Paid', count: expenseFacetCounts.statuses.paid },
+                          { value: 'pending', label: 'Pending', count: expenseFacetCounts.statuses.pending },
+                          { value: 'cancelled', label: 'Cancelled', count: expenseFacetCounts.statuses.cancelled },
+                        ].map(item => {
+                          const active = selectedStatus === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => setSelectedStatus(item.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
+                    <SalonFilterDisclosureSection
+                      title="Payment Mode"
+                      summary={!openFilterSections.payment && selectedPaymentMethod !== 'all' ? (PAYMENT_METHOD_LABELS[selectedPaymentMethod]?.label || selectedPaymentMethod) : undefined}
+                      isOpen={openFilterSections.payment}
+                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, payment: !prev.payment }))}
+                    >
+                      <div className="space-y-0.5">
+                        {[
+                          { value: 'all', label: 'All Payment Modes', count: expenseFacetCounts.payments.all },
+                          { value: 'upi', label: 'UPI / QR', count: expenseFacetCounts.payments.upi },
+                          { value: 'bank_transfer', label: 'Bank Transfer', count: expenseFacetCounts.payments.bank_transfer },
+                          { value: 'card', label: 'Card Swipe', count: expenseFacetCounts.payments.card },
+                          { value: 'petty_cash', label: 'Petty Cash', count: expenseFacetCounts.payments.petty_cash },
+                          { value: 'cash', label: 'Cash', count: expenseFacetCounts.payments.cash },
+                        ].map(item => {
+                          const active = selectedPaymentMethod === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => setSelectedPaymentMethod(item.value)}
+                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
+                                active
+                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
+                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
+                              }`}
+                            >
+                              <span className="truncate">{item.label}</span>
+                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </SalonFilterDisclosureSection>
+
                     <SalonFilterDisclosureSection
                       title="Date & Financial Year"
                       summary={activeDateWindow ? activeDateWindow.summaryLabel : 'All Dates'}
@@ -1113,116 +1241,6 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                     </SalonFilterDisclosureSection>
 
                     <SalonFilterDisclosureSection
-                      title="Status"
-                      summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
-                      isOpen={openFilterSections.status}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, status: !prev.status }))}
-                    >
-                      <div className="space-y-0.5">
-                        {[
-                          { value: 'all', label: 'All Statuses', count: expenseFacetCounts.statuses.all },
-                          { value: 'paid', label: 'Paid', count: expenseFacetCounts.statuses.paid },
-                          { value: 'pending', label: 'Pending', count: expenseFacetCounts.statuses.pending },
-                          { value: 'cancelled', label: 'Cancelled', count: expenseFacetCounts.statuses.cancelled },
-                        ].map(item => {
-                          const active = selectedStatus === item.value;
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              onClick={() => setSelectedStatus(item.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{item.label}</span>
-                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Category"
-                      summary={!openFilterSections.category && selectedCategory !== 'all' ? selectedCategory : undefined}
-                      isOpen={openFilterSections.category}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, category: !prev.category }))}
-                    >
-                      <div className="space-y-0.5">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCategory('all')}
-                          className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                            selectedCategory === 'all'
-                              ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                              : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                          }`}
-                        >
-                          <span className="truncate">All Categories</span>
-                          <span className="text-[11px] tabular-nums opacity-70">{expenseFacetCounts.categories.all}</span>
-                        </button>
-                        {EXPENSE_CATEGORIES.map(cat => {
-                          const active = selectedCategory === cat;
-                          return (
-                            <button
-                              key={cat}
-                              type="button"
-                              onClick={() => setSelectedCategory(cat)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between gap-2 text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{cat}</span>
-                              <span className="text-[11px] tabular-nums opacity-70 shrink-0">
-                                {expenseFacetCounts.categories[cat] || 0}
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
-                      title="Payment Mode"
-                      summary={!openFilterSections.payment && selectedPaymentMethod !== 'all' ? (PAYMENT_METHOD_LABELS[selectedPaymentMethod]?.label || selectedPaymentMethod) : undefined}
-                      isOpen={openFilterSections.payment}
-                      onToggle={() => setOpenFilterSections(prev => ({ ...prev, payment: !prev.payment }))}
-                    >
-                      <div className="space-y-0.5">
-                        {[
-                          { value: 'all', label: 'All Payment Modes', count: expenseFacetCounts.payments.all },
-                          { value: 'upi', label: 'UPI / QR', count: expenseFacetCounts.payments.upi },
-                          { value: 'bank_transfer', label: 'Bank Transfer', count: expenseFacetCounts.payments.bank_transfer },
-                          { value: 'card', label: 'Card Swipe', count: expenseFacetCounts.payments.card },
-                          { value: 'petty_cash', label: 'Petty Cash', count: expenseFacetCounts.payments.petty_cash },
-                          { value: 'cash', label: 'Cash', count: expenseFacetCounts.payments.cash },
-                        ].map(item => {
-                          const active = selectedPaymentMethod === item.value;
-                          return (
-                            <button
-                              key={item.value}
-                              type="button"
-                              onClick={() => setSelectedPaymentMethod(item.value)}
-                              className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
-                                active
-                                  ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
-                                  : 'text-slate-700 dark:text-slate-300 hover:bg-white/55 dark:hover:bg-white/[0.06]'
-                              }`}
-                            >
-                              <span className="truncate">{item.label}</span>
-                              <span className="text-[11px] tabular-nums opacity-70">{item.count}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </SalonFilterDisclosureSection>
-
-                    <SalonFilterDisclosureSection
                       title="Sort"
                       summary={
                         !openFilterSections.sort
@@ -1373,6 +1391,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                 subtitle: [expense.paidTo, expense.invoiceRefNumber ? `Ref #${expense.invoiceRefNumber}` : ''].filter(Boolean).join(' · ') || expense.paymentMethod,
                 metric: `₹${Math.round(expense.amount || 0).toLocaleString('en-IN')}`,
                 statusLabel: expense.status || 'Paid',
+                secondaryBadge:
+                  PAYMENT_METHOD_LABELS[expense.paymentMethod]?.label || expense.paymentMethod,
                 statusTone: expense.status === 'pending' ? 'amber' : 'teal',
                 domainGroup: expense.category || 'Miscellaneous',
                 dateValue: expense.expenseDate || expense.createdAt,

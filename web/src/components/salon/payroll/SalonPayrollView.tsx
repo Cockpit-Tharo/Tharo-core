@@ -30,9 +30,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -538,6 +540,16 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     maxGridCols: 4,
   });
 
+  useSalonAnchorPage({
+    items: filteredRecords,
+    getItemId: (rec) => rec._id,
+    activeId: isRightInspectorOpen && selectedRecord ? selectedRecord._id : null,
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode === 'table' || viewMode === 'grid',
+  });
+
   const { pagedItems } = useMemo(
     () => paginateSalonItems(filteredRecords, currentPage, dynamicPageSize),
     [filteredRecords, currentPage, dynamicPageSize]
@@ -658,6 +670,12 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
               </div>
 
               <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                <SalonAtlasFilterSection
+                  layoutId="salon-payroll-atlas"
+                  domainLabel="Status"
+                  isVisible={viewMode === 'atlas'}
+                />
+
                 <SalonFilterDisclosureSection
                   title="Payroll Month"
                   summary={formatPayrollMonthLabel(selectedMonth)}
@@ -745,30 +763,6 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 </SalonFilterDisclosureSection>
 
                 <SalonFilterDisclosureSection
-                  title="Employment Type"
-                  summary={employmentFilter !== 'all' ? employmentFilter : undefined}
-                  isOpen={openSections.empType}
-                  onToggle={() => setOpenSections((p) => ({ ...p, empType: !p.empType }))}
-                >
-                  <div className="grid grid-cols-2 gap-1">
-                    {(['all', 'Full-Time', 'Part-Time', 'Consultant'] as const).map((et) => (
-                      <button
-                        key={et}
-                        type="button"
-                        onClick={() => setEmploymentFilter(et)}
-                        className={`h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer ${
-                          employmentFilter === et
-                            ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
-                            : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
-                        }`}
-                      >
-                        {et === 'all' ? 'All Types' : et}
-                      </button>
-                    ))}
-                  </div>
-                </SalonFilterDisclosureSection>
-
-                <SalonFilterDisclosureSection
                   title="Role & Department"
                   summary={selectedRole !== 'All' ? selectedRole : undefined}
                   isOpen={openSections.role}
@@ -790,6 +784,30 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                           {role === 'All' ? 'All Roles' : role}
                         </span>
                         <span className="text-[11px] tabular-nums opacity-70 shrink-0">{count}</span>
+                      </button>
+                    ))}
+                  </div>
+                </SalonFilterDisclosureSection>
+
+                <SalonFilterDisclosureSection
+                  title="Employment Type"
+                  summary={employmentFilter !== 'all' ? employmentFilter : undefined}
+                  isOpen={openSections.empType}
+                  onToggle={() => setOpenSections((p) => ({ ...p, empType: !p.empType }))}
+                >
+                  <div className="grid grid-cols-2 gap-1">
+                    {(['all', 'Full-Time', 'Part-Time', 'Consultant'] as const).map((et) => (
+                      <button
+                        key={et}
+                        type="button"
+                        onClick={() => setEmploymentFilter(et)}
+                        className={`h-7 px-2 rounded-lg text-[11px] font-semibold cursor-pointer ${
+                          employmentFilter === et
+                            ? 'bg-white/90 dark:bg-white/[0.14] text-[#0f766e] dark:text-teal-300 shadow-2xs'
+                            : 'text-slate-600 dark:text-slate-400 hover:bg-white/55'
+                        }`}
+                      >
+                        {et === 'all' ? 'All Types' : et}
                       </button>
                     ))}
                   </div>
@@ -934,6 +952,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       subtitle: [rec.role, rec.bankDetails?.bankName || 'UPI'].filter(Boolean).join(' · '),
                       metric: `₹${Math.round(rec.netPayable || 0).toLocaleString('en-IN')}`,
                       statusLabel: statusMeta.label,
+                      secondaryBadge: `${rec.serviceCount || 0} srv`,
                       statusTone:
                         rec.status === 'paid'
                           ? 'teal'

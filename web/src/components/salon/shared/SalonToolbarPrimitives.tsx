@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { SalonSegmentedControl } from './SalonSegmentedControl';
+import { useSalonActiveAtlasMeta } from './SalonSemanticAtlas';
 import {
   TAHOE_GLASS_MENU_SURFACE,
   ToolbarCompactProvider,
@@ -663,6 +664,8 @@ export interface SalonToolbarOverflowViewToggle {
     value: string;
     label: string;
     icon: React.ReactNode;
+    title?: string;
+    enableAtlasDoubleClick?: boolean;
   }>;
 }
 
@@ -676,6 +679,7 @@ interface SalonToolbarOverflowMenuProps {
 /**
  * Renders secondary toolbar icons and view switcher inline when spacious,
  * collapsing them into a crisp 3-dots (`...`) Tahoe dropdown menu when compact.
+ * Supports double-clicking the Grid View icon to toggle Atlas Zoom View seamlessly.
  */
 export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> = ({
   items,
@@ -693,6 +697,11 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
   });
   const btnRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+  const latestViewToggleRef = useRef<SalonToolbarOverflowViewToggle | undefined>(viewToggle);
+
+  useEffect(() => {
+    latestViewToggleRef.current = viewToggle;
+  }, [viewToggle]);
 
   const visibleItems = items.filter((item) => !item.hidden);
 
@@ -717,6 +726,12 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
     };
   }, [isOpen]);
 
+  const activeSegmentValue = viewToggle
+    ? viewToggle.value === 'atlas'
+      ? 'grid'
+      : viewToggle.value
+    : '';
+
   if (!isCompact) {
     return (
       <>
@@ -740,14 +755,40 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
             equalWidth={false}
             className="w-fit self-start shrink-0"
             buttonClassName="w-7 px-0"
-            value={viewToggle.value}
-            onChange={viewToggle.onChange}
-            options={viewToggle.options.map((opt) => ({
-              value: opt.value,
-              title: opt.label,
-              ariaLabel: opt.label,
-              label: opt.icon,
-            }))}
+            value={activeSegmentValue}
+            onChange={(next) => {
+              const current = latestViewToggleRef.current;
+              if (!current) return;
+              // Do not exit Atlas on the first click of a double-click onto the active Grid segment
+              if (next === 'grid' && current.value === 'atlas') return;
+              current.onChange(next);
+            }}
+            options={viewToggle.options.map((opt) => {
+              const supportsAtlas = Boolean(opt.enableAtlasDoubleClick);
+              const isAtlasActive = viewToggle.value === 'atlas';
+              return {
+                value: opt.value,
+                title: supportsAtlas
+                  ? isAtlasActive
+                    ? 'Atlas Zoom View (Double-click for Card Grid)'
+                    : 'Grid View (Double-click for Atlas Zoom)'
+                  : opt.title || opt.label,
+                ariaLabel: opt.label,
+                label:
+                  supportsAtlas && isAtlasActive ? (
+                    <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    opt.icon
+                  ),
+                onDoubleClick: supportsAtlas
+                  ? () => {
+                      const current = latestViewToggleRef.current;
+                      if (!current) return;
+                      current.onChange(current.value === 'atlas' ? 'grid' : 'atlas');
+                    }
+                  : undefined,
+              };
+            })}
           />
         )}
       </>
@@ -772,6 +813,10 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
     setCoords({ left, top, isDark });
     setIsOpen(true);
   };
+
+  const hasAtlasOption = Boolean(
+    viewToggle?.options.some((opt) => opt.enableAtlasDoubleClick || opt.value === 'grid')
+  );
 
   return (
     <>
@@ -841,6 +886,33 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                       </button>
                     );
                   })}
+                  {hasAtlasOption &&
+                    viewToggle.options.some((o) => o.enableAtlasDoubleClick) && (
+                      <button
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={viewToggle.value === 'atlas'}
+                        onClick={() => {
+                          viewToggle.onChange('atlas');
+                          setIsOpen(false);
+                        }}
+                        className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
+                          viewToggle.value === 'atlas'
+                            ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300'
+                            : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2 min-w-0 truncate">
+                          <span className="shrink-0 text-slate-500 dark:text-zinc-400">
+                            <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
+                          </span>
+                          <span className="truncate">Atlas Zoom View</span>
+                        </span>
+                        {viewToggle.value === 'atlas' && (
+                          <Check className="w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300" />
+                        )}
+                      </button>
+                    )}
                   {visibleItems.length > 0 && (
                     <div className="my-1 border-t border-slate-200/75 dark:border-white/10" />
                   )}
@@ -1151,13 +1223,17 @@ interface SalonListPaginationProps {
   pageSize?: number;
   onPageChange: (nextPage: number) => void;
   onOpenAtlas?: () => void;
+  isAtlasMode?: boolean;
+  atlasClusterCount?: number;
+  compact?: boolean;
   className?: string;
 }
 
 /**
  * Compact Gmail-style inline pagination (`1–8 of 152  <  >`), shown whenever a list has items.
- * Preserves standard `<` and `>` page-by-page stepping while optionally opening a Tahoe Liquid Glass
- * Page Jump popover when clicking the `1–N of M` range readout across multi-page datasets.
+ * When Semantic Atlas View is active, seamlessly replaces `< >` controls with the active
+ * `N items · M clusters` readout (automatically compacting to `N/M` with a Tahoe hover pill
+ * whenever constrained toolbar width risks overlap).
  */
 export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
   totalItems,
@@ -1165,8 +1241,16 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
   pageSize = SALON_LIST_PAGE_SIZE,
   onPageChange,
   onOpenAtlas,
+  isAtlasMode,
+  atlasClusterCount,
+  compact,
   className = '',
 }) => {
+  const toolbarCompact = useToolbarCompact();
+  const isCompact = compact ?? toolbarCompact;
+  const activeAtlasMeta = useSalonActiveAtlasMeta();
+  const isAtlasActive = isAtlasMode ?? Boolean(activeAtlasMeta);
+
   const [jumpOpen, setJumpOpen] = useState(false);
   const [pageInput, setPageInput] = useState('');
   const [coords, setCoords] = useState<{ left: number; top: number; isDark: boolean }>({
@@ -1207,6 +1291,31 @@ export const SalonListPagination: React.FC<SalonListPaginationProps> = ({
   }, [jumpOpen]);
 
   if (totalItems <= 0) return null;
+
+  if (isAtlasActive) {
+    const resolvedItems = activeAtlasMeta?.itemCount ?? totalItems;
+    const resolvedClusters = atlasClusterCount ?? activeAtlasMeta?.clusterCount ?? 1;
+    const fullLabel = `${resolvedItems.toLocaleString('en-IN')} ${
+      resolvedItems === 1 ? 'item' : 'items'
+    } · ${resolvedClusters.toLocaleString('en-IN')} ${
+      resolvedClusters === 1 ? 'cluster' : 'clusters'
+    }`;
+    const shortLabel = `${resolvedItems.toLocaleString('en-IN')}/${resolvedClusters.toLocaleString(
+      'en-IN'
+    )}`;
+
+    return (
+      <span
+        data-tahoe-tooltip={fullLabel}
+        aria-label={fullLabel}
+        className={`inline-flex items-center justify-center h-7 ${
+          isCompact ? 'px-2 text-[11.5px]' : 'px-2.5 text-xs'
+        } rounded-xl bg-slate-900/[0.045] dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 font-semibold text-slate-700 dark:text-zinc-200 tabular-nums whitespace-nowrap select-none shrink-0 ${className}`}
+      >
+        {isCompact ? shortLabel : fullLabel}
+      </span>
+    );
+  }
 
   const toggleJumpPopover = () => {
     if (totalPages <= 1) return;
@@ -1433,7 +1542,8 @@ interface SalonViewModeToggleProps {
 }
 
 /**
- * Compact [ Table | Grid | Atlas ] view mode switcher matching Apple segmented control geometry.
+ * Compact [ Table | Grid ] view mode switcher matching Apple segmented control geometry.
+ * Double-clicking the Grid icon toggles Atlas Zoom View without occupying a 3rd slot.
  */
 export const SalonViewModeToggle: React.FC<SalonViewModeToggleProps> = ({
   value,
@@ -1441,42 +1551,54 @@ export const SalonViewModeToggle: React.FC<SalonViewModeToggleProps> = ({
   layoutId,
   includeAtlas = true,
   className = '',
-}) => (
-  <SalonSegmentedControl<SalonViewMode>
-    layoutId={layoutId}
-    ariaLabel="View mode"
-    compact={false}
-    equalWidth={false}
-    className={`w-fit self-start shrink-0 ${className}`.trim()}
-    buttonClassName="w-7 px-0"
-    value={value}
-    onChange={onChange}
-    options={[
-      {
-        value: 'table',
-        title: 'Table View',
-        ariaLabel: 'Table View',
-        label: <TableIcon className="w-3.5 h-3.5 shrink-0" />,
-      },
-      {
-        value: 'grid',
-        title: 'Grid View',
-        ariaLabel: 'Grid View',
-        label: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
-      },
-      ...(includeAtlas
-        ? [
-            {
-              value: 'atlas' as const,
-              title: 'Atlas Zoom View',
-              ariaLabel: 'Atlas Zoom View',
-              label: <Grid3x3 className="w-3.5 h-3.5 shrink-0" />,
-            },
-          ]
-        : []),
-    ]}
-  />
-);
+}) => {
+  const latestValueRef = useRef(value);
+  useEffect(() => {
+    latestValueRef.current = value;
+  }, [value]);
+
+  return (
+    <SalonSegmentedControl<'table' | 'grid'>
+      layoutId={layoutId}
+      ariaLabel="View mode"
+      compact={false}
+      equalWidth={false}
+      className={`w-fit self-start shrink-0 ${className}`.trim()}
+      buttonClassName="w-7 px-0"
+      value={value === 'atlas' ? 'grid' : value}
+      onChange={(next) => {
+        if (next === 'grid' && latestValueRef.current === 'atlas') return;
+        onChange(next);
+      }}
+      options={[
+        {
+          value: 'table',
+          title: 'Table View',
+          ariaLabel: 'Table View',
+          label: <TableIcon className="w-3.5 h-3.5 shrink-0" />,
+        },
+        {
+          value: 'grid',
+          title: includeAtlas
+            ? value === 'atlas'
+              ? 'Atlas Zoom View (Double-click for Card Grid)'
+              : 'Grid View (Double-click for Atlas Zoom)'
+            : 'Grid View',
+          ariaLabel: value === 'atlas' ? 'Atlas Zoom View' : 'Grid View',
+          label:
+            includeAtlas && value === 'atlas' ? (
+              <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+            ),
+          onDoubleClick: includeAtlas
+            ? () => onChange(latestValueRef.current === 'atlas' ? 'grid' : 'atlas')
+            : undefined,
+        },
+      ]}
+    />
+  );
+};
 
 interface SalonFilterDisclosureSectionProps {
   title: string;

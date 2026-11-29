@@ -15,9 +15,12 @@ import {
   useSalonWorkspaceMode,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  AtlasGroupDimension,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
+  useSalonAtlasGroupBy,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -368,6 +371,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   );
   const [highlightedPosId, triggerPosPulse] = useSalonAtlasReturnPulse();
   const posCanvasRef = useRef<HTMLDivElement>(null);
+  const [posAtlasGroupBy, setPosAtlasGroupBy] = useSalonAtlasGroupBy('salon-pos-atlas', 'domain');
   const dynamicPosPageSize = useSalonDynamicPageSize({
     viewMode: catalogViewMode,
     isFilterRailDocked: false,
@@ -376,6 +380,15 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     tableRowHeight: 56,
     gridCardHeight: 148,
     maxGridCols: 3,
+  });
+  useSalonAnchorPage({
+    items: combinedCatalogItems,
+    getItemId: (entry) => entry.item._id,
+    activeId: null,
+    pageSize: dynamicPosPageSize,
+    currentPage: catalogPage,
+    onPageChange: setCatalogPage,
+    isActive: catalogViewMode === 'table' || catalogViewMode === 'grid',
   });
   useSalonGridZoomGesture({
     containerRef: posCanvasRef,
@@ -1141,6 +1154,26 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             </div>
           </SalonToolbarBar>
 
+          {catalogViewMode === 'atlas' && !isLoading && (
+            <div className="flex items-center justify-between gap-2 px-1 shrink-0">
+              <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400 dark:text-slate-500">
+                Group Atlas By
+              </span>
+              <SalonSegmentedControl<AtlasGroupDimension>
+                layoutId="salon-pos-atlas-groupby"
+                ariaLabel="Group POS catalog atlas by"
+                equalWidth={false}
+                value={posAtlasGroupBy}
+                onChange={setPosAtlasGroupBy}
+                options={[
+                  { value: 'domain', label: 'Catalog' },
+                  { value: 'alpha', label: 'A–Z' },
+                  { value: 'page', label: 'Pages' },
+                ]}
+              />
+            </div>
+          )}
+
           {/* Catalog Grid or Table */}
           {isLoading ? (
             <div className="p-12 text-center text-xs text-slate-400">
@@ -1163,6 +1196,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       subtitle: `${srv.category} · ${srv.durationMinutes}m`,
                       metric: `₹${Math.round(srv.price || 0).toLocaleString('en-IN')}`,
                       statusLabel: inCart ? `${inCart.quantity} in cart` : 'Service',
+                      secondaryBadge: `${srv.durationMinutes}m`,
                       statusTone: inCart ? 'teal' : 'neutral',
                       domainGroup: srv.category || 'Services',
                     };
@@ -1176,6 +1210,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     subtitle: [prod.brand, `${prod.stockLevel} left`].filter(Boolean).join(' · '),
                     metric: `₹${Math.round(prod.price || 0).toLocaleString('en-IN')}`,
                     statusLabel: prod.stockLevel <= 0 ? 'Out of stock' : inCart ? `${inCart.quantity} in cart` : 'Retail',
+                    secondaryBadge: `${prod.stockLevel} left`,
                     statusTone: prod.stockLevel <= 0 ? 'rose' : inCart ? 'teal' : 'amber',
                     domainGroup: `Retail · ${prod.subCategory || 'Products'}`,
                   };

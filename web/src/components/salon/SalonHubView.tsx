@@ -113,6 +113,21 @@ export interface SalonScopeData {
 
 const SALON_WIDGETS_VISIBLE_STORAGE_KEY = 'tharo_salon_widgets_visible';
 const SALON_WIDGETS_STORAGE_EVENT = 'tharo-salon-widgets-visible-change';
+const SALON_MODULE_DESCRIPTIONS: Record<string, string> = {
+  schedule: 'Manage stylist chair bookings, walk-ins, live status, and turnarounds across stations',
+  waitlist: 'Track queued walk-in requests, send instant WhatsApp openings, and seat guests',
+  clients: 'Review client profiles, treatment history, color formulas, allergies, and lifetime spend',
+  loyalty: 'Configure membership tiers, reward balances, prepaid session passes, and redemptions',
+  forms: 'Capture digital client intake signatures, patch-test alerts, and treatment consents',
+  services: 'Organize salon services, treatment durations, category pricing, and direct booking links',
+  pos: 'Checkout completed visits, retail bundles, split payments, and automated GST billing',
+  invoices: 'Audit tax invoices, payment settlements, discounts, receipts, and client billing ledgers',
+  expenses: 'Log salon supplies, utilities, vendor payouts, and monthly store expenditure',
+  staff: 'Manage stylist shifts, daily punch attendance, overtime compliance, and chair assignments',
+  payroll: 'Calculate base wages, service and retail commissions, statutory deductions, and payouts',
+  inventory: 'Monitor retail and backbar stock levels, vendor restock thresholds, and product margins',
+  reviews: 'Monitor client feedback ratings and Google Business review links across branches',
+};
 const salonGreetingDisplayFont = DM_Sans({
   subsets: ['latin'],
   weight: ['500', '600'],
@@ -653,24 +668,6 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     window.addEventListener('salon-inventory-updated', loadDashboardInventoryAlerts);
     return () => window.removeEventListener('salon-inventory-updated', loadDashboardInventoryAlerts);
   }, [tenant?.id]);
-
-  // Synchronize bespoke font for Salon Inventory module
-  const [inventoryFont, setInventoryFont] = useState<'jakarta' | 'outfit' | 'inter' | 'geist'>('jakarta');
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem('tharo_salon_inventory_font') as 'jakarta' | 'outfit' | 'inter' | 'geist';
-      if (saved && ['jakarta', 'outfit', 'inter', 'geist'].includes(saved)) {
-        setInventoryFont(saved);
-      }
-    } catch {}
-    const onFontChange = (e: any) => {
-      if (e?.detail && ['jakarta', 'outfit', 'inter', 'geist'].includes(e.detail)) {
-        setInventoryFont(e.detail);
-      }
-    };
-    window.addEventListener('salon-inventory-font-changed', onFontChange);
-    return () => window.removeEventListener('salon-inventory-font-changed', onFontChange);
-  }, []);
 
   // Load saved Google reputation profile from DB
   useEffect(() => {
@@ -1261,25 +1258,28 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               </MotionConfig>
             </div>
           ) : (
-            <h1
-              className={`text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate ${
-                currentSubTab === 'inventory' ? `font-salon-${inventoryFont}` : ''
-              }`.trim()}
-            >
-              {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
-              {currentSubTab === 'clients' && 'Client CRM & Dossier'}
-              {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
-              {currentSubTab === 'staff' && 'Staff Roster, Shifts & Attendance'}
-              {currentSubTab === 'payroll' && 'Payroll, Commissions & Payslips'}
-              {currentSubTab === 'pos' && 'Point of Sale (POS)'}
-              {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
-              {currentSubTab === 'expenses' && 'Operating Expenses'}
-              {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
-              {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
-              {currentSubTab === 'reviews' && 'Reputation & Reviews'}
-              {currentSubTab === 'forms' && 'Consultation & Consent'}
-              {currentSubTab === 'inventory' && 'Inventory & Stock'}
-            </h1>
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+                {currentSubTab === 'services' && 'Treatment Menu & Catalog'}
+                {currentSubTab === 'clients' && 'Client CRM & Dossier'}
+                {currentSubTab === 'schedule' && 'Stylist Schedule & Appointments'}
+                {currentSubTab === 'staff' && 'Staff Roster, Shifts & Attendance'}
+                {currentSubTab === 'payroll' && 'Payroll, Commissions & Payslips'}
+                {currentSubTab === 'pos' && 'Point of Sale (POS)'}
+                {currentSubTab === 'invoices' && 'Invoices & GST Billing'}
+                {currentSubTab === 'expenses' && 'Operating Expenses'}
+                {currentSubTab === 'waitlist' && 'Client Waitlist & Fast Call'}
+                {currentSubTab === 'loyalty' && 'Loyalty Points & Passes'}
+                {currentSubTab === 'reviews' && 'Reputation & Reviews'}
+                {currentSubTab === 'forms' && 'Consultation & Consent'}
+                {currentSubTab === 'inventory' && 'Inventory & Stock'}
+              </h1>
+              {SALON_MODULE_DESCRIPTIONS[currentSubTab] && (
+                <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
+                  {SALON_MODULE_DESCRIPTIONS[currentSubTab]}
+                </p>
+              )}
+            </div>
           )}
         </div>
 

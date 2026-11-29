@@ -18,9 +18,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -366,6 +368,15 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     gridCardHeight: 195,
     maxGridCols: 3,
   });
+  useSalonAnchorPage({
+    items: waitlist,
+    getItemId: (e) => e._id,
+    activeId: highlightedWaitlistId || (isAddModalOpen ? editingEntry?._id : selectedEntry?._id),
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
   const { pagedItems: paginatedWaitlist } = useMemo(
     () => paginateSalonItems(waitlist, currentPage, dynamicPageSize),
     [waitlist, currentPage, dynamicPageSize]
@@ -485,6 +496,13 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
                   <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                    <SalonAtlasFilterSection
+                      layoutId="salon-waitlist-atlas"
+                      domainLabel="Status"
+                      hasDateValues
+                      isVisible={viewMode === 'atlas'}
+                    />
+
                     <SalonFilterDisclosureSection
                       title="Queue Status"
                       summary={!openFilterSections.status && selectedStatus !== 'all' ? selectedStatus : undefined}
@@ -625,6 +643,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
                 subtitle: [entry.serviceName, entry.preferredTime].filter(Boolean).join(' · '),
                 metric: entry.stylistName === 'Any Available Senior Stylist' ? 'Any Stylist' : entry.stylistName,
                 statusLabel: entry.status,
+                secondaryBadge: entry.preferredTime || 'Flexible',
                 statusTone:
                   entry.status === 'Booked'
                     ? 'teal'

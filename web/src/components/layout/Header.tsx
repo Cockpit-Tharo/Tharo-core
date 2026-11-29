@@ -279,7 +279,7 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label={isWhatsAppExpanded ? 'Collapse WhatsApp suite' : 'Expand WhatsApp suite'}
             title={isWhatsAppExpanded ? 'Collapse WhatsApp tools' : 'Expand WhatsApp tools'}
             data-testid="whatsapp-pill-toggle"
-            className={`w-8 h-8 rounded-[10px] flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer ${
+            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer ${
               isWhatsAppExpanded || isWhatsAppTabActive
                 ? 'bg-[#25D366] text-white'
                 : 'bg-[#25D366]/85 hover:bg-[#25D366] text-white'

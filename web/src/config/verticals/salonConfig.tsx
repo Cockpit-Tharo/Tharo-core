@@ -44,17 +44,44 @@ export const salonConfig: VerticalConfig = {
   navPages: [
     { id: 'dashboard', label: 'Dashboard', sublabel: 'Cockpit & Daily Pulse', icon: <LayoutDashboard className="w-4 h-4" /> },
     { id: 'schedule', label: 'Schedule', sublabel: 'Stylists & Appointments', icon: <CalendarDays className="w-4 h-4" /> },
+    { id: 'waitlist', label: 'Waitlist', sublabel: 'Queue & Slot Openings', icon: <Clock className="w-4 h-4" /> },
     { id: 'clients', label: 'Clients', sublabel: 'CRM & Treatment History', icon: <Users className="w-4 h-4" /> },
+    { id: 'loyalty', label: 'Loyalty & Packages', sublabel: 'Points & Prepaid Credits', icon: <Sparkles className="w-4 h-4" /> },
+    { id: 'forms', label: 'Digital Forms', sublabel: 'Consultations & Consent', icon: <ClipboardList className="w-4 h-4" /> },
     { id: 'services', label: 'Service Menu', sublabel: 'Treatments & Pricing', icon: <Scissors className="w-4 h-4" /> },
-    { id: 'staff', label: 'Staff & Shifts', sublabel: 'Roster, Attendance & Leaves', icon: <UserCheck className="w-4 h-4" /> },
-    { id: 'payroll', label: 'Payroll & Commissions', sublabel: 'Salaries, Splits & Payslips', icon: <Wallet className="w-4 h-4" /> },
     { id: 'pos', label: 'Point of Sale (POS)', sublabel: 'Checkout & Dynamic Pay', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'invoices', label: 'Invoices', sublabel: 'GST Billing & Ledgers', icon: <FileText className="w-4 h-4" /> },
-    { id: 'inventory', label: 'Inventory', sublabel: 'Products & Reorder Alerts', icon: <Package className="w-4 h-4" /> },
-    { id: 'expenses', label: 'Expenses', sublabel: 'Supplies & Operating Costs', icon: <Receipt className="w-4 h-4" /> },
-    { id: 'waitlist', label: 'Waitlist', sublabel: 'Queue & Slot Openings', icon: <Clock className="w-4 h-4" /> },
-    { id: 'loyalty', label: 'Loyalty & Packages', sublabel: 'Points & Prepaid Credits', icon: <Sparkles className="w-4 h-4" /> },
-    { id: 'forms', label: 'Digital Forms', sublabel: 'Consultations & Consent', icon: <ClipboardList className="w-4 h-4" /> }
+    { id: 'expenses', label: 'Expenses', sublabel: 'Operating Costs & Expenditure', icon: <Receipt className="w-4 h-4" /> },
+    { id: 'staff', label: 'Staff & Shifts', sublabel: 'Attendance & Commissions', icon: <UserCheck className="w-4 h-4" /> },
+    { id: 'payroll', label: 'Payroll', sublabel: 'Salaries & Payslips', icon: <Wallet className="w-4 h-4" /> },
+    { id: 'inventory', label: 'Inventory', sublabel: 'Products & Reorder Alerts', icon: <Package className="w-4 h-4" /> }
+  ],
+  navGroups: [
+    {
+      id: 'daily_ops',
+      label: 'Daily Operations',
+      pageIds: ['dashboard', 'schedule', 'waitlist']
+    },
+    {
+      id: 'customer_service',
+      label: 'Customer & Service Management',
+      pageIds: ['clients', 'loyalty', 'forms', 'services']
+    },
+    {
+      id: 'financial_mgmt',
+      label: 'Financial Management',
+      pageIds: ['pos', 'invoices', 'expenses']
+    },
+    {
+      id: 'workforce_mgmt',
+      label: 'Workforce Management',
+      pageIds: ['staff', 'payroll']
+    },
+    {
+      id: 'business_resources',
+      label: 'Business Resources',
+      pageIds: ['inventory']
+    }
   ],
   permissionModules: [
     'Client Management (CRM)',

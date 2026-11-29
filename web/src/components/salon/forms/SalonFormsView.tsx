@@ -18,9 +18,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -418,6 +420,24 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     gridCardHeight: 200,
     maxGridCols: 2,
   });
+  useSalonAnchorPage({
+    items: submissions,
+    getItemId: (s) => `sub-${s._id}`,
+    activeId: highlightedFormId?.startsWith('sub-') ? highlightedFormId : null,
+    pageSize: dynamicPageSize,
+    currentPage: submissionsPage,
+    onPageChange: setSubmissionsPage,
+    isActive: activeTab === 'submissions' && viewMode !== 'atlas',
+  });
+  useSalonAnchorPage({
+    items: filteredTemplates,
+    getItemId: (t) => `tpl-${t._id}`,
+    activeId: highlightedFormId?.startsWith('tpl-') ? highlightedFormId : null,
+    pageSize: dynamicPageSize,
+    currentPage: templatesPage,
+    onPageChange: setTemplatesPage,
+    isActive: activeTab === 'templates' && viewMode !== 'atlas',
+  });
 
   const { pagedItems: paginatedSubmissions } = useMemo(
     () => paginateSalonItems(submissions, submissionsPage, dynamicPageSize),
@@ -560,6 +580,17 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
 
                   {/* Scrollable Disclosure Sections (all ON by default) */}
                   <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+                    <SalonAtlasFilterSection
+                      layoutId={
+                        activeTab === 'submissions'
+                          ? 'salon-forms-submissions-atlas'
+                          : 'salon-forms-templates-atlas'
+                      }
+                      domainLabel={activeTab === 'submissions' ? 'Status' : 'Category'}
+                      hasDateValues={activeTab === 'submissions'}
+                      isVisible={activeTab !== 'allergies' && viewMode === 'atlas'}
+                    />
+
                     {activeTab === 'submissions' && (
                       <SalonFilterDisclosureSection
                         title="Status"
@@ -783,6 +814,12 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                         : sub.status === 'flagged' || sub.hasAllergies
                         ? 'Flagged'
                         : 'Pending',
+                    secondaryBadge: sub.submittedAt
+                      ? new Date(sub.submittedAt).toLocaleDateString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                        })
+                      : undefined,
                     statusTone:
                       sub.hasAllergies || sub.status === 'flagged'
                         ? 'rose'
@@ -1062,7 +1099,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   title: tpl.title,
                   subtitle: `${tpl.estimatedMinutes} mins`,
                   metric: `${tpl.activeSubmissionsCount || 0} Signed`,
-                  statusLabel: tpl.requiresPatchTest ? '48h Test' : 'Ready',
+                  statusLabel: tpl.category || 'General',
+                  secondaryBadge: tpl.requiresPatchTest ? '48h Test' : `${tpl.estimatedMinutes}m`,
                   statusTone: tpl.requiresPatchTest ? 'amber' : 'teal',
                   domainGroup: tpl.category || 'General',
                 }))}

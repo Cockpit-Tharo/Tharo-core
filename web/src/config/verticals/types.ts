@@ -29,6 +29,12 @@ export interface VerticalNavPage {
   href?: string;
 }
 
+export interface VerticalNavGroup {
+  id: string;
+  label: string;
+  pageIds: string[];
+}
+
 export interface VerticalRoleDefinition {
   id: string;
   roleId: string;
@@ -95,6 +101,7 @@ export interface VerticalConfig {
   terminology: VerticalTerminology;
   navGroupTitle: string;
   navPages: VerticalNavPage[];
+  navGroups?: VerticalNavGroup[];
   permissionModules: string[];
   defaultRoles: VerticalRoleDefinition[];
   defaultBranches: VerticalBranchTemplate[];

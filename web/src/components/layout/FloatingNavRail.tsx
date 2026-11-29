@@ -224,6 +224,29 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
     }
     return true;
   });
+  const isSalonVertical = activeVertical === 'salon';
+  const salonNavGroups = React.useMemo(() => {
+    if (!isSalonVertical || !currentVertical.navGroups?.length) return null;
+    const pageMap = new Map(currentPages.map((p) => [p.id, p]));
+    const assigned = new Set<string>();
+    const groups = currentVertical.navGroups
+      .map((g) => {
+        const items = g.pageIds
+          .map((pid) => {
+            const found = pageMap.get(pid);
+            if (found) assigned.add(pid);
+            return found;
+          })
+          .filter((p): p is NonNullable<typeof p> => Boolean(p));
+        return { id: g.id, label: g.label, items };
+      })
+      .filter((g) => g.items.length > 0);
+    const extras = currentPages.filter((p) => !assigned.has(p.id));
+    if (extras.length > 0) {
+      groups.push({ id: 'more', label: 'More', items: extras });
+    }
+    return groups;
+  }, [isSalonVertical, currentVertical.navGroups, currentPages]);
   const activeOSMeta = OS_CATALOG.find((os) => os.id === activeVertical) || OS_CATALOG[2];
   const branchDisplayName = currentBranch?.name?.trim() || currentVertical.displayName;
   const branchLocationLabel =
@@ -355,6 +378,110 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         );
       });
 
+  const renderDesktopNavItem = (page: (typeof currentPages)[number]) => {
+    const isActive = isPageActive(page.id);
+    return (
+      <div key={page.id} className="relative">
+        <button
+          type="button"
+          onClick={() => handlePageClick(page.id)}
+          onMouseEnter={(e) => handleShowTooltip(page.label, e.currentTarget)}
+          onMouseLeave={handleHideTooltip}
+          onFocus={(e) => handleShowTooltip(page.label, e.currentTarget)}
+          onBlur={handleHideTooltip}
+          aria-label={!isExpanded ? page.label : undefined}
+          aria-current={isActive ? 'page' : undefined}
+          className={`w-full flex items-center ${
+            isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
+          } rounded-xl border transition-colors duration-150 cursor-pointer relative text-left ${
+            isActive
+              ? 'bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
+              : 'border-transparent hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100'
+          }`}
+        >
+          <span
+            className={`w-5 h-5 flex items-center justify-center shrink-0 transition-colors ${
+              isActive
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-slate-500 dark:text-zinc-400'
+            }`}
+          >
+            {page.icon}
+          </span>
+
+          {isExpanded && (
+            <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[0.78125rem] leading-snug whitespace-normal break-words">
+                  {page.label}
+                </div>
+                {!isSalonVertical && page.sublabel && (
+                  <div
+                    className={`text-[0.6875rem] leading-tight whitespace-normal break-words ${
+                      isActive
+                        ? 'text-emerald-800/80 dark:text-emerald-200/75'
+                        : 'text-slate-500 dark:text-zinc-400'
+                    }`}
+                  >
+                    {page.sublabel}
+                  </div>
+                )}
+              </div>
+              {page.badge && (
+                <span
+                  className={`text-[0.6875rem] font-medium shrink-0 tabular-nums ${
+                    page.badge === 'Active'
+                      ? 'salon-active-shimmer'
+                      : 'text-slate-500 dark:text-zinc-400'
+                  }`}
+                >
+                  {page.badge}
+                </span>
+              )}
+            </div>
+          )}
+        </button>
+      </div>
+    );
+  };
+
+  const renderMobileNavItem = (page: (typeof currentPages)[number]) => {
+    const isActive = isPageActive(page.id);
+    return (
+      <button
+        key={page.id}
+        type="button"
+        onClick={() => {
+          handlePageClick(page.id);
+          onCloseMobile();
+        }}
+        className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border transition-colors text-left relative ${
+          isActive
+            ? 'bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
+            : 'border-transparent hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-zinc-400'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className={isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-zinc-400'}>
+            {page.icon}
+          </span>
+          <span className="text-[13px] truncate">{page.label}</span>
+        </div>
+        {page.badge && (
+          <span
+            className={`text-[11px] font-medium shrink-0 ${
+              page.badge === 'Active'
+                ? 'salon-active-shimmer'
+                : 'text-slate-500 dark:text-zinc-400'
+            }`}
+          >
+            {page.badge}
+          </span>
+        )}
+      </button>
+    );
+  };
+
   const tooltipClass = isDarkMode ? styles.railTooltipPillDark : styles.railTooltipPillLight;
 
   return (
@@ -447,77 +574,22 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             hasVerticalOverflow ? styles.scrollEdgeMask : ''
           }`}
         >
-          {isExpanded && (
+          {isExpanded && !isSalonVertical && (
             <div className="px-2.5 pt-0.5 pb-1.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
               {currentVertical.navGroupTitle}
             </div>
           )}
 
-          {currentPages.map((page) => {
-            const isActive = isPageActive(page.id);
-
-            return (
-              <div key={page.id} className="relative">
-                <button
-                  type="button"
-                  onClick={() => handlePageClick(page.id)}
-                  onMouseEnter={(e) => handleShowTooltip(page.label, e.currentTarget)}
-                  onMouseLeave={handleHideTooltip}
-                  onFocus={(e) => handleShowTooltip(page.label, e.currentTarget)}
-                  onBlur={handleHideTooltip}
-                  aria-label={!isExpanded ? page.label : undefined}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`w-full flex items-center ${
-                    isExpanded ? 'px-2.5 py-1.5 gap-2.5' : 'justify-center w-9 h-9 mx-auto'
-                  } rounded-xl border transition-colors duration-150 cursor-pointer relative text-left ${
-                    isActive
-                      ? 'bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
-                      : 'border-transparent hover:bg-slate-900/5 dark:hover:bg-white/6 text-slate-600 dark:text-zinc-400 hover:text-slate-950 dark:hover:text-zinc-100'
-                  }`}
-                >
-                  <span
-                    className={`w-5 h-5 flex items-center justify-center shrink-0 transition-colors ${
-                      isActive
-                        ? 'text-emerald-700 dark:text-emerald-400'
-                        : 'text-slate-500 dark:text-zinc-400'
-                    }`}
-                  >
-                    {page.icon}
-                  </span>
-
-                  {isExpanded && (
-                    <div className="flex-1 min-w-0 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="text-[0.78125rem] leading-snug whitespace-normal break-words">
-                          {page.label}
-                        </div>
-                        <div
-                          className={`text-[0.6875rem] leading-tight whitespace-normal break-words ${
-                            isActive
-                              ? 'text-emerald-800/80 dark:text-emerald-200/75'
-                              : 'text-slate-500 dark:text-zinc-400'
-                          }`}
-                        >
-                          {page.sublabel}
-                        </div>
-                      </div>
-                      {page.badge && (
-                        <span
-                          className={`text-[0.6875rem] font-medium shrink-0 tabular-nums ${
-                            page.badge === 'Active'
-                              ? 'salon-active-shimmer'
-                              : 'text-slate-500 dark:text-zinc-400'
-                          }`}
-                        >
-                          {page.badge}
-                        </span>
-                      )}
-                    </div>
-                  )}
-                </button>
-              </div>
-            );
-          })}
+          {isExpanded && salonNavGroups
+            ? salonNavGroups.map((group, groupIdx) => (
+                <div key={group.id} className={groupIdx === 0 ? 'space-y-0.5' : 'pt-2.5 space-y-0.5'}>
+                  <div className="px-2.5 pt-0.5 pb-1 text-[11px] font-semibold tracking-normal text-slate-400 dark:text-zinc-500">
+                    {group.label}
+                  </div>
+                  {group.items.map(renderDesktopNavItem)}
+                </div>
+              ))
+            : currentPages.map(renderDesktopNavItem)}
         </div>
 
         {/* Bottom Scroll Cue when more items exist below */}
@@ -604,45 +676,21 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
         <div className="flex-1 overflow-y-auto p-3 space-y-3 text-xs overscroll-contain">
           {/* OS Vertical Features */}
           <div className="space-y-0.5">
-            <div className="px-2 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-              {currentVertical.navGroupTitle}
-            </div>
-            {currentPages.map((page) => {
-              const isActive = isPageActive(page.id);
-              return (
-                <button
-                  key={page.id}
-                  type="button"
-                  onClick={() => {
-                    handlePageClick(page.id);
-                    onCloseMobile();
-                  }}
-                  className={`w-full flex items-center justify-between px-2.5 py-2 rounded-xl border transition-colors text-left relative ${
-                    isActive
-                      ? 'bg-emerald-500/10 border-emerald-600/20 text-emerald-900 dark:bg-emerald-500/15 dark:border-emerald-400/25 dark:text-emerald-100 font-semibold'
-                      : 'border-transparent hover:bg-slate-100 dark:hover:bg-white/5 text-slate-600 dark:text-zinc-400'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className={isActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-slate-500 dark:text-zinc-400'}>
-                      {page.icon}
-                    </span>
-                    <span className="text-[13px] truncate">{page.label}</span>
+            {!isSalonVertical && (
+              <div className="px-2 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                {currentVertical.navGroupTitle}
+              </div>
+            )}
+            {salonNavGroups
+              ? salonNavGroups.map((group, groupIdx) => (
+                  <div key={group.id} className={groupIdx === 0 ? 'space-y-0.5' : 'pt-2.5 space-y-0.5'}>
+                    <div className="px-2 pb-1 text-[11px] font-semibold tracking-normal text-slate-400 dark:text-zinc-500">
+                      {group.label}
+                    </div>
+                    {group.items.map(renderMobileNavItem)}
                   </div>
-                  {page.badge && (
-                    <span
-                      className={`text-[11px] font-medium shrink-0 ${
-                        page.badge === 'Active'
-                          ? 'salon-active-shimmer'
-                          : 'text-slate-500 dark:text-zinc-400'
-                      }`}
-                    >
-                      {page.badge}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                ))
+              : currentPages.map(renderMobileNavItem)}
           </div>
 
           {/* Switch OS Verticals (Moved to Settings on desktop; accessible cleanly here on mobile) */}

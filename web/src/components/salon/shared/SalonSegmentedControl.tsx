@@ -15,6 +15,7 @@ export interface SalonSegmentedOption<T extends string> {
   title?: string;
   ariaLabel?: string;
   activeTextClassName?: string;
+  onDoubleClick?: () => void;
 }
 
 export interface SalonSegmentedControlProps<T extends string> {
@@ -148,6 +149,7 @@ export function SalonSegmentedControl<T extends string>({
             aria-label={opt.ariaLabel}
             title={opt.title ?? (typeof opt.label === 'string' ? opt.label : undefined)}
             onClick={() => onChange(opt.value)}
+            onDoubleClick={opt.onDoubleClick ? () => opt.onDoubleClick?.() : undefined}
             className={`relative z-10 ${hasHeightOverride ? '' : 'h-[26px]'} ${
               equalWidth
                 ? hasPaddingOverride

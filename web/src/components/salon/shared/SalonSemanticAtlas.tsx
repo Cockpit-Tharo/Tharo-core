@@ -1,8 +1,16 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { ChevronRight, Grid3x3, LayoutGrid } from 'lucide-react';
+import { ChevronRight, Grid3x3 } from 'lucide-react';
 import { SalonSegmentedControl } from './SalonSegmentedControl';
 
 export type AtlasGroupDimension = 'domain' | 'alpha' | 'date' | 'page';
@@ -14,6 +22,7 @@ export interface SalonAtlasItem {
   subtitle?: string;
   metric?: string;
   statusLabel?: string;
+  secondaryBadge?: string;
   statusTone?: 'neutral' | 'teal' | 'amber' | 'rose';
   domainGroup: string;
   dateValue?: string | Date | number | null;
@@ -26,17 +35,101 @@ export interface SalonAtlasCluster {
   items: SalonAtlasItem[];
 }
 
+export interface SalonViewOptionItem {
+  value: string;
+  label: string;
+  icon: React.ReactNode;
+  title?: string;
+  enableAtlasDoubleClick?: boolean;
+}
+
+export interface SalonActiveAtlasMeta {
+  layoutId: string;
+  itemCount: number;
+  clusterCount: number;
+}
+
+// ── Shared External Stores for Atlas Metadata (Toolbar Pill) & Filter-Drawer Grouping ──
+let currentActiveAtlasMeta: SalonActiveAtlasMeta | null = null;
+const atlasMetaListeners = new Set<() => void>();
+
+function emitAtlasMeta() {
+  atlasMetaListeners.forEach((cb) => cb());
+}
+
+export function publishActiveAtlasMeta(meta: SalonActiveAtlasMeta | null): void {
+  if (
+    currentActiveAtlasMeta?.layoutId === meta?.layoutId &&
+    currentActiveAtlasMeta?.itemCount === meta?.itemCount &&
+    currentActiveAtlasMeta?.clusterCount === meta?.clusterCount
+  ) {
+    return;
+  }
+  currentActiveAtlasMeta = meta;
+  emitAtlasMeta();
+}
+
+export function useSalonActiveAtlasMeta(): SalonActiveAtlasMeta | null {
+  return useSyncExternalStore(
+    (cb) => {
+      atlasMetaListeners.add(cb);
+      return () => atlasMetaListeners.delete(cb);
+    },
+    () => currentActiveAtlasMeta,
+    () => null
+  );
+}
+
+const atlasGroupByState = new Map<string, AtlasGroupDimension>();
+const atlasGroupListeners = new Set<() => void>();
+
+export function setSalonAtlasGroupBy(layoutId: string, dim: AtlasGroupDimension): void {
+  if (atlasGroupByState.get(layoutId) === dim) return;
+  atlasGroupByState.set(layoutId, dim);
+  atlasGroupListeners.forEach((cb) => cb());
+}
+
+export function useSalonAtlasGroupBy(
+  layoutId: string,
+  defaultGroupBy: AtlasGroupDimension = 'domain'
+): [AtlasGroupDimension, (next: AtlasGroupDimension) => void] {
+  const value = useSyncExternalStore(
+    (cb) => {
+      atlasGroupListeners.add(cb);
+      return () => atlasGroupListeners.delete(cb);
+    },
+    () => atlasGroupByState.get(layoutId) ?? defaultGroupBy,
+    () => defaultGroupBy
+  );
+  const setValue = useCallback(
+    (next: AtlasGroupDimension) => setSalonAtlasGroupBy(layoutId, next),
+    [layoutId]
+  );
+  return [value, setValue];
+}
+
 export const SALON_ATLAS_VIEW_OPTION = {
   value: 'atlas' as const,
   label: 'Atlas Zoom View',
   icon: <Grid3x3 className="w-3.5 h-3.5 shrink-0" />,
 };
 
+/**
+ * Merges Atlas Zoom into the existing Grid View button (double-click Grid to toggle Atlas)
+ * without adding a separate 3rd toolbar icon.
+ */
 export function appendAtlasViewOption<
   T extends { value: string; label: string; icon: React.ReactNode },
->(options: T[]): Array<T | typeof SALON_ATLAS_VIEW_OPTION> {
-  if (options.some((opt) => opt.value === 'atlas')) return options;
-  return [...options, SALON_ATLAS_VIEW_OPTION];
+>(options: T[]): Array<T & Partial<SalonViewOptionItem>> {
+  return options.map((opt) =>
+    opt.value === 'grid'
+      ? {
+          ...opt,
+          title: 'Grid View (Double-click for Atlas Zoom)',
+          enableAtlasDoubleClick: true,
+        }
+      : opt
+  );
 }
 
 export function computeAtlasTargetPage(index: number, gridPageSize: number): number {
@@ -177,6 +270,70 @@ export function useSalonAtlasReturnPulse(durationMs: number = 1300) {
   return [highlightedId, triggerHighlight] as const;
 }
 
+export interface UseSalonAnchorPageOptions<T> {
+  items: readonly T[];
+  getItemId: (item: T, index: number) => string;
+  activeId?: string | null;
+  pageSize: number;
+  currentPage: number;
+  onPageChange: (nextPage: number) => void;
+  isActive?: boolean;
+}
+
+/**
+ * Keeps the user's selected/active card OR top visible item anchored to the correct
+ * pagination page whenever `dynamicPageSize` changes (for example when opening or closing
+ * the Filter Rail or Right Inspector Drawer), preventing any card shuffling or page jumps.
+ */
+export function useSalonAnchorPage<T>({
+  items,
+  getItemId,
+  activeId,
+  pageSize,
+  currentPage,
+  onPageChange,
+  isActive = true,
+}: UseSalonAnchorPageOptions<T>): void {
+  const prevPageSizeRef = useRef<number>(pageSize);
+  const prevPageRef = useRef<number>(currentPage);
+  const lastTrackedActiveIdRef = useRef<string | null>(null);
+
+  useLayoutEffect(() => {
+    const prevSize = prevPageSizeRef.current;
+    const prevPage = prevPageRef.current;
+    prevPageSizeRef.current = pageSize;
+    prevPageRef.current = currentPage;
+
+    if (!isActive || items.length === 0 || pageSize <= 0) return;
+
+    const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+    const safeCurrent = Math.min(Math.max(1, currentPage), totalPages);
+
+    if (activeId) {
+      const idx = items.findIndex((item, i) => getItemId(item, i) === activeId);
+      if (idx >= 0) {
+        const targetPage = Math.floor(idx / pageSize) + 1;
+        const sizeChanged = prevSize !== pageSize;
+        const activeJustActivated = lastTrackedActiveIdRef.current !== activeId;
+        lastTrackedActiveIdRef.current = activeId;
+        if ((sizeChanged || activeJustActivated) && targetPage !== safeCurrent) {
+          onPageChange(targetPage);
+          return;
+        }
+      }
+    } else {
+      lastTrackedActiveIdRef.current = null;
+      if (prevSize !== pageSize && prevSize > 0) {
+        const anchorIndex = Math.min(items.length - 1, Math.max(0, (prevPage - 1) * prevSize));
+        const targetPage = Math.floor(anchorIndex / pageSize) + 1;
+        if (targetPage !== safeCurrent) {
+          onPageChange(targetPage);
+        }
+      }
+    }
+  }, [activeId, currentPage, getItemId, isActive, items, onPageChange, pageSize]);
+}
+
 export interface UseSalonGridZoomGestureOptions {
   containerRef: React.RefObject<HTMLElement | null>;
   isGrid: boolean;
@@ -296,18 +453,68 @@ export interface SalonSemanticAtlasProps {
   className?: string;
 }
 
+export interface SalonAtlasFilterSectionProps {
+  layoutId: string;
+  domainLabel?: string;
+  hasDateValues?: boolean;
+  isVisible: boolean;
+  defaultGroupBy?: AtlasGroupDimension;
+}
+
 /**
- * macOS 26 Tahoe Semantic Zoom Atlas view for scanning hundreds of records in grouped
- * clusters and micro-tiles, with 1-click zoom back to any target Grid card.
+ * Grouping pills (`Segment / Category / Status | A–Z | Month | Pages`) mounted directly inside
+ * the Left Filter Drawer whenever Atlas View is active, keeping the Atlas canvas ultra-clean.
+ */
+export const SalonAtlasFilterSection: React.FC<SalonAtlasFilterSectionProps> = ({
+  layoutId,
+  domainLabel = 'Group',
+  hasDateValues = false,
+  isVisible,
+  defaultGroupBy = 'domain',
+}) => {
+  const [groupBy, setGroupBy] = useSalonAtlasGroupBy(layoutId, defaultGroupBy);
+
+  if (!isVisible) return null;
+
+  const options: Array<{ value: AtlasGroupDimension; label: string }> = [
+    { value: 'domain', label: domainLabel },
+    { value: 'alpha', label: 'A–Z' },
+    ...(hasDateValues ? [{ value: 'date' as const, label: 'Month' }] : []),
+    { value: 'page', label: 'Pages' },
+  ];
+
+  return (
+    <div className="rounded-xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] p-2 space-y-1.5">
+      <div className="px-1 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tracking-tight">
+          Group Atlas By
+        </span>
+      </div>
+      <SalonSegmentedControl<AtlasGroupDimension>
+        layoutId={`${layoutId}-filter-groupby`}
+        ariaLabel="Group Atlas By"
+        compact={false}
+        equalWidth
+        className="w-full"
+        buttonClassName="px-1.5 text-[11px]"
+        value={groupBy === 'date' && !hasDateValues ? 'domain' : groupBy}
+        onChange={setGroupBy}
+        options={options}
+      />
+    </div>
+  );
+};
+
+/**
+ * macOS 26 Tahoe & Golden Gate Semantic Zoom Atlas view for scanning hundreds of records in
+ * grouped translucent clusters and micro-tiles, with deterministic 1-click zoom to any target card.
  */
 export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
   layoutId,
   items,
   gridPageSize,
-  domainLabel = 'Group',
   onSelectItem,
   onFocusGroup,
-  onExitAtlas,
   defaultGroupBy = 'domain',
   className = '',
 }) => {
@@ -316,7 +523,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
     [items]
   );
 
-  const [selectedGroupBy, setSelectedGroupBy] = useState<AtlasGroupDimension>(defaultGroupBy);
+  const [selectedGroupBy] = useSalonAtlasGroupBy(layoutId, defaultGroupBy);
   const [expandedClusters, setExpandedClusters] = useState<Record<string, boolean>>({});
 
   const effectiveGroupBy: AtlasGroupDimension =
@@ -327,17 +534,16 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
     [items, effectiveGroupBy, gridPageSize]
   );
 
-  const groupOptions = useMemo(() => {
-    const opts: Array<{ value: AtlasGroupDimension; label: string }> = [
-      { value: 'domain', label: domainLabel },
-      { value: 'alpha', label: 'A–Z' },
-    ];
-    if (hasDateValues) {
-      opts.push({ value: 'date', label: 'Month' });
-    }
-    opts.push({ value: 'page', label: 'Pages' });
-    return opts;
-  }, [domainLabel, hasDateValues]);
+  useEffect(() => {
+    publishActiveAtlasMeta({
+      layoutId,
+      itemCount: items.length,
+      clusterCount: clusters.length,
+    });
+    return () => {
+      publishActiveAtlasMeta(null);
+    };
+  }, [layoutId, items.length, clusters.length]);
 
   const handleClusterHeaderClick = (cluster: SalonAtlasCluster) => {
     if (effectiveGroupBy === 'page') {
@@ -361,48 +567,14 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
     <MotionConfig reducedMotion="user">
       <motion.div
         key={`${layoutId}-atlas-canvas`}
-        initial={{ opacity: 0, scale: 1.045 }}
+        initial={{ opacity: 0, scale: 1.03 }}
         animate={{ opacity: 1, scale: 1 }}
-        exit={{ opacity: 0, scale: 1.03 }}
+        exit={{ opacity: 0, scale: 1.02 }}
         transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
         className={`@container flex flex-col gap-3 min-w-0 ${className}`.trim()}
       >
-        {/* Top Atlas Control Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-1">
-          <div className="flex items-center gap-2 min-w-0">
-            <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 tabular-nums">
-              {items.length.toLocaleString('en-IN')} items · {clusters.length}{' '}
-              {clusters.length === 1 ? 'cluster' : 'clusters'}
-            </span>
-            <span className="hidden @[640px]:inline text-[11px] text-slate-500 dark:text-zinc-400">
-              Click any tile to zoom straight to its card
-            </span>
-          </div>
-
-          <div className="flex items-center flex-wrap gap-2 shrink-0">
-            <SalonSegmentedControl<AtlasGroupDimension>
-              layoutId={`${layoutId}-atlas-groupby`}
-              ariaLabel="Atlas grouping dimension"
-              compact={false}
-              equalWidth={false}
-              value={effectiveGroupBy}
-              onChange={setSelectedGroupBy}
-              options={groupOptions}
-            />
-            <button
-              type="button"
-              onClick={onExitAtlas}
-              data-tahoe-tooltip="Return to Card Grid (Esc)"
-              className="h-8 px-2.5 rounded-xl border border-slate-200/85 dark:border-white/12 bg-white dark:bg-[#14151a] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-xs font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 shadow-2xs transition-colors cursor-pointer shrink-0"
-            >
-              <LayoutGrid className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-300 shrink-0" />
-              <span>Card Grid</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Grouped Semantic Clusters + High-Density Micro-Tiles */}
-        <div className="space-y-4">
+        {/* Grouped Semantic Clusters + Golden Gate Concise Micro-Tiles */}
+        <div className="space-y-3">
           {clusters.map((cluster) => {
             const isExpanded = Boolean(expandedClusters[cluster.key]);
             const visibleItems =
@@ -412,20 +584,23 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
             const hiddenCount = cluster.items.length - visibleItems.length;
 
             return (
-              <section key={cluster.key} className="space-y-2 min-w-0">
-                <div className="sticky top-0 z-10 py-1.5 px-1 bg-[#f4f6f9]/95 dark:bg-[#0d0f14]/95 border-b border-slate-200/60 dark:border-white/[0.07] flex items-center justify-between gap-2">
+              <section
+                key={cluster.key}
+                className="rounded-2xl bg-white/78 dark:bg-[#12141c]/88 border border-slate-200/80 dark:border-white/[0.08] p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] space-y-2.5 min-w-0"
+              >
+                <div className="px-0.5 flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => handleClusterHeaderClick(cluster)}
-                    className="inline-flex items-center gap-1.5 text-left group cursor-pointer min-w-0"
+                    className="inline-flex items-center gap-2 text-left group cursor-pointer min-w-0"
                   >
-                    <span className="text-[13.5px] font-semibold text-slate-900 dark:text-white group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-colors truncate">
+                    <span className="text-[13px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-colors truncate">
                       {cluster.label}
                     </span>
-                    <span className="text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
-                      ({cluster.items.length.toLocaleString('en-IN')})
+                    <span className="px-2 py-0.5 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.08] text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
+                      {cluster.items.length.toLocaleString('en-IN')}
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-colors shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-all shrink-0" />
                   </button>
 
                   {hiddenCount > 0 && (
@@ -434,16 +609,24 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                       onClick={() =>
                         setExpandedClusters((prev) => ({ ...prev, [cluster.key]: true }))
                       }
-                      className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 hover:underline cursor-pointer shrink-0"
+                      className="px-2 py-0.5 rounded-lg bg-teal-50/80 dark:bg-teal-950/40 text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-900/50 transition-colors cursor-pointer shrink-0"
                     >
                       Show all {cluster.items.length.toLocaleString('en-IN')}
                     </button>
                   )}
                 </div>
 
-                <div className="grid grid-cols-2 @[520px]:grid-cols-3 @[760px]:grid-cols-4 @[1040px]:grid-cols-5 @[1280px]:grid-cols-6 gap-2 min-w-0">
+                <div className="grid grid-cols-2 @[500px]:grid-cols-3 @[740px]:grid-cols-4 @[980px]:grid-cols-5 @[1220px]:grid-cols-6 gap-2 min-w-0">
                   {visibleItems.map((item) => {
                     const targetPage = computeAtlasTargetPage(item.index, gridPageSize);
+                    const isDomainRedundant =
+                      effectiveGroupBy === 'domain' &&
+                      item.statusLabel &&
+                      item.statusLabel.trim().toLowerCase() === item.domainGroup.trim().toLowerCase();
+                    const pillLabel = isDomainRedundant
+                      ? item.secondaryBadge
+                      : item.statusLabel || item.secondaryBadge;
+
                     return (
                       <button
                         key={`${item.id}-${item.index}`}
@@ -451,16 +634,16 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                         onClick={() => onSelectItem(item, targetPage)}
                         style={{
                           contentVisibility: 'auto',
-                          containIntrinsicSize: '76px',
+                          containIntrinsicSize: '74px',
                         }}
-                        className={`group rounded-xl p-2.5 text-left bg-white dark:bg-[#14151a] border transition-colors cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                        className={`group rounded-xl p-2.5 text-left border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
                           item.isSelected
-                            ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                            : 'border-slate-200/80 dark:border-white/[0.08] hover:border-teal-600/45 dark:hover:border-teal-400/40 hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
+                            ? 'bg-white dark:bg-[#1b1f2a] border-teal-600/80 ring-1 ring-teal-600/25 shadow-[0_4px_12px_rgba(15,118,110,0.1)]'
+                            : 'bg-[#f8fafc]/90 hover:bg-white dark:bg-[#171922] dark:hover:bg-[#1c1f2a] border-slate-200/75 dark:border-white/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.03),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] hover:border-teal-600/45 dark:hover:border-teal-400/45 hover:shadow-[0_4px_12px_rgba(15,23,42,0.06)]'
                         }`}
                       >
                         <div className="space-y-0.5 min-w-0">
-                          <div className="text-[12px] font-semibold text-slate-900 dark:text-zinc-100 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-colors truncate leading-snug">
+                          <div className="text-[12px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-colors truncate leading-snug">
                             {item.title}
                           </div>
                           {item.subtitle && (
@@ -470,17 +653,17 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                           )}
                         </div>
 
-                        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-100 dark:border-white/[0.05] min-w-0">
+                        <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/60 dark:border-white/[0.06] min-w-0">
                           <span className="text-[11px] font-semibold text-slate-800 dark:text-zinc-200 tabular-nums truncate">
                             {item.metric || `P.${targetPage}`}
                           </span>
-                          {item.statusLabel && (
+                          {pillLabel && (
                             <span
-                              className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-semibold truncate max-w-[82px] shrink-0 ${getToneClasses(
-                                item.statusTone
+                              className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-semibold truncate max-w-[88px] shrink-0 ${getToneClasses(
+                                isDomainRedundant ? 'neutral' : item.statusTone
                               )}`}
                             >
-                              {item.statusLabel}
+                              {pillLabel}
                             </span>
                           )}
                         </div>

@@ -17,9 +17,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -252,8 +254,6 @@ interface InventoryPanelContainerProps {
   panelKey: string | null;
   isDesktopLg: boolean;
   isMounted: boolean;
-  fontClass: string;
-  fontFamily: string;
   size?: InventoryInspectorSize;
   onClose: () => void;
   children: React.ReactNode;
@@ -264,8 +264,6 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
   panelKey,
   isDesktopLg,
   isMounted,
-  fontClass,
-  fontFamily,
   size = 'standard',
   onClose,
   children,
@@ -337,8 +335,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
 
     return createPortal(
       <div
-        className={`contents ${fontClass} ${isDark ? 'dark' : ''}`}
-        style={{ '--salon-custom-font': fontFamily, fontFamily } as React.CSSProperties}
+        className={`contents font-sans ${isDark ? 'dark' : ''}`}
       >
         <AnimatePresence>
           {isOpen && (
@@ -380,8 +377,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
 
   return createPortal(
     <div
-      className={`contents ${fontClass}`}
-      style={{ '--salon-custom-font': fontFamily, fontFamily } as React.CSSProperties}
+      className="contents font-sans"
     >
       <AnimatePresence>
         {isOpen && (
@@ -816,10 +812,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   const alertsBtnRef = useRef<HTMLButtonElement>(null);
   const headerMenuRef = useRef<HTMLDivElement>(null);
 
-  // Standard Plus Jakarta Sans typography (Font switcher backed up in code-backups/salon/)
-  const activeFontClass = 'font-salon-jakarta';
-  const activeFontFamily = "'Plus Jakarta Sans', system-ui, sans-serif";
-
   // Audio & Tactile Feedback State
   const [isSoundEnabled, setIsSoundEnabled] = useState<boolean>(true);
   const isSoundEnabledRef = useRef<boolean>(true);
@@ -1038,8 +1030,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
       document.body;
     return createPortal(
       <div
-        className={`contents ${activeFontClass}`}
-        style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
+        className="contents font-sans"
       >
         {children}
       </div>,
@@ -1581,6 +1572,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     searchQuery,
     sortBy,
   ]);
+
+  useSalonAnchorPage({
+    items: filteredProducts,
+    getItemId: (p) => p._id,
+    activeId: highlightedProductId || (isAnyModalActive ? inspectProduct?._id : null),
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
 
   const { pagedItems: paginatedProducts, safePage: safeInventoryPage } = paginateSalonItems(
     filteredProducts,
@@ -2343,8 +2344,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <div
-        className={`@container space-y-3 lg:space-y-0 pb-24 md:pb-4 lg:pb-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200 max-w-full ${activeFontClass}`}
-        style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
+        className="@container space-y-3 lg:space-y-0 pb-24 md:pb-4 lg:pb-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden animate-in fade-in duration-200 max-w-full font-sans"
       >
         <SalonValidationPopover
           error={channelValidationError}
@@ -2528,7 +2528,261 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
               {/* Scrollable Body */}
               <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
-                {/* 1. Date & Financial Year Filter (Top of Filter Drawer) */}
+                <SalonAtlasFilterSection
+                  layoutId="salon-inventory-atlas"
+                  domainLabel="Category"
+                  hasDateValues
+                  isVisible={viewMode === 'atlas'}
+                />
+
+                {/* 1. Channel Scope (Scalable Vertical List) */}
+                <SalonFilterDisclosureSection
+                  title="Channel"
+                  isOpen={openRailSections.channel}
+                  onToggle={() => toggleRailSection('channel')}
+                  summary={
+                    selectedCategory === 'all'
+                      ? `All (${computedStats.totalProducts})`
+                      : selectedCategory === 'Retail'
+                        ? `${channelSettings.retailLabel || 'Retail'} (${computedStats.retailCount})`
+                        : `${channelSettings.backbarLabel || 'Backbar'} (${computedStats.supplyCount})`
+                  }
+                  headerAction={
+                    <button
+                      type="button"
+                      onClick={handleOpenCategorySettings}
+                      className="p-1 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
+                      title="Customize Channel Display Names & Product Categories"
+                      aria-label="Customize Channels & Categories"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+                  }
+                >
+                  {[
+                    {
+                      key: 'all' as const,
+                      label: 'All Channels',
+                      count: computedStats.totalProducts,
+                    },
+                    {
+                      key: 'Retail' as const,
+                      label: channelSettings.retailLabel || 'Retail',
+                      count: computedStats.retailCount,
+                    },
+                    {
+                      key: 'Professional_Supply' as const,
+                      label: channelSettings.backbarLabel || 'Backbar',
+                      count: computedStats.supplyCount,
+                    },
+                  ].map((ch) => {
+                    const isActive = selectedCategory === ch.key;
+                    return (
+                      <button
+                        key={ch.key}
+                        type="button"
+                        onClick={() => {
+                          setSelectedCategory(ch.key);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isActive)}
+                        title={`Filter by ${ch.label} (${ch.count})`}
+                      >
+                        <span className="truncate">{ch.label}</span>
+                        <span className={getFilterCountClass(isActive)}>
+                          {ch.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 2. Stock Status */}
+                <SalonFilterDisclosureSection
+                  title="Stock Status"
+                  isOpen={openRailSections.stockStatus}
+                  onToggle={() => toggleRailSection('stockStatus')}
+                  summary={
+                    selectedStockFilter === 'all'
+                      ? `All (${computedStats.totalProducts})`
+                      : selectedStockFilter === 'critical'
+                        ? 'Low & Out'
+                        : selectedStockFilter === 'low_stock'
+                          ? 'Low Only'
+                          : selectedStockFilter === 'out_of_stock'
+                            ? 'Out of Stock'
+                            : 'Healthy'
+                  }
+                >
+                  {[
+                    { id: 'all' as const, label: 'All Stock', count: computedStats.totalProducts },
+                    { id: 'critical' as const, label: 'Low & Out', count: computedStats.lowStockCount + computedStats.outOfStockCount },
+                    { id: 'low_stock' as const, label: 'Low Only', count: computedStats.lowStockCount },
+                    { id: 'out_of_stock' as const, label: 'Out of Stock', count: computedStats.outOfStockCount },
+                    { id: 'in_stock' as const, label: 'Healthy Stock', count: Math.max(0, computedStats.totalProducts - computedStats.lowStockCount - computedStats.outOfStockCount) },
+                  ].map((opt) => {
+                    const isActive = selectedStockFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedStockFilter(opt.id);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isActive)}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        <span className={getFilterCountClass(isActive)}>
+                          {opt.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 3. Categories */}
+                <SalonFilterDisclosureSection
+                  title="Categories"
+                  isOpen={openRailSections.categories}
+                  onToggle={() => toggleRailSection('categories')}
+                  summary={
+                    selectedSubCategory === 'all'
+                      ? `All (${selectedCategory === 'all' ? products.length : selectedCategory === 'Retail' ? computedStats.retailCount : computedStats.supplyCount})`
+                      : `${selectedSubCategory} (${subCategoryCounts[selectedSubCategory] || 0})`
+                  }
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedSubCategory('all');
+                      playInventorySound('toggle', isSoundEnabled);
+                    }}
+                    className={getFilterRowClass(selectedSubCategory === 'all')}
+                  >
+                    <span className="truncate">All Categories</span>
+                    <span className={getFilterCountClass(selectedSubCategory === 'all')}>
+                      {selectedCategory === 'all'
+                        ? products.length
+                        : selectedCategory === 'Retail'
+                          ? computedStats.retailCount
+                          : computedStats.supplyCount}
+                    </span>
+                  </button>
+
+                  {availableSubCategories.map((cat) => {
+                    const count = subCategoryCounts[cat] || 0;
+                    const isSelected = selectedSubCategory === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() => {
+                          setSelectedSubCategory(cat);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isSelected)}
+                        title={`Filter by ${cat} (${count} items)`}
+                      >
+                        <span className="truncate">{cat}</span>
+                        <span className={getFilterCountClass(isSelected)}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 4. Brand */}
+                <SalonFilterDisclosureSection
+                  title="Brand"
+                  isOpen={openRailSections.brand}
+                  onToggle={() => toggleRailSection('brand')}
+                  summary={selectedBrand !== 'all' ? selectedBrand : `All (${uniqueBrands.length})`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedBrand('all');
+                      playInventorySound('toggle', isSoundEnabled);
+                    }}
+                    className={getFilterRowClass(selectedBrand === 'all')}
+                  >
+                    <span className="truncate">All Brands</span>
+                    <span className={getFilterCountClass(selectedBrand === 'all')}>
+                      {products.length}
+                    </span>
+                  </button>
+                  {uniqueBrands.map((b) => {
+                    const count = products.filter((p) => (p.brand || '').trim() === b).length;
+                    const isSelected = selectedBrand === b;
+                    return (
+                      <button
+                        key={b}
+                        type="button"
+                        onClick={() => {
+                          setSelectedBrand(b);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isSelected)}
+                        title={`Filter by ${b} (${count} items)`}
+                      >
+                        <span className="truncate">{b}</span>
+                        <span className={getFilterCountClass(isSelected)}>
+                          {count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 5. Restock Mode */}
+                <SalonFilterDisclosureSection
+                  title="Restock Mode"
+                  isOpen={openRailSections.automation}
+                  onToggle={() => toggleRailSection('automation')}
+                  summary={
+                    selectedAutoFilter === 'auto'
+                      ? 'Auto Only'
+                      : selectedAutoFilter === 'without_auto'
+                        ? 'Manual'
+                        : 'All'
+                  }
+                >
+                  {[
+                    { id: 'all' as const, label: 'All Modes', count: products.length },
+                    {
+                      id: 'auto' as const,
+                      label: 'Auto Set Only',
+                      count: products.filter((p) => Boolean(p.autoRestockEnabled)).length,
+                    },
+                    {
+                      id: 'without_auto' as const,
+                      label: 'Without Auto (Manual)',
+                      count: products.filter((p) => !p.autoRestockEnabled).length,
+                    },
+                  ].map((opt) => {
+                    const isActive = selectedAutoFilter === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAutoFilter(opt.id);
+                          playInventorySound('toggle', isSoundEnabled);
+                        }}
+                        className={getFilterRowClass(isActive)}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        <span className={getFilterCountClass(isActive)}>
+                          {opt.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </SalonFilterDisclosureSection>
+
+                {/* 6. Date & Financial Year Filter */}
                 <SalonFilterDisclosureSection
                   title="Date & Financial Year"
                   isOpen={openRailSections.datePeriod}
@@ -2813,254 +3067,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   )}
                 </SalonFilterDisclosureSection>
 
-                {/* 2. Channel Scope (Scalable Vertical List) */}
-                <SalonFilterDisclosureSection
-                  title="Channel"
-                  isOpen={openRailSections.channel}
-                  onToggle={() => toggleRailSection('channel')}
-                  summary={
-                    selectedCategory === 'all'
-                      ? `All (${computedStats.totalProducts})`
-                      : selectedCategory === 'Retail'
-                        ? `${channelSettings.retailLabel || 'Retail'} (${computedStats.retailCount})`
-                        : `${channelSettings.backbarLabel || 'Backbar'} (${computedStats.supplyCount})`
-                  }
-                  headerAction={
-                    <button
-                      type="button"
-                      onClick={handleOpenCategorySettings}
-                      className="p-1 rounded-lg text-slate-400 dark:text-slate-500 hover:text-slate-800 dark:hover:text-white hover:bg-white/60 dark:hover:bg-white/10 transition cursor-pointer"
-                      title="Customize Channel Display Names & Product Categories"
-                      aria-label="Customize Channels & Categories"
-                    >
-                      <Edit3 className="w-3 h-3" />
-                    </button>
-                  }
-                >
-                  {[
-                    {
-                      key: 'all' as const,
-                      label: 'All Channels',
-                      count: computedStats.totalProducts,
-                    },
-                    {
-                      key: 'Retail' as const,
-                      label: channelSettings.retailLabel || 'Retail',
-                      count: computedStats.retailCount,
-                    },
-                    {
-                      key: 'Professional_Supply' as const,
-                      label: channelSettings.backbarLabel || 'Backbar',
-                      count: computedStats.supplyCount,
-                    },
-                  ].map((ch) => {
-                    const isActive = selectedCategory === ch.key;
-                    return (
-                      <button
-                        key={ch.key}
-                        type="button"
-                        onClick={() => {
-                          setSelectedCategory(ch.key);
-                          playInventorySound('toggle', isSoundEnabled);
-                        }}
-                        className={getFilterRowClass(isActive)}
-                        title={`Filter by ${ch.label} (${ch.count})`}
-                      >
-                        <span className="truncate">{ch.label}</span>
-                        <span className={getFilterCountClass(isActive)}>
-                          {ch.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </SalonFilterDisclosureSection>
-
-                {/* 3. Stock Status */}
-                <SalonFilterDisclosureSection
-                  title="Stock Status"
-                  isOpen={openRailSections.stockStatus}
-                  onToggle={() => toggleRailSection('stockStatus')}
-                  summary={
-                    selectedStockFilter === 'all'
-                      ? `All (${computedStats.totalProducts})`
-                      : selectedStockFilter === 'critical'
-                        ? 'Low & Out'
-                        : selectedStockFilter === 'low_stock'
-                          ? 'Low Only'
-                          : selectedStockFilter === 'out_of_stock'
-                            ? 'Out of Stock'
-                            : 'Healthy'
-                  }
-                >
-                  {[
-                    { id: 'all' as const, label: 'All Stock', count: computedStats.totalProducts },
-                    { id: 'critical' as const, label: 'Low & Out', count: computedStats.lowStockCount + computedStats.outOfStockCount },
-                    { id: 'low_stock' as const, label: 'Low Only', count: computedStats.lowStockCount },
-                    { id: 'out_of_stock' as const, label: 'Out of Stock', count: computedStats.outOfStockCount },
-                    { id: 'in_stock' as const, label: 'Healthy Stock', count: Math.max(0, computedStats.totalProducts - computedStats.lowStockCount - computedStats.outOfStockCount) },
-                  ].map((opt) => {
-                    const isActive = selectedStockFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedStockFilter(opt.id);
-                          playInventorySound('toggle', isSoundEnabled);
-                        }}
-                        className={getFilterRowClass(isActive)}
-                      >
-                        <span className="truncate">{opt.label}</span>
-                        <span className={getFilterCountClass(isActive)}>
-                          {opt.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </SalonFilterDisclosureSection>
-
-                {/* 4. Categories */}
-                <SalonFilterDisclosureSection
-                  title="Categories"
-                  isOpen={openRailSections.categories}
-                  onToggle={() => toggleRailSection('categories')}
-                  summary={
-                    selectedSubCategory === 'all'
-                      ? `All (${selectedCategory === 'all' ? products.length : selectedCategory === 'Retail' ? computedStats.retailCount : computedStats.supplyCount})`
-                      : `${selectedSubCategory} (${subCategoryCounts[selectedSubCategory] || 0})`
-                  }
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedSubCategory('all');
-                      playInventorySound('toggle', isSoundEnabled);
-                    }}
-                    className={getFilterRowClass(selectedSubCategory === 'all')}
-                  >
-                    <span className="truncate">All Categories</span>
-                    <span className={getFilterCountClass(selectedSubCategory === 'all')}>
-                      {selectedCategory === 'all'
-                        ? products.length
-                        : selectedCategory === 'Retail'
-                          ? computedStats.retailCount
-                          : computedStats.supplyCount}
-                    </span>
-                  </button>
-
-                  {availableSubCategories.map((cat) => {
-                    const count = subCategoryCounts[cat] || 0;
-                    const isSelected = selectedSubCategory === cat;
-                    return (
-                      <button
-                        key={cat}
-                        type="button"
-                        onClick={() => {
-                          setSelectedSubCategory(cat);
-                          playInventorySound('toggle', isSoundEnabled);
-                        }}
-                        className={getFilterRowClass(isSelected)}
-                        title={`Filter by ${cat} (${count} items)`}
-                      >
-                        <span className="truncate">{cat}</span>
-                        <span className={getFilterCountClass(isSelected)}>
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </SalonFilterDisclosureSection>
-
-                {/* 4. Brand */}
-                <SalonFilterDisclosureSection
-                  title="Brand"
-                  isOpen={openRailSections.brand}
-                  onToggle={() => toggleRailSection('brand')}
-                  summary={selectedBrand !== 'all' ? selectedBrand : `All (${uniqueBrands.length})`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedBrand('all');
-                      playInventorySound('toggle', isSoundEnabled);
-                    }}
-                    className={getFilterRowClass(selectedBrand === 'all')}
-                  >
-                    <span className="truncate">All Brands</span>
-                    <span className={getFilterCountClass(selectedBrand === 'all')}>
-                      {products.length}
-                    </span>
-                  </button>
-                  {uniqueBrands.map((b) => {
-                    const count = products.filter((p) => (p.brand || '').trim() === b).length;
-                    const isSelected = selectedBrand === b;
-                    return (
-                      <button
-                        key={b}
-                        type="button"
-                        onClick={() => {
-                          setSelectedBrand(b);
-                          playInventorySound('toggle', isSoundEnabled);
-                        }}
-                        className={getFilterRowClass(isSelected)}
-                        title={`Filter by ${b} (${count} items)`}
-                      >
-                        <span className="truncate">{b}</span>
-                        <span className={getFilterCountClass(isSelected)}>
-                          {count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </SalonFilterDisclosureSection>
-
-                {/* 5. Restock Mode */}
-                <SalonFilterDisclosureSection
-                  title="Restock Mode"
-                  isOpen={openRailSections.automation}
-                  onToggle={() => toggleRailSection('automation')}
-                  summary={
-                    selectedAutoFilter === 'auto'
-                      ? 'Auto Only'
-                      : selectedAutoFilter === 'without_auto'
-                        ? 'Manual'
-                        : 'All'
-                  }
-                >
-                  {[
-                    { id: 'all' as const, label: 'All Modes', count: products.length },
-                    {
-                      id: 'auto' as const,
-                      label: 'Auto Set Only',
-                      count: products.filter((p) => Boolean(p.autoRestockEnabled)).length,
-                    },
-                    {
-                      id: 'without_auto' as const,
-                      label: 'Without Auto (Manual)',
-                      count: products.filter((p) => !p.autoRestockEnabled).length,
-                    },
-                  ].map((opt) => {
-                    const isActive = selectedAutoFilter === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedAutoFilter(opt.id);
-                          playInventorySound('toggle', isSoundEnabled);
-                        }}
-                        className={getFilterRowClass(isActive)}
-                      >
-                        <span className="truncate">{opt.label}</span>
-                        <span className={getFilterCountClass(isActive)}>
-                          {opt.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </SalonFilterDisclosureSection>
-
-                {/* 6. Sort */}
+                {/* 7. Sort */}
                 <SalonFilterDisclosureSection
                   title="Sort"
                   isOpen={openRailSections.sort}
@@ -3732,6 +3739,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           ? `₹${Math.round(p.price || 0).toLocaleString('en-IN')}`
                           : `${p.stockLevel} ${p.volume || 'units'}`,
                       statusLabel: `${p.stockLevel} left`,
+                      secondaryBadge:
+                        st.tier === 'out'
+                          ? 'Out of Stock'
+                          : st.tier === 'low'
+                          ? `Low (${p.stockLevel})`
+                          : `${p.stockLevel} left`,
                       statusTone:
                         st.tier === 'out'
                           ? 'rose'
@@ -4608,8 +4621,6 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             panelKey={activeInspectorKey}
             isDesktopLg={isDesktopLg}
             isMounted={isMounted}
-            fontClass={activeFontClass}
-            fontFamily={activeFontFamily}
             size={
               isBulkDeleteModalOpen || isBulkThresholdModalOpen || isCategorySettingsModalOpen
                 ? 'compact'
@@ -7290,8 +7301,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         {/* ── FLOATING SELECTION BAR (When Products Selected via Checkboxes) - Refined Minimal & Professional ── */}
         {selectedProductIds.length > 0 && !isAnyModalActive && isMounted && typeof document !== 'undefined' && createPortal(
           <div
-            className={`fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#0f172a]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800 animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] ${activeFontClass}`}
-            style={{ '--salon-custom-font': activeFontFamily, fontFamily: activeFontFamily } as React.CSSProperties}
+            className="fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#0f172a]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800 animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] font-sans"
           >
             {/* Selected Count */}
             <div className="flex items-center gap-1.5 pl-0.5 shrink-0">

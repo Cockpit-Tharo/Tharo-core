@@ -25,6 +25,7 @@ export interface CompactSegmentedOption<T extends string> {
   title?: string;
   ariaLabel?: string;
   activeTextClassName?: string;
+  onDoubleClick?: () => void;
 }
 
 interface CompactSegmentedLayersButtonProps<T extends string> {

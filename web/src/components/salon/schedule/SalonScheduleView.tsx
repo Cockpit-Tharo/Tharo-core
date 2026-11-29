@@ -80,6 +80,9 @@ import {
   ChevronRight,
   ChevronDown,
   ChevronUp,
+  ArrowUpDown,
+  ArrowUp,
+  ArrowDown,
   MessageSquare,
   X,
   ListChecks,
@@ -426,6 +429,35 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
   const [searchTerm, setSearchTerm] = useState<string>('');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
   const [tablePage, setTablePage] = useState<number>(1);
+  const [scheduleSortField, setScheduleSortField] = useState<
+    'scheduledTime' | 'clientName' | 'price' | 'status'
+  >('scheduledTime');
+  const [scheduleSortDirection, setScheduleSortDirection] = useState<'asc' | 'desc'>('asc');
+
+  const handleScheduleSortColumn = (
+    field: 'scheduledTime' | 'clientName' | 'price' | 'status'
+  ) => {
+    setTablePage(1);
+    if (scheduleSortField === field) {
+      setScheduleSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+    } else {
+      setScheduleSortField(field);
+      setScheduleSortDirection(field === 'price' ? 'desc' : 'asc');
+    }
+  };
+
+  const renderScheduleSortIcon = (
+    field: 'scheduledTime' | 'clientName' | 'price' | 'status'
+  ) => {
+    if (scheduleSortField !== field) {
+      return <ArrowUpDown className="w-3 h-3 text-slate-400 dark:text-zinc-500" />;
+    }
+    return scheduleSortDirection === 'asc' ? (
+      <ArrowUp className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+    ) : (
+      <ArrowDown className="w-3 h-3 text-teal-600 dark:text-teal-400" />
+    );
+  };
   const [openFilterSections, setOpenFilterSections] = useState({
     status: true,
     cluster: false,
@@ -671,6 +703,8 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     setStatusFilter('all');
     setSelectedDateFilter('');
     setSearchTerm('');
+    setScheduleSortField('scheduledTime');
+    setScheduleSortDirection('asc');
   };
 
   const closeAllPanels = () => {
@@ -1370,9 +1404,9 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
     return stylists;
   }, [stylists, stylistCluster, stylistFilter]);
 
-  // Filtered Appointments
+  // Filtered & Sorted Appointments
   const filteredAppointments = useMemo(() => {
-    return appointments.filter(appt => {
+    const filtered = appointments.filter(appt => {
       if (searchTerm.trim()) {
         const query = searchTerm.toLowerCase();
         const matchesClient = appt.clientName.toLowerCase().includes(query);
@@ -1396,7 +1430,32 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
       return true;
     });
-  }, [appointments, searchTerm, statusFilter, stylistFilter, selectedDateFilter]);
+
+    const directionFactor = scheduleSortDirection === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (scheduleSortField === 'clientName') {
+        return (a.clientName || '').localeCompare(b.clientName || '') * directionFactor;
+      }
+      if (scheduleSortField === 'price') {
+        return ((Number(a.price) || 0) - (Number(b.price) || 0)) * directionFactor;
+      }
+      if (scheduleSortField === 'status') {
+        return (a.status || '').localeCompare(b.status || '') * directionFactor;
+      }
+      return (
+        (new Date(a.scheduledTime).getTime() - new Date(b.scheduledTime).getTime()) *
+        directionFactor
+      );
+    });
+  }, [
+    appointments,
+    searchTerm,
+    statusFilter,
+    stylistFilter,
+    selectedDateFilter,
+    scheduleSortField,
+    scheduleSortDirection,
+  ]);
 
   const { pagedItems: paginatedAppointments } = useMemo(
     () => paginateSalonItems(filteredAppointments, tablePage, dynamicPageSize),
@@ -3555,14 +3614,6 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     </button>
                   </div>
                 </div>
-
-                <SalonToolbarSearch
-                  value={searchTerm}
-                  onChange={setSearchTerm}
-                  placeholder="Search client, phone, service..."
-                  enableSlashShortcut={filterController.isFilterVisible && filterController.mode !== 'mobile'}
-                  className="w-full"
-                />
               </div>
 
               {/* Scrollable Disclosure Sections (all ON by default) */}
@@ -3722,15 +3773,15 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                   />
                 )}
 
-                {!filterController.isFilterVisible && (
+                {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchTerm}
                     onChange={setSearchTerm}
                     placeholder="Search client, phone, service..."
-                    compact
+                    compact={filterController.isSearchCompact}
                     surface="toolbar"
                     enableSlashShortcut={false}
-                    className="w-28 @[560px]:w-40 @[780px]:w-52 min-w-[96px] max-w-full shrink"
+                    className="flex-1 min-w-[120px] @[560px]:min-w-[170px] @[780px]:min-w-[210px] max-w-[300px]"
                   />
                 )}
 
@@ -5044,20 +5095,57 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
             {/* ── WORKSPACE VIEW 2: TABLE VIEW (Desktop Table + Mobile Cards - ZERO SLIDING) ── */}
             {viewMode === 'table' && (
-              <div className="@container bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden h-fit max-h-full lg:min-h-0 lg:flex lg:flex-col">
+              <div className="@container lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+              <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
 
                 {/* Desktop Table */}
                 <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                       <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
-                        <th className="py-2.5 px-3 @[960px]:px-4">Client</th>
-                        <th className="py-2.5 px-2.5 @[960px]:px-4">Date &amp; Time</th>
-                        <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Service</th>
-                        <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Stylist</th>
-                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-right">Price</th>
-                        <th className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4">Status</th>
-                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">Actions</th>
+                        <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleScheduleSortColumn('clientName')}
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <span>Client</span>
+                            {renderScheduleSortIcon('clientName')}
+                          </button>
+                        </th>
+                        <th className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleScheduleSortColumn('scheduledTime')}
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <span>Date &amp; Time</span>
+                            {renderScheduleSortIcon('scheduledTime')}
+                          </button>
+                        </th>
+                        <th className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Service</th>
+                        <th className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Stylist</th>
+                        <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleScheduleSortColumn('price')}
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <span>Price</span>
+                            {renderScheduleSortIcon('price')}
+                          </button>
+                        </th>
+                        <th className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => handleScheduleSortColumn('status')}
+                            className="inline-flex items-center justify-center gap-1.5 mx-auto hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                          >
+                            <span>Status</span>
+                            {renderScheduleSortIcon('status')}
+                          </button>
+                        </th>
+                        <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
@@ -5068,65 +5156,95 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                           </td>
                         </tr>
                       ) : (
-                        paginatedAppointments.map(appt => (
-                          <tr
-                            key={appt._id}
-                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
-                            onClick={() => openDetailsPanel(appt)}
-                          >
-                            <td className="py-2.5 px-3 @[960px]:px-4">
-                              <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{appt.clientName}</div>
-                              <div className="text-[10.5px] text-slate-400 tabular-nums break-words mt-0.5">{appt.clientPhone}</div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">{appt.serviceName}</div>
-                            </td>
-                            <td className="py-2.5 px-2.5 @[960px]:px-4">
-                              <span className="tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
-                                {formatTimeDisplay(appt.scheduledTime)}
-                              </span>
-                              <div className="text-[10px] text-slate-400 tabular-nums">
-                                {new Date(appt.scheduledTime).toLocaleDateString()}
-                              </div>
-                            </td>
-                            <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-slate-700 dark:text-slate-300 font-medium">
-                              <div className="break-words leading-snug">{appt.serviceName}</div>
-                            </td>
-                            <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 font-semibold text-slate-800 dark:text-slate-200">
-                              <div className="break-words leading-snug">{appt.stylistName}</div>
-                            </td>
-                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-right tabular-nums font-bold text-slate-900 dark:text-white">
-                              ₹{appt.price}
-                            </td>
-                            <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4">
-                              <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
-                                {appt.status.replace('_', ' ')}
-                              </span>
-                            </td>
-                            <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-right">
-                              <div className="inline-flex flex-wrap items-center justify-end gap-1" onClick={e => e.stopPropagation()}>
-                                {onNavigateToChats && (
+                        paginatedAppointments.map(appt => {
+                          const isSelected =
+                            selectedAppointment?._id === appt._id && activeSidePanel === 'details';
+
+                          return (
+                            <tr
+                              key={appt._id}
+                              className={`cursor-pointer transition ${
+                                isSelected
+                                  ? 'bg-teal-50/60 dark:bg-teal-950/25'
+                                  : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                              }`}
+                              onClick={() => openDetailsPanel(appt)}
+                            >
+                              <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
+                                <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{appt.clientName}</div>
+                                <div className="text-[10.5px] text-slate-400 tabular-nums break-words mt-0.5">{appt.clientPhone}</div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[640px]:hidden">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">Service:</span> {appt.serviceName}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[800px]:hidden">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">Stylist:</span> {appt.stylistName}
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                                <span className="tabular-nums text-slate-700 dark:text-slate-300 font-semibold">
+                                  {formatTimeDisplay(appt.scheduledTime)}
+                                </span>
+                                <div className="text-[10px] text-slate-400 tabular-nums">
+                                  {new Date(appt.scheduledTime).toLocaleDateString('en-IN')}
+                                </div>
+                                <div className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums mt-0.5 @[720px]:hidden">
+                                  <span className="font-semibold text-slate-600 dark:text-slate-300">Price:</span> ₹{Number(appt.price || 0).toLocaleString('en-IN')}
+                                </div>
+                                <div className="mt-1 flex items-center justify-center gap-1 @[560px]:hidden">
+                                  <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">Status:</span>
+                                  <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
+                                    {appt.status.replace('_', ' ')}
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-700 dark:text-slate-300 font-medium">
+                                <div className="break-words leading-snug">{appt.serviceName}</div>
+                              </td>
+                              <td className="hidden @[800px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-semibold text-slate-800 dark:text-slate-200">
+                                <div className="break-words leading-snug">{appt.stylistName}</div>
+                              </td>
+                              <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle tabular-nums font-bold text-slate-900 dark:text-white">
+                                ₹{Number(appt.price || 0).toLocaleString('en-IN')}
+                              </td>
+                              <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
+                                <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold capitalize border ${getStatusBadgeStyles(appt.status)}`}>
+                                  {appt.status.replace('_', ' ')}
+                                </span>
+                              </td>
+                              <td
+                                className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap"
+                                onClick={e => e.stopPropagation()}
+                              >
+                                <div className="inline-flex flex-nowrap items-center justify-center gap-1 whitespace-nowrap">
+                                  {onNavigateToChats && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onNavigateToChats(appt.clientPhone)}
+                                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
+                                      data-tahoe-tooltip="Message via WhatsApp"
+                                      aria-label="Message via WhatsApp"
+                                    >
+                                      <MessageSquare className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
-                                    onClick={() => onNavigateToChats(appt.clientPhone)}
-                                    className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white transition"
-                                    data-tahoe-tooltip="Message via WhatsApp"
-                                    aria-label="Message via WhatsApp"
+                                    onClick={() => openDetailsPanel(appt)}
+                                    className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300'
+                                        : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white'
+                                    }`}
+                                    data-tahoe-tooltip="Appointment details"
+                                    aria-label="Appointment details"
                                   >
-                                    <MessageSquare className="w-3.5 h-3.5" />
+                                    <ListChecks className="w-3.5 h-3.5" />
                                   </button>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => openDetailsPanel(appt)}
-                                  className="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-slate-900 dark:hover:text-white transition"
-                                  data-tahoe-tooltip="Appointment details"
-                                  aria-label="Appointment details"
-                                >
-                                  <ListChecks className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
                       )}
                     </tbody>
                   </table>
@@ -5142,6 +5260,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     paginatedAppointments.map(appt => renderMobileAppointmentCard(appt, 'table'))
                   )}
                 </div>
+              </div>
               </div>
             )}
 

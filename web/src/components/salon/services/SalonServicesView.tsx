@@ -27,9 +27,11 @@ import {
   useSalonFilterController,
 } from '../shared/SalonToolbarPrimitives';
 import {
+  SalonAtlasFilterSection,
   SalonSemanticAtlas,
   SalonZoomCanvas,
   appendAtlasViewOption,
+  useSalonAnchorPage,
   useSalonAtlasReturnPulse,
   useSalonGridZoomGesture,
 } from '../shared/SalonSemanticAtlas';
@@ -661,6 +663,17 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
     gridCardHeight: 175,
     maxGridCols: 3,
   });
+  useSalonAnchorPage({
+    items: filteredServices,
+    getItemId: (srv) => srv._id,
+    activeId:
+      highlightedServiceId ||
+      (isDirectBookOpen ? selectedServiceForBooking?._id : isModalOpen ? editingService?._id : null),
+    pageSize: dynamicPageSize,
+    currentPage,
+    onPageChange: setCurrentPage,
+    isActive: viewMode !== 'atlas',
+  });
   const { pagedItems: paginatedServices } = paginateSalonItems(
     filteredServices,
     currentPage,
@@ -867,6 +880,12 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
             {/* Scrollable Body */}
             <div className="px-3 pt-1 pb-3 space-y-2.5 min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
+              <SalonAtlasFilterSection
+                layoutId="salon-services-atlas"
+                domainLabel="Category"
+                isVisible={viewMode === 'atlas'}
+              />
+
               {/* 1. Categories List */}
               <SalonFilterDisclosureSection
                 title="Categories"
@@ -1084,9 +1103,10 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   id: srv._id,
                   index,
                   title: srv.name,
-                  subtitle: `${srv.durationMinutes} min${srv.description ? ` · ${srv.description}` : ''}`,
+                  subtitle: `${srv.durationMinutes} min treatment`,
                   metric: `₹${Math.round(srv.price || 0).toLocaleString('en-IN')}`,
                   statusLabel: srv.category,
+                  secondaryBadge: `${srv.durationMinutes}m`,
                   statusTone: 'teal',
                   domainGroup: srv.category || 'General',
                   isSelected: selectedServiceForBooking?._id === srv._id && isDirectBookOpen,
