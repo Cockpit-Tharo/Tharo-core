@@ -69,19 +69,31 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
       : null;
 
   if (!tenant && process.env.NODE_ENV !== 'production') {
-    tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne());
-  }
-
-  if (!tenant && process.env.NODE_ENV !== 'production') {
-    tenant = await Tenant.create({
-      name: 'Tharo Flagship Brokerage & Workspace',
-      slug: 'tharo-demo',
-      vertical: 'real_estate',
-      planTier: 'enterprise',
-      billingStatus: 'active',
-      pipoUsage: { tasksUsed: 0, quota: 1000 },
-      wallet: { balance: 1450.5, currency: 'INR', autoRechargeEnabled: true, thresholdAlertPaise: 5000 }
-    });
+    if (tenantId && /^[0-9a-fA-F]{24}$/.test(String(tenantId))) {
+      tenant = await Tenant.create({
+        _id: tenantId,
+        name: 'Tharo Flagship Brokerage & Workspace',
+        slug: `tharo-dev-${String(tenantId).slice(-8)}`,
+        vertical: 'real_estate',
+        planTier: 'enterprise',
+        billingStatus: 'active',
+        pipoUsage: { tasksUsed: 0, quota: 1000 },
+        wallet: { balance: 1450.5, currency: 'INR', autoRechargeEnabled: true, thresholdAlertPaise: 5000 }
+      });
+    } else {
+      tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne());
+      if (!tenant) {
+        tenant = await Tenant.create({
+          name: 'Tharo Flagship Brokerage & Workspace',
+          slug: 'tharo-demo',
+          vertical: 'real_estate',
+          planTier: 'enterprise',
+          billingStatus: 'active',
+          pipoUsage: { tasksUsed: 0, quota: 1000 },
+          wallet: { balance: 1450.5, currency: 'INR', autoRechargeEnabled: true, thresholdAlertPaise: 5000 }
+        });
+      }
+    }
   }
 
   if (!tenant) {
@@ -159,10 +171,12 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
     const isVoice = Boolean(req.file);
     const creditsRequired = isVoice ? PIPO_CREDIT_COSTS.VOICE_CMD_OR_VOICE_QA : PIPO_CREDIT_COSTS.TEXT_PARSE_OR_CMD;
 
-    // 1. Voice Command Audio Duration Cap (<= 30s; longer files use 3 Cr/min recording upload)
+    // 1. Voice Command Audio Duration Cap (<= 30s in production; relaxed to 120s in dev so >15s test notes send smoothly)
+    const effectiveVoiceCapSeconds =
+      process.env.NODE_ENV === 'production' ? PIPO_HARD_CAPS.MAX_VOICE_CMD_SECONDS + 5 : 120;
     if (req.file) {
       const estDurationSec = Number(req.body?.durationSeconds || estimateAudioDurationSeconds(req.file.buffer, req.file.originalname));
-      if (estDurationSec > PIPO_HARD_CAPS.MAX_VOICE_CMD_SECONDS + 5) {
+      if (estDurationSec > effectiveVoiceCapSeconds) {
         res.status(400).json({
           success: false,
           code: 'VOICE_CMD_TOO_LONG',

@@ -328,7 +328,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     });
   };
 
-  const handleAudioComplete = async (audioBlob: Blob) => {
+  const handleAudioComplete = async (audioBlob: Blob, durationSeconds?: number) => {
     const userMsg: PipoMessage = {
       id: nextMsgId('usr'),
       role: 'user',
@@ -341,6 +341,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       const formData = new FormData();
       const ext = audioBlob.type.includes('mp4') ? 'm4a' : 'webm';
       formData.append('audio', audioBlob, `command.${ext}`);
+      if (typeof durationSeconds === 'number' && durationSeconds > 0) {
+        formData.append('durationSeconds', String(durationSeconds));
+      }
       if (vertical) formData.append('vertical', vertical);
       formData.append('sessionId', activeThread.id);
       if (activeSubTab) formData.append('activeSubTab', activeSubTab);
@@ -436,7 +439,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   } = usePipoVoiceRecorder({
     onRecordingComplete: handleAudioComplete,
     keyboardShortcut: 'v',
-    maxDurationSeconds: 30
+    maxDurationSeconds: process.env.NODE_ENV === 'production' ? 30 : 120
   });
 
   // Automatically open Pipo drawer when user invokes Alt+V shortcut

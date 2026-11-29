@@ -26,7 +26,7 @@ export function isSonioxConfigured(): boolean {
  */
 export function estimateAudioDurationSeconds(audioBuffer: Buffer, filename: string = 'audio.mp3'): number {
   const ext = filename.split('.').pop()?.toLowerCase() || 'mp3';
-  const bytesPerSecond = ext === 'wav' ? 32000 : ext === 'ogg' || ext === 'webm' ? 6000 : 12000;
+  const bytesPerSecond = ext === 'wav' ? 32000 : ext === 'webm' ? 16000 : ext === 'ogg' ? 6000 : 12000;
   return Math.max(1, Math.round(audioBuffer.length / bytesPerSecond));
 }
 
