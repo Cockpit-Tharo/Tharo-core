@@ -21,7 +21,8 @@ import {
   roleSatisfiesMinRole
 } from './toolRegistry';
 import { classifyBrokerDomains, planBrokerSteps } from './domainRouter';
-import { PIPO_UNDO_MODELS, isStepRef } from './entityResolver';
+import { PIPO_UNDO_MODELS, isStepRef, resolveClient } from './entityResolver';
+import { normalizeIndianPhone } from './formatters';
 
 const RISK_ORDER: Record<RiskTier, number> = { T0: 0, T1: 1, T2: 2, T3: 3 };
 
@@ -160,6 +161,182 @@ async function getOrCreateSession(params: {
     { upsert: true, new: true }
   );
   return session;
+}
+
+const CLIENT_REFERENCING_WRITE_TOOLS = new Set([
+  'requirements.create',
+  'visits.schedule',
+  'tasks.create_or_update',
+  'cp_tags.register',
+  'deals.create',
+  'clients.add_note',
+  'clients.log_call'
+]);
+
+const INDIAN_PHONE_RE = /(?:\+?91[\s-]+)?([6-9](?:[\s-]?\d){9})\b/;
+
+function extractPhoneFromText(text: string): string | null {
+  const match = text.match(INDIAN_PHONE_RE);
+  if (!match) return null;
+  const digits = match[1].replace(/\D/g, '');
+  return digits.length === 10 ? normalizeIndianPhone(digits) : null;
+}
+
+function extractNameNearPhone(transcript: string, fallbackQuery: string): string {
+  const q = String(fallbackQuery || '').trim();
+  if (q && q.replace(/\D/g, '').length < 7) {
+    return q;
+  }
+  const phoneMatch = transcript.match(INDIAN_PHONE_RE);
+  if (phoneMatch && typeof phoneMatch.index === 'number') {
+    const before = transcript
+      .slice(0, phoneMatch.index)
+      .replace(/[^\p{L}\p{M}\s]/gu, ' ')
+      .trim();
+    const stopWords = new Set([
+      'apne', 'apna', 'add', 'karo', 'karna', 'hai', 'create', 'new', 'client', 'lead',
+      'ko', 'ka', 'ki', 'ke', 'for', 'with', 'phone', 'number', 'no', 'ek', 'naya', 'naye',
+      'अपने', 'को', 'का', 'की', 'के', 'आईड', 'ऐड', 'करना', 'है', 'एक', 'नया', 'फोन', 'नंबर'
+    ]);
+    const words = before
+      .split(/\s+/)
+      .filter((w) => w.length > 0 && !stopWords.has(w.toLowerCase()));
+    if (words.length > 0) {
+      return words.slice(-3).join(' ');
+    }
+  }
+  const digits = q.replace(/\D/g, '');
+  return digits.length >= 4 ? `Client ${digits.slice(-4)}` : 'New Client';
+}
+
+function shiftStepPlaceholdersByOne(val: any): any {
+  if (typeof val === 'string') {
+    return val.replace(/\{\{\s*step_(\d+)\.([a-zA-Z0-9_.\[\]]+)\s*\}\}/g, (_m, num, key) => {
+      return `{{step_${Number(num) + 1}.${key}}}`;
+    });
+  }
+  if (Array.isArray(val)) return val.map(shiftStepPlaceholdersByOne);
+  if (val && typeof val === 'object') {
+    const out: Record<string, any> = {};
+    for (const [k, v] of Object.entries(val)) out[k] = shiftStepPlaceholdersByOne(v);
+    return out;
+  }
+  return val;
+}
+
+/**
+ * Ensures any client-referencing write steps resolve cleanly:
+ * 1. If a `clients.create` step already exists in the plan, auto-wires downstream unlinked `clientQuery` args to `{{step_N.clientId}}`.
+ * 2. If the client does NOT exist in MongoDB yet AND a valid +91 phone is present, auto-prepends `clients.create` as `step_1`
+ *    so the user gets a complete multi-step preview instead of failing with "Client not found".
+ */
+export async function autoResolveOrCreateMissingClientSteps(
+  plannedSteps: PlannedRawStep[],
+  tenantId: string,
+  transcript: string,
+  domains: string[]
+): Promise<PlannedRawStep[]> {
+  if (plannedSteps.length === 0 || plannedSteps.length >= 12) return plannedSteps;
+
+  const existingCreateStep = plannedSteps.find((s) => s.toolName === 'clients.create');
+  if (existingCreateStep) {
+    const createPhoneDigits = String(existingCreateStep.args?.phone || '').replace(/\D/g, '').slice(-10);
+    const createNameLower = String(existingCreateStep.args?.name || '').trim().toLowerCase();
+
+    return plannedSteps.map((step) => {
+      if (step.stepId === existingCreateStep.stepId || !step.args?.clientQuery || isStepRef(step.args.clientQuery)) {
+        return step;
+      }
+      const cq = String(step.args.clientQuery).trim();
+      const cqDigits = cq.replace(/\D/g, '').slice(-10);
+      const matchesNewClient =
+        (createPhoneDigits.length >= 8 && cqDigits === createPhoneDigits) ||
+        (createNameLower && cq.toLowerCase() === createNameLower);
+
+      if (!matchesNewClient) return step;
+      const deps = Array.from(new Set([...(step.dependsOnStepIds || []), existingCreateStep.stepId]));
+      return {
+        ...step,
+        dependsOnStepIds: deps,
+        args: { ...step.args, clientQuery: `{{${existingCreateStep.stepId}.clientId}}` }
+      };
+    });
+  }
+
+  // No clients.create step in plan yet — check if a client-referencing write step targets a brand-new client
+  for (const step of plannedSteps) {
+    if (!CLIENT_REFERENCING_WRITE_TOOLS.has(step.toolName)) continue;
+    const rawQuery = step.args?.clientQuery;
+    if (!rawQuery || isStepRef(rawQuery)) continue;
+
+    const res = await resolveClient(tenantId, String(rawQuery));
+    if (res.status !== 'NOT_FOUND') continue;
+
+    const extractedPhone =
+      extractPhoneFromText(String(rawQuery)) || extractPhoneFromText(transcript);
+    if (!extractedPhone) continue;
+
+    // Double-check if the extracted phone actually exists under a different query spelling
+    const phoneLookup = await resolveClient(tenantId, extractedPhone);
+    if (phoneLookup.status === 'FOUND' && phoneLookup.doc?._id) {
+      step.args.clientQuery = String(phoneLookup.doc._id);
+      continue;
+    }
+
+    // Client genuinely does not exist yet and phone is present -> auto-prepend clients.create as step_1!
+    const extractedName = extractNameNearPhone(transcript, String(rawQuery));
+    const reqStep = plannedSteps.find((s) => s.toolName === 'requirements.create');
+
+    const createClientStep: PlannedRawStep = {
+      stepId: 'step_1',
+      toolName: 'clients.create',
+      args: {
+        name: extractedName,
+        phone: extractedPhone,
+        ...(reqStep?.args?.preferredLocations ? { preferredLocations: reqStep.args.preferredLocations } : {}),
+        ...(reqStep?.args?.budgetMin ? { budgetMin: reqStep.args.budgetMin } : {}),
+        ...(reqStep?.args?.budgetMax ? { budgetMax: reqStep.args.budgetMax } : {}),
+        ...(reqStep?.args?.bhkConfig ? { bedroomPreference: reqStep.args.bhkConfig } : {})
+      },
+      dependsOnStepIds: [],
+      rationale: `Create new client ${extractedName}`
+    };
+
+    const targetDigits = extractedPhone.replace(/\D/g, '').slice(-10);
+    const targetLower = String(rawQuery).trim().toLowerCase();
+
+    const shiftedSteps: PlannedRawStep[] = plannedSteps.map((orig, idx) => {
+      const shiftedArgs = shiftStepPlaceholdersByOne({ ...orig.args });
+      const origCq = String(shiftedArgs.clientQuery || '').trim();
+      const origDigits = origCq.replace(/\D/g, '').slice(-10);
+      const matchesTarget =
+        (targetDigits && origDigits === targetDigits) ||
+        origCq.toLowerCase() === targetLower ||
+        origCq.toLowerCase() === extractedName.toLowerCase();
+
+      const shiftedDeps = (orig.dependsOnStepIds || []).map((d) => {
+        const m = d.match(/^step_(\d+)$/);
+        return m ? `step_${Number(m[1]) + 1}` : d;
+      });
+
+      if (matchesTarget && CLIENT_REFERENCING_WRITE_TOOLS.has(orig.toolName)) {
+        shiftedArgs.clientQuery = '{{step_1.clientId}}';
+        if (!shiftedDeps.includes('step_1')) shiftedDeps.unshift('step_1');
+      }
+
+      return {
+        ...orig,
+        stepId: `step_${idx + 2}`,
+        dependsOnStepIds: shiftedDeps,
+        args: shiftedArgs
+      };
+    });
+
+    if (!domains.includes('CLIENTS_CRM')) domains.unshift('CLIENTS_CRM');
+    return [createClientStep, ...shiftedSteps];
+  }
+
+  return plannedSteps;
 }
 
 export interface HandleBrokerCommandInput {
@@ -336,6 +513,13 @@ export async function handleBrokerPipoV2Command(
   }
 
   // STAGE 3: Deterministic RBAC, Kill-Switch, Sanitization, Validation & Entity Resolution
+  plannedSteps = await autoResolveOrCreateMissingClientSteps(
+    plannedSteps,
+    input.tenantId,
+    effectiveTranscript,
+    domains
+  );
+
   for (const step of plannedSteps) {
     const tool = getBrokerTool(step.toolName);
     if (!tool) {

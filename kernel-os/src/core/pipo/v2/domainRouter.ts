@@ -101,10 +101,17 @@ export function deterministicClassifyDomains(transcript: string): DomainClassifi
   if (/\b(cockpit|triage|my day|summary|overview|sla|overdue|briefing|morning|today'?s priorities|business overview|revenue snapshot)\b/i.test(t)) {
     matched.add('COCKPIT_TRIAGE');
   }
-  if (/\b(client|lead|buyer|contact|call|log call|reassign|pipeline|hot lead|follow[\s-]?up note|prospect|customer)\b/i.test(t)) {
+  if (
+    /\b(client|lead|buyer|contact|call|log call|reassign|pipeline|hot lead|follow[\s-]?up note|prospect|customer|add karo)\b/i.test(t) ||
+    /(?:\+?91[\s-]+)?[6-9](?:[\s-]?\d){9}\b/.test(t) ||
+    /(क्लाइंट|लीड|आईड|ऐड)/.test(t)
+  ) {
     matched.add('CLIENTS_CRM');
   }
-  if (/\b(requirement|brief|criteria|match|matchmaker|shortlist|suitable|looking for|wants?\s+\d\s*bhk|budget)\b/i.test(t)) {
+  if (
+    /\b(requirement|brief|criteria|match|matchmaker|shortlist|suitable|looking for|wants?\s+\d\s*bhk|budget|\d\s*bhk)\b/i.test(t) ||
+    /(बजट|करोड़|लाख)/.test(t)
+  ) {
     matched.add('REQUIREMENTS_MATCH');
   }
   if (/\b(cp tag|tag\b|developer registration|conflict|duplicate lead|sub[\s-]?broker|partner|associate)\b/i.test(t)) {
@@ -113,7 +120,10 @@ export function deterministicClassifyDomains(transcript: string): DomainClassifi
   if (/\b(property|properties|inventory|mandate|project|listing|resale|primary|co[\s-]?brok|rera|import queue|flat|villa|penthouse|plot|unit)\b/i.test(t)) {
     matched.add('PROPERTIES_STOCK');
   }
-  if (/\b(visit|site visit|schedule|reschedule|otp|check[\s-]?in|feedback|task|reminder|calendar|tomorrow|kal|parso)\b/i.test(t)) {
+  if (
+    /\b(visit|site visit|schedule|reschedule|otp|check[\s-]?in|feedback|task|reminder|calendar|tomorrow|kal|parso|follow[\s-]?up|callback)\b/i.test(t) ||
+    /(कल|बजे|बज़े|बुक|फॉल|फॉलो|विजिट)/.test(t)
+  ) {
     matched.add('VISITS_TASKS');
   }
   if (/\b(deal|offer|counter[\s-]?offer|token|booking|allotment|loan|bank|bba|kyc|registration|closing|legal|stage)\b/i.test(t)) {

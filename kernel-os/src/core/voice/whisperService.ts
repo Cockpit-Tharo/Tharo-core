@@ -45,6 +45,10 @@ export async function transcribeWithGroqWhisperBackup(
   formData.append('model', 'whisper-large-v3');
   formData.append('response_format', 'verbose_json');
   formData.append('temperature', '0.0');
+  formData.append(
+    'prompt',
+    'Hinglish Roman script real estate CRM command: Add client Himank Lalani 9167672850, 2BHK, 3BHK, 4BHK, Thane West, Worli, Bandra, Whitefield, budget 3 Cr, 85 Lakhs, schedule site visit, follow-up callback task, CP tag, brokerage GST TDS.'
+  );
 
   const response = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', formData, {
     headers: {

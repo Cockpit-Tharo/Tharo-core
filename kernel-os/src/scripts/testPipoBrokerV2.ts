@@ -22,6 +22,7 @@ import {
   cancelBrokerStagedAction,
   undoBrokerPipoV2Step
 } from '../core/pipo/v2';
+import { autoResolveOrCreateMissingClientSteps } from '../core/pipo/v2/orchestrator';
 import {
   calculateBrokerageBreakdown,
   normalizeIndianPhone,
@@ -312,8 +313,46 @@ async function run() {
     const cancelRes = await cancelBrokerStagedAction({ stagedActionId: cancelStgId, tenantId, userId });
     assert(cancelRes.success === true, 'Pending staged action cancels cleanly with 0 credits');
 
+    // 9b. Auto-Create Missing Client + Auto-Wire Chained References (zero LLM call)
+    const hindiVoiceTranscript =
+      'अपने हिमांग लालानी को आईड करना है 9167 672850 3BHK का थाने वेस्ट में बजट है 3 करोड़ का और एक फॉल आउप बुक करना है कल दोपहर को 1 बज़े का';
+    const unlinkedPlan = [
+      {
+        stepId: 'step_1',
+        toolName: 'requirements.create',
+        args: {
+          clientQuery: '9167672850',
+          bhkConfig: '3 BHK',
+          preferredLocations: ['Thane West'],
+          budgetMax: 30000000
+        },
+        dependsOnStepIds: []
+      },
+      {
+        stepId: 'step_2',
+        toolName: 'tasks.create_or_update',
+        args: { mode: 'create', clientQuery: '9167672850', dueDate: 'tomorrow', dueTime: '1:00 PM' },
+        dependsOnStepIds: []
+      }
+    ];
+    const autoFixed = await autoResolveOrCreateMissingClientSteps(unlinkedPlan, tenantId, hindiVoiceTranscript, [
+      'REQUIREMENTS_MATCH',
+      'VISITS_TASKS'
+    ]);
+    assert(
+      autoFixed.length === 3 && autoFixed[0].toolName === 'clients.create',
+      `Auto-prepended clients.create for missing brand-new client (${autoFixed[0]?.args?.name} / ${autoFixed[0]?.args?.phone})`
+    );
+    assert(
+      autoFixed[1].args.clientQuery === '{{step_1.clientId}}' && autoFixed[2].args.clientQuery === '{{step_1.clientId}}',
+      'Auto-wired downstream clientQuery args to {{step_1.clientId}}'
+    );
+
     // 10. Live LLM (Gemini 3.1 Flash-Lite or Groq fallback) end-to-end eval
-    if (isGeminiConfigured() || (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.length > 10)) {
+    if (
+      process.env.SKIP_LIVE_LLM !== '1' &&
+      (isGeminiConfigured() || (process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.length > 10))
+    ) {
       console.log(`\n🤖 Running Live LLM (temperature: 0.0, provider=${isGeminiConfigured() ? 'gemini-3.1-flash-lite' : 'groq-fallback'}) Routing Eval...`);
       const e1 = await handleBrokerPipoV2Command({
         tenantId,
