@@ -10,10 +10,12 @@ export interface IRealEstateSnag extends Document {
   projectName: string;
   tower: string;
   unitNumber: string;
+  roomArea?: string;
+  photoUrl?: string;
   title: string;
   category: 'MEP' | 'Civil & Masonry' | 'Painting & Finish' | 'Carpentry & Glazing' | 'Waterproofing' | 'RERA Compliance';
   severity: 'Critical' | 'Major' | 'Minor';
-  status: 'Open' | 'In Remediation' | 'Verified Closed';
+  status: 'Open' | 'In Remediation' | 'Verified Closed' | 'Reported' | 'Builder Assigned' | 'Fixed' | 'Verified';
   assignedContractor: string;
   dueDate?: Date;
   resolvedAt?: Date;
@@ -33,6 +35,8 @@ const RealEstateSnagSchema = new Schema<IRealEstateSnag>(
     projectName: { type: String, required: true, trim: true },
     tower: { type: String, required: true, trim: true, default: 'Tower A' },
     unitNumber: { type: String, required: true, trim: true },
+    roomArea: { type: String, trim: true },
+    photoUrl: { type: String, trim: true },
     title: { type: String, required: true, trim: true },
     category: {
       type: String,
@@ -46,7 +50,7 @@ const RealEstateSnagSchema = new Schema<IRealEstateSnag>(
     },
     status: {
       type: String,
-      enum: ['Open', 'In Remediation', 'Verified Closed'],
+      enum: ['Open', 'In Remediation', 'Verified Closed', 'Reported', 'Builder Assigned', 'Fixed', 'Verified'],
       default: 'Open'
     },
     assignedContractor: { type: String, required: true, trim: true },

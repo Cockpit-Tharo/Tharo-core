@@ -40,9 +40,19 @@ import {
 } from '../shared/RealEstatePrimitives';
 import { exportSafeCsv, extractErrorMessage } from '../shared/realEstateUtils';
 import { SiteVisitPipoAssistant } from './SiteVisitPipoAssistant';
+import { BrokerVisitsWorkspace } from '../broker/BrokerVisitsWorkspace';
 
 export const RealEstateSiteVisitsView: React.FC<{ vertical?: 'developer_os' | 'broker_os' }> = ({
   vertical = 'developer_os'
+}) => {
+  if (vertical === 'broker_os') {
+    return <BrokerVisitsWorkspace />;
+  }
+  return <DeveloperSiteVisitsInner vertical={vertical} />;
+};
+
+const DeveloperSiteVisitsInner: React.FC<{ vertical: 'developer_os' | 'broker_os' }> = ({
+  vertical
 }) => {
   const { toast, showToast, clearToast } = useReToast();
   const [visits, setVisits] = useState<RealEstateSiteVisit[]>([]);

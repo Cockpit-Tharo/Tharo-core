@@ -15,6 +15,11 @@ export interface IRealEstateLease extends Document {
   currency: 'AED' | 'INR';
   status: 'Active' | 'Expiring Soon' | 'Expired' | 'Terminated';
   ejariOrRegistrationNumber?: string;
+  registrationRef?: string;
+  managedAssetId?: string;
+  lockInMonths?: number;
+  monthlyRentPaymentStatus?: 'Paid' | 'Pending' | 'Overdue';
+  lastRentPaidAt?: Date;
   rentPaymentFrequency: 'Monthly' | 'Quarterly' | 'Yearly';
   arrearsAmount: number;
   nextRentDueDate: Date;
@@ -54,6 +59,15 @@ const RealEstateLeaseSchema = new Schema<IRealEstateLease>(
       default: 'Active'
     },
     ejariOrRegistrationNumber: { type: String },
+    registrationRef: { type: String, trim: true },
+    managedAssetId: { type: String, trim: true, index: true },
+    lockInMonths: { type: Number, default: 6, min: 0 },
+    monthlyRentPaymentStatus: {
+      type: String,
+      enum: ['Paid', 'Pending', 'Overdue'],
+      default: 'Paid'
+    },
+    lastRentPaidAt: { type: Date },
     rentPaymentFrequency: {
       type: String,
       enum: ['Monthly', 'Quarterly', 'Yearly'],

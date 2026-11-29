@@ -934,10 +934,12 @@ export interface CostSheetBreakdown {
 
 export interface DealHomeLoan {
   required?: boolean;
+  fundingMode?: 'Self-Funded' | 'Home Loan';
   bankName?: string;
   dsaName?: string;
   dsaPhone?: string;
-  stage?: 'Not Started' | 'Docs Collected' | 'Bank Logged In' | 'Sanctioned' | 'Legal & Tech Done' | 'Disbursed';
+  stage?: 'Not Started' | 'Applied' | 'Docs Collected' | 'Bank Logged In' | 'Sanctioned' | 'Legal & Tech Done' | 'Disbursed';
+  status?: 'Not Started' | 'Applied' | 'Sanctioned' | 'Disbursed';
   sanctionedAmount?: number;
   applicationRef?: string;
   updatedAt?: string;
@@ -953,6 +955,47 @@ export interface DealRegistrationMilestone {
   registrationNumber?: string;
 }
 
+export interface DealRegistrationSummary {
+  bbaDraftedAt?: string;
+  bbaSignedAt?: string;
+  stampDutyAmount?: number;
+  stampDutyPaid?: boolean;
+  registrationDate?: string;
+  subRegistrarOffice?: string;
+  registryNumber?: string;
+}
+
+export interface DealNegotiationOffer {
+  offerId: string;
+  buyerOfferAmount: number;
+  counterAmount?: number;
+  offeredBy: 'Buyer' | 'Developer' | 'Seller';
+  note?: string;
+  status: 'Pending' | 'Accepted' | 'Countered' | 'Rejected';
+  createdAt: string;
+}
+
+export interface DealTokenAndBooking {
+  tokenAmount?: number;
+  paymentMode?: 'UPI' | 'NEFT/RTGS' | 'Cheque' | 'Demand Draft';
+  receiptRef?: string;
+  holdExpiresAt?: string;
+  bookingFormRef?: string;
+  allotmentDate?: string;
+  unitBlocked?: boolean;
+}
+
+export interface DealKycDocumentItem {
+  docKey: string;
+  label: string;
+  category?: 'RERA' | 'Title & EC' | 'OC / CC' | 'PAN / Aadhaar KYC' | 'BBA / Allotment';
+  status: 'Pending' | 'Verified' | 'Issue Flagged' | 'N/A';
+  referenceNo?: string;
+  fileUrl?: string;
+  verifiedAt?: string;
+  notes?: string;
+}
+
 export interface CommissionSubBrokerSplit {
   subBrokerId?: string;
   subBrokerName?: string;
@@ -963,11 +1006,23 @@ export interface CommissionSubBrokerSplit {
   status?: 'Pending' | 'Released';
 }
 
+export type BrokerDealStage =
+  | 'Offer'
+  | 'Token'
+  | 'Booking'
+  | 'Loan & Legal'
+  | 'Registration'
+  | 'Closed'
+  | 'Dropped';
+
 export interface RealEstateDeal {
   _id: string;
   tenantId: string;
   dealNumber: string;
   dealCategory?: 'Primary Developer' | 'Resale' | 'Commercial' | 'Rental' | 'Plot / Land';
+  leadId?: string;
+  propertyId?: string;
+  visitId?: string;
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
@@ -984,6 +1039,7 @@ export interface RealEstateDeal {
   tokenAmount?: number;
   tokenReceivedAt?: string;
   tokenExpiresAt?: string;
+  tokenAndBooking?: DealTokenAndBooking;
   preBbaCapOverrideApprovedBy?: string;
   circleRateValue?: number;
   legalClearanceSummary?: {
@@ -992,11 +1048,21 @@ export interface RealEstateDeal {
     status: 'Incomplete' | 'Cleared' | 'Flagged';
   };
   legalChecklist?: LegalDocumentItem[];
+  kycDocuments?: DealKycDocumentItem[];
   tenPointChecklist?: TenPointChecklistItem[];
   commissionPercentage: number;
   grossCommission: number;
   currency: 'AED' | 'INR';
-  stage: 'Qualified' | 'Proposal' | 'Negotiation' | 'Token Received' | 'Agreement Executed' | 'Closed Won' | 'Closed Lost';
+  stage:
+    | 'Qualified'
+    | 'Proposal'
+    | 'Negotiation'
+    | 'Token Received'
+    | 'Agreement Executed'
+    | 'Closed Won'
+    | 'Closed Lost'
+    | BrokerDealStage;
+  pipelineStage?: BrokerDealStage;
   allotmentNumber?: string;
   bbaStatus?: 'Pending' | 'Draft' | 'Drafted' | 'Sent for Signature' | 'Executed';
   country: CountryCode;
@@ -1007,6 +1073,7 @@ export interface RealEstateDeal {
     date: string;
     status: 'Pending' | 'Accepted' | 'Rejected' | 'Countered';
   }[];
+  negotiationOffers?: DealNegotiationOffer[];
   expectedCloseDate: string;
   notes?: string;
   mandateId?: string;
@@ -1015,6 +1082,7 @@ export interface RealEstateDeal {
   subBrokerSplitPct?: number;
   homeLoan?: DealHomeLoan;
   registrationMilestone?: DealRegistrationMilestone;
+  registration?: DealRegistrationSummary;
   possessionStatus?:
     | 'Pre-Handover'
     | 'Snagging Scheduled'
@@ -1026,9 +1094,19 @@ export interface RealEstateDeal {
   updatedAt: string;
 }
 
+export type StructuredVisitFeedback =
+  | 'Interested'
+  | 'Price Issue'
+  | 'Layout Issue'
+  | 'Location Issue'
+  | 'Ready for Offer';
+
 export interface RealEstateSiteVisit {
   _id: string;
   tenantId: string;
+  leadId?: string;
+  propertyId?: string;
+  dealId?: string;
   clientName: string;
   clientPhone: string;
   agentName: string;
@@ -1039,15 +1117,19 @@ export interface RealEstateSiteVisit {
   cabPickupLocation?: string;
   feedbackRating?: number; // 1 to 5
   feedbackNotes?: string;
+  structuredFeedback?: StructuredVisitFeedback;
   nextStep?: 'Send Cost Sheet' | 'Schedule 2nd Visit' | 'Make Offer' | 'Not Interested';
   completionAction?: 'complete_only' | 'thank_you_only' | 'review_and_thank_you' | 'schedule_followup';
   checkInTime?: string;
+  checkInLocationNote?: string;
+  checkInGps?: { lat?: number; lng?: number };
   tourStartTime?: string;
   completedAt?: string;
   followUpVisitId?: string;
   visitProofOtp?: string;
   otpVerifiedAt?: string;
   otpVerifiedBy?: string;
+  otpVerificationStatus?: 'Pending' | 'Verified' | 'Bypassed';
   channelPartnerName?: string;
   registrationCode?: string;
   notes?: string;
@@ -1055,14 +1137,58 @@ export interface RealEstateSiteVisit {
   updatedAt: string;
 }
 
+export type ActivityTaskType =
+  | 'Callback'
+  | 'Follow-up'
+  | 'Document Pickup'
+  | 'Builder Meeting'
+  | 'Site Visit Prep';
+
+export interface RealEstateActivityTask {
+  _id: string;
+  tenantId: string;
+  vertical: 'broker_os' | 'developer_os';
+  taskCode: string;
+  title: string;
+  type: ActivityTaskType;
+  leadId?: string;
+  dealId?: string;
+  propertyId?: string;
+  visitId?: string;
+  clientName?: string;
+  clientPhone?: string;
+  propertyTitle?: string;
+  dueAt: string;
+  snoozedUntil?: string;
+  completedAt?: string;
+  priority: 'High' | 'Medium' | 'Low';
+  assignedTo: string;
+  status: 'Open' | 'Completed' | 'Snoozed' | 'Cancelled';
+  outcomeNote?: string;
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export interface RealEstateCommission {
   _id: string;
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
+  dealId?: string;
   dealNumber: string;
   clientName: string;
   propertyTitle: string;
+  developerName?: string;
   dealValue: number;
+  commissionPercentage?: number;
+  expectedAmount?: number;
+  receivedAmount?: number;
+  ledgerStatus?: 'Expected' | 'Invoiced' | 'Received';
+  invoiceRef?: string;
+  payoutRefNote?: string;
+  agencyShareAmount?: number;
+  advisorShareAmount?: number;
+  subBrokerShareAmount?: number;
   grossCommission: number;
   agentName: string;
   agentSharePercentage: number;
@@ -1074,6 +1200,17 @@ export interface RealEstateCommission {
   payoutStatus: 'Pending Approval' | 'Approved' | 'Disbursed';
   disbursedAt?: string;
   subBrokerSplit?: CommissionSubBrokerSplit;
+  gstDetails?: {
+    gstType?: 'CGST+SGST' | 'IGST';
+    gstRate?: number;
+    gstAmount?: number;
+    invoiceNumber?: string;
+  };
+  tdsDetails?: {
+    section?: '194H' | '194M';
+    rate?: number;
+    amount?: number;
+  };
   createdAt: string;
 }
 
@@ -1093,6 +1230,13 @@ export interface RealEstateLease {
   currency: 'AED' | 'INR';
   status: 'Active' | 'Expiring Soon' | 'Expired' | 'Terminated';
   ejariOrRegistrationNumber?: string;
+  registrationRef?: string;
+  managedAssetId?: string;
+  lockInMonths?: number;
+  monthlyRentPaymentStatus?: 'Paid' | 'Pending' | 'Overdue';
+  lastRentPaidAt?: string;
+  annualEscalationPercentage?: number;
+  renewalStatus?: 'Not Due' | 'Renewal Reminder Sent' | 'Renewed' | 'Vacating';
   rentPaymentFrequency: 'Monthly' | 'Quarterly' | 'Yearly';
   arrearsAmount: number;
   nextRentDueDate: string;
@@ -1180,10 +1324,12 @@ export interface RealEstateSnag {
   projectName: string;
   tower: string;
   unitNumber: string;
+  roomArea?: string;
+  photoUrl?: string;
   title: string;
   category: 'MEP' | 'Civil & Masonry' | 'Painting & Finish' | 'Carpentry & Glazing' | 'Waterproofing' | 'RERA Compliance';
   severity: 'Critical' | 'Major' | 'Minor';
-  status: 'Open' | 'In Remediation' | 'Verified Closed';
+  status: 'Open' | 'In Remediation' | 'Verified Closed' | 'Reported' | 'Builder Assigned' | 'Fixed' | 'Verified';
   assignedContractor: string;
   managedAssetId?: string;
   reportedByName?: string;
@@ -1430,10 +1576,16 @@ export interface RealEstateManagedAsset {
   ownerPhone: string;
   ownerEmail?: string;
   ownerType: 'End-User' | 'Domestic Investor' | 'NRI Investor';
+  nriFlag?: boolean;
+  ownerTimezone?: string;
+  ownerWhatsapp?: string;
+  handoverStatus?: 'Pending Inspection' | 'Snagging Active' | 'Handed Over' | 'Leased';
+  resaleOpportunityFlag?: boolean;
   mandateStatus: 'Handover In Progress' | 'Ready to Occupy' | 'Managed Leasing' | 'Self-Occupied' | 'Resale Watch';
   leaseId?: string;
   managementFeePct: number;
   keyCustody: {
+    status?: 'With Office' | 'With Owner' | 'With Tenant';
     keysHeldCount: number;
     accessCardsCount: number;
     parkingStickersCount: number;

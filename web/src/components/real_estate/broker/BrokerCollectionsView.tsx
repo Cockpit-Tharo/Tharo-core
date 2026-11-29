@@ -1,14 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { Banknote, CheckCircle2, Plus, RefreshCw, Search, Send, Trash2 } from 'lucide-react';
+import { Banknote, CheckCircle2, Plus, RefreshCw, Search, Send, Trash2, X } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import type { RealEstatePaymentDemand } from '@/types/realEstate';
-import { ReSelect } from '../shared/ReSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import {
   ReConfirmDialog,
   ReEmptyState,
-  ReModal,
   ReToastBanner,
   useReToast
 } from '../shared/RealEstatePrimitives';
@@ -16,6 +16,7 @@ import {
   BrokerIconButton,
   BrokerKpiCard,
   BrokerKpiStrip,
+  BrokerSplitInspector,
   CP_CONTENT_SURFACE,
   CP_FIELD_CELL,
   CP_INPUT,
@@ -225,18 +226,19 @@ export const BrokerCollectionsView: React.FC = () => {
               className={`${CP_INPUT} pl-8 pr-3`}
             />
           </div>
-          <ReSelect
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { value: 'all', label: 'All Statuses' },
-              { value: 'Issued', label: 'Issued' },
-              { value: 'Partially Paid', label: 'Partially Paid' },
-              { value: 'Overdue', label: 'Overdue' },
-              { value: 'Paid', label: 'Paid' }
-            ]}
-            className="w-40"
-          />
+          <div className="w-40 shrink-0">
+            <SalonSelect
+              value={statusFilter}
+              onValueChange={setStatusFilter}
+              className={CP_INPUT}
+            >
+              <option value="all">All Statuses</option>
+              <option value="Issued">Issued</option>
+              <option value="Partially Paid">Partially Paid</option>
+              <option value="Overdue">Overdue</option>
+              <option value="Paid">Paid</option>
+            </SalonSelect>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -352,165 +354,208 @@ export const BrokerCollectionsView: React.FC = () => {
         </div>
       )}
 
-      {/* Issue Demand Modal */}
-      <ReModal
-        open={issueOpen}
+      {/* Issue Demand & Record Payment Inspectors */}
+      <BrokerSplitInspector
+        isOpen={issueOpen}
+        panelKey="issue-demand"
         onClose={() => setIssueOpen(false)}
-        title="Issue Demand Note"
-        footer={
-          <>
-            <button type="button" onClick={() => setIssueOpen(false)} className={CP_SECONDARY_BTN}>
-              Cancel
-            </button>
-            <button type="submit" form="cp-issue-demand-form" disabled={savingDemand} className={CP_PRIMARY_BTN}>
-              {savingDemand ? 'Issuing...' : 'Issue Demand'}
-            </button>
-          </>
-        }
+        ariaLabel="Issue Demand Note"
+        surface="slate"
+        size="standard"
       >
-        <form id="cp-issue-demand-form" onSubmit={handleIssueDemand} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Buyer Name</label>
-              <input
-                type="text"
-                required
-                value={demandForm.buyerName}
-                onChange={(e) => setDemandForm((p) => ({ ...p, buyerName: e.target.value }))}
-                className={CP_INPUT}
-              />
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 pt-3.5 pb-2.5 flex items-start justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/10">
+            <div>
+              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                Issue Demand Note
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400">
+                Record construction milestone demand in INR
+              </p>
             </div>
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Buyer Phone</label>
-              <input
-                type="text"
-                value={demandForm.buyerPhone}
-                onChange={(e) => setDemandForm((p) => ({ ...p, buyerPhone: e.target.value }))}
-                placeholder="+9198200..."
-                className={CP_INPUT}
-              />
+            <button
+              type="button"
+              onClick={() => setIssueOpen(false)}
+              aria-label="Close"
+              className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <form
+            id="cp-issue-demand-form"
+            onSubmit={handleIssueDemand}
+            className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Buyer Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={demandForm.buyerName}
+                  onChange={(e) => setDemandForm((p) => ({ ...p, buyerName: e.target.value }))}
+                  className={CP_INPUT}
+                />
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Buyer Phone (+91)</label>
+                <input
+                  type="tel"
+                  value={demandForm.buyerPhone}
+                  onChange={(e) => setDemandForm((p) => ({ ...p, buyerPhone: e.target.value }))}
+                  placeholder="+91 98200..."
+                  className={`${CP_INPUT} tabular-nums`}
+                />
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Project Name</label>
+                <input
+                  type="text"
+                  value={demandForm.projectName}
+                  onChange={(e) => setDemandForm((p) => ({ ...p, projectName: e.target.value }))}
+                  placeholder="Crestview Seafront"
+                  className={CP_INPUT}
+                />
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Unit Number</label>
+                <input
+                  type="text"
+                  value={demandForm.unitNumber}
+                  onChange={(e) => setDemandForm((p) => ({ ...p, unitNumber: e.target.value }))}
+                  placeholder="A-1401"
+                  className={CP_INPUT}
+                />
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Milestone Name *</label>
+                <input
+                  type="text"
+                  required
+                  value={demandForm.milestoneName}
+                  onChange={(e) => setDemandForm((p) => ({ ...p, milestoneName: e.target.value }))}
+                  placeholder="Plinth Completion 15%"
+                  className={CP_INPUT}
+                />
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Base Amount (₹) *</label>
+                <input
+                  type="number"
+                  required
+                  value={demandForm.baseAmount}
+                  onChange={(e) => setDemandForm((p) => ({ ...p, baseAmount: e.target.value }))}
+                  className={`${CP_INPUT} tabular-nums`}
+                />
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>GST Rate</label>
+                <SalonSelect
+                  value={demandForm.gstRatePct}
+                  onValueChange={(val) => setDemandForm((p) => ({ ...p, gstRatePct: val }))}
+                  className={CP_INPUT}
+                >
+                  <option value="5">5% (Under Construction)</option>
+                  <option value="1">1% (Affordable Housing)</option>
+                  <option value="0">0% (Ready OC Exempt)</option>
+                </SalonSelect>
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Due Date</label>
+                <SalonDatePicker
+                  value={demandForm.dueDate}
+                  onValueChange={(val) => setDemandForm((p) => ({ ...p, dueDate: val }))}
+                  className={CP_INPUT}
+                />
+              </div>
             </div>
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Project Name</label>
-              <input
-                type="text"
-                value={demandForm.projectName}
-                onChange={(e) => setDemandForm((p) => ({ ...p, projectName: e.target.value }))}
-                placeholder="Crestview Seafront"
-                className={CP_INPUT}
-              />
+            <div className="pt-2 flex justify-end gap-2">
+              <button type="button" onClick={() => setIssueOpen(false)} className={CP_SECONDARY_BTN}>
+                Cancel
+              </button>
+              <button type="submit" disabled={savingDemand} className={CP_PRIMARY_BTN}>
+                {savingDemand ? 'Issuing' : 'Issue Demand'}
+              </button>
             </div>
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Unit Number</label>
-              <input
-                type="text"
-                value={demandForm.unitNumber}
-                onChange={(e) => setDemandForm((p) => ({ ...p, unitNumber: e.target.value }))}
-                placeholder="A-1401"
-                className={CP_INPUT}
-              />
+          </form>
+        </div>
+      </BrokerSplitInspector>
+
+      <BrokerSplitInspector
+        isOpen={Boolean(paymentTarget)}
+        panelKey={paymentTarget?._id || 'record-pay'}
+        onClose={() => setPaymentTarget(null)}
+        ariaLabel="Record Collection Payment"
+        surface="slate"
+        size="standard"
+      >
+        <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          <div className="px-4 pt-3.5 pb-2.5 flex items-start justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/10">
+            <div>
+              <h3 className="text-[15px] font-bold text-slate-900 dark:text-white">
+                {paymentTarget ? `Record Payment · ${paymentTarget.demandNumber}` : 'Record Payment'}
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-zinc-400">
+                {paymentTarget?.buyerName} · {paymentTarget?.milestoneName}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={() => setPaymentTarget(null)}
+              aria-label="Close"
+              className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <form
+            id="cp-record-pay-form"
+            onSubmit={handleRecordPayment}
+            className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3"
+          >
             <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Milestone Name</label>
-              <input
-                type="text"
-                required
-                value={demandForm.milestoneName}
-                onChange={(e) => setDemandForm((p) => ({ ...p, milestoneName: e.target.value }))}
-                placeholder="Plinth Completion 15%"
-                className={CP_INPUT}
-              />
-            </div>
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Base Amount (INR)</label>
+              <label className={CP_LABEL}>Amount Collected (₹) *</label>
               <input
                 type="number"
                 required
-                value={demandForm.baseAmount}
-                onChange={(e) => setDemandForm((p) => ({ ...p, baseAmount: e.target.value }))}
-                className={CP_INPUT}
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+                className={`${CP_INPUT} tabular-nums`}
               />
             </div>
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>GST Rate</label>
-              <ReSelect
-                value={demandForm.gstRatePct}
-                onChange={(val) => setDemandForm((p) => ({ ...p, gstRatePct: val }))}
-                options={[
-                  { value: '5', label: '5% (Under Construction)' },
-                  { value: '1', label: '1% (Affordable Housing)' },
-                  { value: '0', label: '0% (Ready OC Exempt)' }
-                ]}
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Payment Mode</label>
+                <SalonSelect value={payMode} onValueChange={setPayMode} className={CP_INPUT}>
+                  <option value="RTGS">RTGS / NEFT</option>
+                  <option value="Cheque">Cheque</option>
+                  <option value="Home Loan Disbursement">Bank Loan Disbursement</option>
+                  <option value="UPI">UPI / IMPS</option>
+                </SalonSelect>
+              </div>
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>UTR / Cheque Ref</label>
+                <input
+                  type="text"
+                  value={payRef}
+                  onChange={(e) => setPayRef(e.target.value)}
+                  placeholder="UTR-9910..."
+                  className={`${CP_INPUT} tabular-nums`}
+                />
+              </div>
             </div>
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Due Date (YYYY-MM-DD)</label>
-              <input
-                type="text"
-                value={demandForm.dueDate}
-                onChange={(e) => setDemandForm((p) => ({ ...p, dueDate: e.target.value }))}
-                placeholder="2026-12-10"
-                className={CP_INPUT}
-              />
+            <div className="pt-2 flex justify-end gap-2">
+              <button type="button" onClick={() => setPaymentTarget(null)} className={CP_SECONDARY_BTN}>
+                Cancel
+              </button>
+              <button type="submit" disabled={recordingPay} className={CP_PRIMARY_BTN}>
+                {recordingPay ? 'Saving' : 'Confirm Collection'}
+              </button>
             </div>
-          </div>
-        </form>
-      </ReModal>
-
-      {/* Record Payment Modal */}
-      <ReModal
-        open={Boolean(paymentTarget)}
-        onClose={() => setPaymentTarget(null)}
-        title={paymentTarget ? `Record Payment · ${paymentTarget.demandNumber}` : 'Record Payment'}
-        footer={
-          <>
-            <button type="button" onClick={() => setPaymentTarget(null)} className={CP_SECONDARY_BTN}>
-              Cancel
-            </button>
-            <button type="submit" form="cp-record-pay-form" disabled={recordingPay} className={CP_PRIMARY_BTN}>
-              {recordingPay ? 'Saving...' : 'Confirm Collection'}
-            </button>
-          </>
-        }
-      >
-        <form id="cp-record-pay-form" onSubmit={handleRecordPayment} className="space-y-3">
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Amount Collected (INR)</label>
-            <input
-              type="number"
-              required
-              value={payAmount}
-              onChange={(e) => setPayAmount(e.target.value)}
-              className={CP_INPUT}
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>Payment Mode</label>
-              <ReSelect
-                value={payMode}
-                onChange={setPayMode}
-                options={[
-                  { value: 'RTGS', label: 'RTGS / NEFT' },
-                  { value: 'Cheque', label: 'Cheque' },
-                  { value: 'Home Loan Disbursement', label: 'Bank Loan Disbursement' },
-                  { value: 'UPI', label: 'UPI / IMPS' }
-                ]}
-              />
-            </div>
-            <div className={CP_FIELD_CELL}>
-              <label className={CP_LABEL}>UTR / Cheque Ref</label>
-              <input
-                type="text"
-                value={payRef}
-                onChange={(e) => setPayRef(e.target.value)}
-                placeholder="UTR-9910..."
-                className={CP_INPUT}
-              />
-            </div>
-          </div>
-        </form>
-      </ReModal>
+          </form>
+        </div>
+      </BrokerSplitInspector>
 
       <ReConfirmDialog
         open={Boolean(deleteTarget)}

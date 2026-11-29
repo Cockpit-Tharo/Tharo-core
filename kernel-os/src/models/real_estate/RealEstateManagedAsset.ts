@@ -39,6 +39,11 @@ export interface IRealEstateManagedAsset extends Document {
   ownerPhone: string;
   ownerEmail?: string;
   ownerType: 'End-User' | 'Domestic Investor' | 'NRI Investor';
+  nriFlag?: boolean;
+  ownerTimezone?: string;
+  ownerWhatsapp?: string;
+  handoverStatus?: 'Pending Inspection' | 'Snagging Active' | 'Handed Over' | 'Leased';
+  resaleOpportunityFlag?: boolean;
   mandateStatus:
     | 'Handover In Progress'
     | 'Ready to Occupy'
@@ -48,6 +53,7 @@ export interface IRealEstateManagedAsset extends Document {
   leaseId?: string;
   managementFeePct: number;
   keyCustody: {
+    status?: 'With Office' | 'With Owner' | 'With Tenant';
     keysHeldCount: number;
     accessCardsCount: number;
     parkingStickersCount: number;
@@ -137,6 +143,15 @@ const RealEstateManagedAssetSchema = new Schema<IRealEstateManagedAsset>(
       enum: ['End-User', 'Domestic Investor', 'NRI Investor'],
       default: 'Domestic Investor'
     },
+    nriFlag: { type: Boolean, default: false },
+    ownerTimezone: { type: String, trim: true, default: 'IST (UTC+05:30)' },
+    ownerWhatsapp: { type: String, trim: true },
+    handoverStatus: {
+      type: String,
+      enum: ['Pending Inspection', 'Snagging Active', 'Handed Over', 'Leased'],
+      default: 'Pending Inspection'
+    },
+    resaleOpportunityFlag: { type: Boolean, default: false },
     mandateStatus: {
       type: String,
       enum: ['Handover In Progress', 'Ready to Occupy', 'Managed Leasing', 'Self-Occupied', 'Resale Watch'],
@@ -145,6 +160,7 @@ const RealEstateManagedAssetSchema = new Schema<IRealEstateManagedAsset>(
     leaseId: { type: String, trim: true },
     managementFeePct: { type: Number, default: 8, min: 0, max: 50 },
     keyCustody: {
+      status: { type: String, enum: ['With Office', 'With Owner', 'With Tenant'], default: 'With Office' },
       keysHeldCount: { type: Number, default: 2, min: 0 },
       accessCardsCount: { type: Number, default: 2, min: 0 },
       parkingStickersCount: { type: Number, default: 1, min: 0 },

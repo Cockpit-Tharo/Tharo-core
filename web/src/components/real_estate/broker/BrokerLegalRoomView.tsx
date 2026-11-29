@@ -23,12 +23,14 @@ import {
   RealEstateSettings,
   TenPointChecklistItem
 } from '@/types/realEstate';
-import { ReSelect } from '../shared/ReSelect';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import { ReToastBanner, useReToast } from '../shared/RealEstatePrimitives';
 import { escapeHtml, extractErrorMessage, formatCompactMoney, formatMoney, openPrintableHtml } from '../shared/realEstateUtils';
+import { BrokerSegmentedControl, CP_INPUT } from './BrokerTahoePrimitives';
 
 interface BrokerLegalRoomViewProps {
   onOpenSettings?: () => void;
+  embedded?: boolean;
 }
 
 type LegalTab = 'vault' | 'checklist' | 'roi';
@@ -81,7 +83,10 @@ function mapDealOrPropertyCategory(
   return 'Resale Direct';
 }
 
-export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({ onOpenSettings }) => {
+export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({
+  onOpenSettings,
+  embedded = false
+}) => {
   const { toast, showToast, clearToast } = useReToast();
   const [activeTab, setActiveTab] = useState<LegalTab>('vault');
   const [loading, setLoading] = useState(true);
@@ -423,18 +428,27 @@ export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({ onOpen
   }, [deals, properties, targetKind]);
 
   return (
-    <div className="p-4 sm:p-6 space-y-5 @container">
+    <div className={embedded ? 'p-4 space-y-4 @container overflow-y-auto overscroll-contain flex-1 min-h-0' : 'p-4 sm:p-6 space-y-5 @container'}>
       {/* Header */}
-      <div className="flex flex-col @[820px]:flex-row @[820px]:items-center justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-slate-700 dark:text-zinc-200 shrink-0" />
-            <span>KYC &amp; Indian Legal Due-Diligence Room</span>
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Verify Title Deed, Sale Deed, EC, Mutation, Khatauni / 7-12, Property Tax, Token windows and 10-point buyer readiness
-          </p>
-        </div>
+      <div className={`flex ${embedded ? 'flex-wrap items-center justify-between gap-2' : 'flex-col @[820px]:flex-row @[820px]:items-center justify-between gap-4'}`}>
+        {embedded ? (
+          <div className="min-w-0">
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4 text-teal-700 dark:text-teal-300 shrink-0" />
+              <span>Legal &amp; KYC Vault</span>
+            </h2>
+          </div>
+        ) : (
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-slate-700 dark:text-zinc-200 shrink-0" />
+              <span>KYC &amp; Indian Legal Due-Diligence Room</span>
+            </h1>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Verify Title Deed, Sale Deed, EC, Mutation, Khatauni / 7-12, Property Tax, Token windows and 10-point buyer readiness
+            </p>
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           {onOpenSettings && (
@@ -468,59 +482,50 @@ export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({ onOpen
       </div>
 
       {/* Record Selector & Segmented Tabs */}
-      <div className="rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 p-4 space-y-4">
+      <div className="rounded-2xl bg-white/90 dark:bg-[#1C1C22]/90 border border-slate-200/80 dark:border-white/10 p-4 space-y-4">
         <div className="flex flex-col @[840px]:flex-row @[840px]:items-center justify-between gap-3">
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-[#121216] max-w-full overflow-x-auto scrollbar-none shrink-0">
-            {(
-              [
-                { id: 'vault', label: 'Legal Documents Vault', icon: FileCheck2 },
-                { id: 'checklist', label: '10-Point Buying Checklist', icon: ClipboardCheck },
-                { id: 'roi', label: 'Yield & Exit ROI Estimator', icon: Calculator }
-              ] as const
-            ).map((tab) => {
-              const Icon = tab.icon;
-              return (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveTab(tab.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
-                    activeTab === tab.id
-                      ? 'bg-white dark:bg-[#24242B] text-slate-900 dark:text-white font-semibold shadow-2xs'
-                      : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <BrokerSegmentedControl<LegalTab>
+            layoutId={embedded ? 'broker-legal-embedded-tabs' : 'broker-legal-room-tabs'}
+            ariaLabel="Legal and KYC sections"
+            equalWidth={false}
+            value={activeTab}
+            onChange={setActiveTab}
+            options={[
+              { value: 'vault', label: 'Legal Documents Vault', icon: <FileCheck2 className="w-3.5 h-3.5" /> },
+              { value: 'checklist', label: '10-Point Buying Checklist', icon: <ClipboardCheck className="w-3.5 h-3.5" /> },
+              { value: 'roi', label: 'Yield & Exit ROI Estimator', icon: <Calculator className="w-3.5 h-3.5" /> }
+            ]}
+          />
 
           {activeTab !== 'roi' && (
             <div className="flex flex-wrap items-center gap-2 min-w-0 flex-1 justify-end">
-              <div className="w-36 shrink-0">
-                <ReSelect
+              <div className="w-40 shrink-0">
+                <SalonSelect
                   value={targetKind}
-                  onChange={(val) => {
+                  onValueChange={(val) => {
                     const nextKind = val as TargetKind;
                     setTargetKind(nextKind);
                     setSelectedId(nextKind === 'deal' ? deals[0]?._id || '' : properties[0]?._id || '');
                   }}
-                  options={[
-                    { value: 'deal', label: `Active Deals (${deals.length})` },
-                    { value: 'property', label: `Listings (${properties.length})` }
-                  ]}
-                />
+                  className={CP_INPUT}
+                >
+                  <option value="deal">Active Deals ({deals.length})</option>
+                  <option value="property">Listings ({properties.length})</option>
+                </SalonSelect>
               </div>
               <div className="min-w-[220px] flex-1 max-w-sm">
-                <ReSelect
+                <SalonSelect
                   value={selectedId}
-                  onChange={setSelectedId}
-                  options={targetOptions}
-                  placeholder="Select deal or listing"
-                  searchable
-                />
+                  onValueChange={setSelectedId}
+                  className={CP_INPUT}
+                >
+                  <option value="">Select deal or listing</option>
+                  {targetOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </SalonSelect>
               </div>
             </div>
           )}
@@ -598,18 +603,18 @@ export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({ onOpen
                 Switch checklist template cleanly based on property type before Agreement Execution
               </p>
             </div>
-            <div className="w-52 shrink-0">
-              <ReSelect
+            <div className="w-60 shrink-0">
+              <SalonSelect
                 value={docCategoryOverride}
-                onChange={(val) => handleLoadCategoryTemplate(val as LegalDocAssetCategory)}
-                options={[
-                  { value: 'Primary Developer', label: 'Primary Developer (RERA/CC/OC)' },
-                  { value: 'Resale Direct', label: 'Resale Direct (Sale Deed/EC)' },
-                  { value: 'Plot / Land', label: 'Plot / Land (Title/7-12/Khatauni)' },
-                  { value: 'Commercial', label: 'Commercial (OC/Fire NOC/EC)' },
-                  { value: 'Rental', label: 'Rental (Leave & License)' }
-                ]}
-              />
+                onValueChange={(val) => handleLoadCategoryTemplate(val as LegalDocAssetCategory)}
+                className={CP_INPUT}
+              >
+                <option value="Primary Developer">Primary Developer (RERA/CC/OC)</option>
+                <option value="Resale Direct">Resale Direct (Sale Deed/EC)</option>
+                <option value="Plot / Land">Plot / Land (Title/7-12/Khatauni)</option>
+                <option value="Commercial">Commercial (OC/Fire NOC/EC)</option>
+                <option value="Rental">Rental (Leave &amp; License)</option>
+              </SalonSelect>
             </div>
           </div>
 
@@ -620,10 +625,10 @@ export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({ onOpen
                 className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#121216] grid grid-cols-1 @[780px]:grid-cols-12 gap-3 items-center text-xs"
               >
                 <div className="@[780px]:col-span-4 min-w-0">
-                  <div className="font-semibold text-slate-900 dark:text-white">
+                  <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words">
                     {doc.label}
                   </div>
-                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                  <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
                     {doc.required ? 'Mandatory clearance' : 'Optional check'}
                     {doc.verifiedAt ? ` · Verified ${new Date(doc.verifiedAt).toLocaleDateString('en-IN')}` : ''}
                   </div>
@@ -658,9 +663,9 @@ export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({ onOpen
                 </div>
 
                 <div className="@[780px]:col-span-2">
-                  <ReSelect
+                  <SalonSelect
                     value={doc.status}
-                    onChange={(val) => {
+                    onValueChange={(val) => {
                       const next = [...docsDraft];
                       next[idx] = {
                         ...doc,
@@ -669,10 +674,14 @@ export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({ onOpen
                       };
                       setDocsDraft(next);
                     }}
-                    options={DOC_STATUS_OPTIONS}
-                    align="right"
-                    minMenuWidth={150}
-                  />
+                    className={CP_INPUT}
+                  >
+                    {DOC_STATUS_OPTIONS.map((opt) => (
+                      <option key={opt.value} value={opt.value}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </SalonSelect>
                 </div>
               </div>
             ))}

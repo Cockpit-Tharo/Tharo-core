@@ -2,555 +2,857 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  Camera,
   CheckCircle2,
+  ListChecks,
   Plus,
   RefreshCw,
-  ShieldAlert,
+  ShieldCheck,
   Trash2,
   Wrench,
+  X
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
-import type { RealEstateSnag } from '@/types/realEstate';
+import {
+  RealEstateManagedAsset,
+  RealEstateSnag
+} from '@/types/realEstate';
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
-import { ReSelect } from '../shared/ReSelect';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import {
   ReConfirmDialog,
   ReEmptyState,
   ReToastBanner,
-  useReToast,
+  useReToast
 } from '../shared/RealEstatePrimitives';
+import { extractErrorMessage } from '../shared/realEstateUtils';
 import { BrokerPagedPanelHeader } from './BrokerExplorerPagedPanels';
 import {
   BrokerToolbarBar,
   BrokerToolbarPrimaryButton,
-  BrokerToolbarSearch,
+  BrokerToolbarSearch
 } from './BrokerFilterPrimitives';
 import {
   BrokerIconButton,
-  BrokerKpiCard,
-  BrokerKpiStrip,
   BrokerSplitInspector,
   CP_FIELD_CELL,
   CP_INPUT,
   CP_LABEL,
-  CP_SECONDARY_BTN,
+  CP_PRIMARY_BTN,
+  CP_SECONDARY_BTN
 } from './BrokerTahoePrimitives';
 
-interface BrokerSnaggingViewProps {
-  showKpiWidgets?: boolean;
-  tabSwitcher?: React.ReactNode;
-}
+const SNAG_STATUS_OPTIONS = [
+  'Reported',
+  'Builder Assigned',
+  'Fixed',
+  'Verified'
+] as const;
 
-const DEFAULT_SNAG_FORM = {
-  projectName: '',
-  tower: 'Tower A',
-  unitNumber: '',
-  title: '',
-  category: 'Civil & Masonry' as RealEstateSnag['category'],
-  severity: 'Major' as RealEstateSnag['severity'],
-  assignedContractor: '',
-  reportedByName: 'CP Handover Team',
+const SNAG_STATUS_BADGE: Record<string, string> = {
+  Reported: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25',
+  Open: 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border-rose-500/25',
+  'Builder Assigned': 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25',
+  'Assigned to Contractor':
+    'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25',
+  Fixed: 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/25',
+  'Rectified (Ready for Check)':
+    'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/25',
+  Verified: 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+  'Verified Closed':
+    'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25'
 };
 
+const SEVERITY_BADGE: Record<string, string> = {
+  Critical: 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30',
+  Major: 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30',
+  Minor: 'bg-slate-500/12 text-slate-700 dark:text-zinc-300 border-slate-500/25'
+};
+
+// ── Snag Detail & Buyer Sign-Off Inspector ────────────────────────────────────
+
+export const BrokerSnagDetailInspector: React.FC<{
+  snag: RealEstateSnag;
+  onClose: () => void;
+  onUpdated: (snag: RealEstateSnag) => void;
+  onDelete: (snag: RealEstateSnag, anchorEl: HTMLElement | null) => void;
+  showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}> = ({ snag, onClose, onUpdated, onDelete, showToast }) => {
+  const [status, setStatus] = useState<string>(snag.status || 'Reported');
+  const [severity, setSeverity] = useState<string>(snag.severity || 'Major');
+  const [roomArea, setRoomArea] = useState(snag.roomArea || 'Living & Balcony');
+  const [assignedContractor, setAssignedContractor] = useState(
+    snag.assignedContractor || 'Developer Site Engineer'
+  );
+  const [photoUrl, setPhotoUrl] = useState(snag.photoUrl || '');
+  const [notes, setNotes] = useState(snag.notes || '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setStatus(snag.status || 'Reported');
+    setSeverity(snag.severity || 'Major');
+    setRoomArea(snag.roomArea || 'Living & Balcony');
+    setAssignedContractor(snag.assignedContractor || 'Developer Site Engineer');
+    setPhotoUrl(snag.photoUrl || '');
+    setNotes(snag.notes || '');
+  }, [snag]);
+
+  const handleSave = async (buyerSignOff = false) => {
+    try {
+      setSaving(true);
+      const res = await apiClient<{ success: boolean; snag: RealEstateSnag }>(
+        `/api/real-estate/broker/operations/snags/${snag._id}`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: buyerSignOff ? 'Verified' : status,
+            severity,
+            roomArea: roomArea.trim() || undefined,
+            assignedContractor: assignedContractor.trim() || undefined,
+            photoUrl: photoUrl.trim() || undefined,
+            notes: notes.trim() || undefined,
+            buyerSignOff
+          })
+        }
+      );
+      if (res?.snag) {
+        onUpdated(res.snag);
+        showToast(
+          buyerSignOff
+            ? `Buyer signed off "${snag.title}" as Verified.`
+            : `Updated snag "${snag.title}".`
+        );
+      }
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Unable to update snag ticket.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <div className="px-4 pt-3.5 pb-2.5 flex items-start justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/10">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+            <span>Unit {snag.unitNumber}</span>
+            <span>·</span>
+            <span>{snag.projectName}</span>
+          </div>
+          <h3 className="text-[15px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug mt-0.5">
+            {snag.title}
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-zinc-400 mt-0.5">
+            {snag.category} · {roomArea}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close inspector"
+          data-tahoe-tooltip="Close"
+          className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 px-4 py-3 overflow-y-auto overscroll-contain space-y-3 text-xs">
+        <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Rectification Status</label>
+              <SalonSelect
+                value={status}
+                onValueChange={setStatus}
+                className={CP_INPUT}
+              >
+                {SNAG_STATUS_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Severity</label>
+              <SalonSelect
+                value={severity}
+                onValueChange={setSeverity}
+                className={CP_INPUT}
+              >
+                <option value="Critical">Critical</option>
+                <option value="Major">Major</option>
+                <option value="Minor">Minor</option>
+              </SalonSelect>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Room / Area</label>
+              <SalonSelect
+                value={roomArea}
+                onValueChange={setRoomArea}
+                className={CP_INPUT}
+              >
+                <option value="Living & Balcony">Living &amp; Balcony</option>
+                <option value="Master Bedroom">Master Bedroom</option>
+                <option value="Kitchen & Utility">Kitchen &amp; Utility</option>
+                <option value="Bathrooms & Plumbing">Bathrooms &amp; Plumbing</option>
+                <option value="Electrical & DB">Electrical &amp; DB</option>
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Assigned Contractor</label>
+              <input
+                type="text"
+                value={assignedContractor}
+                onChange={(e) => setAssignedContractor(e.target.value)}
+                className={CP_INPUT}
+              />
+            </div>
+          </div>
+
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Evidence Photo URL (Optional)</label>
+            <div className="flex items-center gap-2">
+              <input
+                type="url"
+                value={photoUrl}
+                onChange={(e) => setPhotoUrl(e.target.value)}
+                placeholder="https://..."
+                className={CP_INPUT}
+              />
+              {photoUrl && (
+                <a
+                  href={photoUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="h-9 px-2.5 rounded-xl border border-slate-200 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] inline-flex items-center gap-1 text-slate-700 dark:text-zinc-200 shrink-0"
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>View</span>
+                </a>
+              )}
+            </div>
+          </div>
+
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Inspector Remarks</label>
+            <textarea
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Grouting gap near balcony sliding door track"
+              className={CP_INPUT}
+            />
+          </div>
+
+          {snag.buyerSignedOffAt && (
+            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-300 flex items-center gap-2 tabular-nums">
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span>
+                Buyer Signed Off on{' '}
+                {new Date(snag.buyerSignedOffAt).toLocaleDateString('en-IN')}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={(e) => onDelete(snag, e.currentTarget)}
+          className="h-8 px-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1 hover:bg-rose-500/15 cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Delete</span>
+        </button>
+
+        <div className="flex items-center gap-2">
+          {status !== 'Verified' && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave(true)}
+              className={CP_SECONDARY_BTN}
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Buyer Sign-Off</span>
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void handleSave(false)}
+            className={CP_PRIMARY_BTN}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{saving ? 'Saving' : 'Save Snag'}</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// ── New Snag Form Inspector ───────────────────────────────────────────────────
+
+export const BrokerSnagFormInspector: React.FC<{
+  managedAssets?: RealEstateManagedAsset[];
+  onClose: () => void;
+  onSaved: () => void;
+  showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}> = ({ managedAssets = [], onClose, onSaved, showToast }) => {
+  const [selectedAssetId, setSelectedAssetId] = useState('');
+  const [projectName, setProjectName] = useState('');
+  const [unitNumber, setUnitNumber] = useState('');
+  const [roomArea, setRoomArea] = useState('Living & Balcony');
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState('Civil & Masonry');
+  const [severity, setSeverity] = useState<'Critical' | 'Major' | 'Minor'>('Major');
+  const [assignedContractor, setAssignedContractor] = useState('Developer Site Engineer');
+  const [photoUrl, setPhotoUrl] = useState('');
+  const [notes, setNotes] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!title.trim() || !unitNumber.trim()) {
+      showToast('Issue description and unit number are required.', 'error');
+      return;
+    }
+    try {
+      setSaving(true);
+      await apiClient('/api/real-estate/broker/operations/snags', {
+        method: 'POST',
+        body: JSON.stringify({
+          managedAssetId: selectedAssetId || undefined,
+          projectName: projectName.trim() || 'Mandated Handover Project',
+          unitNumber: unitNumber.trim(),
+          roomArea,
+          title: title.trim(),
+          category,
+          severity,
+          status: 'Reported',
+          assignedContractor: assignedContractor.trim() || 'Developer Site Engineer',
+          photoUrl: photoUrl.trim() || undefined,
+          notes: notes.trim() || undefined
+        })
+      });
+      showToast(`Logged snag for Unit ${unitNumber.trim()}.`);
+      await onSaved();
+      onClose();
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Unable to log snag ticket.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const blocks: SalonPagedFormBlock[] = [
+    ...(managedAssets.length > 0
+      ? [
+          {
+            id: 'snag-asset-pick',
+            content: (
+              <div className={CP_FIELD_CELL}>
+                <label className={CP_LABEL}>Link Managed Asset (Optional)</label>
+                <SalonSelect
+                  value={selectedAssetId}
+                  onValueChange={(id) => {
+                    setSelectedAssetId(id);
+                    const hit = managedAssets.find((a) => a._id === id);
+                    if (hit) {
+                      setProjectName(hit.propertyTitle);
+                      setUnitNumber(hit.unitNumber);
+                    }
+                  }}
+                  className={CP_INPUT}
+                >
+                  <option value="">Manual Property / Unit Entry</option>
+                  {managedAssets.map((a) => (
+                    <option key={a._id} value={a._id}>
+                      {a.propertyTitle} ({a.unitNumber})
+                    </option>
+                  ))}
+                </SalonSelect>
+              </div>
+            )
+          }
+        ]
+      : []),
+    {
+      id: 'snag-location',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className={`${CP_FIELD_CELL} sm:col-span-2`}>
+            <label className={CP_LABEL}>Project / Building *</label>
+            <input
+              type="text"
+              required
+              data-field-label="Project Name"
+              value={projectName}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="Prestige Falcon City"
+              className={CP_INPUT}
+            />
+          </div>
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Unit / Flat No. *</label>
+            <input
+              type="text"
+              required
+              data-field-label="Unit Number"
+              value={unitNumber}
+              onChange={(e) => setUnitNumber(e.target.value)}
+              placeholder="T2-1204"
+              className={CP_INPUT}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'snag-issue',
+      content: (
+        <div className="space-y-2.5">
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Snag Description *</label>
+            <input
+              type="text"
+              required
+              data-field-label="Snag Description"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              placeholder="Water seepage near master bedroom French window sill"
+              className={CP_INPUT}
+            />
+          </div>
+          <div className="grid grid-cols-3 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Room / Area</label>
+              <SalonSelect value={roomArea} onValueChange={setRoomArea} className={CP_INPUT}>
+                <option value="Living & Balcony">Living &amp; Balcony</option>
+                <option value="Master Bedroom">Master Bedroom</option>
+                <option value="Kitchen & Utility">Kitchen &amp; Utility</option>
+                <option value="Bathrooms & Plumbing">Bathrooms &amp; Plumbing</option>
+                <option value="Electrical & DB">Electrical &amp; DB</option>
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Category</label>
+              <SalonSelect value={category} onValueChange={setCategory} className={CP_INPUT}>
+                <option value="Civil & Masonry">Civil &amp; Masonry</option>
+                <option value="Plumbing & Seepage">Plumbing &amp; Seepage</option>
+                <option value="Electrical & AC">Electrical &amp; AC</option>
+                <option value="Painting & Polishing">Painting &amp; Polishing</option>
+                <option value="Carpentry & Windows">Carpentry &amp; Windows</option>
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Severity</label>
+              <SalonSelect
+                value={severity}
+                onValueChange={(val) => setSeverity(val as typeof severity)}
+                className={CP_INPUT}
+              >
+                <option value="Critical">Critical</option>
+                <option value="Major">Major</option>
+                <option value="Minor">Minor</option>
+              </SalonSelect>
+            </div>
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'snag-contractor',
+      content: (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Builder / Site Contractor</label>
+              <input
+                type="text"
+                value={assignedContractor}
+                onChange={(e) => setAssignedContractor(e.target.value)}
+                className={CP_INPUT}
+              />
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Photo URL (Optional)</label>
+              <input
+                type="url"
+                value={photoUrl}
+                onChange={(e) => setPhotoUrl(e.target.value)}
+                placeholder="https://..."
+                className={CP_INPUT}
+              />
+            </div>
+          </div>
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Walkthrough Notes</label>
+            <input
+              type="text"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Flagged during RERA possession joint inspection"
+              className={CP_INPUT}
+            />
+          </div>
+        </div>
+      )
+    }
+  ];
+
+  return (
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+      <BrokerPagedPanelHeader
+        title="Log Handover Snag"
+        subtitle="Capture defect room, severity & builder rectification ticket"
+        onClose={onClose}
+      />
+      <SalonPagedForm
+        blocks={blocks}
+        resetKey="create-snag-ticket"
+        onSubmit={handleSubmit}
+        onCancel={onClose}
+        submitLabel="Log Snag"
+        submittingLabel="Saving"
+        isSubmitting={saving}
+        submitButtonClassName="bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white"
+        footerClassName="!bg-transparent !border-t-0"
+      />
+    </div>
+  );
+};
+
+// ── Snagging View (supports embedded mode inside BrokerRentalsView) ───────────
+
+interface BrokerSnaggingViewProps {
+  embedded?: boolean;
+  snags?: RealEstateSnag[];
+  managedAssets?: RealEstateManagedAsset[];
+  loading?: boolean;
+  selectedSnagId?: string | null;
+  onInspectSnag?: (snag: RealEstateSnag) => void;
+  onCreateSnag?: () => void;
+  onRefresh?: () => void;
+}
+
 export const BrokerSnaggingView: React.FC<BrokerSnaggingViewProps> = ({
-  showKpiWidgets = true,
-  tabSwitcher,
+  embedded = false,
+  snags: externalSnags,
+  managedAssets = [],
+  loading: externalLoading,
+  selectedSnagId,
+  onInspectSnag,
+  onCreateSnag,
+  onRefresh
 }) => {
   const { toast, showToast, clearToast } = useReToast();
-  const [snags, setSnags] = useState<RealEstateSnag[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [localSnags, setLocalSnags] = useState<RealEstateSnag[]>([]);
+  const [localLoading, setLocalLoading] = useState(!embedded);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [severityFilter, setSeverityFilter] = useState('all');
-
+  const [selectedLocalSnag, setSelectedLocalSnag] = useState<RealEstateSnag | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [form, setForm] = useState(DEFAULT_SNAG_FORM);
-
   const [deleteTarget, setDeleteTarget] = useState<{
     snag: RealEstateSnag;
     anchorEl: HTMLElement | null;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const fetchSnags = useCallback(async () => {
+  const loadLocalSnags = useCallback(async () => {
+    if (embedded) return;
     try {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (statusFilter !== 'all') params.set('status', statusFilter);
-      if (severityFilter !== 'all') params.set('severity', severityFilter);
+      setLocalLoading(true);
       const res = await apiClient<{ success: boolean; snags: RealEstateSnag[] }>(
-        `/api/real-estate/cp/snags?${params.toString()}`
+        '/api/real-estate/broker/operations/snags'
       );
-      setSnags(res?.snags || []);
-    } catch {
-      showToast('Failed to load handover snags.', 'error');
+      if (res?.snags) setLocalSnags(res.snags);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Unable to load handover snags.'), 'error');
     } finally {
-      setLoading(false);
+      setLocalLoading(false);
     }
-  }, [statusFilter, severityFilter, showToast]);
+  }, [embedded, showToast]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => fetchSnags());
-  }, [fetchSnags]);
+    if (!embedded) void loadLocalSnags();
+  }, [embedded, loadLocalSnags]);
 
-  const counts = useMemo(() => {
-    return {
-      open: snags.filter((s) => s.status === 'Open').length,
-      remediation: snags.filter((s) => s.status === 'In Remediation').length,
-      closed: snags.filter((s) => s.status === 'Verified Closed').length,
-      signedOff: snags.filter((s) => Boolean(s.buyerSignedOffAt)).length,
-    };
-  }, [snags]);
-
-  const visibleSnags = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return snags;
-    return snags.filter(
-      (s) =>
-        (s.projectName || '').toLowerCase().includes(q) ||
-        (s.unitNumber || '').toLowerCase().includes(q) ||
-        (s.title || '').toLowerCase().includes(q) ||
-        (s.assignedContractor || '').toLowerCase().includes(q)
+  const activeSnags = useMemo(() => {
+    const base = embedded ? externalSnags || [] : localSnags;
+    if (embedded || !searchQuery.trim()) return base;
+    const q = searchQuery.toLowerCase();
+    return base.filter((s) =>
+      `${s.title} ${s.projectName} ${s.unitNumber} ${s.roomArea || ''} ${s.assignedContractor || ''}`
+        .toLowerCase()
+        .includes(q)
     );
-  }, [snags, searchQuery]);
+  }, [embedded, externalSnags, localSnags, searchQuery]);
 
-  const handleCreateSnag = async () => {
-    if (!form.title.trim() || !form.unitNumber.trim()) {
-      showToast('Snag description and unit number are required.', 'error');
-      return;
-    }
-    try {
-      setSaving(true);
-      await apiClient('/api/real-estate/cp/snags', {
-        method: 'POST',
-        body: JSON.stringify(form),
-      });
-      showToast(`Logged handover snag for ${form.unitNumber}.`);
-      setCreateOpen(false);
-      setForm(DEFAULT_SNAG_FORM);
-      await fetchSnags();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to log snag.', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
+  const isLoading = embedded ? Boolean(externalLoading) : localLoading;
 
-  const handlePatchSnag = async (
-    snagId: string,
-    payload: { status?: RealEstateSnag['status']; buyerSignOff?: boolean }
-  ) => {
-    try {
-      await apiClient(`/api/real-estate/cp/snags/${snagId}`, {
-        method: 'PATCH',
-        body: JSON.stringify(payload),
-      });
-      showToast(payload.buyerSignOff ? 'Recorded buyer walkthrough sign-off.' : 'Updated snag status.');
-      await fetchSnags();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to update snag.', 'error');
-    }
-  };
-
-  const handleDeleteSnag = async () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/cp/snags/${deleteTarget.snag._id}`, {
-        method: 'DELETE',
+      await apiClient(`/api/real-estate/broker/operations/snags/${deleteTarget.snag._id}`, {
+        method: 'DELETE'
       });
-      showToast('Deleted snag record.');
+      showToast('Deleted snag ticket.');
       setDeleteTarget(null);
-      await fetchSnags();
+      setSelectedLocalSnag(null);
+      if (embedded && onRefresh) onRefresh();
+      else void loadLocalSnags();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to delete snag.', 'error');
+      showToast(extractErrorMessage(err, 'Unable to delete snag ticket.'), 'error');
     } finally {
       setDeleting(false);
     }
   };
 
-  const createBlocks: SalonPagedFormBlock[] = [
-    {
-      id: 'snag-location',
-      content: (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Project Name</label>
-            <input
-              type="text"
-              value={form.projectName}
-              onChange={(e) => setForm((p) => ({ ...p, projectName: e.target.value }))}
-              placeholder="Crestview Seafront"
-              className={CP_INPUT}
+  const renderTable = () => {
+    if (isLoading) {
+      return (
+        <div className="p-4 space-y-2.5">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-14 rounded-xl bg-slate-100/70 dark:bg-white/[0.04] animate-pulse"
             />
-          </div>
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Unit Number *</label>
-            <input
-              type="text"
-              required
-              data-field-label="Unit Number"
-              value={form.unitNumber}
-              onChange={(e) => setForm((p) => ({ ...p, unitNumber: e.target.value }))}
-              placeholder="A-1401"
-              className={CP_INPUT}
-            />
-          </div>
+          ))}
         </div>
-      ),
-    },
-    {
-      id: 'snag-desc',
-      content: (
-        <div className={CP_FIELD_CELL}>
-          <label className={CP_LABEL}>Snag Description *</label>
-          <input
-            type="text"
-            required
-            data-field-label="Snag Description"
-            value={form.title}
-            onChange={(e) => setForm((p) => ({ ...p, title: e.target.value }))}
-            placeholder="Balcony slope or bathroom grouting touch-up"
-            className={CP_INPUT}
+      );
+    }
+
+    if (activeSnags.length === 0) {
+      return (
+        <div className="flex-1 flex items-center justify-center p-6">
+          <ReEmptyState
+            icon={<Wrench className="w-5 h-5" />}
+            title="Zero pending handover snags"
+            description="Log walkthrough defects room-by-room before builder possession sign-off or tenant move-in."
+            action={
+              (embedded ? onCreateSnag : () => setCreateOpen(true)) ? (
+                <button
+                  type="button"
+                  onClick={() => (embedded ? onCreateSnag?.() : setCreateOpen(true))}
+                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
+                >
+                  + Log Handover Snag
+                </button>
+              ) : undefined
+            }
           />
         </div>
-      ),
-    },
-    {
-      id: 'snag-meta',
-      content: (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Category</label>
-            <ReSelect
-              value={form.category}
-              onChange={(val) => setForm((p) => ({ ...p, category: val as RealEstateSnag['category'] }))}
-              options={[
-                { value: 'MEP', label: 'MEP' },
-                { value: 'Civil & Masonry', label: 'Civil & Masonry' },
-                { value: 'Painting & Finish', label: 'Painting & Finish' },
-                { value: 'Carpentry & Glazing', label: 'Carpentry & Glazing' },
-                { value: 'Waterproofing', label: 'Waterproofing' },
-                { value: 'RERA Compliance', label: 'RERA Compliance' },
-              ]}
-            />
-          </div>
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Severity</label>
-            <ReSelect
-              value={form.severity}
-              onChange={(val) => setForm((p) => ({ ...p, severity: val as RealEstateSnag['severity'] }))}
-              options={[
-                { value: 'Critical', label: 'Critical' },
-                { value: 'Major', label: 'Major' },
-                { value: 'Minor', label: 'Minor' },
-              ]}
-            />
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: 'snag-contractor',
-      content: (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Tower</label>
-            <input
-              type="text"
-              value={form.tower}
-              onChange={(e) => setForm((p) => ({ ...p, tower: e.target.value }))}
-              className={CP_INPUT}
-            />
-          </div>
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Assigned Contractor</label>
-            <input
-              type="text"
-              value={form.assignedContractor}
-              onChange={(e) => setForm((p) => ({ ...p, assignedContractor: e.target.value }))}
-              placeholder="AluGlass Crew"
-              className={CP_INPUT}
-            />
-          </div>
-        </div>
-      ),
-    },
-  ];
+      );
+    }
+
+    return (
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+          <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#191b22]/95 backdrop-blur-md text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+            <tr>
+              <th className="py-2.5 px-3 text-center">Issue &amp; Room</th>
+              <th className="hidden @[560px]:table-cell py-2.5 px-3 text-center">
+                Project &amp; Unit
+              </th>
+              <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center">
+                Contractor
+              </th>
+              <th className="hidden @[640px]:table-cell py-2.5 px-3 text-center">
+                Severity
+              </th>
+              <th className="hidden @[480px]:table-cell py-2.5 px-3 text-center">
+                Status
+              </th>
+              <th className="py-2.5 px-3 text-center">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {activeSnags.map((snag) => {
+              const isSelected = embedded
+                ? selectedSnagId === snag._id
+                : selectedLocalSnag?._id === snag._id;
+
+              return (
+                <tr
+                  key={snag._id}
+                  onClick={() =>
+                    embedded
+                      ? onInspectSnag?.(snag)
+                      : setSelectedLocalSnag(snag)
+                  }
+                  className={`cursor-pointer transition ${
+                    isSelected
+                      ? 'bg-teal-500/[0.08] dark:bg-teal-500/[0.12]'
+                      : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <td className="py-2.5 px-3 text-left align-middle">
+                    <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                      {snag.title}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                      {snag.roomArea || 'Walkthrough'} · {snag.category}
+                    </div>
+                    <div className="@[640px]:hidden mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-300">
+                      <div className="@[560px]:hidden">
+                        Unit: {snag.projectName} ({snag.unitNumber})
+                      </div>
+                      <div>
+                        Severity: {snag.severity} · Status: {snag.status}
+                      </div>
+                    </div>
+                  </td>
+
+                  <td className="hidden @[560px]:table-cell py-2.5 px-3 text-center align-middle">
+                    <div className="font-medium text-slate-900 dark:text-zinc-100 whitespace-normal break-words">
+                      {snag.projectName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                      Unit {snag.unitNumber}
+                    </div>
+                  </td>
+
+                  <td className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle">
+                    <div className="text-slate-700 dark:text-zinc-300 whitespace-normal break-words">
+                      {snag.assignedContractor || 'Site Engineer'}
+                    </div>
+                  </td>
+
+                  <td className="hidden @[640px]:table-cell py-2.5 px-3 text-center align-middle">
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                        SEVERITY_BADGE[snag.severity] || SEVERITY_BADGE.Minor
+                      }`}
+                    >
+                      {snag.severity === 'Critical' && <AlertTriangle className="w-3 h-3" />}
+                      <span>{snag.severity}</span>
+                    </span>
+                  </td>
+
+                  <td className="hidden @[480px]:table-cell py-2.5 px-3 text-center align-middle">
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                        SNAG_STATUS_BADGE[snag.status] || SNAG_STATUS_BADGE.Reported
+                      }`}
+                    >
+                      {snag.status}
+                    </span>
+                  </td>
+
+                  <td
+                    className="py-2.5 px-3 text-center align-middle"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                      <BrokerIconButton
+                        label="Inspect & Actions"
+                        onClick={() =>
+                          embedded
+                            ? onInspectSnag?.(snag)
+                            : setSelectedLocalSnag(snag)
+                        }
+                      >
+                        <ListChecks className="w-3.5 h-3.5" />
+                      </BrokerIconButton>
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
+
+  if (embedded) {
+    return renderTable();
+  }
 
   return (
-    <div className="lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden p-4 space-y-3 @container">
       <ReToastBanner toast={toast} onClose={clearToast} />
-
-      <BrokerKpiStrip visible={showKpiWidgets} columns={4}>
-        <BrokerKpiCard
-          label="Open Snags"
-          value={counts.open}
-          subtext="Awaiting contractor start"
-          valueClassName="text-rose-600 dark:text-rose-400"
-          onClick={() => setStatusFilter((prev) => (prev === 'Open' ? 'all' : 'Open'))}
-          isActive={statusFilter === 'Open'}
-        />
-        <BrokerKpiCard
-          label="In Remediation"
-          value={counts.remediation}
-          subtext="Active contractor fixes"
-          valueClassName="text-amber-600 dark:text-amber-400"
-          onClick={() =>
-            setStatusFilter((prev) => (prev === 'In Remediation' ? 'all' : 'In Remediation'))
-          }
-          isActive={statusFilter === 'In Remediation'}
-        />
-        <BrokerKpiCard
-          label="Verified Closed"
-          value={counts.closed}
-          subtext="Inspection passed"
-          valueClassName="text-emerald-600 dark:text-emerald-400"
-          onClick={() =>
-            setStatusFilter((prev) => (prev === 'Verified Closed' ? 'all' : 'Verified Closed'))
-          }
-          isActive={statusFilter === 'Verified Closed'}
-        />
-        <BrokerKpiCard
-          label="Buyer Signed Off"
-          value={counts.signedOff}
-          subtext="Handover walkthrough approved"
-        />
-      </BrokerKpiStrip>
-
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden w-full min-w-0">
-        <div className="flex-1 min-w-0 w-full @container space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-          <BrokerToolbarBar nowrap className="shrink-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              {tabSwitcher}
-              <BrokerToolbarSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search project, unit, snag or crew"
-                surface="toolbar"
-                enableSlashShortcut={false}
-                className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0 ml-auto">
-              <div className="hidden @[680px]:block w-36">
-                <ReSelect
-                  value={severityFilter}
-                  onChange={setSeverityFilter}
-                  options={[
-                    { value: 'all', label: 'All Severities' },
-                    { value: 'Critical', label: 'Critical' },
-                    { value: 'Major', label: 'Major' },
-                    { value: 'Minor', label: 'Minor' },
-                  ]}
-                />
-              </div>
-              <BrokerIconButton
-                label="Refresh Snags"
-                onClick={() => void fetchSnags()}
-                disabled={loading}
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              </BrokerIconButton>
-              {!createOpen && (
-                <BrokerToolbarPrimaryButton
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  label="Log Snag"
-                  mobileLabel="Add"
-                  onClick={() => setCreateOpen(true)}
-                />
-              )}
-            </div>
-          </BrokerToolbarBar>
-
-          <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#14151a]/90 backdrop-blur-xl shadow-2xs overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-200/70 dark:border-white/[0.06] bg-slate-50/55 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
-              <span className="text-[13px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                Handover Walkthrough Snags
-              </span>
-              <span className="text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                {visibleSnags.length} {visibleSnags.length === 1 ? 'snag' : 'snags'}
-              </span>
-            </div>
-
-            <div className="flex-1 min-h-0 p-4 overflow-y-auto @container">
-              {visibleSnags.length === 0 ? (
-                <ReEmptyState
-                  icon={<Wrench className="w-5 h-5" />}
-                  title="No handover snags logged"
-                  description="Conduct unit walkthrough inspections before key handover and track contractor fixes to buyer sign-off."
-                />
-              ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/70 dark:bg-zinc-950/35">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200/70 dark:border-white/[0.08] text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                          Unit &amp; Issue
-                        </th>
-                        <th className="hidden @[600px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                          Severity &amp; Trade
-                        </th>
-                        <th className="hidden @[760px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                          Contractor
-                        </th>
-                        <th className="hidden @[440px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                          Status
-                        </th>
-                        <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
-                          Actions
-                        </th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {visibleSnags.map((snag) => (
-                        <tr
-                          key={snag._id}
-                          className="border-b border-slate-200/50 dark:border-white/[0.05] last:border-b-0 hover:bg-slate-50/90 dark:hover:bg-white/[0.04] transition-colors"
-                        >
-                          <td className="py-2.5 px-3 text-left align-middle">
-                            <div className="font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug tabular-nums">
-                              {snag.projectName ? `${snag.projectName} · ` : ''}
-                              {snag.unitNumber}
-                            </div>
-                            <div className="text-[11.5px] text-slate-600 dark:text-zinc-300 whitespace-normal break-words leading-snug">
-                              {snag.title}
-                            </div>
-                            <div className="@[760px]:hidden mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-slate-500 dark:text-zinc-400">
-                              <span className="@[440px]:hidden">Status: {snag.status}</span>
-                              <span className="@[600px]:hidden">
-                                Severity: {snag.severity} · {snag.category}
-                              </span>
-                              {snag.assignedContractor && (
-                                <span>Contractor: {snag.assignedContractor}</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="hidden @[600px]:table-cell py-2.5 px-3 text-center align-middle">
-                            <div className="font-medium text-amber-700 dark:text-amber-300">
-                              {snag.severity}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                              {snag.category}
-                            </div>
-                          </td>
-                          <td className="hidden @[760px]:table-cell py-2.5 px-3 text-center align-middle text-slate-600 dark:text-zinc-300">
-                            {snag.assignedContractor || '—'}
-                          </td>
-                          <td className="hidden @[440px]:table-cell py-2.5 px-3 text-center align-middle">
-                            <div className="flex flex-wrap items-center justify-center gap-1">
-                              <span className="px-2 py-0.5 rounded-md border border-slate-200/80 dark:border-white/10 text-[11.5px] font-medium text-slate-700 dark:text-zinc-200">
-                                {snag.status}
-                              </span>
-                              {snag.buyerSignedOffAt && (
-                                <span className="px-2 py-0.5 rounded-md border border-emerald-500/25 bg-emerald-500/10 text-[11.5px] font-medium text-emerald-700 dark:text-emerald-300">
-                                  Signed Off
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 text-center align-middle">
-                            <div className="inline-flex flex-nowrap items-center justify-center gap-1">
-                              {snag.status === 'Open' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handlePatchSnag(snag._id, { status: 'In Remediation' })
-                                  }
-                                  data-tahoe-tooltip="Start Fix"
-                                  aria-label="Start Fix"
-                                  className={CP_SECONDARY_BTN}
-                                >
-                                  <ShieldAlert className="w-3.5 h-3.5 text-amber-500" />
-                                  <span className="hidden @[920px]:inline">Start Fix</span>
-                                </button>
-                              )}
-                              {snag.status !== 'Verified Closed' && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handlePatchSnag(snag._id, { status: 'Verified Closed' })
-                                  }
-                                  data-tahoe-tooltip="Close Snag"
-                                  aria-label="Close Snag"
-                                  className={CP_SECONDARY_BTN}
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span className="hidden @[920px]:inline">Close</span>
-                                </button>
-                              )}
-                              {!snag.buyerSignedOffAt && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    void handlePatchSnag(snag._id, { buyerSignOff: true })
-                                  }
-                                  className={CP_SECONDARY_BTN}
-                                >
-                                  Sign-Off
-                                </button>
-                              )}
-                              <BrokerIconButton
-                                label={`Delete snag ${snag.title}`}
-                                onClick={(e) =>
-                                  setDeleteTarget({ snag, anchorEl: e.currentTarget })
-                                }
-                                className="text-slate-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </BrokerIconButton>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </div>
-          </div>
+      <BrokerToolbarBar nowrap>
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          <BrokerToolbarSearch
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search snag, room or unit"
+          />
         </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void loadLocalSnags()}
+            aria-label="Refresh snags"
+            className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+          <BrokerToolbarPrimaryButton
+            icon={<Plus className="w-3.5 h-3.5" />}
+            label="Log Snag"
+            onClick={() => setCreateOpen(true)}
+          />
+        </div>
+      </BrokerToolbarBar>
 
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-w-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#14151a]/90 overflow-hidden">
+          {renderTable()}
+        </div>
         <BrokerSplitInspector
-          isOpen={createOpen}
-          panelKey="create-snag"
-          onClose={() => setCreateOpen(false)}
-          ariaLabel="Log Handover Snag"
+          isOpen={Boolean(selectedLocalSnag) || createOpen}
+          panelKey={createOpen ? 'create-snag' : selectedLocalSnag?._id || 'closed'}
+          onClose={() => {
+            setCreateOpen(false);
+            setSelectedLocalSnag(null);
+          }}
+          ariaLabel="Handover Snag Inspector"
           surface="slate"
           size="standard"
         >
-          <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-            <BrokerPagedPanelHeader
-              title="Log Walkthrough Snag"
-              subtitle="Assign contractor & track buyer handover sign-off"
+          {createOpen ? (
+            <BrokerSnagFormInspector
+              managedAssets={managedAssets}
               onClose={() => setCreateOpen(false)}
+              onSaved={() => void loadLocalSnags()}
+              showToast={showToast}
             />
-            <SalonPagedForm
-              blocks={createBlocks}
-              resetKey="create-snag-form"
-              onSubmit={handleCreateSnag}
-              onCancel={() => setCreateOpen(false)}
-              submitLabel="Save Snag"
-              submittingLabel="Saving..."
-              isSubmitting={saving}
-              submitButtonClassName="bg-emerald-600 hover:bg-emerald-500 text-white"
-              footerClassName="!bg-transparent !border-t-0"
+          ) : selectedLocalSnag ? (
+            <BrokerSnagDetailInspector
+              snag={selectedLocalSnag}
+              onClose={() => setSelectedLocalSnag(null)}
+              onUpdated={(updated) => {
+                setLocalSnags((prev) => prev.map((s) => (s._id === updated._id ? updated : s)));
+                setSelectedLocalSnag(updated);
+              }}
+              onDelete={(snag, anchorEl) => setDeleteTarget({ snag, anchorEl })}
+              showToast={showToast}
             />
-          </div>
+          ) : null}
         </BrokerSplitInspector>
       </div>
 
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Delete Snag Ticket"
+        title="Delete Snag Ticket?"
         description={deleteTarget ? `Delete "${deleteTarget.snag.title}"?` : ''}
-        confirmLabel="Delete"
+        confirmLabel="Remove"
         destructive
         loading={deleting}
         anchorEl={deleteTarget?.anchorEl || null}
-        onConfirm={() => void handleDeleteSnag()}
+        onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>

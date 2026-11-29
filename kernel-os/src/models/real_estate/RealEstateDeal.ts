@@ -8,6 +8,32 @@ export interface IRealEstateOffer {
   status: 'Pending' | 'Accepted' | 'Rejected' | 'Countered';
 }
 
+export interface IBrokerNegotiationOffer {
+  offerId: string;
+  buyerOfferAmount: number;
+  counterAmount?: number;
+  offeredBy: 'Buyer' | 'Developer' | 'Seller';
+  note?: string;
+  status: 'Pending' | 'Accepted' | 'Countered' | 'Rejected';
+  createdAt: Date;
+}
+
+export type DealStageUnion =
+  | 'Qualified'
+  | 'Proposal'
+  | 'Negotiation'
+  | 'Token Received'
+  | 'Agreement Executed'
+  | 'Closed Won'
+  | 'Closed Lost'
+  | 'Offer'
+  | 'Token'
+  | 'Booking'
+  | 'Loan & Legal'
+  | 'Registration'
+  | 'Closed'
+  | 'Dropped';
+
 export interface IRealEstateDeal extends Document {
   tenantId: string;
   vertical?: 'developer_os' | 'broker_os';
@@ -18,6 +44,9 @@ export interface IRealEstateDeal extends Document {
   projectId?: string;
   projectName?: string;
   unitNumber?: string;
+  leadId?: string;
+  propertyId?: string;
+  visitId?: string;
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
@@ -30,9 +59,10 @@ export interface IRealEstateDeal extends Document {
   commissionPercentage: number;
   grossCommission: number;
   currency: 'AED' | 'INR';
-  stage: 'Qualified' | 'Proposal' | 'Negotiation' | 'Token Received' | 'Agreement Executed' | 'Closed Won' | 'Closed Lost';
+  stage: DealStageUnion;
   country: 'AE' | 'IN' | 'GLOBAL';
   offers: IRealEstateOffer[];
+  negotiationOffers?: IBrokerNegotiationOffer[];
   expectedCloseDate: Date;
   notes?: string;
 
@@ -41,6 +71,15 @@ export interface IRealEstateDeal extends Document {
   tokenAmount?: number;
   tokenReceivedAt?: Date;
   tokenExpiresAt?: Date;
+  tokenAndBooking?: {
+    tokenAmount?: number;
+    paymentMode?: 'UPI' | 'NEFT/RTGS' | 'Cheque' | 'Demand Draft';
+    receiptRef?: string;
+    holdExpiresAt?: Date;
+    bookingFormRef?: string;
+    allotmentDate?: Date;
+    unitBlocked?: boolean;
+  };
   preBbaCapOverrideApprovedBy?: string;
   circleRateValue?: number;
   legalClearanceSummary?: {
@@ -57,6 +96,16 @@ export interface IRealEstateDeal extends Document {
     documentUrl?: string;
     notes?: string;
     required: boolean;
+  }>;
+  kycDocuments?: Array<{
+    docKey: string;
+    label: string;
+    category?: 'RERA' | 'Title & EC' | 'OC / CC' | 'PAN / Aadhaar KYC' | 'BBA / Allotment';
+    status: 'Pending' | 'Verified' | 'Issue Flagged' | 'N/A';
+    referenceNo?: string;
+    fileUrl?: string;
+    verifiedAt?: Date;
+    notes?: string;
   }>;
   tenPointChecklist?: Array<{
     pointKey: string;
@@ -94,10 +143,12 @@ export interface IRealEstateDeal extends Document {
   subBrokerSplitPct?: number;
   homeLoan?: {
     required?: boolean;
+    fundingMode?: 'Self-Funded' | 'Home Loan';
     bankName?: string;
     dsaName?: string;
     dsaPhone?: string;
-    stage?: 'Not Started' | 'Docs Collected' | 'Bank Logged In' | 'Sanctioned' | 'Legal & Tech Done' | 'Disbursed';
+    stage?: 'Not Started' | 'Applied' | 'Docs Collected' | 'Bank Logged In' | 'Sanctioned' | 'Legal & Tech Done' | 'Disbursed';
+    status?: 'Not Started' | 'Applied' | 'Sanctioned' | 'Disbursed';
     sanctionedAmount?: number;
     applicationRef?: string;
     updatedAt?: Date;
@@ -110,6 +161,15 @@ export interface IRealEstateDeal extends Document {
     subRegistrarSlotAt?: Date;
     registeredAt?: Date;
     registrationNumber?: string;
+  };
+  registration?: {
+    bbaDraftedAt?: Date;
+    bbaSignedAt?: Date;
+    stampDutyAmount?: number;
+    stampDutyPaid?: boolean;
+    registrationDate?: Date;
+    subRegistrarOffice?: string;
+    registryNumber?: string;
   };
   possessionStatus?:
     | 'Pre-Handover'
@@ -149,6 +209,9 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
     projectId: { type: String, trim: true },
     projectName: { type: String, trim: true },
     unitNumber: { type: String, trim: true },
+    leadId: { type: String, trim: true, index: true },
+    propertyId: { type: String, trim: true, index: true },
+    visitId: { type: String, trim: true, index: true },
     clientName: { type: String, required: true },
     clientPhone: { type: String, required: true },
     clientEmail: { type: String, trim: true },
@@ -167,11 +230,37 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
     currency: { type: String, enum: ['AED', 'INR'], default: 'INR' },
     stage: {
       type: String,
-      enum: ['Qualified', 'Proposal', 'Negotiation', 'Token Received', 'Agreement Executed', 'Closed Won', 'Closed Lost'],
+      enum: [
+        'Qualified',
+        'Proposal',
+        'Negotiation',
+        'Token Received',
+        'Agreement Executed',
+        'Closed Won',
+        'Closed Lost',
+        'Offer',
+        'Token',
+        'Booking',
+        'Loan & Legal',
+        'Registration',
+        'Closed',
+        'Dropped'
+      ],
       default: 'Qualified'
     },
     country: { type: String, enum: ['AE', 'IN', 'GLOBAL'], default: 'IN' },
     offers: [RealEstateOfferSchema],
+    negotiationOffers: [
+      {
+        offerId: { type: String, required: true, trim: true },
+        buyerOfferAmount: { type: Number, required: true, min: 0 },
+        counterAmount: { type: Number, min: 0 },
+        offeredBy: { type: String, enum: ['Buyer', 'Developer', 'Seller'], default: 'Buyer' },
+        note: { type: String, trim: true },
+        status: { type: String, enum: ['Pending', 'Accepted', 'Countered', 'Rejected'], default: 'Pending' },
+        createdAt: { type: Date, default: Date.now }
+      }
+    ],
     expectedCloseDate: { type: Date, required: true },
     notes: { type: String },
 
@@ -183,6 +272,15 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
     tokenAmount: { type: Number, min: 0, default: 0 },
     tokenReceivedAt: { type: Date },
     tokenExpiresAt: { type: Date },
+    tokenAndBooking: {
+      tokenAmount: { type: Number, min: 0, default: 0 },
+      paymentMode: { type: String, enum: ['UPI', 'NEFT/RTGS', 'Cheque', 'Demand Draft'], default: 'UPI' },
+      receiptRef: { type: String, trim: true },
+      holdExpiresAt: { type: Date },
+      bookingFormRef: { type: String, trim: true },
+      allotmentDate: { type: Date },
+      unitBlocked: { type: Boolean, default: false }
+    },
     preBbaCapOverrideApprovedBy: { type: String, trim: true },
     circleRateValue: { type: Number, min: 0 },
     legalClearanceSummary: {
@@ -208,6 +306,26 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
         documentUrl: { type: String, trim: true },
         notes: { type: String, trim: true },
         required: { type: Boolean, default: true }
+      }
+    ],
+    kycDocuments: [
+      {
+        docKey: { type: String, required: true, trim: true },
+        label: { type: String, required: true, trim: true },
+        category: {
+          type: String,
+          enum: ['RERA', 'Title & EC', 'OC / CC', 'PAN / Aadhaar KYC', 'BBA / Allotment'],
+          default: 'RERA'
+        },
+        status: {
+          type: String,
+          enum: ['Pending', 'Verified', 'Issue Flagged', 'N/A'],
+          default: 'Pending'
+        },
+        referenceNo: { type: String, trim: true },
+        fileUrl: { type: String, trim: true },
+        verifiedAt: { type: Date },
+        notes: { type: String, trim: true }
       }
     ],
     tenPointChecklist: [
@@ -248,12 +366,18 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
     subBrokerSplitPct: { type: Number, min: 0, max: 100 },
     homeLoan: {
       required: { type: Boolean, default: false },
+      fundingMode: { type: String, enum: ['Self-Funded', 'Home Loan'], default: 'Home Loan' },
       bankName: { type: String, trim: true },
       dsaName: { type: String, trim: true },
       dsaPhone: { type: String, trim: true },
       stage: {
         type: String,
-        enum: ['Not Started', 'Docs Collected', 'Bank Logged In', 'Sanctioned', 'Legal & Tech Done', 'Disbursed'],
+        enum: ['Not Started', 'Applied', 'Docs Collected', 'Bank Logged In', 'Sanctioned', 'Legal & Tech Done', 'Disbursed'],
+        default: 'Not Started'
+      },
+      status: {
+        type: String,
+        enum: ['Not Started', 'Applied', 'Sanctioned', 'Disbursed'],
         default: 'Not Started'
       },
       sanctionedAmount: { type: Number, min: 0 },
@@ -268,6 +392,15 @@ const RealEstateDealSchema = new Schema<IRealEstateDeal>(
       subRegistrarSlotAt: { type: Date },
       registeredAt: { type: Date },
       registrationNumber: { type: String, trim: true }
+    },
+    registration: {
+      bbaDraftedAt: { type: Date },
+      bbaSignedAt: { type: Date },
+      stampDutyAmount: { type: Number, min: 0 },
+      stampDutyPaid: { type: Boolean, default: false },
+      registrationDate: { type: Date },
+      subRegistrarOffice: { type: String, trim: true },
+      registryNumber: { type: String, trim: true }
     },
     possessionStatus: {
       type: String,

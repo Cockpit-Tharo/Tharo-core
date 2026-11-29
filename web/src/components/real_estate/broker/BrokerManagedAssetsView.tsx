@@ -4,1185 +4,1002 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Building2,
   CheckCircle2,
+  Globe,
   KeyRound,
   ListChecks,
+  MessageSquare,
+  Phone,
   Plus,
-  Printer,
   RefreshCw,
-  Send,
+  Sparkles,
   Trash2,
-  Wrench,
-  X,
+  X
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
-import type { RealEstateManagedAsset } from '@/types/realEstate';
+import { RealEstateManagedAsset } from '@/types/realEstate';
+
+type AssetHandoverStatus = NonNullable<RealEstateManagedAsset['handoverStatus']>;
+type KeyCustodyStatus = NonNullable<RealEstateManagedAsset['keyCustody']['status']>;
+type AssetMandateStatus = RealEstateManagedAsset['mandateStatus'];
+type SocietyNocStatus = RealEstateManagedAsset['societyNocStatus'];
 import { SalonPagedForm, type SalonPagedFormBlock } from '@/components/salon/shared/SalonPagedForm';
-import { ReSelect } from '../shared/ReSelect';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 import {
   ReConfirmDialog,
   ReEmptyState,
   ReToastBanner,
-  useReToast,
+  useReToast
 } from '../shared/RealEstatePrimitives';
-import {
-  escapeHtml,
-  formatCompactMoney,
-  formatMoney,
-  openPrintableHtml,
-} from '../shared/realEstateUtils';
+import { extractErrorMessage } from '../shared/realEstateUtils';
 import { BrokerPagedPanelHeader } from './BrokerExplorerPagedPanels';
 import {
   BrokerToolbarBar,
   BrokerToolbarPrimaryButton,
-  BrokerToolbarSearch,
+  BrokerToolbarSearch
 } from './BrokerFilterPrimitives';
 import {
-  BrokerCrossfade,
   BrokerIconButton,
-  BrokerKpiCard,
-  BrokerKpiStrip,
-  BrokerSegmentedControl,
   BrokerSplitInspector,
   CP_FIELD_CELL,
   CP_INPUT,
   CP_LABEL,
   CP_PRIMARY_BTN,
-  CP_SECONDARY_BTN,
+  CP_SECONDARY_BTN
 } from './BrokerTahoePrimitives';
 
-type AssetDrawerMode = 'create' | 'manage' | null;
-type AssetManageTab = 'overview' | 'rent' | 'tickets' | 'resale';
+const HANDOVER_STATUS_OPTIONS: AssetHandoverStatus[] = [
+  'Pending Inspection',
+  'Snagging Active',
+  'Handed Over',
+  'Leased'
+];
 
-interface BrokerManagedAssetsViewProps {
-  showKpiWidgets?: boolean;
-  tabSwitcher?: React.ReactNode;
-}
+const KEY_CUSTODY_OPTIONS: KeyCustodyStatus[] = [
+  'With Office',
+  'With Owner',
+  'With Tenant'
+];
 
-const DEFAULT_CREATE_FORM = {
-  propertyTitle: '',
-  unitNumber: '',
-  projectName: '',
-  ownerName: '',
-  ownerPhone: '',
-  ownerType: 'NRI Investor' as RealEstateManagedAsset['ownerType'],
-  mandateStatus: 'Managed Leasing' as RealEstateManagedAsset['mandateStatus'],
-  managementFeePct: '8',
-  keysHeldCount: '2',
-  accessCardsCount: '2',
+const KEY_CUSTODY_BADGE: Record<string, string> = {
+  'With Office': 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/25',
+  'With Owner': 'bg-sky-500/12 text-sky-700 dark:text-sky-300 border-sky-500/25',
+  'With Tenant': 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25'
 };
 
+// ── Managed Asset Detail Inspector ────────────────────────────────────────────
+
+export const BrokerAssetDetailInspector: React.FC<{
+  asset: RealEstateManagedAsset;
+  onClose: () => void;
+  onUpdated: (asset: RealEstateManagedAsset) => void;
+  onDelete: (asset: RealEstateManagedAsset, anchorEl: HTMLElement | null) => void;
+  onConvertToResale?: (asset: RealEstateManagedAsset) => void;
+  showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}> = ({ asset, onClose, onUpdated, onDelete, onConvertToResale, showToast }) => {
+  const [nriFlag, setNriFlag] = useState(
+    Boolean(asset.nriFlag || asset.ownerType === 'NRI Investor')
+  );
+  const [ownerTimezone, setOwnerTimezone] = useState(
+    asset.ownerTimezone || (asset.nriFlag ? 'EST (UTC-05:00)' : 'IST (UTC+05:30)')
+  );
+  const [ownerWhatsapp, setOwnerWhatsapp] = useState(asset.ownerWhatsapp || asset.ownerPhone || '');
+  const [handoverStatus, setHandoverStatus] = useState<AssetHandoverStatus>(
+    asset.handoverStatus || 'Pending Inspection'
+  );
+  const [mandateStatus, setMandateStatus] = useState<AssetMandateStatus>(
+    asset.mandateStatus || 'Managed Leasing'
+  );
+  const [keyCustodyStatus, setKeyCustodyStatus] = useState<KeyCustodyStatus>(
+    asset.keyCustody?.status || 'With Office'
+  );
+  const [keysHeldCount, setKeysHeldCount] = useState(
+    String(asset.keyCustody?.keysHeldCount ?? 2)
+  );
+  const [accessCardsCount, setAccessCardsCount] = useState(
+    String(asset.keyCustody?.accessCardsCount ?? 2)
+  );
+  const [lockerSlot, setLockerSlot] = useState(asset.keyCustody?.lockerSlot || '');
+  const [societyNocStatus, setSocietyNocStatus] = useState<SocietyNocStatus>(
+    asset.societyNocStatus || 'Pending Developer NOC'
+  );
+  const [resaleFlag, setResaleFlag] = useState(
+    Boolean(asset.resaleOpportunityFlag || asset.mandateStatus === 'Resale Watch')
+  );
+  const [notes, setNotes] = useState(asset.notes || '');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setNriFlag(Boolean(asset.nriFlag || asset.ownerType === 'NRI Investor'));
+    setOwnerTimezone(asset.ownerTimezone || (asset.nriFlag ? 'EST (UTC-05:00)' : 'IST (UTC+05:30)'));
+    setOwnerWhatsapp(asset.ownerWhatsapp || asset.ownerPhone || '');
+    setHandoverStatus(asset.handoverStatus || 'Pending Inspection');
+    setMandateStatus(asset.mandateStatus || 'Managed Leasing');
+    setKeyCustodyStatus(asset.keyCustody?.status || 'With Office');
+    setKeysHeldCount(String(asset.keyCustody?.keysHeldCount ?? 2));
+    setAccessCardsCount(String(asset.keyCustody?.accessCardsCount ?? 2));
+    setLockerSlot(asset.keyCustody?.lockerSlot || '');
+    setSocietyNocStatus(asset.societyNocStatus || 'Pending Developer NOC');
+    setResaleFlag(Boolean(asset.resaleOpportunityFlag || asset.mandateStatus === 'Resale Watch'));
+    setNotes(asset.notes || '');
+  }, [asset]);
+
+  const handleSave = async () => {
+    try {
+      setSaving(true);
+      const res = await apiClient<{ success: boolean; asset: RealEstateManagedAsset }>(
+        `/api/real-estate/broker/operations/assets/${asset._id}`,
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            nriFlag,
+            ownerType: nriFlag ? 'NRI Investor' : 'Domestic Investor',
+            ownerTimezone,
+            ownerWhatsapp: ownerWhatsapp.trim(),
+            handoverStatus,
+            mandateStatus: resaleFlag ? 'Resale Watch' : mandateStatus,
+            resaleOpportunityFlag: resaleFlag,
+            societyNocStatus,
+            notes: notes.trim() || undefined,
+            keyCustody: {
+              status: keyCustodyStatus,
+              keysHeldCount: Number(keysHeldCount || 0),
+              accessCardsCount: Number(accessCardsCount || 0),
+              parkingStickersCount: asset.keyCustody?.parkingStickersCount ?? 1,
+              lockerSlot: lockerSlot.trim() || undefined,
+              custodianName:
+                keyCustodyStatus === 'With Office'
+                  ? 'Office Vault'
+                  : keyCustodyStatus === 'With Owner'
+                  ? asset.ownerName
+                  : 'Current Tenant'
+            }
+          })
+        }
+      );
+      if (res?.asset) {
+        onUpdated(res.asset);
+        showToast(`Updated ${asset.propertyTitle} (${asset.unitNumber}).`);
+      }
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Unable to update managed asset.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const openWhatsAppOwner = () => {
+    const phoneDigits = (ownerWhatsapp || asset.ownerPhone || '').replace(/[^0-9]/g, '');
+    const msg = `Namaste ${asset.ownerName}, sharing an asset update for ${asset.propertyTitle} (${asset.unitNumber}). Key Custody: ${keyCustodyStatus}, Handover Status: ${handoverStatus}.`;
+    const base = phoneDigits ? `https://wa.me/${phoneDigits}` : 'https://wa.me/';
+    window.open(`${base}?text=${encodeURIComponent(msg)}`, '_blank');
+  };
+
+  return (
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+      <div className="px-4 pt-3.5 pb-2.5 flex items-start justify-between gap-2 shrink-0 border-b border-slate-200/70 dark:border-white/10">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-teal-700 dark:text-teal-300 tabular-nums">
+            <span>{asset.assetCode}</span>
+            <span>·</span>
+            <span>Unit {asset.unitNumber}</span>
+            {nriFlag && (
+              <span className="px-1.5 py-0.5 rounded-md bg-purple-500/12 text-purple-700 dark:text-purple-300">
+                NRI Owner
+              </span>
+            )}
+          </div>
+          <h3 className="text-[15px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug mt-0.5">
+            {asset.propertyTitle}
+          </h3>
+          <p className="text-xs text-slate-600 dark:text-zinc-400 tabular-nums mt-0.5">
+            {asset.ownerName} · {asset.ownerPhone}
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          aria-label="Close inspector"
+          data-tahoe-tooltip="Close"
+          className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 px-4 py-3 overflow-y-auto overscroll-contain space-y-3 text-xs">
+        {/* Owner & NRI Preferences */}
+        <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+              <Globe className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+              <span>Owner Contact &amp; Residency</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={openWhatsAppOwner}
+                data-tahoe-tooltip="WhatsApp Owner"
+                aria-label="WhatsApp Owner"
+                className="h-7 px-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+              >
+                <MessageSquare className="w-3 h-3" />
+                <span>WhatsApp</span>
+              </button>
+              <a
+                href={`tel:${asset.ownerPhone}`}
+                aria-label="Call Owner"
+                className="h-7 w-7 rounded-lg border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] inline-flex items-center justify-center text-slate-700 dark:text-zinc-200"
+              >
+                <Phone className="w-3 h-3" />
+              </a>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Owner Residency</label>
+              <SalonSelect
+                value={nriFlag ? 'NRI' : 'Resident'}
+                onValueChange={(val) => setNriFlag(val === 'NRI')}
+                className={CP_INPUT}
+              >
+                <option value="Resident">Resident Indian</option>
+                <option value="NRI">NRI / OCI Investor</option>
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Preferred Timezone</label>
+              <SalonSelect
+                value={ownerTimezone}
+                onValueChange={setOwnerTimezone}
+                className={CP_INPUT}
+              >
+                <option value="IST (UTC+05:30)">IST (UTC+05:30)</option>
+                <option value="GST (UTC+04:00)">GST (UTC+04:00)</option>
+                <option value="SGT (UTC+08:00)">SGT (UTC+08:00)</option>
+                <option value="GMT (London)">GMT / BST (London)</option>
+                <option value="EST (UTC-05:00)">EST (North America)</option>
+              </SalonSelect>
+            </div>
+          </div>
+
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Owner WhatsApp Number</label>
+            <input
+              type="tel"
+              value={ownerWhatsapp}
+              onChange={(e) => setOwnerWhatsapp(e.target.value)}
+              className={`${CP_INPUT} tabular-nums`}
+            />
+          </div>
+        </div>
+
+        {/* Key Custody & Vault */}
+        <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2.5">
+          <div className="font-semibold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+            <KeyRound className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+            <span>Key Custody &amp; Handover Readiness</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Key Custody Status</label>
+              <SalonSelect
+                value={keyCustodyStatus}
+                onValueChange={(val) => setKeyCustodyStatus(val as KeyCustodyStatus)}
+                className={CP_INPUT}
+              >
+                {KEY_CUSTODY_OPTIONS.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Locker / Board Slot</label>
+              <input
+                type="text"
+                value={lockerSlot}
+                onChange={(e) => setLockerSlot(e.target.value)}
+                placeholder="Key Cabinet B-12"
+                className={CP_INPUT}
+              />
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Keys Held</label>
+              <input
+                type="number"
+                min={0}
+                value={keysHeldCount}
+                onChange={(e) => setKeysHeldCount(e.target.value)}
+                className={`${CP_INPUT} tabular-nums`}
+              />
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Access Cards / Fobs</label>
+              <input
+                type="number"
+                min={0}
+                value={accessCardsCount}
+                onChange={(e) => setAccessCardsCount(e.target.value)}
+                className={`${CP_INPUT} tabular-nums`}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Handover Status</label>
+              <SalonSelect
+                value={handoverStatus}
+                onValueChange={(val) => setHandoverStatus(val as AssetHandoverStatus)}
+                className={CP_INPUT}
+              >
+                {HANDOVER_STATUS_OPTIONS.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Society / Developer NOC</label>
+              <SalonSelect
+                value={societyNocStatus}
+                onValueChange={(val) => setSocietyNocStatus(val as SocietyNocStatus)}
+                className={CP_INPUT}
+              >
+                <option value="Pending Developer NOC">Pending Developer NOC</option>
+                <option value="Society Formed">Society Formed</option>
+                <option value="Share Certificate Issued">Share Certificate Issued</option>
+                <option value="Not Applicable">Not Applicable</option>
+              </SalonSelect>
+            </div>
+          </div>
+        </div>
+
+        {/* Mandate & Resale Watch */}
+        <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Portfolio Mandate</label>
+              <SalonSelect
+                value={mandateStatus}
+                onValueChange={(val) => setMandateStatus(val as AssetMandateStatus)}
+                className={CP_INPUT}
+              >
+                <option value="Handover In Progress">Handover In Progress</option>
+                <option value="Ready to Occupy">Ready to Occupy</option>
+                <option value="Managed Leasing">Managed Leasing</option>
+                <option value="Self-Occupied">Self-Occupied</option>
+                <option value="Resale Watch">Resale Watch</option>
+              </SalonSelect>
+            </div>
+            <div className="flex items-end">
+              <button
+                type="button"
+                onClick={() => setResaleFlag((v) => !v)}
+                className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between cursor-pointer ${
+                  resaleFlag
+                    ? 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                    : 'border-slate-200/80 dark:border-white/12 bg-white/70 dark:bg-white/[0.04] text-slate-700 dark:text-zinc-300'
+                }`}
+              >
+                <span>Flag for Resale Exit</span>
+                <span>{resaleFlag ? 'Active' : 'Off'}</span>
+              </button>
+            </div>
+          </div>
+
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Custody &amp; Maintenance Notes</label>
+            <textarea
+              rows={2}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Power-of-Attorney filed or repaint before possession"
+              className={CP_INPUT}
+            />
+          </div>
+
+          {onConvertToResale && (
+            <button
+              type="button"
+              onClick={() => onConvertToResale(asset)}
+              className={CP_SECONDARY_BTN}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-teal-700 dark:text-teal-300" />
+              <span>Convert Asset to Resale Mandate Lead</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="px-4 py-3 border-t border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={(e) => onDelete(asset, e.currentTarget)}
+          className="h-8 px-2.5 rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300 text-xs font-semibold inline-flex items-center gap-1 hover:bg-rose-500/15 cursor-pointer"
+        >
+          <Trash2 className="w-3.5 h-3.5" />
+          <span>Delete</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void handleSave()}
+          className={CP_PRIMARY_BTN}
+        >
+          <CheckCircle2 className="w-3.5 h-3.5" />
+          <span>{saving ? 'Saving' : 'Save Asset Changes'}</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+// ── New Managed Asset Inspector ───────────────────────────────────────────────
+
+export const BrokerAssetFormInspector: React.FC<{
+  onClose: () => void;
+  onSaved: () => void;
+  showToast: (msg: string, type?: 'success' | 'error' | 'info') => void;
+}> = ({ onClose, onSaved, showToast }) => {
+  const [propertyTitle, setPropertyTitle] = useState('');
+  const [unitNumber, setUnitNumber] = useState('');
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [ownerResidency, setOwnerResidency] = useState<'Resident' | 'NRI'>('Resident');
+  const [ownerTimezone, setOwnerTimezone] = useState('IST (UTC+05:30)');
+  const [keyCustodyStatus, setKeyCustodyStatus] = useState<KeyCustodyStatus>('With Office');
+  const [handoverStatus, setHandoverStatus] = useState<AssetHandoverStatus>('Pending Inspection');
+  const [mandateStatus, setMandateStatus] = useState<AssetMandateStatus>('Managed Leasing');
+  const [managementFeePct, setManagementFeePct] = useState('8');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!propertyTitle.trim() || !unitNumber.trim() || !ownerName.trim()) {
+      showToast('Property title, unit number, and owner name are required.', 'error');
+      return;
+    }
+    try {
+      setSaving(true);
+      await apiClient('/api/real-estate/broker/operations/assets', {
+        method: 'POST',
+        body: JSON.stringify({
+          propertyTitle: propertyTitle.trim(),
+          unitNumber: unitNumber.trim(),
+          ownerName: ownerName.trim(),
+          ownerPhone: ownerPhone.trim() || '+91 98200 00000',
+          ownerWhatsapp: ownerPhone.trim() || '+91 98200 00000',
+          nriFlag: ownerResidency === 'NRI',
+          ownerType: ownerResidency === 'NRI' ? 'NRI Investor' : 'Domestic Investor',
+          ownerTimezone,
+          keyCustodyStatus,
+          handoverStatus,
+          mandateStatus,
+          managementFeePct: Number(managementFeePct || 8)
+        })
+      });
+      showToast(`Registered ${propertyTitle.trim()} (${unitNumber.trim()}) under Managed Assets.`);
+      await onSaved();
+      onClose();
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Unable to create managed asset.'), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const blocks: SalonPagedFormBlock[] = [
+    {
+      id: 'asset-unit',
+      content: (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className={`${CP_FIELD_CELL} sm:col-span-2`}>
+            <label className={CP_LABEL}>Property / Project Title *</label>
+            <input
+              type="text"
+              required
+              data-field-label="Property Title"
+              value={propertyTitle}
+              onChange={(e) => setPropertyTitle(e.target.value)}
+              placeholder="Godrej Reserve Kandivali · 3BHK"
+              className={CP_INPUT}
+            />
+          </div>
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Unit / Flat No. *</label>
+            <input
+              type="text"
+              required
+              data-field-label="Unit Number"
+              value={unitNumber}
+              onChange={(e) => setUnitNumber(e.target.value)}
+              placeholder="B-1904"
+              className={CP_INPUT}
+            />
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'asset-owner',
+      content: (
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Owner Name *</label>
+              <input
+                type="text"
+                required
+                data-field-label="Owner Name"
+                value={ownerName}
+                onChange={(e) => setOwnerName(e.target.value)}
+                placeholder="Rajeshwar Menon"
+                className={CP_INPUT}
+              />
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Phone / WhatsApp (+91) *</label>
+              <input
+                type="tel"
+                required
+                data-salon-phone="true"
+                data-field-label="Owner Phone"
+                value={ownerPhone}
+                onChange={(e) => setOwnerPhone(e.target.value)}
+                placeholder="+91 98200 11223"
+                className={`${CP_INPUT} tabular-nums`}
+              />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Owner Residency</label>
+              <SalonSelect
+                value={ownerResidency}
+                onValueChange={(val) => {
+                  const next = val as 'Resident' | 'NRI';
+                  setOwnerResidency(next);
+                  if (next === 'NRI' && ownerTimezone === 'IST (UTC+05:30)') {
+                    setOwnerTimezone('EST (UTC-05:00)');
+                  }
+                }}
+                className={CP_INPUT}
+              >
+                <option value="Resident">Resident Indian</option>
+                <option value="NRI">NRI / OCI Owner</option>
+              </SalonSelect>
+            </div>
+            <div className={CP_FIELD_CELL}>
+              <label className={CP_LABEL}>Owner Timezone</label>
+              <SalonSelect
+                value={ownerTimezone}
+                onValueChange={setOwnerTimezone}
+                className={CP_INPUT}
+              >
+                <option value="IST (UTC+05:30)">IST (UTC+05:30)</option>
+                <option value="GST (UTC+04:00)">GST (UTC+04:00)</option>
+                <option value="SGT (UTC+08:00)">SGT (UTC+08:00)</option>
+                <option value="GMT (London)">GMT / BST (London)</option>
+                <option value="EST (UTC-05:00)">EST (North America)</option>
+              </SalonSelect>
+            </div>
+          </div>
+        </div>
+      )
+    },
+    {
+      id: 'asset-custody',
+      content: (
+        <div className="grid grid-cols-2 gap-2.5">
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Key Custody</label>
+            <SalonSelect
+              value={keyCustodyStatus}
+              onValueChange={(val) => setKeyCustodyStatus(val as KeyCustodyStatus)}
+              className={CP_INPUT}
+            >
+              {KEY_CUSTODY_OPTIONS.map((opt) => (
+                <option key={opt} value={opt}>
+                  {opt}
+                </option>
+              ))}
+            </SalonSelect>
+          </div>
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Handover Stage</label>
+            <SalonSelect
+              value={handoverStatus}
+              onValueChange={(val) => setHandoverStatus(val as AssetHandoverStatus)}
+              className={CP_INPUT}
+            >
+              {HANDOVER_STATUS_OPTIONS.map((st) => (
+                <option key={st} value={st}>
+                  {st}
+                </option>
+              ))}
+            </SalonSelect>
+          </div>
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Mandate Scope</label>
+            <SalonSelect
+              value={mandateStatus}
+              onValueChange={(val) => setMandateStatus(val as AssetMandateStatus)}
+              className={CP_INPUT}
+            >
+              <option value="Handover In Progress">Handover In Progress</option>
+              <option value="Ready to Occupy">Ready to Occupy</option>
+              <option value="Managed Leasing">Managed Leasing</option>
+              <option value="Self-Occupied">Self-Occupied</option>
+              <option value="Resale Watch">Resale Watch</option>
+            </SalonSelect>
+          </div>
+          <div className={CP_FIELD_CELL}>
+            <label className={CP_LABEL}>Mgmt Fee (%)</label>
+            <input
+              type="number"
+              min={0}
+              max={50}
+              value={managementFeePct}
+              onChange={(e) => setManagementFeePct(e.target.value)}
+              className={`${CP_INPUT} tabular-nums`}
+            />
+          </div>
+        </div>
+      )
+    }
+  ];
+
+  return (
+    <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
+      <BrokerPagedPanelHeader
+        title="Add Managed Asset"
+        subtitle="Track NRI owner communication, key vault & handover status"
+        onClose={onClose}
+      />
+      <SalonPagedForm
+        blocks={blocks}
+        resetKey="create-managed-asset"
+        onSubmit={handleSubmit}
+        onCancel={onClose}
+        submitLabel="Add Asset"
+        submittingLabel="Adding"
+        isSubmitting={saving}
+        submitButtonClassName="bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white"
+        footerClassName="!bg-transparent !border-t-0"
+      />
+    </div>
+  );
+};
+
+// ── Managed Assets View (supports embedded mode inside BrokerRentalsView) ─────
+
+interface BrokerManagedAssetsViewProps {
+  embedded?: boolean;
+  assets?: RealEstateManagedAsset[];
+  loading?: boolean;
+  selectedAssetId?: string | null;
+  onInspectAsset?: (asset: RealEstateManagedAsset) => void;
+  onCreateAsset?: () => void;
+  onRefresh?: () => void;
+}
+
 export const BrokerManagedAssetsView: React.FC<BrokerManagedAssetsViewProps> = ({
-  showKpiWidgets = true,
-  tabSwitcher,
+  embedded = false,
+  assets: externalAssets,
+  loading: externalLoading,
+  selectedAssetId,
+  onInspectAsset,
+  onCreateAsset,
+  onRefresh
 }) => {
   const { toast, showToast, clearToast } = useReToast();
-  const [assets, setAssets] = useState<RealEstateManagedAsset[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [localAssets, setLocalAssets] = useState<RealEstateManagedAsset[]>([]);
+  const [localLoading, setLocalLoading] = useState(!embedded);
   const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [kpiFilter, setKpiFilter] = useState<'all' | 'nri' | 'tickets'>('all');
-
-  // Right Matte Slate Inspector State
-  const [drawerMode, setDrawerMode] = useState<AssetDrawerMode>(null);
-  const [activeAsset, setActiveAsset] = useState<RealEstateManagedAsset | null>(null);
-  const [assetTab, setAssetTab] = useState<AssetManageTab>('overview');
-  const [savingCreate, setSavingCreate] = useState(false);
-  const [busy, setBusy] = useState(false);
-
-  const [createForm, setCreateForm] = useState(DEFAULT_CREATE_FORM);
-
-  // Asset Detail Workspace Fields
-  const [monthKey, setMonthKey] = useState('2026-11');
-  const [rentDue, setRentDue] = useState('145000');
-  const [maintenanceDue, setMaintenanceDue] = useState('12000');
-  const [collectedAmount, setCollectedAmount] = useState('145000');
-
-  const [ticketTitle, setTicketTitle] = useState('');
-  const [ticketCategory, setTicketCategory] =
-    useState<'Plumbing' | 'Electrical' | 'AC & Appliances' | 'Painting & Civil' | 'Society & Common Area'>('Plumbing');
-  const [ticketVendor, setTicketVendor] = useState('');
-  const [ticketCost, setTicketCost] = useState('');
-
-  const [keysHeld, setKeysHeld] = useState('2');
-  const [accessCards, setAccessCards] = useState('2');
-  const [parkingStickers, setParkingStickers] = useState('1');
-  const [lockerSlot, setLockerSlot] = useState('');
-  const [societyNocStatus, setSocietyNocStatus] =
-    useState<RealEstateManagedAsset['societyNocStatus']>('Pending Developer NOC');
-  const [mandateStatus, setMandateStatus] =
-    useState<RealEstateManagedAsset['mandateStatus']>('Managed Leasing');
-  const [targetExitPrice, setTargetExitPrice] = useState('');
-  const [resaleMandateSigned, setResaleMandateSigned] = useState(false);
-
+  const [selectedLocalAsset, setSelectedLocalAsset] = useState<RealEstateManagedAsset | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{
     asset: RealEstateManagedAsset;
     anchorEl: HTMLElement | null;
   } | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setMonthKey(new Date().toISOString().slice(0, 7));
-    }, 0);
-    return () => clearTimeout(t);
-  }, []);
-
-  const fetchAssets = useCallback(async () => {
+  const loadLocalAssets = useCallback(async () => {
+    if (embedded) return;
     try {
-      setLoading(true);
-      const params = new URLSearchParams();
-      if (statusFilter !== 'all') params.set('mandateStatus', statusFilter);
-      if (searchQuery.trim()) params.set('search', searchQuery.trim());
+      setLocalLoading(true);
       const res = await apiClient<{ success: boolean; assets: RealEstateManagedAsset[] }>(
-        `/api/real-estate/cp/managed-assets?${params.toString()}`
+        '/api/real-estate/broker/operations/assets'
       );
-      setAssets(res?.assets || []);
-    } catch {
-      showToast('Failed to load managed owner portfolio.', 'error');
+      if (res?.assets) setLocalAssets(res.assets);
+    } catch (err) {
+      showToast(extractErrorMessage(err, 'Unable to load managed assets.'), 'error');
     } finally {
-      setLoading(false);
+      setLocalLoading(false);
     }
-  }, [statusFilter, searchQuery, showToast]);
+  }, [embedded, showToast]);
 
   useEffect(() => {
-    void Promise.resolve().then(() => fetchAssets());
-  }, [fetchAssets]);
+    if (!embedded) void loadLocalAssets();
+  }, [embedded, loadLocalAssets]);
 
-  const closeDrawer = useCallback(() => {
-    setDrawerMode(null);
-    setActiveAsset(null);
-  }, []);
-
-  const openCreateDrawer = () => {
-    setActiveAsset(null);
-    setCreateForm(DEFAULT_CREATE_FORM);
-    setDrawerMode('create');
-  };
-
-  const openManageDrawer = (
-    asset: RealEstateManagedAsset,
-    initialTab: AssetManageTab = 'overview'
-  ) => {
-    setActiveAsset(asset);
-    setAssetTab(initialTab);
-    setKeysHeld(String(asset.keyCustody?.keysHeldCount ?? 2));
-    setAccessCards(String(asset.keyCustody?.accessCardsCount ?? 2));
-    setParkingStickers(String(asset.keyCustody?.parkingStickersCount ?? 1));
-    setLockerSlot(asset.keyCustody?.lockerSlot || '');
-    setSocietyNocStatus(asset.societyNocStatus || 'Pending Developer NOC');
-    setMandateStatus(asset.mandateStatus || 'Ready to Occupy');
-    setTargetExitPrice(
-      asset.resaleWatch?.targetExitPrice ? String(asset.resaleWatch.targetExitPrice) : ''
+  const activeAssets = useMemo(() => {
+    const base = embedded ? externalAssets || [] : localAssets;
+    if (embedded || !searchQuery.trim()) return base;
+    const q = searchQuery.toLowerCase();
+    return base.filter((a) =>
+      `${a.assetCode} ${a.propertyTitle} ${a.unitNumber} ${a.ownerName}`.toLowerCase().includes(q)
     );
-    setResaleMandateSigned(Boolean(asset.resaleWatch?.resaleMandateSigned));
-    setDrawerMode('manage');
-  };
+  }, [embedded, externalAssets, localAssets, searchQuery]);
 
-  const kpis = useMemo(() => {
-    let nriCount = 0;
-    let monthlyCollected = 0;
-    let openTickets = 0;
-    for (const a of assets) {
-      if (a.ownerType === 'NRI Investor') nriCount += 1;
-      const latestRent = (a.rentLedger || [])[0];
-      if (latestRent) monthlyCollected += latestRent.collectedAmount || 0;
-      openTickets += (a.maintenanceTickets || []).filter((t) => t.status !== 'Completed').length;
-    }
-    return {
-      total: assets.length,
-      nriCount,
-      monthlyCollected,
-      openTickets,
-    };
-  }, [assets]);
+  const isLoading = embedded ? Boolean(externalLoading) : localLoading;
 
-  const visibleAssets = useMemo(() => {
-    return assets.filter((a) => {
-      if (kpiFilter === 'nri' && a.ownerType !== 'NRI Investor') return false;
-      if (
-        kpiFilter === 'tickets' &&
-        (a.maintenanceTickets || []).filter((t) => t.status !== 'Completed').length === 0
-      ) {
-        return false;
-      }
-      return true;
-    });
-  }, [assets, kpiFilter]);
-
-  const handleCreateAsset = async () => {
-    if (
-      !createForm.propertyTitle.trim() ||
-      !createForm.unitNumber.trim() ||
-      !createForm.ownerName.trim()
-    ) {
-      showToast('Property title, unit number, and owner name are required.', 'error');
-      return;
-    }
-    try {
-      setSavingCreate(true);
-      await apiClient('/api/real-estate/cp/managed-assets', {
-        method: 'POST',
-        body: JSON.stringify({
-          ...createForm,
-          managementFeePct: Number(createForm.managementFeePct || 8),
-          keysHeldCount: Number(createForm.keysHeldCount || 2),
-          accessCardsCount: Number(createForm.accessCardsCount || 2),
-        }),
-      });
-      showToast(`Added ${createForm.propertyTitle} to managed portfolio.`);
-      closeDrawer();
-      await fetchAssets();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to create asset.', 'error');
-    } finally {
-      setSavingCreate(false);
-    }
-  };
-
-  const handleSaveCustodyAndStatus = async () => {
-    if (!activeAsset) return;
-    try {
-      setBusy(true);
-      const res = await apiClient<{ success: boolean; asset: RealEstateManagedAsset }>(
-        `/api/real-estate/cp/managed-assets/${activeAsset._id}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify({
-            mandateStatus,
-            societyNocStatus,
-            keyCustody: {
-              ...activeAsset.keyCustody,
-              keysHeldCount: Number(keysHeld || 0),
-              accessCardsCount: Number(accessCards || 0),
-              parkingStickersCount: Number(parkingStickers || 0),
-              lockerSlot,
-            },
-            resaleWatch: {
-              ...activeAsset.resaleWatch,
-              targetExitPrice: targetExitPrice ? Number(targetExitPrice) : undefined,
-              resaleMandateSigned,
-            },
-          }),
-        }
-      );
-      setActiveAsset(res.asset);
-      setAssets((prev) => prev.map((a) => (a._id === res.asset._id ? res.asset : a)));
-      showToast('Asset custody, society NOC, and exit watch updated.');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to save asset changes.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleLogRent = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeAsset) return;
-    try {
-      setBusy(true);
-      const res = await apiClient<{ success: boolean; asset: RealEstateManagedAsset }>(
-        `/api/real-estate/cp/managed-assets/${activeAsset._id}/rent-ledger`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            monthKey,
-            rentDue: Number(rentDue || 0),
-            maintenanceDue: Number(maintenanceDue || 0),
-            collectedAmount: Number(collectedAmount || 0),
-            status: 'Collected',
-          }),
-        }
-      );
-      setActiveAsset(res.asset);
-      setAssets((prev) => prev.map((a) => (a._id === res.asset._id ? res.asset : a)));
-      showToast(`Logged ${monthKey} rent collection.`);
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to log rent entry.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleAddTicket = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!activeAsset || !ticketTitle.trim()) return;
-    try {
-      setBusy(true);
-      const res = await apiClient<{ success: boolean; asset: RealEstateManagedAsset }>(
-        `/api/real-estate/cp/managed-assets/${activeAsset._id}/tickets`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            title: ticketTitle.trim(),
-            category: ticketCategory,
-            vendorName: ticketVendor.trim() || undefined,
-            estimatedCost: Number(ticketCost || 0),
-          }),
-        }
-      );
-      setActiveAsset(res.asset);
-      setAssets((prev) => prev.map((a) => (a._id === res.asset._id ? res.asset : a)));
-      setTicketTitle('');
-      setTicketVendor('');
-      setTicketCost('');
-      showToast('Maintenance ticket created.');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to create ticket.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleUpdateTicket = async (
-    ticketId: string,
-    updates: {
-      ownerApproved?: boolean;
-      status?: 'Open' | 'Awaiting Owner Approval' | 'In Progress' | 'Completed';
-    }
-  ) => {
-    if (!activeAsset) return;
-    try {
-      setBusy(true);
-      const res = await apiClient<{ success: boolean; asset: RealEstateManagedAsset }>(
-        `/api/real-estate/cp/managed-assets/${activeAsset._id}/tickets/${ticketId}`,
-        {
-          method: 'PATCH',
-          body: JSON.stringify(updates),
-        }
-      );
-      setActiveAsset(res.asset);
-      setAssets((prev) => prev.map((a) => (a._id === res.asset._id ? res.asset : a)));
-      showToast('Ticket updated.');
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to update ticket.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handlePrintOwnerStatement = (asset: RealEstateManagedAsset) => {
-    const ledgerRows = (asset.rentLedger || [])
-      .map(
-        (r) =>
-          `<tr><td>${escapeHtml(r.monthKey)}</td><td>${escapeHtml(formatMoney(r.collectedAmount, 'INR'))}</td><td>${escapeHtml(
-            formatMoney(r.managementFeeDeducted, 'INR')
-          )}</td><td><strong>${escapeHtml(formatMoney(r.netOwnerPayout, 'INR'))}</strong></td><td>${escapeHtml(
-            r.status
-          )}</td></tr>`
-      )
-      .join('');
-    openPrintableHtml(
-      `Owner Statement · ${asset.assetCode}`,
-      `<div class="doc-shell">
-        <div class="doc-header">
-          <div>
-            <div class="doc-brand">Owner Asset &amp; Rental Statement</div>
-            <div class="doc-sub">${escapeHtml(asset.propertyTitle)} (${escapeHtml(asset.assetCode)})</div>
-          </div>
-          <div style="text-align:right;font-size:12px;">
-            <strong>Owner:</strong> ${escapeHtml(asset.ownerName)} (${escapeHtml(asset.ownerType)})<br/>
-            <strong>Fee Rate:</strong> ${asset.managementFeePct}%
-          </div>
-        </div>
-        <table style="width:100%;border-collapse:collapse;font-size:12px;">
-          <thead>
-            <tr style="border-bottom:1px solid #e5e7eb;text-align:left;">
-              <th style="padding:8px 4px;">Month</th>
-              <th style="padding:8px 4px;">Collected</th>
-              <th style="padding:8px 4px;">Mgmt Fee</th>
-              <th style="padding:8px 4px;">Net Owner Payout</th>
-              <th style="padding:8px 4px;">Status</th>
-            </tr>
-          </thead>
-          <tbody>${ledgerRows || '<tr><td colspan="5" style="padding:12px 4px;">No rent entries logged yet.</td></tr>'}</tbody>
-        </table>
-      </div>`
-    );
-  };
-
-  const handleDeleteAsset = async () => {
+  const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
     try {
       setDeleting(true);
-      await apiClient(`/api/real-estate/cp/managed-assets/${deleteTarget.asset._id}`, {
-        method: 'DELETE',
+      await apiClient(`/api/real-estate/broker/operations/assets/${deleteTarget.asset._id}`, {
+        method: 'DELETE'
       });
       showToast(`Removed asset ${deleteTarget.asset.assetCode}.`);
-      if (activeAsset?._id === deleteTarget.asset._id) closeDrawer();
       setDeleteTarget(null);
-      await fetchAssets();
+      setSelectedLocalAsset(null);
+      if (embedded && onRefresh) onRefresh();
+      else void loadLocalAssets();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Unable to delete asset.', 'error');
+      showToast(extractErrorMessage(err, 'Unable to delete managed asset.'), 'error');
     } finally {
       setDeleting(false);
     }
   };
 
-  const createBlocks: SalonPagedFormBlock[] = [
-    {
-      id: 'asset-title',
-      content: (
-        <div className={CP_FIELD_CELL}>
-          <label className={CP_LABEL}>Property Title *</label>
-          <input
-            type="text"
-            required
-            data-field-label="Property Title"
-            value={createForm.propertyTitle}
-            onChange={(e) => setCreateForm((p) => ({ ...p, propertyTitle: e.target.value }))}
-            placeholder="e.g. Crestview Seafront · Unit A-1401"
-            className={CP_INPUT}
-          />
+  const renderTable = () => {
+    if (isLoading) {
+      return (
+        <div className="p-4 space-y-2.5">
+          {[1, 2, 3, 4].map((n) => (
+            <div
+              key={n}
+              className="h-14 rounded-xl bg-slate-100/70 dark:bg-white/[0.04] animate-pulse"
+            />
+          ))}
         </div>
-      ),
-    },
-    {
-      id: 'asset-unit-project',
-      content: (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Unit / Flat No *</label>
-            <input
-              type="text"
-              required
-              data-field-label="Unit Number"
-              value={createForm.unitNumber}
-              onChange={(e) => setCreateForm((p) => ({ ...p, unitNumber: e.target.value }))}
-              placeholder="A-1401"
-              className={CP_INPUT}
-            />
-          </div>
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Management Fee (%)</label>
-            <input
-              type="number"
-              value={createForm.managementFeePct}
-              onChange={(e) =>
-                setCreateForm((p) => ({ ...p, managementFeePct: e.target.value }))
-              }
-              className={CP_INPUT}
-            />
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: 'asset-owner',
-      content: (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Owner Name *</label>
-            <input
-              type="text"
-              required
-              data-field-label="Owner Name"
-              value={createForm.ownerName}
-              onChange={(e) => setCreateForm((p) => ({ ...p, ownerName: e.target.value }))}
-              placeholder="Full name"
-              className={CP_INPUT}
-            />
-          </div>
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Owner WhatsApp *</label>
-            <input
-              type="tel"
-              required
-              data-field-label="Owner WhatsApp"
-              value={createForm.ownerPhone}
-              onChange={(e) => setCreateForm((p) => ({ ...p, ownerPhone: e.target.value }))}
-              placeholder="+91 98200 00000"
-              className={CP_INPUT}
-            />
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: 'asset-profile',
-      content: (
-        <div className="grid grid-cols-2 gap-2.5">
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Owner Profile</label>
-            <ReSelect
-              value={createForm.ownerType}
-              onChange={(val) =>
-                setCreateForm((p) => ({
-                  ...p,
-                  ownerType: val as RealEstateManagedAsset['ownerType'],
-                }))
-              }
-              options={[
-                { value: 'NRI Investor', label: 'NRI Investor' },
-                { value: 'Domestic Investor', label: 'Domestic Investor' },
-                { value: 'End-User', label: 'End-User' },
-              ]}
-            />
-          </div>
-          <div className={CP_FIELD_CELL}>
-            <label className={CP_LABEL}>Initial Status</label>
-            <ReSelect
-              value={createForm.mandateStatus}
-              onChange={(val) =>
-                setCreateForm((p) => ({
-                  ...p,
-                  mandateStatus: val as RealEstateManagedAsset['mandateStatus'],
-                }))
-              }
-              options={[
-                { value: 'Handover In Progress', label: 'Handover In Progress' },
-                { value: 'Ready to Occupy', label: 'Ready to Occupy' },
-                { value: 'Managed Leasing', label: 'Managed Leasing' },
-                { value: 'Resale Watch', label: 'Resale Watch' },
-              ]}
-            />
-          </div>
-        </div>
-      ),
-    },
-  ];
+      );
+    }
 
-  const isDrawerOpen = drawerMode !== null;
-
-  return (
-    <div className="lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-      <ReToastBanner toast={toast} onClose={clearToast} />
-
-      <BrokerKpiStrip visible={showKpiWidgets} columns={4}>
-        <BrokerKpiCard
-          label="Managed Assets"
-          value={kpis.total}
-          subtext="Owner keys, NOC & rent accounts"
-          onClick={() => setKpiFilter('all')}
-          isActive={kpiFilter === 'all'}
-        />
-        <BrokerKpiCard
-          label="NRI Portfolios"
-          value={kpis.nriCount}
-          subtext="Tap to filter NRI accounts"
-          valueClassName="text-indigo-600 dark:text-indigo-400"
-          onClick={() => setKpiFilter((prev) => (prev === 'nri' ? 'all' : 'nri'))}
-          isActive={kpiFilter === 'nri'}
-        />
-        <BrokerKpiCard
-          label="Monthly Managed Rent"
-          value={formatCompactMoney(kpis.monthlyCollected, 'INR')}
-          subtext="Latest logged rent collections"
-          valueClassName="text-emerald-600 dark:text-emerald-400"
-        />
-        <BrokerKpiCard
-          label="Open Repair Tickets"
-          value={kpis.openTickets}
-          subtext="Assets needing vendor action"
-          valueClassName="text-amber-600 dark:text-amber-400"
-          onClick={() => setKpiFilter((prev) => (prev === 'tickets' ? 'all' : 'tickets'))}
-          isActive={kpiFilter === 'tickets'}
-        />
-      </BrokerKpiStrip>
-
-      <div className="relative flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden w-full min-w-0">
-        <div className="flex-1 min-w-0 w-full @container space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3">
-          <BrokerToolbarBar nowrap className="shrink-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1">
-              {tabSwitcher}
-              <BrokerToolbarSearch
-                value={searchQuery}
-                onChange={setSearchQuery}
-                placeholder="Search owner, unit or asset code"
-                surface="toolbar"
-                enableSlashShortcut={false}
-                className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
-              />
-            </div>
-
-            <div className="flex items-center gap-2 shrink-0 ml-auto">
-              <div className="hidden @[640px]:block w-44">
-                <ReSelect
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  options={[
-                    { value: 'all', label: 'All Mandates' },
-                    { value: 'Handover In Progress', label: 'Handover In Progress' },
-                    { value: 'Ready to Occupy', label: 'Ready to Occupy' },
-                    { value: 'Managed Leasing', label: 'Managed Leasing' },
-                    { value: 'Resale Watch', label: 'Resale Watch' },
-                  ]}
-                />
-              </div>
-              <BrokerIconButton
-                label="Refresh Assets"
-                onClick={() => void fetchAssets()}
-                disabled={loading}
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              </BrokerIconButton>
-              {drawerMode !== 'create' && (
-                <BrokerToolbarPrimaryButton
-                  icon={<Plus className="w-3.5 h-3.5" />}
-                  label="Add Asset"
-                  mobileLabel="Add"
-                  onClick={openCreateDrawer}
-                />
-              )}
-            </div>
-          </BrokerToolbarBar>
-
-          <div className="flex-1 min-h-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#14151a]/90 backdrop-blur-xl shadow-2xs overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-slate-200/70 dark:border-white/[0.06] bg-slate-50/55 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
-              <span className="text-[13px] font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                Managed Owner Portfolio &amp; Keys
-              </span>
-              <span className="text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
-                {visibleAssets.length} {visibleAssets.length === 1 ? 'asset' : 'assets'}
-              </span>
-            </div>
-
-            <div className="flex-1 min-h-0 p-4 overflow-y-auto @container">
-              {visibleAssets.length === 0 ? (
-                <ReEmptyState
-                  icon={<Building2 className="w-5 h-5" />}
-                  title="No managed owner assets yet"
-                  description="Convert any closed deal in Deals or add an owner property to track physical keys, rent payouts, maintenance tickets, and resale watch."
-                />
-              ) : (
-                <div className="grid grid-cols-1 @[640px]:grid-cols-2 gap-3.5 auto-rows-fr">
-                  {visibleAssets.map((asset) => {
-                    const openTicketCount = (asset.maintenanceTickets || []).filter(
-                      (t) => t.status !== 'Completed'
-                    ).length;
-                    const latestRent = (asset.rentLedger || [])[0];
-                    const isActive = activeAsset?._id === asset._id && drawerMode === 'manage';
-                    return (
-                      <div
-                        key={asset._id}
-                        className={`h-full rounded-xl border p-3.5 transition-colors flex flex-col justify-between gap-3 text-xs ${
-                          isActive
-                            ? 'border-emerald-500 bg-emerald-500/8 ring-2 ring-emerald-500/30'
-                            : 'border-slate-200/80 dark:border-white/10 bg-white dark:bg-zinc-900/90 hover:border-slate-300 dark:hover:border-white/20'
-                        }`}
-                      >
-                        <div className="space-y-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <div className="text-[11.5px] font-medium text-amber-700 dark:text-amber-400 tabular-nums">
-                                {asset.assetCode} · {asset.ownerType}
-                              </div>
-                              <h4 className="text-sm font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug mt-0.5">
-                                {asset.propertyTitle}
-                              </h4>
-                              <p className="text-[11.5px] text-slate-600 dark:text-zinc-400 whitespace-normal break-words leading-snug">
-                                Owner: {asset.ownerName} ({asset.ownerPhone})
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <BrokerIconButton
-                                label={`Print owner statement for ${asset.assetCode}`}
-                                onClick={() => handlePrintOwnerStatement(asset)}
-                              >
-                                <Printer className="w-3.5 h-3.5" />
-                              </BrokerIconButton>
-                              <BrokerIconButton
-                                label={`Delete asset ${asset.assetCode}`}
-                                onClick={(e) => setDeleteTarget({ asset, anchorEl: e.currentTarget })}
-                                className="text-slate-500 hover:text-rose-600 dark:text-zinc-400 dark:hover:text-rose-400"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </BrokerIconButton>
-                            </div>
-                          </div>
-
-                          <div className="rounded-xl bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07] grid grid-cols-2 @[420px]:grid-cols-4 gap-2 p-2.5 tabular-nums">
-                            <div>
-                              <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
-                                Mandate
-                              </span>
-                              <span className="font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug block">
-                                {asset.mandateStatus}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
-                                Keys / Cards
-                              </span>
-                              <span className="font-semibold text-slate-900 dark:text-zinc-100">
-                                {asset.keyCustody?.keysHeldCount || 0} / {asset.keyCustody?.accessCardsCount || 0}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
-                                Snagging
-                              </span>
-                              <span className="font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug block">
-                                {asset.snagClearanceStatus}
-                              </span>
-                            </div>
-                            <div>
-                              <span className="text-[11px] text-slate-500 dark:text-zinc-400 block">
-                                Tickets
-                              </span>
-                              <span className="font-semibold text-amber-700 dark:text-amber-400">
-                                {openTicketCount} open
-                              </span>
-                            </div>
-                          </div>
-
-                          {latestRent && (
-                            <div className="text-[11.5px] text-slate-600 dark:text-zinc-300 flex flex-wrap items-center justify-between gap-2 tabular-nums">
-                              <span>
-                                Latest ({latestRent.monthKey}): {formatMoney(latestRent.collectedAmount, 'INR')}
-                              </span>
-                              <span className="font-semibold text-emerald-700 dark:text-emerald-400">
-                                Net {formatMoney(latestRent.netOwnerPayout, 'INR')}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="pt-2.5 border-t border-slate-100 dark:border-white/[0.06] flex flex-wrap items-center justify-between gap-1.5">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openManageDrawer(asset, 'overview')}
-                              className={CP_SECONDARY_BTN}
-                            >
-                              <ListChecks className="w-3.5 h-3.5" />
-                              <span>Manage</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openManageDrawer(asset, 'rent')}
-                              className={CP_SECONDARY_BTN}
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                              <span>Rent Ledger</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openManageDrawer(asset, 'tickets')}
-                              className={CP_SECONDARY_BTN}
-                            >
-                              <Wrench className="w-3.5 h-3.5" />
-                              <span className="tabular-nums">Tickets ({openTicketCount})</span>
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Non-Blocking Matte Slate Right Inspector Drawer */}
-        <BrokerSplitInspector
-          isOpen={isDrawerOpen}
-          panelKey={drawerMode === 'manage' && activeAsset ? `asset-${activeAsset._id}` : 'create-asset'}
-          onClose={closeDrawer}
-          ariaLabel="Managed Asset Inspector"
-          surface="slate"
-          size="wide"
-        >
-          {drawerMode === 'create' && (
-            <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-              <BrokerPagedPanelHeader
-                title="Add Managed Owner Asset"
-                subtitle="Track keys custody, monthly rent payouts & tickets"
-                onClose={closeDrawer}
-              />
-              <SalonPagedForm
-                blocks={createBlocks}
-                resetKey="create-managed-asset"
-                onSubmit={handleCreateAsset}
-                onCancel={closeDrawer}
-                submitLabel="Save Asset"
-                submittingLabel="Saving..."
-                isSubmitting={savingCreate}
-                submitButtonClassName="bg-emerald-600 hover:bg-emerald-500 text-white"
-                footerClassName="!bg-transparent !border-t-0"
-              />
-            </div>
-          )}
-
-          {drawerMode === 'manage' && activeAsset && (
-            <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-              <div className="px-4 pt-3.5 pb-2 flex items-start justify-between gap-2 shrink-0">
-                <div className="min-w-0">
-                  <div className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 tabular-nums">
-                    {activeAsset.assetCode} · {activeAsset.ownerType}
-                  </div>
-                  <h3 className="text-[15px] md:text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                    {activeAsset.propertyTitle}
-                  </h3>
-                  <p className="text-xs md:text-[11.5px] text-slate-600 dark:text-zinc-400 whitespace-normal break-words leading-snug tabular-nums">
-                    Owner: {activeAsset.ownerName} · Fee {activeAsset.managementFeePct}%
-                  </p>
-                </div>
+    if (activeAssets.length === 0) {
+      return (
+        <div className="flex-1 flex items-center justify-center p-6">
+          <ReEmptyState
+            icon={<Building2 className="w-5 h-5" />}
+            title="No managed assets match filters"
+            description="Register a handed-over unit or NRI portfolio property to track key custody, snag clearance, and Leave & License renewals."
+            action={
+              (embedded ? onCreateAsset : () => setCreateOpen(true)) ? (
                 <button
                   type="button"
-                  onClick={closeDrawer}
-                  aria-label="Close panel"
-                  className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white hover:bg-white/70 dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                  onClick={() => (embedded ? onCreateAsset?.() : setCreateOpen(true))}
+                  className="h-8 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold cursor-pointer"
                 >
-                  <X className="w-4 h-4" />
+                  + Add Managed Asset
                 </button>
-              </div>
+              ) : undefined
+            }
+          />
+        </div>
+      );
+    }
 
-              <div className="px-4 pb-2.5 shrink-0">
-                <BrokerSegmentedControl<AssetManageTab>
-                  layoutId="broker-asset-drawer-tab"
-                  ariaLabel="Managed asset workspace sections"
-                  compact={false}
-                  equalWidth={false}
-                  value={assetTab}
-                  onChange={setAssetTab}
-                  options={[
-                    { value: 'overview', label: 'Keys' },
-                    { value: 'rent', label: 'Rent' },
-                    { value: 'tickets', label: 'Tickets' },
-                    { value: 'resale', label: 'Exit' },
-                  ]}
-                />
-              </div>
+    return (
+      <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden">
+        <table data-tahoe-grid-table="true" className="w-full text-xs border-collapse">
+          <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#191b22]/95 backdrop-blur-md text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+            <tr>
+              <th className="py-2.5 px-3 text-center">Property &amp; Asset Code</th>
+              <th className="hidden @[560px]:table-cell py-2.5 px-3 text-center">
+                Owner &amp; Residency
+              </th>
+              <th className="hidden @[720px]:table-cell py-2.5 px-3 text-center">
+                Key Custody
+              </th>
+              <th className="hidden @[840px]:table-cell py-2.5 px-3 text-center">
+                Handover &amp; Mandate
+              </th>
+              <th className="py-2.5 px-3 text-center">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {activeAssets.map((asset) => {
+              const isNri = Boolean(asset.nriFlag || asset.ownerType === 'NRI Investor');
+              const custody = asset.keyCustody?.status || 'With Office';
+              const isSelected = embedded
+                ? selectedAssetId === asset._id
+                : selectedLocalAsset?._id === asset._id;
 
-              <div className="flex-1 min-h-0 px-4 pb-4 overflow-y-auto overscroll-contain text-xs space-y-3">
-                <BrokerCrossfade viewKey={assetTab}>
-                  {assetTab === 'overview' && (
-                    <div className="space-y-3">
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <div className={CP_FIELD_CELL}>
-                          <label className={CP_LABEL}>Keys Held</label>
-                          <input
-                            type="number"
-                            value={keysHeld}
-                            onChange={(e) => setKeysHeld(e.target.value)}
-                            className={CP_INPUT}
-                          />
-                        </div>
-                        <div className={CP_FIELD_CELL}>
-                          <label className={CP_LABEL}>Access Cards</label>
-                          <input
-                            type="number"
-                            value={accessCards}
-                            onChange={(e) => setAccessCards(e.target.value)}
-                            className={CP_INPUT}
-                          />
-                        </div>
-                        <div className={CP_FIELD_CELL}>
-                          <label className={CP_LABEL}>Parking Stickers</label>
-                          <input
-                            type="number"
-                            value={parkingStickers}
-                            onChange={(e) => setParkingStickers(e.target.value)}
-                            className={CP_INPUT}
-                          />
-                        </div>
-                        <div className={CP_FIELD_CELL}>
-                          <label className={CP_LABEL}>Vault / Locker Slot</label>
-                          <input
-                            type="text"
-                            value={lockerSlot}
-                            onChange={(e) => setLockerSlot(e.target.value)}
-                            placeholder="Drawer B-4"
-                            className={CP_INPUT}
-                          />
-                        </div>
+              return (
+                <tr
+                  key={asset._id}
+                  onClick={() =>
+                    embedded
+                      ? onInspectAsset?.(asset)
+                      : setSelectedLocalAsset(asset)
+                  }
+                  className={`cursor-pointer transition ${
+                    isSelected
+                      ? 'bg-teal-500/[0.08] dark:bg-teal-500/[0.12]'
+                      : 'hover:bg-slate-50/80 dark:hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <td className="py-2.5 px-3 text-left align-middle">
+                    <div className="font-semibold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                      {asset.propertyTitle}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                      {asset.assetCode} · Unit {asset.unitNumber}
+                    </div>
+                    <div className="@[720px]:hidden mt-1 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                      <div className="@[560px]:hidden">
+                        Owner: {asset.ownerName} {isNri ? '(NRI)' : '(Resident)'}
                       </div>
-
-                      <div className={CP_FIELD_CELL}>
-                        <label className={CP_LABEL}>Mandate Lifecycle</label>
-                        <ReSelect
-                          value={mandateStatus}
-                          onChange={(val) =>
-                            setMandateStatus(val as RealEstateManagedAsset['mandateStatus'])
-                          }
-                          options={[
-                            { value: 'Handover In Progress', label: 'Handover In Progress' },
-                            { value: 'Ready to Occupy', label: 'Ready to Occupy' },
-                            { value: 'Managed Leasing', label: 'Managed Leasing' },
-                            { value: 'Self-Occupied', label: 'Self-Occupied' },
-                            { value: 'Resale Watch', label: 'Resale Watch' },
-                          ]}
-                        />
+                      <div>
+                        Keys: {custody} · Handover: {asset.handoverStatus || 'Pending Inspection'}
                       </div>
+                    </div>
+                  </td>
 
-                      <div className={CP_FIELD_CELL}>
-                        <label className={CP_LABEL}>Society NOC &amp; Conveyance</label>
-                        <ReSelect
-                          value={societyNocStatus}
-                          onChange={(val) =>
-                            setSocietyNocStatus(val as RealEstateManagedAsset['societyNocStatus'])
-                          }
-                          options={[
-                            { value: 'Not Applicable', label: 'Not Applicable' },
-                            { value: 'Pending Developer NOC', label: 'Pending Developer NOC' },
-                            { value: 'Society Formed', label: 'Society Formed' },
-                            { value: 'Share Certificate Issued', label: 'Share Certificate Issued' },
-                          ]}
-                        />
-                      </div>
+                  <td className="hidden @[560px]:table-cell py-2.5 px-3 text-center align-middle">
+                    <div className="font-medium text-slate-900 dark:text-zinc-100 whitespace-normal break-words">
+                      {asset.ownerName}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums inline-flex items-center justify-center gap-1 mt-0.5">
+                      {isNri && (
+                        <span className="px-1.5 py-0.2 rounded-md bg-purple-500/12 text-purple-700 dark:text-purple-300 font-semibold">
+                          NRI · {asset.ownerTimezone || 'Global'}
+                        </span>
+                      )}
+                      {!isNri && <span>{asset.ownerPhone}</span>}
+                    </div>
+                  </td>
 
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleSaveCustodyAndStatus()}
-                        className={`${CP_PRIMARY_BTN} w-full`}
+                  <td className="hidden @[720px]:table-cell py-2.5 px-3 text-center align-middle">
+                    <span
+                      className={`inline-block px-2 py-0.5 rounded-md border text-[11px] font-semibold ${
+                        KEY_CUSTODY_BADGE[custody] || KEY_CUSTODY_BADGE['With Office']
+                      }`}
+                    >
+                      {custody}
+                    </span>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums mt-0.5">
+                      {asset.keyCustody?.keysHeldCount ?? 0} keys ·{' '}
+                      {asset.keyCustody?.accessCardsCount ?? 0} fobs
+                    </div>
+                  </td>
+
+                  <td className="hidden @[840px]:table-cell py-2.5 px-3 text-center align-middle">
+                    <div className="font-medium text-slate-800 dark:text-zinc-200">
+                      {asset.handoverStatus || 'Pending Inspection'}
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                      {asset.resaleOpportunityFlag || asset.mandateStatus === 'Resale Watch'
+                        ? 'Resale Watch'
+                        : asset.mandateStatus}
+                    </div>
+                  </td>
+
+                  <td
+                    className="py-2.5 px-3 text-center align-middle"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                      <BrokerIconButton
+                        label="Inspect & Actions"
+                        onClick={() =>
+                          embedded
+                            ? onInspectAsset?.(asset)
+                            : setSelectedLocalAsset(asset)
+                        }
                       >
-                        Save Custody &amp; Status
-                      </button>
+                        <ListChecks className="w-3.5 h-3.5" />
+                      </BrokerIconButton>
                     </div>
-                  )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    );
+  };
 
-                  {assetTab === 'rent' && (
-                    <div className="space-y-3">
-                      <form onSubmit={handleLogRent} className="space-y-2.5">
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className={CP_FIELD_CELL}>
-                            <label className={CP_LABEL}>Month (YYYY-MM)</label>
-                            <input
-                              type="text"
-                              value={monthKey}
-                              onChange={(e) => setMonthKey(e.target.value)}
-                              className={CP_INPUT}
-                            />
-                          </div>
-                          <div className={CP_FIELD_CELL}>
-                            <label className={CP_LABEL}>Rent Due</label>
-                            <input
-                              type="number"
-                              value={rentDue}
-                              onChange={(e) => setRentDue(e.target.value)}
-                              className={CP_INPUT}
-                            />
-                          </div>
-                          <div className={CP_FIELD_CELL}>
-                            <label className={CP_LABEL}>Society Maint.</label>
-                            <input
-                              type="number"
-                              value={maintenanceDue}
-                              onChange={(e) => setMaintenanceDue(e.target.value)}
-                              className={CP_INPUT}
-                            />
-                          </div>
-                          <div className={CP_FIELD_CELL}>
-                            <label className={CP_LABEL}>Collected</label>
-                            <input
-                              type="number"
-                              value={collectedAmount}
-                              onChange={(e) => setCollectedAmount(e.target.value)}
-                              className={CP_INPUT}
-                            />
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button type="submit" disabled={busy} className={`${CP_PRIMARY_BTN} flex-1`}>
-                            Log Rent Collection
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handlePrintOwnerStatement(activeAsset)}
-                            className={CP_SECONDARY_BTN}
-                          >
-                            <Printer className="w-3.5 h-3.5" />
-                            <span>Print</span>
-                          </button>
-                        </div>
-                      </form>
+  if (embedded) {
+    return renderTable();
+  }
 
-                      <div className="space-y-2">
-                        {(activeAsset.rentLedger || []).map((r) => (
-                          <div
-                            key={r.monthKey}
-                            className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 tabular-nums"
-                          >
-                            <div>
-                              <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                                {r.monthKey}
-                              </div>
-                              <div className="text-[11px] text-slate-600 dark:text-zinc-400">
-                                Collected {formatMoney(r.collectedAmount, 'INR')} · Fee -{formatMoney(r.managementFeeDeducted, 'INR')}
-                              </div>
-                            </div>
-                            <div className="text-right shrink-0">
-                              <div className="font-semibold text-emerald-700 dark:text-emerald-400">
-                                Net {formatMoney(r.netOwnerPayout, 'INR')}
-                              </div>
-                              <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                                {r.status}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+  return (
+    <div className="flex flex-col flex-1 min-h-0 overflow-hidden p-4 space-y-3 @container">
+      <ReToastBanner toast={toast} onClose={clearToast} />
+      <BrokerToolbarBar nowrap>
+        <div className="flex items-center gap-2 flex-1 min-w-0">
+          <BrokerToolbarSearch
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder="Search property, unit or owner"
+          />
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => void loadLocalAssets()}
+            aria-label="Refresh assets"
+            className="h-8 w-8 rounded-xl border border-slate-200/80 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 cursor-pointer"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+          </button>
+          <BrokerToolbarPrimaryButton
+            icon={<Plus className="w-3.5 h-3.5" />}
+            label="Add Asset"
+            onClick={() => setCreateOpen(true)}
+          />
+        </div>
+      </BrokerToolbarBar>
 
-                  {assetTab === 'tickets' && (
-                    <div className="space-y-3">
-                      <form onSubmit={handleAddTicket} className="space-y-2.5">
-                        <div className={CP_FIELD_CELL}>
-                          <label className={CP_LABEL}>Issue Summary</label>
-                          <input
-                            type="text"
-                            value={ticketTitle}
-                            onChange={(e) => setTicketTitle(e.target.value)}
-                            placeholder="e.g. AC compressor servicing"
-                            className={CP_INPUT}
-                          />
-                        </div>
-                        <div className="grid grid-cols-2 gap-2">
-                          <div className={CP_FIELD_CELL}>
-                            <label className={CP_LABEL}>Category</label>
-                            <ReSelect
-                              value={ticketCategory}
-                              onChange={(val) =>
-                                setTicketCategory(
-                                  val as
-                                    | 'Plumbing'
-                                    | 'Electrical'
-                                    | 'AC & Appliances'
-                                    | 'Painting & Civil'
-                                    | 'Society & Common Area'
-                                )
-                              }
-                              options={[
-                                { value: 'Plumbing', label: 'Plumbing' },
-                                { value: 'Electrical', label: 'Electrical' },
-                                { value: 'AC & Appliances', label: 'AC & Appliances' },
-                                { value: 'Painting & Civil', label: 'Painting & Civil' },
-                                { value: 'Society & Common Area', label: 'Society & Common Area' },
-                              ]}
-                            />
-                          </div>
-                          <div className={CP_FIELD_CELL}>
-                            <label className={CP_LABEL}>Est. Cost</label>
-                            <input
-                              type="number"
-                              value={ticketCost}
-                              onChange={(e) => setTicketCost(e.target.value)}
-                              placeholder="2500"
-                              className={CP_INPUT}
-                            />
-                          </div>
-                        </div>
-                        <button type="submit" disabled={busy} className={`${CP_PRIMARY_BTN} w-full`}>
-                          Log Repair Ticket
-                        </button>
-                      </form>
-
-                      <div className="space-y-2">
-                        {(activeAsset.maintenanceTickets || []).map((t) => (
-                          <div
-                            key={t.ticketId}
-                            className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 space-y-2"
-                          >
-                            <div>
-                              <div className="font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
-                                {t.ticketId} · {t.title}
-                              </div>
-                              <div className="text-[11px] text-slate-600 dark:text-zinc-400 tabular-nums">
-                                {t.category} · Est. {formatMoney(t.estimatedCost, 'INR')} · {t.status}
-                              </div>
-                            </div>
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              {!t.ownerApproved && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void handleUpdateTicket(t.ticketId, {
-                                      ownerApproved: true,
-                                      status: 'In Progress',
-                                    })
-                                  }
-                                  className={CP_SECONDARY_BTN}
-                                >
-                                  Owner Approve
-                                </button>
-                              )}
-                              {t.status !== 'Completed' && (
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void handleUpdateTicket(t.ticketId, { status: 'Completed' })
-                                  }
-                                  className={CP_SECONDARY_BTN}
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                                  <span>Done</span>
-                                </button>
-                              )}
-                              <BrokerIconButton
-                                label="Send WhatsApp approval request"
-                                onClick={() => {
-                                  const msg = `Dear ${activeAsset.ownerName}, maintenance ticket ${t.ticketId} (${t.title}) on ${activeAsset.propertyTitle} has an estimated cost of ${formatMoney(t.estimatedCost, 'INR')}. Reply YES to approve.`;
-                                  window.open(
-                                    `https://wa.me/${activeAsset.ownerPhone.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(msg)}`,
-                                    '_blank'
-                                  );
-                                }}
-                              >
-                                <Send className="w-3.5 h-3.5" />
-                              </BrokerIconButton>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {assetTab === 'resale' && (
-                    <div className="space-y-3">
-                      <div className={CP_FIELD_CELL}>
-                        <label className={CP_LABEL}>Target Exit Price (INR)</label>
-                        <input
-                          type="number"
-                          value={targetExitPrice}
-                          onChange={(e) => setTargetExitPrice(e.target.value)}
-                          placeholder="45000000"
-                          className={CP_INPUT}
-                        />
-                      </div>
-                      <label className="flex items-center gap-2 font-medium text-slate-700 dark:text-zinc-200 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={resaleMandateSigned}
-                          onChange={(e) => setResaleMandateSigned(e.target.checked)}
-                          className="rounded border-slate-300"
-                        />
-                        <span>Secondary Resale Exclusivity Signed</span>
-                      </label>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void handleSaveCustodyAndStatus()}
-                        className={`${CP_PRIMARY_BTN} w-full`}
-                      >
-                        Save Exit Target
-                      </button>
-                    </div>
-                  )}
-                </BrokerCrossfade>
-              </div>
-            </div>
-          )}
+      <div className="flex-1 min-h-0 flex overflow-hidden">
+        <div className="flex-1 min-w-0 flex flex-col rounded-2xl border border-slate-200/80 dark:border-white/10 bg-white/85 dark:bg-[#14151a]/90 overflow-hidden">
+          {renderTable()}
+        </div>
+        <BrokerSplitInspector
+          isOpen={Boolean(selectedLocalAsset) || createOpen}
+          panelKey={createOpen ? 'create-asset' : selectedLocalAsset?._id || 'closed'}
+          onClose={() => {
+            setCreateOpen(false);
+            setSelectedLocalAsset(null);
+          }}
+          ariaLabel="Managed Asset Inspector"
+          surface="slate"
+          size="standard"
+        >
+          {createOpen ? (
+            <BrokerAssetFormInspector
+              onClose={() => setCreateOpen(false)}
+              onSaved={() => void loadLocalAssets()}
+              showToast={showToast}
+            />
+          ) : selectedLocalAsset ? (
+            <BrokerAssetDetailInspector
+              asset={selectedLocalAsset}
+              onClose={() => setSelectedLocalAsset(null)}
+              onUpdated={(updated) => {
+                setLocalAssets((prev) => prev.map((a) => (a._id === updated._id ? updated : a)));
+                setSelectedLocalAsset(updated);
+              }}
+              onDelete={(asset, anchorEl) => setDeleteTarget({ asset, anchorEl })}
+              showToast={showToast}
+            />
+          ) : null}
         </BrokerSplitInspector>
       </div>
 
       <ReConfirmDialog
         open={Boolean(deleteTarget)}
-        title="Remove Managed Asset"
+        title="Delete Managed Asset?"
         description={
           deleteTarget
-            ? `Remove ${deleteTarget.asset.propertyTitle} (${deleteTarget.asset.assetCode}) from managed portfolio?`
+            ? `Remove ${deleteTarget.asset.propertyTitle} (${deleteTarget.asset.assetCode}) from portfolio?`
             : ''
         }
-        confirmLabel="Remove Asset"
+        confirmLabel="Remove"
         destructive
         loading={deleting}
         anchorEl={deleteTarget?.anchorEl || null}
-        onConfirm={() => void handleDeleteAsset()}
+        onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setDeleteTarget(null)}
       />
     </div>

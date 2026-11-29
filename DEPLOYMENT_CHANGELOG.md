@@ -4002,6 +4002,64 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 150. Salon OS Grouped Sidebar Navigation, Module Descriptions, Multi-Column Schedule Sort & Semantic Zoom Atlas v2
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 29 November 2026
+* **What was added / modified**:
+  * **Grouped 5-Section Salon Sidebar & Header Polish (`web/src/config/verticals/types.ts`, `web/src/config/verticals/salonConfig.tsx`, `web/src/components/layout/FloatingNavRail.tsx`, `web/src/components/layout/Header.tsx`)**:
+    * Added `VerticalNavGroup` (`id`, `label`, `pageIds`) to `VerticalConfig` and organized Salon OS navigation into 5 workflow groups inside `salonConfig.tsx`: `Daily Operations` (`dashboard`, `schedule`, `waitlist`), `Customer & Service Management` (`clients`, `loyalty`, `forms`, `services`), `Financial Management` (`pos`, `invoices`, `expenses`), `Workforce Management` (`staff`, `payroll`), and `Business Resources` (`inventory`).
+    * Refactored `FloatingNavRail.tsx` with `renderDesktopNavItem`, `renderMobileNavItem`, and computed `salonNavGroups` (hiding sublabels on Salon nav items for tighter density, preserving ungrouped routes via a fallback `'More'` section, and keeping tooltip/collapsed-rail parity), while updating the WhatsApp suite pill button in `Header.tsx` to `rounded-full`.
+  * **Unified Hub Subtitles & Typography Consistency (`web/src/components/salon/SalonHubView.tsx`)**:
+    * Added `SALON_MODULE_DESCRIPTIONS` subtitles beneath every Salon workspace `<h1>` header (`schedule`, `waitlist`, `clients`, `loyalty`, `forms`, `services`, `pos`, `invoices`, `expenses`, `staff`, `payroll`, `inventory`, `reviews`) with `whitespace-normal break-words` multi-line wrapping.
+    * Removed the isolated `inventoryFont` preference switcher / `tharo_salon_inventory_font` state from `SalonHubView.tsx` so Inventory matches all sibling Salon OS views.
+  * **Semantic Zoom Atlas v2, Double-Click Grid Toggle & Toolbar Density Pill (`web/src/components/salon/shared/SalonSemanticAtlas.tsx`, `SalonToolbarPrimitives.tsx`, `SalonSegmentedControl.tsx`, `web/src/components/shared/ToolbarCompactContext.tsx`)**:
+    * Added `onDoubleClick` support to `SalonSegmentedControl` and `CompactSegmentedOption`, allowing `SalonViewModeToggle` and `SalonToolbarOverflowMenu` (`enableAtlasDoubleClick`) to remain a compact 2-button `[ Table | Grid ]` toggle where double-clicking Grid (or picking `Atlas Zoom View` from the compact `...` menu) toggles Atlas mode.
+    * Added external stores (`publishActiveAtlasMeta` / `useSalonActiveAtlasMeta` and `setSalonAtlasGroupBy` / `useSalonAtlasGroupBy`) plus `SalonAtlasFilterSection` so grouping selectors live naturally inside filter drawers and `SalonListPagination` dynamically swaps `< >` controls for an `N items · M clusters` (or compact `N/M`) readout pill with Tahoe hover tooltip when Atlas is active.
+    * Added `useSalonAnchorPage` (`UseSalonAnchorPageOptions`), `secondaryBadge` tiles, duplicate-domain badge suppression, and refined light/dark frosted card elevation inside `SalonSemanticAtlas.tsx`.
+  * **All-Module Salon OS Integration & Schedule Sorting (`web/src/components/salon/*/*.tsx`)**:
+    * Wired `SalonAtlasFilterSection` and `useSalonAnchorPage` across `SalonClientsView.tsx`, `SalonExpensesView.tsx`, `SalonFormsView.tsx`, `SalonInventoryView.tsx`, `SalonInvoicesView.tsx`, `SalonLoyaltyView.tsx`, `SalonPayrollView.tsx`, `SalonPOSView.tsx`, `SalonServicesView.tsx`, `SalonStaffView.tsx`, and `SalonWaitlistView.tsx` (plus standardized `font-sans` portals in `SalonInventoryView.tsx`).
+    * Added multi-column table header sorting in `SalonScheduleView.tsx` (`scheduledTime`, `clientName`, `price`, `status` via `handleScheduleSortColumn` & `renderScheduleSortIcon`).
+* **Verification**:
+  * `cd web && npm run build` (`Next.js 16.4.6` Turbopack + TypeScript verification + static generation) -> **passed (`0` errors, `10/10` routes built)**.
+* **Why it was added**:
+  * Makes Salon OS's 13 modules scannable via logical operational sections, gives operators clearer context under every module header, keeps toolbars compact by eliminating a permanent 3rd Atlas button, and anchors pagination automatically to the active record when inspecting or returning from Semantic Atlas.
+* **Decision Rationale**:
+  * Using a double-click gesture + overflow menu item + external `useSyncExternalStore` bridge (`publishActiveAtlasMeta`) upgrades pagination and view switching globally without adding horizontal toolbar bloat.
+
+---
+
+### 151. Channel Partner OS (`broker_os`) Plan B (Phases B1–B4): Visits & Tasks, Unified Deals & Legal 360°, Assets & Post-Handover, and Finance Cohesion
+* **Author / Contributor**: Ronak Rathod (`rathod006`) & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 29 November 2026
+* **What was added / modified**:
+  * **Backend Schemas & Shared TypeScript Contracts (`kernel-os/src/models/real_estate/`, `web/src/types/realEstate.ts`)**:
+    * Created `RealEstateActivityTask.ts` (`Callback | Follow-up | Document Pickup | Builder Meeting | Site Visit Prep`, `Open | Completed | Snoozed | Cancelled`, priority levels, `snoozedUntil`, and `outcomeNote`).
+    * Extended `RealEstateSiteVisit.ts` (`leadId`, `propertyId`, `dealId`, `structuredFeedback`, `checkInLocationNote`, `checkInGps`, `otpVerificationStatus`), `RealEstateDeal.ts` (union pipeline stages `Offer | Token | Booking | Loan & Legal | Registration | Closed | Dropped`, `negotiationOffers[]`, `tokenAndBooking`, `homeLoan.fundingMode`/`status`, `registration`, `kycDocuments[]`), `RealEstateManagedAsset.ts` (`nriFlag`, `ownerTimezone`, `ownerWhatsapp`, `handoverStatus`, `resaleOpportunityFlag`, `keyCustody.status`), `RealEstateSnag.ts` (`roomArea`, `photoUrl`, `Reported | Builder Assigned | Fixed | Verified`), `RealEstateLease.ts` (`registrationRef`, `lockInMonths`, `monthlyRentPaymentStatus`, `lastRentPaidAt`, `managedAssetId`), and `RealEstateCommission.ts` (`expectedAmount`, `receivedAmount`, `ledgerStatus`, `invoiceRef`, `payoutRefNote`, `agencyShareAmount`, `advisorShareAmount`, `subBrokerShareAmount`).
+    * Synced TypeScript domain contracts in `web/src/types/realEstate.ts` cleanly.
+  * **Channel Partner Operations Backend Router (`kernel-os/src/core/real_estate/brokerOperationsRouter.ts`, `2,221` lines)**:
+    * **Phase B1 (Field Ops):** `GET/POST/PUT/PATCH/DELETE /tasks`, `GET /calendar` (merged Visit + Task day/week feed with live KPIs), `GET/POST/PUT/DELETE /visits`, `POST /visits/:id/checkin` (Gate OTP validation, optional GPS coords & structured buyer feedback), and `POST /visits/:id/convert-to-deal` (atomically generates linked Deal + Brokerage Ledger entry + SSE `clients:updated`).
+    * **Phase B2 (Deals & Legal 360°):** `GET/POST /deals`, `GET /deals/:id/360`, `PATCH /deals/:id/stage`, `POST /deals/:id/offers`, `PATCH /deals/:id/token`, `PATCH /deals/:id/home-loan`, `PATCH /deals/:id/registration`, and `PATCH /deals/:id/legal-checklist` with Indian RERA/PAN/Aadhaar/Title/OC checklist auto-scoring.
+    * **Phase B3 (Post-Handover & Leasing):** `GET/POST/PUT/DELETE /assets`, `GET/POST/PATCH/DELETE /snags` (including `buyerSignOff: true`), `GET/POST/PUT/DELETE /leases` (India `INR` Leave & License), `GET /renewals-alerts`, and `POST /renewals-alerts/convert-resale` (creates Resale Lead & Deal and sets asset `Resale Watch`).
+    * **Phase B4 (Finance):** `GET/POST/PATCH/DELETE /finance/ledger` and `GET/POST/PATCH/DELETE /finance/sub-brokers` (tracks attributed volume, TDS Sec `194H` deductions, `Pending | Released` payout state, and `payoutRefNote`).
+  * **Phase B1–B4 Frontend Tahoe Views (`web/src/components/real_estate/`)**:
+    * **Visits & Tasks (`BrokerVisitsWorkspace.tsx`, `BrokerOperationsInspectors.tsx`, `RealEstateSiteVisitsView.tsx`):** Added `BrokerModuleActionHeader` (`tharo_broker_properties_widgets_visible` widget toggle), collapsible 4-card KPI strip, `Calendar` (`Day` / `Week` / `List` using `CalendarProportionalColumn`), `Site Visits`, `Tasks & Callbacks`, `Visit Proof`, Left `BrokerAdaptiveFilterDrawer`, Gate OTP + GPS proof capture, snooze presets, and crossfading Visit-to-Deal conversion inside `BrokerSplitInspector surface="slate"`. Routed `vertical === 'broker_os'` cleanly inside `RealEstateSiteVisitsView.tsx` while keeping `developer_os` untouched.
+    * **Unified Deals & Legal 360° (`BrokerDealsView.tsx`, `BrokerPostBookingDrawer.tsx`, `BrokerLegalRoomView.tsx`):** Replaced legacy `ReModal` workflows with `BrokerDeal360Inspector` (`Overview & Offers`, `Token & Booking`, `Home Loan / DSA`, `BBA & Legal Vault`, plus `Convert to Managed Asset`), `BrokerCreateDealInspector` (`SalonPagedForm`), 6-stage Kanban `Pipeline`, `data-tahoe-grid-table="true"` `All Deals` table, and embedded `BrokerLegalRoomView` (`SalonSelect` + `BrokerSegmentedControl`).
+    * **Unified Assets & Leases (`BrokerRentalsView.tsx`, `BrokerManagedAssetsView.tsx`, `BrokerSnaggingView.tsx`):** Consolidated portfolio assets, NRI owner timezone/WhatsApp care, Key Custody (`With Office | With Owner | With Tenant`), room-by-room handover snags, `INR (₹)` Leave & License agreements, and 60-day renewal alerts + Resale Lead conversion into one Tahoe shell sharing one KPI strip, Left filter drawer, and `surface="slate"` inspector.
+    * **Finance Cohesion (`BrokerCommissionsView.tsx`, `BrokerSubBrokersView.tsx`, `BrokerCollectionsView.tsx`):** Replaced `ReModal`/`ReSelect` with `BrokerSplitInspector surface="slate"`, `SalonSelect`, `SalonDatePicker`, and `SalonPagedForm`; built `Brokerage Ledger | Split Calculator | Sub-Broker Payouts` with live Agency/Advisor/Sub-Broker split + 18% GST & 5% TDS (`194H`) breakdown, 1-click Apply to Deal Commission, and CA-ready CSV export (`cp-brokerage-ca-ledger.csv`).
+* **Verification**:
+  * `cd kernel-os && npm run build` (`tsc`) -> **passed (`exit code 0`, `0` errors)** after rebasing onto `develop` (`e6991c2`).
+  * `cd web && npm run build` (`next build` + TypeScript check + static pages) -> **passed (`exit code 0`, `0` errors)** after rebasing onto `develop` (`e6991c2`).
+  * Frozen shared contract check (`git diff --name-only` across `brokerConfig.tsx`, `BrokerOSHubView.tsx`, `BrokerTahoePrimitives.tsx`, `BrokerFilterPrimitives.tsx`, `BrokerInspectorContext.tsx`, `realEstateRouter.ts`) -> **`0` modifications**.
+  * Static grep across all 11 Plan B frontend views & `brokerOperationsRouter.ts` -> **`0` matches** for native `<select>`, `type="date"`, `type="time"`, `window.confirm`, `window.alert`, `<ReModal>`, `ReSelect`, `<Eye>`, `truncate`, `line-clamp-1`, `AED`, `Ejari`, `Dubai`, `UAE`, `DLD`, or `Tally XML`.
+* **Why it was added**:
+  * Completes Plan B of Channel Partner OS (`broker_os`) end-to-end — unifying field visits & callbacks, deal progression & legal due-diligence, post-handover NRI asset care & Leave & License renewals, and GST/TDS brokerage settlement in strict India-only (`INR`/`₹`) macOS 26 Tahoe parity alongside Plan A.
+* **Decision Rationale**:
+  * Isolating backend routes inside `brokerOperationsRouter.ts`, keeping the 6 frozen shared files untouched, delegating `RealEstateSiteVisitsView.tsx` cleanly by vertical, and migrating every modal/native picker into `surface="slate"` `BrokerSplitInspector` + `SalonPagedForm`/`SalonSelect`/`SalonDatePicker` delivered conflict-free integration with Developer A's `develop` merge.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -23,11 +23,22 @@ export interface IDealExpense {
 
 export interface IRealEstateCommission extends Document {
   tenantId: string;
+  vertical?: 'developer_os' | 'broker_os';
+  dealId?: string;
   dealNumber: string;
   clientName: string;
   propertyTitle: string;
   developerName?: string;
   dealValue: number;
+  commissionPercentage?: number;
+  expectedAmount?: number;
+  receivedAmount?: number;
+  ledgerStatus?: 'Expected' | 'Invoiced' | 'Received';
+  invoiceRef?: string;
+  payoutRefNote?: string;
+  agencyShareAmount?: number;
+  advisorShareAmount?: number;
+  subBrokerShareAmount?: number;
   grossCommission: number;
   agentName: string;
   agentSharePercentage: number;
@@ -125,11 +136,26 @@ const DealExpenseSchema = new Schema<IDealExpense>(
 const RealEstateCommissionSchema = new Schema<IRealEstateCommission>(
   {
     tenantId: { type: String, required: true, index: true },
+    vertical: { type: String, enum: ['developer_os', 'broker_os'], default: 'broker_os', index: true },
+    dealId: { type: String, trim: true, index: true },
     dealNumber: { type: String, required: true, trim: true, index: true },
     clientName: { type: String, required: true },
     propertyTitle: { type: String, required: true },
     developerName: { type: String, trim: true },
     dealValue: { type: Number, required: true },
+    commissionPercentage: { type: Number, default: 2 },
+    expectedAmount: { type: Number, default: 0 },
+    receivedAmount: { type: Number, default: 0 },
+    ledgerStatus: {
+      type: String,
+      enum: ['Expected', 'Invoiced', 'Received'],
+      default: 'Expected'
+    },
+    invoiceRef: { type: String, trim: true },
+    payoutRefNote: { type: String, trim: true },
+    agencyShareAmount: { type: Number, default: 0 },
+    advisorShareAmount: { type: Number, default: 0 },
+    subBrokerShareAmount: { type: Number, default: 0 },
     grossCommission: { type: Number, required: true },
     agentName: { type: String, required: true },
     agentSharePercentage: { type: Number, required: true },
