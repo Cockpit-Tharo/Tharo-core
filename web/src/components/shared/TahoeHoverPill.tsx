@@ -43,6 +43,8 @@ function restoreNativeTitle(el: HTMLElement | null) {
   }
 }
 
+let activeTahoeTooltipOwner: symbol | null = null;
+
 /**
  * Delegated instant macOS Tahoe floating pill tooltip controller (Image 8 style).
  * Replaces slow native ~1s browser `title` popups across all toolbars, headers,
@@ -61,8 +63,14 @@ export const TahoeDelegatedTooltips: React.FC = () => {
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
+    if (activeTahoeTooltipOwner !== null) return;
+    const ownerToken = Symbol('tahoe-tooltip-owner');
+    activeTahoeTooltipOwner = ownerToken;
     const finePointer = window.matchMedia?.('(hover: hover) and (pointer: fine)')?.matches ?? true;
-    if (!finePointer) return;
+    if (!finePointer) {
+      if (activeTahoeTooltipOwner === ownerToken) activeTahoeTooltipOwner = null;
+      return;
+    }
 
     const clearPendingTimer = () => {
       if (showTimerRef.current !== null) {
@@ -177,6 +185,7 @@ export const TahoeDelegatedTooltips: React.FC = () => {
       window.removeEventListener('pointerdown', dismiss, true);
       window.removeEventListener('scroll', dismiss, true);
       window.removeEventListener('keydown', dismiss, true);
+      activeTahoeTooltipOwner = null;
     };
   }, []);
 

@@ -105,7 +105,7 @@ export interface ITenant extends Document {
   // Custom AI / Training & Model Configuration
   aiConfig?: {
     enabled: boolean;
-    provider: 'groq' | 'openai' | 'custom';
+    provider: 'gemini' | 'groq' | 'openai' | 'custom';
     model: string;
     customEndpoint?: string;
     customApiKey?: string;
@@ -136,13 +136,67 @@ export interface ITenant extends Document {
     };
   };
 
-  // Pipo AI Silent Voice Copilot Quota & Usage
+  // Pipo AI Silent Voice Copilot Quota & Usage (Legacy mirror kept synced)
   pipoUsage?: {
     tasksUsed: number;
     quota: number;
   };
 
-  // Modular integrations (Meta Ads CAPI, Telephony/Twilio)
+  // Wallet 1: Unified Normal Pipo AI Credits (Separated strictly from Live Cloud Calling)
+  pipoCredits?: {
+    planTierKey: 'starter_2499' | 'growth_4999' | 'scale_9999' | 'custom_19999';
+    monthlyQuota: number;
+    monthlyRemaining: number;
+    topUpBalance: number;
+    usedThisCycle: number;
+    lifetimeUsed: number;
+    cycleResetAt: Date;
+  };
+
+  // Wallet 2: Separate India Cloud Calling + Call AI Wallet (Unlocked on Plivo DID)
+  callingCredits?: {
+    didActive: boolean;
+    didCount: number;
+    monthlyQuota: number;
+    monthlyRemaining: number;
+    topUpBalance: number;
+    usedThisCycle: number;
+    lifetimeCreditsUsed: number;
+    lifetimeMinutesUsed: number;
+    cycleResetAt: Date;
+  };
+
+  // Direct-to-Meta Billing Telemetry (Zero Tharo Markup · Synced from Meta Webhooks & Graph API)
+  metaBilling?: {
+    mode: 'direct_to_meta';
+    paymentStatus: 'active' | 'payment_issue' | 'unknown';
+    lastPaymentIssueCode?: number;
+    lastPaymentIssueMessage?: string;
+    lastPaymentIssueAt?: Date;
+    cycleStartAt: Date;
+    cycleBillableCount: number;
+    cycleFreeTierCount: number;
+    cycleCategoryCounts: {
+      marketing: number;
+      utility: number;
+      authentication: number;
+      service: number;
+    };
+    estimatedSpendInr: number;
+    syncedSpendAmount?: number;
+    syncedCurrency?: string;
+    syncedVolume?: number;
+    syncedCategoryBreakdown?: Array<{
+      category: string;
+      pricingType: string;
+      volume: number;
+      cost: number;
+    }>;
+    lastSyncedAt?: Date;
+    lastWebhookAt?: Date;
+  };
+
+  // Modular integrations (Meta Ads CAPI, Telephony/Plivo/Twilio)
   integrations?: {
     metaAds?: {
       enabled: boolean;
@@ -152,6 +206,18 @@ export interface ITenant extends Document {
     };
     telephony?: {
       enabled: boolean;
+      provider?: 'plivo' | 'twilio';
+      plivoAuthId?: string;
+      plivoAuthToken?: string;
+      plivoAppId?: string;
+      plivoPhoneNumber?: string;
+      didMonthlyFeeInr?: number;
+      didSetupFeeInr?: number;
+      didSetupPaid?: boolean;
+      kycStatus?: 'unverified' | 'pending' | 'verified';
+      simForwardingEnabled?: boolean;
+      specialSeriesType?: 'none' | '1800' | '140' | '1600';
+      customQuoteRequired?: boolean;
       twilioAccountSid?: string;
       twilioAuthToken?: string;
       twilioPhoneNumber?: string;
@@ -258,14 +324,14 @@ const TenantSchema = new Schema<ITenant>({
   },
   aiConfig: {
     enabled: { type: Boolean, default: true },
-    provider: { type: String, enum: ['groq', 'openai', 'custom'], default: 'groq' },
-    model: { type: String, default: 'llama-3.3-70b-versatile' },
+    provider: { type: String, enum: ['gemini', 'groq', 'openai', 'custom'], default: 'gemini' },
+    model: { type: String, default: 'gemini-2.5-flash-lite' },
     customEndpoint: { type: String },
     customApiKey: { type: String },
     systemPromptOverride: { type: String },
     knowledgeBaseText: { type: String },
-    temperature: { type: Number, default: 0.6 },
-    maxTokens: { type: Number, default: 250 }
+    temperature: { type: Number, default: 0.2 },
+    maxTokens: { type: Number, default: 220 }
   },
   paymentGateways: {
     razorpay: {
@@ -290,6 +356,61 @@ const TenantSchema = new Schema<ITenant>({
     tasksUsed: { type: Number, default: 0 },
     quota: { type: Number, default: 1000 }
   },
+  pipoCredits: {
+    planTierKey: {
+      type: String,
+      enum: ['starter_2499', 'growth_4999', 'scale_9999', 'custom_19999'],
+      default: 'starter_2499'
+    },
+    monthlyQuota: { type: Number, default: 1000 },
+    monthlyRemaining: { type: Number, default: 1000 },
+    topUpBalance: { type: Number, default: 0 },
+    usedThisCycle: { type: Number, default: 0 },
+    lifetimeUsed: { type: Number, default: 0 },
+    cycleResetAt: { type: Date, default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
+  },
+  callingCredits: {
+    didActive: { type: Boolean, default: false },
+    didCount: { type: Number, default: 0 },
+    monthlyQuota: { type: Number, default: 0 },
+    monthlyRemaining: { type: Number, default: 0 },
+    topUpBalance: { type: Number, default: 0 },
+    usedThisCycle: { type: Number, default: 0 },
+    lifetimeCreditsUsed: { type: Number, default: 0 },
+    lifetimeMinutesUsed: { type: Number, default: 0 },
+    cycleResetAt: { type: Date, default: () => new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) }
+  },
+  metaBilling: {
+    mode: { type: String, enum: ['direct_to_meta'], default: 'direct_to_meta' },
+    paymentStatus: { type: String, enum: ['active', 'payment_issue', 'unknown'], default: 'active' },
+    lastPaymentIssueCode: { type: Number },
+    lastPaymentIssueMessage: { type: String },
+    lastPaymentIssueAt: { type: Date },
+    cycleStartAt: { type: Date, default: () => new Date() },
+    cycleBillableCount: { type: Number, default: 0 },
+    cycleFreeTierCount: { type: Number, default: 0 },
+    cycleCategoryCounts: {
+      marketing: { type: Number, default: 0 },
+      utility: { type: Number, default: 0 },
+      authentication: { type: Number, default: 0 },
+      service: { type: Number, default: 0 }
+    },
+    estimatedSpendInr: { type: Number, default: 0 },
+    syncedSpendAmount: { type: Number },
+    syncedCurrency: { type: String, default: 'INR' },
+    syncedVolume: { type: Number },
+    syncedCategoryBreakdown: [
+      {
+        category: { type: String },
+        pricingType: { type: String },
+        volume: { type: Number, default: 0 },
+        cost: { type: Number, default: 0 },
+        _id: false
+      }
+    ],
+    lastSyncedAt: { type: Date },
+    lastWebhookAt: { type: Date }
+  },
   integrations: {
     metaAds: {
       enabled: { type: Boolean, default: false },
@@ -299,6 +420,18 @@ const TenantSchema = new Schema<ITenant>({
     },
     telephony: {
       enabled: { type: Boolean, default: false },
+      provider: { type: String, enum: ['plivo', 'twilio'], default: 'plivo' },
+      plivoAuthId: { type: String, trim: true },
+      plivoAuthToken: { type: String, trim: true },
+      plivoAppId: { type: String, trim: true },
+      plivoPhoneNumber: { type: String, trim: true },
+      didMonthlyFeeInr: { type: Number, default: 279 },
+      didSetupFeeInr: { type: Number, default: 400 },
+      didSetupPaid: { type: Boolean, default: false },
+      kycStatus: { type: String, enum: ['unverified', 'pending', 'verified'], default: 'unverified' },
+      simForwardingEnabled: { type: Boolean, default: false },
+      specialSeriesType: { type: String, enum: ['none', '1800', '140', '1600'], default: 'none' },
+      customQuoteRequired: { type: Boolean, default: false },
       twilioAccountSid: { type: String, trim: true },
       twilioAuthToken: { type: String, trim: true },
       twilioPhoneNumber: { type: String, trim: true }

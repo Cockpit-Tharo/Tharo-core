@@ -9,7 +9,6 @@ import {
   PhoneCall,
   Target,
   QrCode,
-  ShieldCheck,
   Zap,
   ArrowUpRight,
   ExternalLink,
@@ -20,7 +19,6 @@ import {
   Send,
   Sparkles,
   Phone,
-  X,
   Globe,
   Settings,
   Key,
@@ -30,6 +28,14 @@ import {
   AlertCircle,
   ArrowLeft
 } from 'lucide-react';
+import {
+  ReModal,
+  RE_INPUT,
+  RE_BTN_PRIMARY,
+  RE_BTN_SECONDARY
+} from '@/components/real_estate/shared/RealEstatePrimitives';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
 
 interface ConnectorsViewProps {
   tenant: Tenant | null;
@@ -57,7 +63,10 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
   });
   const [telephonyStatus, setTelephonyStatus] = useState<any>({
     twilioConfigured: true,
-    phoneNumber: '+1 (555) 019-2831'
+    plivoConfigured: true,
+    didActive: false,
+    whatsappVoipEnabled: false,
+    phoneNumber: '+91 80 4568 0000'
   });
 
   // Fetch live connector statuses on mount
@@ -108,7 +117,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
   // Telephony Test State
   const [telephonyPhone, setTelephonyPhone] = useState('+919876543210');
-  const [callType, setCallType] = useState<'outbound_twilio' | 'whatsapp_button'>('whatsapp_button');
+  const [callType, setCallType] = useState<'outbound_twilio' | 'whatsapp_button'>('outbound_twilio');
   const [telephonyLoading, setTelephonyLoading] = useState(false);
   const [telephonyResult, setTelephonyResult] = useState<any>(null);
 
@@ -396,12 +405,13 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
         });
         setTelephonyResult(res);
       } else {
-        const res = await apiClient('/api/telephony/twilio/call', {
+        const res = await apiClient('/api/telephony/call', {
           method: 'POST',
           body: JSON.stringify({
             tenantId: tenant?.id,
-            to: telephonyPhone,
-            message: 'Hello, this is a reminder from Tharo Clinic regarding your upcoming consultation.'
+            toPhone: telephonyPhone,
+            contactName: 'Test Contact',
+            provider: telephonyStatus?.plivoConfigured ? 'plivo' : undefined
           })
         });
         setTelephonyResult(res);
@@ -492,12 +502,17 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
       id: 'telephony' as ConnectorId,
       name: 'Telephony & Voice',
       category: 'voice',
-      badge: telephonyStatus?.twilioConfigured ? 'Hybrid Active' : 'Setup Required',
-      badgeActive: !!telephonyStatus?.twilioConfigured,
+      badge:
+        telephonyStatus?.plivoConfigured || telephonyStatus?.didActive
+          ? 'Plivo India Active'
+          : telephonyStatus?.twilioConfigured
+          ? 'Fallback Active'
+          : 'Setup Required',
+      badgeActive: !!(telephonyStatus?.plivoConfigured || telephonyStatus?.didActive || telephonyStatus?.twilioConfigured),
       icon: <PhoneCall className="w-5 h-5 text-teal-600" />,
       iconBg: 'bg-teal-50/90 dark:bg-teal-950/40 border border-teal-150/60 dark:border-teal-800/60 text-teal-600 dark:text-teal-400',
-      tagline: 'Smart calling bridge pairing free WhatsApp inbound VoIP with automated Twilio outbound dialer.',
-      specs: ['Voice Routing', 'WhatsApp Buttons', 'Call Recording'],
+      tagline: 'Plivo India +91 Browser Dialer (₹279/mo + ₹400 Setup · 70m included) with Soniox & Gemini 2.5 AI notes.',
+      specs: ['+91 Cloud WebRTC', 'Soniox + Gemini AI', '12 Cr/min Calling Balance'],
       actionLabel: 'Simulate Call',
       onConfigure: () => {
         setConfigError(null);
@@ -514,107 +529,70 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
 
   return (
     <div className="flex-1 flex flex-col h-full bg-transparent overflow-y-auto font-sans select-none">
-      {/* ── SUB-HEADER: MONOCHROME PILL & SEGMENTED HIERARCHY ── */}
-      <div className="px-5 md:px-8 pt-5 pb-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/60 dark:border-slate-800/80">
-        {/* Category Filters in Matte-Black Pill Segmented Controller */}
-        <div className="flex items-center gap-1 p-1.5 rounded-[22px] bg-slate-100/80 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 w-fit">
-          {[
-            { id: 'all', label: 'All Pipes' },
-            { id: 'payments', label: 'Payments & Gateways' },
-            { id: 'marketing', label: 'Marketing & CAPI' },
-            { id: 'voice', label: 'Telephony & Voice' }
-          ].map(tab => {
-            const isActive = activeCategory === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveCategory(tab.id as CategoryFilter)}
-                className={`px-5 py-2 text-xs sm:text-[13px] font-semibold rounded-[16px] transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? 'bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] shadow-xs font-bold scale-[1.01]'
-                    : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white/80 dark:hover:bg-slate-700/60'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+      {/* ── SUB-HEADER: SEGMENTED HIERARCHY ── */}
+      <div className="px-5 md:px-8 pt-5 pb-3 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/70 dark:border-white/[0.08]">
+        <SalonSegmentedControl
+          layoutId="connectors-category-filter"
+          compact={false}
+          ariaLabel="Filter connectors by category"
+          value={activeCategory}
+          onChange={(val) => setActiveCategory(val as CategoryFilter)}
+          options={[
+            { value: 'all', label: 'All Pipes' },
+            { value: 'payments', label: 'Payments & Gateways' },
+            { value: 'marketing', label: 'Marketing & CAPI' },
+            { value: 'voice', label: 'Telephony & Voice' }
+          ]}
+        />
 
-        {/* Tactile System Status Capsule */}
-        <div className="flex items-center gap-2 flex-wrap text-xs">
-          <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>5 Modular Connectors</span>
-          </div>
-          <div className="flex items-center gap-1 px-3 py-1 rounded-full bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs text-[11px] font-medium text-slate-500 dark:text-slate-400">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-            <span>BYOK Encrypted</span>
-          </div>
-        </div>
+        <span className="text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
+          5 Encrypted Integrations
+        </span>
       </div>
 
-      {/* ── SOFT MINIMALIST BENTO GRID ── */}
+      {/* ── BENTO GRID ── */}
       <div className="p-5 md:p-8 max-w-6xl w-full mx-auto flex-1">
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4.5">
-          {filteredConnectors.map((connector, idx) => (
+          {filteredConnectors.map((connector) => (
             <div
               key={connector.id}
-              style={{ animationDelay: `${idx * 45}ms` }}
-              className="bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200/70 dark:border-slate-800/80 p-5 shadow-bento card-tactile shadow-bento-hover flex flex-col justify-between space-y-4 animate-stagger-settle relative overflow-hidden group"
+              className="bg-white/95 dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] p-5 shadow-2xs flex flex-col justify-between space-y-4 transition-colors"
             >
-              {/* Subtle Ambient Hover Glow */}
-              <div className="pointer-events-none absolute -top-12 -right-12 w-28 h-28 bg-[#008069]/5 dark:bg-[#008069]/10 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-500" />
-
-              <div className="space-y-3.5 relative z-10">
+              <div className="space-y-3.5">
                 {/* 1. Top Squircle Icon & Title Row */}
                 <div className="flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
-                    <div className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 shadow-2xs ${connector.iconBg}`}>
+                    <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${connector.iconBg}`}>
                       {connector.icon}
                     </div>
                     <div className="min-w-0">
-                      <h3 className="font-bold text-sm text-slate-900 dark:text-white tracking-tight truncate">
+                      <h3 className="font-semibold text-sm text-slate-900 dark:text-zinc-100 leading-snug whitespace-normal break-words">
                         {connector.name}
                       </h3>
-                      <div className="flex items-center gap-1.5 mt-0.5">
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full ${
-                            connector.badgeActive ? 'bg-emerald-500' : 'bg-amber-400'
-                          }`}
-                        />
-                        <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
-                          {connector.badge}
-                        </span>
+                      <div className={`text-[11px] font-medium mt-0.5 ${connector.badgeActive ? 'text-[#0f766e] dark:text-teal-400' : 'text-amber-700 dark:text-amber-400'}`}>
+                        {connector.badge}
                       </div>
                     </div>
                   </div>
                 </div>
 
-                {/* 2. Strict Typographic Tagline (1 Clear Sentence) */}
-                <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed min-h-[34px]">
+                {/* 2. Clear Description */}
+                <p className="text-xs text-slate-500 dark:text-zinc-400 leading-relaxed min-h-[34px]">
                   {connector.tagline}
                 </p>
 
-                {/* 3. Tactile Spec Pills (Minimalist tags replacing heavy bullet checklists) */}
-                <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                  {connector.specs.map((spec, sIdx) => (
-                    <span
-                      key={sIdx}
-                      className="px-2.5 py-0.5 rounded-lg bg-slate-100/80 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 text-[10.5px] font-semibold border border-slate-200/50 dark:border-slate-700/50"
-                    >
-                      {spec}
-                    </span>
-                  ))}
+                {/* 3. Spec Metadata */}
+                <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 pt-1">
+                  {connector.specs.join(' · ')}
                 </div>
               </div>
 
-              {/* 4. Action Bar (Monochrome Primary Pill + Ghost Test Pill) */}
-              <div className="pt-2 grid grid-cols-2 gap-2 relative z-10">
+              {/* 4. Action Bar */}
+              <div className="pt-2 grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   onClick={connector.onConfigure}
-                  className="py-2 px-3 rounded-xl bg-[#111b21] dark:bg-white text-white dark:text-[#111b21] hover:bg-black dark:hover:bg-slate-100 text-xs font-semibold flex items-center justify-center gap-1.5 transition active:scale-97 shadow-2xs cursor-pointer"
+                  className={RE_BTN_PRIMARY}
                 >
                   <Key className="w-3.5 h-3.5" />
                   <span>Configure</span>
@@ -623,10 +601,10 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
                 <button
                   type="button"
                   onClick={connector.onTest}
-                  className="py-2 px-3 rounded-xl bg-slate-100/90 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition border border-slate-200/60 dark:border-slate-700/60 active:scale-97 cursor-pointer"
+                  className={RE_BTN_SECONDARY}
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
-                  <span className="truncate">{connector.actionLabel}</span>
+                  <Sparkles className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+                  <span>{connector.actionLabel}</span>
                 </button>
               </div>
             </div>
@@ -640,1072 +618,939 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
           ════════════════════════════════════════════════════════════════════════ */}
 
       {/* ── CONFIG MODAL 1: RAZORPAY ── */}
-      {activeConfigModal === 'razorpay' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-100 flex items-center justify-center text-indigo-600">
-                  <CreditCard className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-[#111b21]">Configure Razorpay Integration</h3>
-                  <p className="text-[11px] text-[#54656f]">Connect your business Razorpay merchant account</p>
-                </div>
+      <ReModal
+        open={activeConfigModal === 'razorpay'}
+        onClose={() => setActiveConfigModal(null)}
+        title="Configure Razorpay Integration"
+        subtitle="Connect your business Razorpay merchant account"
+        maxWidthClass="max-w-xl"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveConfigModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="connector-rzp-form" disabled={configSaving} className={RE_BTN_PRIMARY}>
+              {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{configSaving ? 'Saving' : 'Save & Connect Razorpay'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {/* Step-by-step Setup Guide */}
+          <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-1.5 text-slate-800 dark:text-zinc-200">
+            <div className="font-semibold flex items-center gap-1">
+              <span>Setup Guide:</span>
+              <a
+                href="https://dashboard.razorpay.com/app/keys"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 text-[#0f766e] dark:text-teal-400 underline font-semibold ml-1"
+              >
+                <span>Open Razorpay API Keys</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-400">
+              <li>Log in to Razorpay Dashboard &gt; Settings &gt; API Keys &gt; Generate Key.</li>
+              <li>Copy <strong>Key ID</strong> and <strong>Key Secret</strong> into the fields below.</li>
+              <li>Go to Webhooks &gt; Add New Webhook. Paste the Webhook URL below and select: <code>payment_link.paid</code>, <code>order.paid</code>, <code>payment.captured</code>.</li>
+            </ol>
+          </div>
+
+          {/* 1-Click Copy Webhook URL */}
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-800 dark:text-zinc-200">Your Unique Webhook Endpoint</label>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 p-2 bg-slate-100/80 dark:bg-white/[0.05] rounded-xl border border-slate-200/80 dark:border-white/[0.10] font-mono text-[11px] text-slate-900 dark:text-zinc-100 truncate">
+                https://api.tharo.tech/api/payments/razorpay/webhook
               </div>
-              <button onClick={() => setActiveConfigModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
+              <button
+                type="button"
+                onClick={() => copyToClipboard('https://api.tharo.tech/api/payments/razorpay/webhook', 'rzp_webhook')}
+                className={RE_BTN_SECONDARY}
+              >
+                {copiedText === 'rzp_webhook' ? <Check className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedText === 'rzp_webhook' ? 'Copied' : 'Copy URL'}</span>
               </button>
             </div>
-
-            {/* Step-by-step Setup Guide */}
-            <div className="p-3 bg-indigo-50/70 border border-indigo-200 rounded-lg text-xs space-y-1.5 text-indigo-950">
-              <div className="font-bold flex items-center gap-1">
-                <span>Setup Guide:</span>
-                <a
-                  href="https://dashboard.razorpay.com/app/keys"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-indigo-700 underline font-semibold ml-1 hover:text-indigo-900"
-                >
-                  <span>Open Razorpay API Keys</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-              <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-indigo-900">
-                <li>Log in to Razorpay Dashboard &gt; Settings &gt; API Keys &gt; Generate Key.</li>
-                <li>Copy <strong>Key ID</strong> and <strong>Key Secret</strong> into the fields below.</li>
-                <li>Go to Webhooks &gt; Add New Webhook. Paste the Webhook URL below and select: <code>payment_link.paid</code>, <code>order.paid</code>, <code>payment.captured</code>.</li>
-              </ol>
-            </div>
-
-            {/* 1-Click Copy Webhook URL */}
-            <div className="space-y-1 text-xs">
-              <label className="font-semibold text-[#111b21]">Your Unique Webhook Endpoint</label>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 p-2 bg-[#f0f2f5] rounded border border-[#d1d7db] font-mono text-[11px] text-[#111b21] truncate">
-                  https://api.tharo.tech/api/payments/razorpay/webhook
-                </div>
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard('https://api.tharo.tech/api/payments/razorpay/webhook', 'rzp_webhook')}
-                  className="px-3 py-2 bg-indigo-50 border border-indigo-200 hover:bg-indigo-100 text-indigo-700 font-semibold rounded text-xs flex items-center gap-1 transition"
-                >
-                  {copiedText === 'rzp_webhook' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedText === 'rzp_webhook' ? 'Copied' : 'Copy URL'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSaveRazorpayConfig} className="space-y-3 text-xs pt-1">
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Razorpay Key ID</label>
-                <input
-                  type="text"
-                  placeholder="rzp_live_..."
-                  value={rzpConfigKeyId}
-                  onChange={e => setRzpConfigKeyId(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-indigo-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-[#111b21]">Razorpay Key Secret</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowRzpSecret(!showRzpSecret)}
-                    className="text-[11px] text-[#54656f] hover:text-[#111b21] flex items-center gap-1"
-                  >
-                    {showRzpSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span>{showRzpSecret ? 'Hide' : 'Show'}</span>
-                  </button>
-                </div>
-                <input
-                  type={showRzpSecret ? 'text' : 'password'}
-                  placeholder="••••••••••••••••"
-                  value={rzpConfigKeySecret}
-                  onChange={e => setRzpConfigKeySecret(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-indigo-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Webhook Secret (HMAC-SHA256)</label>
-                <input
-                  type="text"
-                  placeholder="Enter secret set in Razorpay webhook settings"
-                  value={rzpConfigWebhookSecret}
-                  onChange={e => setRzpConfigWebhookSecret(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-indigo-600"
-                />
-              </div>
-
-              {configError && (
-                <div className="p-2.5 bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{configError}</span>
-                </div>
-              )}
-
-              {configSuccess && (
-                <div className="p-2.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{configSuccess}</span>
-                </div>
-              )}
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#e9edef]">
-                <button
-                  type="button"
-                  onClick={() => setActiveConfigModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={configSaving}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                  <span>{configSaving ? 'Saving...' : 'Save & Connect Razorpay'}</span>
-                </button>
-              </div>
-            </form>
           </div>
+
+          {/* Form */}
+          <form id="connector-rzp-form" onSubmit={handleSaveRazorpayConfig} className="space-y-3 pt-1">
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Razorpay Key ID</label>
+              <input
+                type="text"
+                placeholder="rzp_live_key"
+                value={rzpConfigKeyId}
+                onChange={e => setRzpConfigKeyId(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-semibold text-slate-800 dark:text-zinc-200">Razorpay Key Secret</label>
+                <button
+                  type="button"
+                  onClick={() => setShowRzpSecret(!showRzpSecret)}
+                  className="text-[11px] text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                >
+                  {showRzpSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showRzpSecret ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              <input
+                type={showRzpSecret ? 'text' : 'password'}
+                placeholder="••••••••••••••••"
+                value={rzpConfigKeySecret}
+                onChange={e => setRzpConfigKeySecret(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Webhook Secret (HMAC-SHA256)</label>
+              <input
+                type="text"
+                placeholder="Enter secret set in Razorpay webhook settings"
+                value={rzpConfigWebhookSecret}
+                onChange={e => setRzpConfigWebhookSecret(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+              />
+            </div>
+
+            {configError && (
+              <div className="p-2.5 bg-amber-50/80 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 rounded-xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{configError}</span>
+              </div>
+            )}
+
+            {configSuccess && (
+              <div className="p-2.5 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-100 border border-emerald-300/70 dark:border-teal-500/35 rounded-xl flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0f766e] dark:text-teal-400" />
+                <span>{configSuccess}</span>
+              </div>
+            )}
+          </form>
         </div>
-      )}
+      </ReModal>
 
       {/* ── CONFIG MODAL 2: STRIPE ── */}
-      {activeConfigModal === 'stripe' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-purple-50 border border-purple-100 flex items-center justify-center text-purple-600">
-                  <Globe className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-[#111b21]">Configure Stripe Global Payments</h3>
-                  <p className="text-[11px] text-[#54656f]">Connect international credit cards and Apple Pay checkout</p>
-                </div>
+      <ReModal
+        open={activeConfigModal === 'stripe'}
+        onClose={() => setActiveConfigModal(null)}
+        title="Configure Stripe Global Payments"
+        subtitle="Connect international credit cards and Apple Pay checkout"
+        maxWidthClass="max-w-xl"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveConfigModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="connector-stripe-form" disabled={configSaving} className={RE_BTN_PRIMARY}>
+              {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{configSaving ? 'Saving' : 'Save & Connect Stripe'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {/* Step-by-step Setup Guide */}
+          <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-1.5 text-slate-800 dark:text-zinc-200">
+            <div className="font-semibold flex items-center gap-1">
+              <span>Setup Guide:</span>
+              <a
+                href="https://dashboard.stripe.com/apikeys"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 text-[#0f766e] dark:text-teal-400 underline font-semibold ml-1"
+              >
+                <span>Open Stripe API Keys</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-400">
+              <li>Log in to Stripe Dashboard &gt; Developers &gt; API Keys.</li>
+              <li>Copy <strong>Publishable key</strong> (<code>pk_live</code>) and <strong>Secret key</strong> (<code>sk_live</code>).</li>
+              <li>Under Developers &gt; Webhooks, create an endpoint using the URL below and subscribe to: <code>checkout.session.completed</code>, <code>payment_intent.succeeded</code>.</li>
+            </ol>
+          </div>
+
+          {/* 1-Click Copy Webhook URL */}
+          <div className="space-y-1">
+            <label className="font-semibold text-slate-800 dark:text-zinc-200">Your Stripe Webhook Endpoint</label>
+            <div className="flex items-center gap-2">
+              <div className="flex-1 p-2 bg-slate-100/80 dark:bg-white/[0.05] rounded-xl border border-slate-200/80 dark:border-white/[0.10] font-mono text-[11px] text-slate-900 dark:text-zinc-100 truncate">
+                https://api.tharo.tech/api/payments/stripe/webhook
               </div>
-              <button onClick={() => setActiveConfigModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
+              <button
+                type="button"
+                onClick={() => copyToClipboard('https://api.tharo.tech/api/payments/stripe/webhook', 'stripe_webhook')}
+                className={RE_BTN_SECONDARY}
+              >
+                {copiedText === 'stripe_webhook' ? <Check className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedText === 'stripe_webhook' ? 'Copied' : 'Copy URL'}</span>
               </button>
             </div>
-
-            {/* Step-by-step Setup Guide */}
-            <div className="p-3 bg-purple-50/70 border border-purple-200 rounded-lg text-xs space-y-1.5 text-purple-950">
-              <div className="font-bold flex items-center gap-1">
-                <span>Setup Guide:</span>
-                <a
-                  href="https://dashboard.stripe.com/apikeys"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-purple-700 underline font-semibold ml-1 hover:text-purple-900"
-                >
-                  <span>Open Stripe API Keys</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-              <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-purple-900">
-                <li>Log in to Stripe Dashboard &gt; Developers &gt; API Keys.</li>
-                <li>Copy <strong>Publishable key</strong> (<code>pk_live_...</code>) and <strong>Secret key</strong> (<code>sk_live_...</code>).</li>
-                <li>Under Developers &gt; Webhooks, create an endpoint using the URL below and subscribe to: <code>checkout.session.completed</code>, <code>payment_intent.succeeded</code>.</li>
-              </ol>
-            </div>
-
-            {/* 1-Click Copy Webhook URL */}
-            <div className="space-y-1 text-xs">
-              <label className="font-semibold text-[#111b21]">Your Stripe Webhook Endpoint</label>
-              <div className="flex items-center gap-2">
-                <div className="flex-1 p-2 bg-[#f0f2f5] rounded border border-[#d1d7db] font-mono text-[11px] text-[#111b21] truncate">
-                  https://api.tharo.tech/api/payments/stripe/webhook
-                </div>
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard('https://api.tharo.tech/api/payments/stripe/webhook', 'stripe_webhook')}
-                  className="px-3 py-2 bg-purple-50 border border-purple-200 hover:bg-purple-100 text-purple-700 font-semibold rounded text-xs flex items-center gap-1 transition"
-                >
-                  {copiedText === 'stripe_webhook' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedText === 'stripe_webhook' ? 'Copied' : 'Copy URL'}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSaveStripeConfig} className="space-y-3 text-xs pt-1">
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Stripe Publishable Key</label>
-                <input
-                  type="text"
-                  placeholder="pk_live_..."
-                  value={stripePublishableKey}
-                  onChange={e => setStripePublishableKey(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-purple-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-[#111b21]">Stripe Secret Key</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowStripeSecret(!showStripeSecret)}
-                    className="text-[11px] text-[#54656f] hover:text-[#111b21] flex items-center gap-1"
-                  >
-                    {showStripeSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span>{showStripeSecret ? 'Hide' : 'Show'}</span>
-                  </button>
-                </div>
-                <input
-                  type={showStripeSecret ? 'text' : 'password'}
-                  placeholder="sk_live_..."
-                  value={stripeSecretKey}
-                  onChange={e => setStripeSecretKey(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-purple-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Signing Secret (whsec_...)</label>
-                <input
-                  type="text"
-                  placeholder="whsec_..."
-                  value={stripeWebhookSecret}
-                  onChange={e => setStripeWebhookSecret(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-purple-600"
-                />
-              </div>
-
-              {configError && (
-                <div className="p-2.5 bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{configError}</span>
-                </div>
-              )}
-
-              {configSuccess && (
-                <div className="p-2.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{configSuccess}</span>
-                </div>
-              )}
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#e9edef]">
-                <button
-                  type="button"
-                  onClick={() => setActiveConfigModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={configSaving}
-                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                  <span>{configSaving ? 'Saving...' : 'Save & Connect Stripe'}</span>
-                </button>
-              </div>
-            </form>
           </div>
+
+          {/* Form */}
+          <form id="connector-stripe-form" onSubmit={handleSaveStripeConfig} className="space-y-3 pt-1">
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Stripe Publishable Key</label>
+              <input
+                type="text"
+                placeholder="pk_live_key"
+                value={stripePublishableKey}
+                onChange={e => setStripePublishableKey(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-semibold text-slate-800 dark:text-zinc-200">Stripe Secret Key</label>
+                <button
+                  type="button"
+                  onClick={() => setShowStripeSecret(!showStripeSecret)}
+                  className="text-[11px] text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                >
+                  {showStripeSecret ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showStripeSecret ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              <input
+                type={showStripeSecret ? 'text' : 'password'}
+                placeholder="sk_live_key"
+                value={stripeSecretKey}
+                onChange={e => setStripeSecretKey(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Signing Secret (whsec)</label>
+              <input
+                type="text"
+                placeholder="whsec_signing_key"
+                value={stripeWebhookSecret}
+                onChange={e => setStripeWebhookSecret(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+              />
+            </div>
+
+            {configError && (
+              <div className="p-2.5 bg-amber-50/80 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 rounded-xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{configError}</span>
+              </div>
+            )}
+
+            {configSuccess && (
+              <div className="p-2.5 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-100 border border-emerald-300/70 dark:border-teal-500/35 rounded-xl flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0f766e] dark:text-teal-400" />
+                <span>{configSuccess}</span>
+              </div>
+            )}
+          </form>
         </div>
-      )}
+      </ReModal>
 
       {/* ── CONFIG MODAL 3: META ADS & CAPI ── */}
-      {activeConfigModal === 'capi' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center text-blue-600">
-                  <Target className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-[#111b21]">Configure Meta Ads & Conversions API (CAPI)</h3>
-                  <p className="text-[11px] text-[#54656f]">Enable &lt;5s speed-to-lead and 24% lower CPL feedback loop</p>
-                </div>
-              </div>
-              <button onClick={() => setActiveConfigModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
-              </button>
+      <ReModal
+        open={activeConfigModal === 'capi'}
+        onClose={() => setActiveConfigModal(null)}
+        title="Configure Meta Ads & Conversions API (CAPI)"
+        subtitle="Enable <5s speed-to-lead and 24% lower CPL feedback loop"
+        maxWidthClass="max-w-xl"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveConfigModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="connector-capi-form" disabled={configSaving} className={RE_BTN_PRIMARY}>
+              {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{configSaving ? 'Saving' : 'Save & Connect Meta CAPI'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {/* Guide */}
+          <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-1.5 text-slate-800 dark:text-zinc-200">
+            <div className="font-semibold flex items-center gap-1">
+              <span>Meta Setup Guide:</span>
+              <a
+                href="https://business.facebook.com/events_manager2"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 text-[#0f766e] dark:text-teal-400 underline font-semibold ml-1"
+              >
+                <span>Open Meta Events Manager</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
             </div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-400">
+              <li>Go to Events Manager &gt; Data Sources &gt; Select your Pixel &gt; Settings.</li>
+              <li>Under <strong>Conversions API</strong>, click <em>Generate access token</em>.</li>
+              <li>In Meta App Dashboard &gt; Webhooks &gt; Leadgen, subscribe to: <code>leadgen</code> using the endpoint and token below.</li>
+            </ol>
+          </div>
 
-            {/* Guide */}
-            <div className="p-3 bg-blue-50/70 border border-blue-200 rounded-lg text-xs space-y-1.5 text-blue-950">
-              <div className="font-bold flex items-center gap-1">
-                <span>Meta Setup Guide:</span>
-                <a
-                  href="https://business.facebook.com/events_manager2"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-blue-700 underline font-semibold ml-1 hover:text-blue-900"
-                >
-                  <span>Open Meta Events Manager</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-              <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-blue-900">
-                <li>Go to Events Manager &gt; Data Sources &gt; Select your Pixel &gt; Settings.</li>
-                <li>Under <strong>Conversions API</strong>, click <em>Generate access token</em>.</li>
-                <li>In Meta App Dashboard &gt; Webhooks &gt; Leadgen, subscribe to: <code>leadgen</code> using the endpoint and token below.</li>
-              </ol>
-            </div>
-
-            {/* Webhook URLs */}
-            <div className="space-y-2 text-xs">
-              <div>
-                <label className="font-semibold text-[#111b21]">Lead Ads Webhook URL</label>
-                <div className="flex items-center gap-2 mt-1">
-                  <div className="flex-1 p-2 bg-[#f0f2f5] rounded border border-[#d1d7db] font-mono text-[11px] text-[#111b21] truncate">
-                    https://api.tharo.tech/api/meta-ads/webhook
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard('https://api.tharo.tech/api/meta-ads/webhook', 'meta_webhook')}
-                    className="px-3 py-2 bg-blue-50 border border-blue-200 hover:bg-blue-100 text-blue-700 font-semibold rounded text-xs flex items-center gap-1 transition"
-                  >
-                    {copiedText === 'meta_webhook' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedText === 'meta_webhook' ? 'Copied' : 'Copy URL'}</span>
-                  </button>
+          {/* Webhook URLs */}
+          <div className="space-y-2">
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200">Lead Ads Webhook URL</label>
+              <div className="flex items-center gap-2 mt-1">
+                <div className="flex-1 p-2 bg-slate-100/80 dark:bg-white/[0.05] rounded-xl border border-slate-200/80 dark:border-white/[0.10] font-mono text-[11px] text-slate-900 dark:text-zinc-100 truncate">
+                  https://api.tharo.tech/api/meta-ads/webhook
                 </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#111b21]">Webhook Verify Token</label>
-                <div className="flex items-center gap-2 mt-1">
-                  <div className="flex-1 p-2 bg-[#f0f2f5] rounded border border-[#d1d7db] font-mono text-[11px] text-[#111b21]">
-                    tharo_meta_verify_token_secure
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard('tharo_meta_verify_token_secure', 'meta_token')}
-                    className="px-3 py-2 bg-gray-100 border border-gray-200 hover:bg-gray-200 text-[#111b21] font-semibold rounded text-xs flex items-center gap-1 transition"
-                  >
-                    {copiedText === 'meta_token' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedText === 'meta_token' ? 'Copied' : 'Copy'}</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSaveMetaCapiConfig} className="space-y-3 text-xs pt-1">
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Meta Pixel ID / Dataset ID</label>
-                <input
-                  type="text"
-                  placeholder="e.g. 192830192830192"
-                  value={metaPixelId}
-                  onChange={e => setMetaPixelId(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-blue-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-[#111b21]">Conversions API System User Access Token</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowMetaToken(!showMetaToken)}
-                    className="text-[11px] text-[#54656f] hover:text-[#111b21] flex items-center gap-1"
-                  >
-                    {showMetaToken ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span>{showMetaToken ? 'Hide' : 'Show'}</span>
-                  </button>
-                </div>
-                <input
-                  type={showMetaToken ? 'text' : 'password'}
-                  placeholder="EAAG..."
-                  value={metaAccessToken}
-                  onChange={e => setMetaAccessToken(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-blue-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Test Event Code (Optional, for Live Diagnostics)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. TEST12345"
-                  value={metaTestCode}
-                  onChange={e => setMetaTestCode(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-blue-600"
-                />
-              </div>
-
-              {configError && (
-                <div className="p-2.5 bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{configError}</span>
-                </div>
-              )}
-
-              {configSuccess && (
-                <div className="p-2.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{configSuccess}</span>
-                </div>
-              )}
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#e9edef]">
                 <button
                   type="button"
-                  onClick={() => setActiveConfigModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
+                  onClick={() => copyToClipboard('https://api.tharo.tech/api/meta-ads/webhook', 'meta_webhook')}
+                  className={RE_BTN_SECONDARY}
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={configSaving}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                  <span>{configSaving ? 'Saving...' : 'Save & Connect Meta CAPI'}</span>
+                  {copiedText === 'meta_webhook' ? <Check className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedText === 'meta_webhook' ? 'Copied' : 'Copy URL'}</span>
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* ── CONFIG MODAL 4: TELEPHONY & TWILIO ── */}
-      {activeConfigModal === 'telephony' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center text-teal-600">
-                  <PhoneCall className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-[#111b21]">Configure Telephony & Smart Calling</h3>
-                  <p className="text-[11px] text-[#54656f]">Twilio Voice outbound engine + ₹0 WhatsApp inbound VoIP</p>
-                </div>
-              </div>
-              <button onClick={() => setActiveConfigModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
-              </button>
             </div>
 
-            {/* Guide */}
-            <div className="p-3 bg-teal-50/70 border border-teal-200 rounded-lg text-xs space-y-1.5 text-teal-950">
-              <div className="font-bold flex items-center gap-1">
-                <span>Twilio Setup Guide:</span>
-                <a
-                  href="https://console.twilio.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-0.5 text-teal-700 underline font-semibold ml-1 hover:text-teal-900"
-                >
-                  <span>Open Twilio Console</span>
-                  <ExternalLink className="w-3 h-3" />
-                </a>
-              </div>
-              <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-teal-900">
-                <li>Log in to Twilio Console &gt; Dashboard. Copy <strong>Account SID</strong> and <strong>Auth Token</strong>.</li>
-                <li>Purchase or assign a Voice-enabled phone number.</li>
-                <li>WhatsApp Inbound VoIP is natively supported at ₹0 via your verified WhatsApp WABA phone number.</li>
-              </ol>
-            </div>
-
-            {/* Form */}
-            <form onSubmit={handleSaveTelephonyConfig} className="space-y-3 text-xs pt-1">
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Twilio Account SID</label>
-                <input
-                  type="text"
-                  placeholder="AC..."
-                  value={twilioSid}
-                  onChange={e => setTwilioSid(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-teal-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="font-semibold text-[#111b21]">Twilio Auth Token</label>
-                  <button
-                    type="button"
-                    onClick={() => setShowTwilioToken(!showTwilioToken)}
-                    className="text-[11px] text-[#54656f] hover:text-[#111b21] flex items-center gap-1"
-                  >
-                    {showTwilioToken ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                    <span>{showTwilioToken ? 'Hide' : 'Show'}</span>
-                  </button>
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200">Webhook Verify Token</label>
+              <div className="flex items-center gap-2 mt-1">
+                <div className="flex-1 p-2 bg-slate-100/80 dark:bg-white/[0.05] rounded-xl border border-slate-200/80 dark:border-white/[0.10] font-mono text-[11px] text-slate-900 dark:text-zinc-100">
+                  tharo_meta_verify_token_secure
                 </div>
-                <input
-                  type={showTwilioToken ? 'text' : 'password'}
-                  placeholder="••••••••••••••••"
-                  value={twilioAuthToken}
-                  onChange={e => setTwilioAuthToken(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-teal-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Twilio Outbound Caller ID / Phone Number</label>
-                <input
-                  type="text"
-                  placeholder="+1 (555) 019-2831"
-                  value={twilioPhoneNum}
-                  onChange={e => setTwilioPhoneNum(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-teal-600"
-                  required
-                />
-              </div>
-
-              {configError && (
-                <div className="p-2.5 bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{configError}</span>
-                </div>
-              )}
-
-              {configSuccess && (
-                <div className="p-2.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{configSuccess}</span>
-                </div>
-              )}
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#e9edef]">
                 <button
                   type="button"
-                  onClick={() => setActiveConfigModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
+                  onClick={() => copyToClipboard('tharo_meta_verify_token_secure', 'meta_token')}
+                  className={RE_BTN_SECONDARY}
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={configSaving}
-                  className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                  <span>{configSaving ? 'Saving...' : 'Save & Connect Telephony'}</span>
+                  {copiedText === 'meta_token' ? <Check className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedText === 'meta_token' ? 'Copied' : 'Copy'}</span>
                 </button>
               </div>
-            </form>
+            </div>
           </div>
+
+          {/* Form */}
+          <form id="connector-capi-form" onSubmit={handleSaveMetaCapiConfig} className="space-y-3 pt-1">
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Meta Pixel ID / Dataset ID</label>
+              <input
+                type="text"
+                placeholder="e.g. 192830192830192"
+                value={metaPixelId}
+                onChange={e => setMetaPixelId(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-semibold text-slate-800 dark:text-zinc-200">Conversions API System User Access Token</label>
+                <button
+                  type="button"
+                  onClick={() => setShowMetaToken(!showMetaToken)}
+                  className="text-[11px] text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                >
+                  {showMetaToken ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showMetaToken ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              <input
+                type={showMetaToken ? 'text' : 'password'}
+                placeholder="EAAG system token"
+                value={metaAccessToken}
+                onChange={e => setMetaAccessToken(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Test Event Code (Optional, for Live Diagnostics)</label>
+              <input
+                type="text"
+                placeholder="e.g. TEST12345"
+                value={metaTestCode}
+                onChange={e => setMetaTestCode(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+              />
+            </div>
+
+            {configError && (
+              <div className="p-2.5 bg-amber-50/80 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 rounded-xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{configError}</span>
+              </div>
+            )}
+
+            {configSuccess && (
+              <div className="p-2.5 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-100 border border-emerald-300/70 dark:border-teal-500/35 rounded-xl flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0f766e] dark:text-teal-400" />
+                <span>{configSuccess}</span>
+              </div>
+            )}
+          </form>
         </div>
-      )}
+      </ReModal>
+
+      {/* ── CONFIG MODAL 4: TELEPHONY & INDIA CALLING ── */}
+      <ReModal
+        open={activeConfigModal === 'telephony'}
+        onClose={() => setActiveConfigModal(null)}
+        title="Configure Telephony & India Calling"
+        subtitle="Plivo India PSTN & Browser WebRTC (+91 Calling Line) + optional BYO fallback"
+        maxWidthClass="max-w-xl"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveConfigModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="connector-telephony-form" disabled={configSaving} className={RE_BTN_PRIMARY}>
+              {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{configSaving ? 'Saving' : 'Save & Connect Telephony'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          {/* Plivo India Primary Summary */}
+          <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-1.5 text-slate-800 dark:text-zinc-200">
+            <div className="font-semibold">India Managed Calling Line (Primary Dialer)</div>
+            <ul className="list-disc pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-400 tabular-nums">
+              <li><strong>Dedicated +91 Line:</strong> ₹279/mo rental + ₹400 one-time KYC setup · includes 840 Calling Credits (70 mins/mo @ 12 Cr/min).</li>
+              <li><strong>AI Pipeline:</strong> Free native call recording + Soniox STT + Gemini 2.5 Flash-Lite speaker resolution.</li>
+              <li><strong>Special Numbers (1800 Toll-Free, 140 Telemarketing, 1600 BFSI):</strong> Custom Request Only.</li>
+            </ul>
+          </div>
+
+          {/* Optional BYO Fallback Guide */}
+          <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-1.5 text-slate-800 dark:text-zinc-200">
+            <div className="font-semibold flex items-center gap-1">
+              <span>Optional Fallback Credentials:</span>
+              <a
+                href="https://console.twilio.com"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-0.5 text-[#0f766e] dark:text-teal-400 underline font-semibold ml-1"
+              >
+                <span>Open Console</span>
+                <ExternalLink className="w-3 h-3" />
+              </a>
+            </div>
+            <ol className="list-decimal pl-4 space-y-0.5 text-[11px] text-slate-600 dark:text-zinc-400">
+              <li>Optional: Copy Account SID &amp; Auth Token from your provider dashboard.</li>
+              <li>Assign a Voice-enabled caller ID only if overriding your managed +91 line.</li>
+            </ol>
+          </div>
+
+          {/* Form */}
+          <form id="connector-telephony-form" onSubmit={handleSaveTelephonyConfig} className="space-y-3 pt-1">
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Account SID</label>
+              <input
+                type="text"
+                placeholder="AC account sid"
+                value={twilioSid}
+                onChange={e => setTwilioSid(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1">
+                <label className="font-semibold text-slate-800 dark:text-zinc-200">Auth Token</label>
+                <button
+                  type="button"
+                  onClick={() => setShowTwilioToken(!showTwilioToken)}
+                  className="text-[11px] text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                >
+                  {showTwilioToken ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
+                  <span>{showTwilioToken ? 'Hide' : 'Show'}</span>
+                </button>
+              </div>
+              <input
+                type={showTwilioToken ? 'text' : 'password'}
+                placeholder="••••••••••••••••"
+                value={twilioAuthToken}
+                onChange={e => setTwilioAuthToken(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Outbound Caller ID / Phone Number</label>
+              <input
+                type="text"
+                placeholder="+91 80 4568 0000"
+                value={twilioPhoneNum}
+                onChange={e => setTwilioPhoneNum(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+                required
+              />
+            </div>
+
+            {configError && (
+              <div className="p-2.5 bg-amber-50/80 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 rounded-xl flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{configError}</span>
+              </div>
+            )}
+
+            {configSuccess && (
+              <div className="p-2.5 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-100 border border-emerald-300/70 dark:border-teal-500/35 rounded-xl flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0f766e] dark:text-teal-400" />
+                <span>{configSuccess}</span>
+              </div>
+            )}
+          </form>
+        </div>
+      </ReModal>
 
       {/* ── CONFIG MODAL 5: DIRECT NPCI UPI ── */}
-      {activeConfigModal === 'upicall' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-xl w-full p-6 border border-[#e9edef] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-100 flex items-center justify-center text-amber-600">
-                  <QrCode className="w-4 h-4" />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-[#111b21]">Configure Direct NPCI UPI (0% Fee)</h3>
-                  <p className="text-[11px] text-[#54656f]">Collect payments with 0% gateway commission direct to your bank</p>
-                </div>
-              </div>
-              <button onClick={() => setActiveConfigModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveUpiConfig} className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Merchant UPI VPA (Virtual Payment Address)</label>
-                <input
-                  type="text"
-                  placeholder="e.g. tharo.clinic@icici or 9876543210@paytm"
-                  value={upiVpa}
-                  onChange={e => setUpiVpa(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg font-mono text-xs focus:outline-none focus:border-amber-600"
-                  required
-                />
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Payee Display Name</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Tharo Dental Care"
-                  value={upiPayee}
-                  onChange={e => setUpiPayee(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg text-xs focus:outline-none focus:border-amber-600"
-                  required
-                />
-              </div>
-
-              {configError && (
-                <div className="p-2.5 bg-red-50 text-red-700 border border-red-200 rounded-lg flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span>{configError}</span>
-                </div>
-              )}
-
-              {configSuccess && (
-                <div className="p-2.5 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-lg flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600" />
-                  <span>{configSuccess}</span>
-                </div>
-              )}
-
-              <div className="pt-2 flex justify-end gap-2 border-t border-[#e9edef]">
-                <button
-                  type="button"
-                  onClick={() => setActiveConfigModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={configSaving}
-                  className="px-4 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
-                  <span>{configSaving ? 'Saving...' : 'Save UPI Settings'}</span>
-                </button>
-              </div>
-            </form>
+      <ReModal
+        open={activeConfigModal === 'upicall'}
+        onClose={() => setActiveConfigModal(null)}
+        title="Configure Direct NPCI UPI (0% Fee)"
+        subtitle="Collect payments with 0% gateway commission direct to your bank"
+        maxWidthClass="max-w-xl"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveConfigModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="connector-upi-form" disabled={configSaving} className={RE_BTN_PRIMARY}>
+              {configSaving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Lock className="w-3.5 h-3.5" />}
+              <span>{configSaving ? 'Saving' : 'Save UPI Settings'}</span>
+            </button>
+          </>
+        }
+      >
+        <form id="connector-upi-form" onSubmit={handleSaveUpiConfig} className="space-y-3 text-xs">
+          <div>
+            <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Merchant UPI VPA (Virtual Payment Address)</label>
+            <input
+              type="text"
+              placeholder="e.g. tharo.clinic@icici or 9876543210@paytm"
+              value={upiVpa}
+              onChange={e => setUpiVpa(e.target.value)}
+              className={`${RE_INPUT} font-mono`}
+              required
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Payee Display Name</label>
+            <input
+              type="text"
+              placeholder="e.g. Tharo Dental Care"
+              value={upiPayee}
+              onChange={e => setUpiPayee(e.target.value)}
+              className={RE_INPUT}
+              required
+            />
+          </div>
+
+          {configError && (
+            <div className="p-2.5 bg-amber-50/80 dark:bg-amber-950/25 text-amber-800 dark:text-amber-300 border border-amber-300/70 dark:border-amber-500/35 rounded-xl flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{configError}</span>
+            </div>
+          )}
+
+          {configSuccess && (
+            <div className="p-2.5 bg-white/85 dark:bg-white/[0.06] text-slate-800 dark:text-zinc-100 border border-emerald-300/70 dark:border-teal-500/35 rounded-xl flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0f766e] dark:text-teal-400" />
+              <span>{configSuccess}</span>
+            </div>
+          )}
+        </form>
+      </ReModal>
 
       {/* ════════════════════════════════════════════════════════════════════════
           TEST MODALS (FUNCTIONAL SIMULATORS)
           ════════════════════════════════════════════════════════════════════════ */}
 
       {/* ── TEST MODAL 1: RAZORPAY PAYMENT LINK ── */}
-      {activeTestModal === 'razorpay' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <CreditCard className="w-5 h-5 text-indigo-600" />
-                <h3 className="font-bold text-sm text-[#111b21]">Generate Razorpay Payment Link</h3>
-              </div>
-              <button onClick={() => setActiveTestModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
-              </button>
+      <ReModal
+        open={activeTestModal === 'razorpay'}
+        onClose={() => setActiveTestModal(null)}
+        title="Generate Razorpay Payment Link"
+        subtitle="Create a test payment link and inspect live status"
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveTestModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="test-razorpay-form" disabled={rzpLoading} className={RE_BTN_PRIMARY}>
+              {rzpLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>{rzpLoading ? 'Generating' : 'Generate Razorpay Link'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <form id="test-razorpay-form" onSubmit={handleGenerateRazorpayLink} className="space-y-3">
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Amount (INR ₹)</label>
+              <input
+                type="number"
+                value={rzpAmount}
+                onChange={e => setRzpAmount(e.target.value)}
+                className={RE_INPUT}
+                required
+              />
             </div>
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Service / Payment Description</label>
+              <input
+                type="text"
+                value={rzpDesc}
+                onChange={e => setRzpDesc(e.target.value)}
+                className={RE_INPUT}
+                required
+              />
+            </div>
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Customer Phone (WhatsApp)</label>
+              <input
+                type="text"
+                value={rzpPhone}
+                onChange={e => setRzpPhone(e.target.value)}
+                className={RE_INPUT}
+              />
+            </div>
+          </form>
 
-            <form onSubmit={handleGenerateRazorpayLink} className="space-y-3 text-xs">
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Amount (INR ₹)</label>
-                <input
-                  type="number"
-                  value={rzpAmount}
-                  onChange={e => setRzpAmount(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Service / Payment Description</label>
-                <input
-                  type="text"
-                  value={rzpDesc}
-                  onChange={e => setRzpDesc(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                  required
-                />
-              </div>
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Customer Phone (WhatsApp)</label>
-                <input
-                  type="text"
-                  value={rzpPhone}
-                  onChange={e => setRzpPhone(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTestModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={rzpLoading}
-                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {rzpLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  <span>{rzpLoading ? 'Generating...' : 'Generate Razorpay Link'}</span>
-                </button>
-              </div>
-            </form>
-
-            {rzpResult && (
-              <div className="p-3 bg-indigo-50/60 border border-indigo-200 rounded-lg space-y-2 text-xs">
-                {rzpResult.error ? (
-                  <div className="text-red-600 font-semibold">{rzpResult.error}</div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-indigo-900">Payment Link Generated:</span>
-                      <button
-                        onClick={() => copyToClipboard(rzpResult.shortUrl, 'rzp_link')}
-                        className="text-indigo-600 hover:text-indigo-800 font-semibold flex items-center gap-1"
-                      >
-                        {copiedText === 'rzp_link' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedText === 'rzp_link' ? 'Copied!' : 'Copy Link'}</span>
-                      </button>
-                    </div>
-                    <div className="p-2 bg-white rounded border border-indigo-100 font-mono text-[11px] truncate text-[#111b21]">
-                      {rzpResult.shortUrl}
-                    </div>
-                    <div className="text-[11px] text-[#54656f]">
-                      Status: <span className="font-bold text-emerald-700">{rzpResult.status}</span> | ID: {rzpResult.paymentLinkId}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          {rzpResult && (
+            <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-2">
+              {rzpResult.error ? (
+                <div className="text-amber-800 dark:text-amber-300 font-semibold">{rzpResult.error}</div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-900 dark:text-zinc-100">Payment Link Generated:</span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(rzpResult.shortUrl, 'rzp_link')}
+                      className="text-[#0f766e] dark:text-teal-400 font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedText === 'rzp_link' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedText === 'rzp_link' ? 'Copied' : 'Copy Link'}</span>
+                    </button>
+                  </div>
+                  <div className="p-2 bg-white/90 dark:bg-[#14161c] rounded-lg border border-slate-200/80 dark:border-white/[0.10] font-mono text-[11px] truncate text-slate-900 dark:text-zinc-100">
+                    {rzpResult.shortUrl}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-zinc-400 tabular-nums">
+                    Status: <span className="font-semibold text-[#0f766e] dark:text-teal-400">{rzpResult.status}</span> · ID: {rzpResult.paymentLinkId}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
-      )}
+      </ReModal>
 
       {/* ── TEST MODAL 2: STRIPE TEST CHECKOUT ── */}
-      {activeTestModal === 'stripe' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <Globe className="w-5 h-5 text-purple-600" />
-                <h3 className="font-bold text-sm text-[#111b21]">Generate Stripe Global Checkout</h3>
-              </div>
-              <button onClick={() => setActiveTestModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleGenerateStripeSession} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-[#111b21] block mb-1">Amount</label>
-                  <input
-                    type="number"
-                    value={stripeAmount}
-                    onChange={e => setStripeAmount(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="font-semibold text-[#111b21] block mb-1">Currency</label>
-                  <select
-                    value={stripeCurrency}
-                    onChange={e => setStripeCurrency(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069] bg-white uppercase"
-                  >
-                    <option value="usd">USD ($)</option>
-                    <option value="inr">INR (₹)</option>
-                    <option value="eur">EUR (€)</option>
-                    <option value="gbp">GBP (£)</option>
-                    <option value="aed">AED (د.إ)</option>
-                  </select>
-                </div>
-              </div>
+      <ReModal
+        open={activeTestModal === 'stripe'}
+        onClose={() => setActiveTestModal(null)}
+        title="Generate Stripe Global Checkout"
+        subtitle="Create an international checkout session in any supported currency"
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveTestModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="test-stripe-form" disabled={stripeLoading} className={RE_BTN_PRIMARY}>
+              {stripeLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+              <span>{stripeLoading ? 'Creating' : 'Create Stripe Session'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <form id="test-stripe-form" onSubmit={handleGenerateStripeSession} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Package / Service Title</label>
+                <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Amount</label>
                 <input
-                  type="text"
-                  value={stripeTitle}
-                  onChange={e => setStripeTitle(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
+                  type="number"
+                  value={stripeAmount}
+                  onChange={e => setStripeAmount(e.target.value)}
+                  className={RE_INPUT}
                   required
                 />
               </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTestModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
+              <div>
+                <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Currency</label>
+                <SalonSelect
+                  aria-label="Currency"
+                  value={stripeCurrency}
+                  onValueChange={setStripeCurrency}
+                  className={RE_INPUT}
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={stripeLoading}
-                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {stripeLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                  <span>{stripeLoading ? 'Creating...' : 'Create Stripe Session'}</span>
-                </button>
+                  <option value="usd">USD ($)</option>
+                  <option value="inr">INR (₹)</option>
+                  <option value="eur">EUR (€)</option>
+                  <option value="gbp">GBP (£)</option>
+                  <option value="aed">AED (د.إ)</option>
+                </SalonSelect>
               </div>
-            </form>
+            </div>
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Package / Service Title</label>
+              <input
+                type="text"
+                value={stripeTitle}
+                onChange={e => setStripeTitle(e.target.value)}
+                className={RE_INPUT}
+                required
+              />
+            </div>
+          </form>
 
-            {stripeResult && (
-              <div className="p-3 bg-purple-50/60 border border-purple-200 rounded-lg space-y-2 text-xs">
-                {stripeResult.error ? (
-                  <div className="text-red-600 font-semibold">{stripeResult.error}</div>
-                ) : (
-                  <>
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-purple-900">Checkout Session Created:</span>
-                      <button
-                        onClick={() => copyToClipboard(stripeResult.url, 'stripe_link')}
-                        className="text-purple-600 hover:text-purple-800 font-semibold flex items-center gap-1"
-                      >
-                        {copiedText === 'stripe_link' ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
-                        <span>{copiedText === 'stripe_link' ? 'Copied!' : 'Copy URL'}</span>
-                      </button>
-                    </div>
-                    <div className="p-2 bg-white rounded border border-purple-100 font-mono text-[11px] truncate text-[#111b21]">
-                      {stripeResult.url}
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          {stripeResult && (
+            <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-2">
+              {stripeResult.error ? (
+                <div className="text-amber-800 dark:text-amber-300 font-semibold">{stripeResult.error}</div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-slate-900 dark:text-zinc-100">Checkout Session Created:</span>
+                    <button
+                      type="button"
+                      onClick={() => copyToClipboard(stripeResult.url, 'stripe_link')}
+                      className="text-[#0f766e] dark:text-teal-400 font-semibold flex items-center gap-1 cursor-pointer"
+                    >
+                      {copiedText === 'stripe_link' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                      <span>{copiedText === 'stripe_link' ? 'Copied' : 'Copy URL'}</span>
+                    </button>
+                  </div>
+                  <div className="p-2 bg-white/90 dark:bg-[#14161c] rounded-lg border border-slate-200/80 dark:border-white/[0.10] font-mono text-[11px] truncate text-slate-900 dark:text-zinc-100">
+                    {stripeResult.url}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
-      )}
+      </ReModal>
 
       {/* ── TEST MODAL 3: META CAPI TEST EVENT ── */}
-      {activeTestModal === 'capi' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <Target className="w-5 h-5 text-blue-600" />
-                <h3 className="font-bold text-sm text-[#111b21]">Dispatch Meta CAPI Closed-Loop Event</h3>
+      <ReModal
+        open={activeTestModal === 'capi'}
+        onClose={() => setActiveTestModal(null)}
+        title="Dispatch Meta CAPI Closed-Loop Event"
+        subtitle="Send a SHA-256 hashed server conversion event to Meta Events Manager"
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveTestModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="test-capi-form" disabled={capiLoading} className={RE_BTN_PRIMARY}>
+              {capiLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              <span>{capiLoading ? 'Sending CAPI Event' : 'Send Event to Meta'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <form id="test-capi-form" onSubmit={handleDispatchCAPI} className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Conversion Event Name</label>
+                <SalonSelect
+                  aria-label="Conversion Event Name"
+                  value={capiEvent}
+                  onValueChange={setCapiEvent}
+                  className={RE_INPUT}
+                >
+                  <option value="Lead">Lead (Form Acknowledged)</option>
+                  <option value="QualifiedLead">QualifiedLead (CRM Qualified)</option>
+                  <option value="Purchase">Purchase (Payment Captured)</option>
+                  <option value="Schedule">Schedule (Appointment Booked)</option>
+                </SalonSelect>
               </div>
-              <button onClick={() => setActiveTestModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
-              </button>
+              <div>
+                <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Conversion Value (₹)</label>
+                <input
+                  type="number"
+                  value={capiValue}
+                  onChange={e => setCapiValue(e.target.value)}
+                  className={RE_INPUT}
+                />
+              </div>
             </div>
 
-            <form onSubmit={handleDispatchCAPI} className="space-y-3 text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="font-semibold text-[#111b21] block mb-1">Conversion Event Name</label>
-                  <select
-                    value={capiEvent}
-                    onChange={e => setCapiEvent(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069] bg-white font-semibold"
-                  >
-                    <option value="Lead">Lead (Form Acknowledged)</option>
-                    <option value="QualifiedLead">QualifiedLead (CRM Qualified - 24% Lower CPL)</option>
-                    <option value="Purchase">Purchase (Payment Captured)</option>
-                    <option value="Schedule">Schedule (Appointment Booked)</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="font-semibold text-[#111b21] block mb-1">Conversion Value (₹)</label>
-                  <input
-                    type="number"
-                    value={capiValue}
-                    onChange={e => setCapiValue(e.target.value)}
-                    className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                  />
-                </div>
-              </div>
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Customer Phone (SHA-256 Hashed)</label>
+              <input
+                type="text"
+                value={capiPhone}
+                onChange={e => setCapiPhone(e.target.value)}
+                className={RE_INPUT}
+                required
+              />
+            </div>
 
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Customer Phone (SHA-256 Hashed by Kernel)</label>
-                <input
-                  type="text"
-                  value={capiPhone}
-                  onChange={e => setCapiPhone(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                  required
-                />
-              </div>
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">
+                Meta Leadgen ID (100% Match Rate)
+              </label>
+              <input
+                type="text"
+                value={capiLeadId}
+                onChange={e => setCapiLeadId(e.target.value)}
+                className={`${RE_INPUT} font-mono`}
+              />
+            </div>
+          </form>
 
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">
-                  Meta Leadgen ID (For 100% Match Rate)
-                </label>
-                <input
-                  type="text"
-                  value={capiLeadId}
-                  onChange={e => setCapiLeadId(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069] font-mono text-[11px]"
-                />
-              </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTestModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={capiLoading}
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {capiLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
-                  <span>{capiLoading ? 'Sending CAPI Event...' : 'Send Event to Meta'}</span>
-                </button>
-              </div>
-            </form>
-
-            {capiResult && (
-              <div className="p-3 bg-blue-50/60 border border-blue-200 rounded-lg space-y-1 text-xs">
-                {capiResult.error ? (
-                  <div className="text-red-600 font-semibold">{capiResult.error}</div>
-                ) : (
-                  <>
-                    <div className="font-bold text-emerald-700 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Meta Conversions API Event Received Successfully!</span>
-                    </div>
-                    <div className="text-[11px] text-[#54656f]">
-                      Event: <span className="font-semibold text-[#111b21]">{capiEvent}</span> | Match Source: <span className="font-semibold text-[#111b21]">System Generated (lead_id)</span>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
+          {capiResult && (
+            <div className="p-3 bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] rounded-xl space-y-1">
+              {capiResult.error ? (
+                <div className="text-amber-800 dark:text-amber-300 font-semibold">{capiResult.error}</div>
+              ) : (
+                <>
+                  <div className="font-semibold text-[#0f766e] dark:text-teal-400 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>Meta Conversions API Event Received</span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-zinc-400">
+                    Event: <span className="font-semibold text-slate-900 dark:text-zinc-100">{capiEvent}</span> · Match Source: <span className="font-semibold text-slate-900 dark:text-zinc-100">System Generated (lead_id)</span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
-      )}
+      </ReModal>
 
       {/* ── TEST MODAL 4: TELEPHONY TEST SIMULATOR ── */}
-      {activeTestModal === 'telephony' && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4">
-          <div className="bg-white rounded-xl shadow-2xl max-w-lg w-full p-6 border border-[#e9edef] space-y-4">
-            <div className="flex items-center justify-between border-b border-[#e9edef] pb-3">
-              <div className="flex items-center gap-2">
-                <PhoneCall className="w-5 h-5 text-teal-600" />
-                <h3 className="font-bold text-sm text-[#111b21]">Simulate Telephony & WhatsApp Calling</h3>
-              </div>
-              <button onClick={() => setActiveTestModal(null)} className="p-1 rounded-full text-[#54656f] hover:bg-[#e9edef]">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleTriggerTelephony} className="space-y-3 text-xs">
+      <ReModal
+        open={activeTestModal === 'telephony'}
+        onClose={() => setActiveTestModal(null)}
+        title="Simulate Cloud Calling"
+        subtitle="Trigger an outbound test call from your active calling line"
+        maxWidthClass="max-w-lg"
+        footer={
+          <>
+            <button type="button" onClick={() => setActiveTestModal(null)} className={RE_BTN_SECONDARY}>
+              Cancel
+            </button>
+            <button type="submit" form="test-telephony-form" disabled={telephonyLoading} className={RE_BTN_PRIMARY}>
+              {telephonyLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Phone className="w-3.5 h-3.5" />}
+              <span>{telephonyLoading ? 'Dispatching Call' : 'Execute Call Action'}</span>
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4 text-xs">
+          <form id="test-telephony-form" onSubmit={handleTriggerTelephony} className="space-y-3">
+            {telephonyStatus?.whatsappVoipEnabled === true ? (
               <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Calling Scenario / Strategy</label>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setCallType('whatsapp_button')}
-                    className={`p-2.5 rounded-lg border text-left transition ${
-                      callType === 'whatsapp_button'
-                        ? 'border-[#008069] bg-[#008069]/5 font-semibold text-[#008069]'
-                        : 'border-[#d1d7db] bg-white text-[#54656f]'
-                    }`}
-                  >
-                    <div className="font-bold">WhatsApp Call Button</div>
-                    <div className="text-[10px] text-[#54656f]">₹0 Inbound VoIP Call</div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setCallType('outbound_twilio')}
-                    className={`p-2.5 rounded-lg border text-left transition ${
-                      callType === 'outbound_twilio'
-                        ? 'border-[#008069] bg-[#008069]/5 font-semibold text-[#008069]'
-                        : 'border-[#d1d7db] bg-white text-[#54656f]'
-                    }`}
-                  >
-                    <div className="font-bold">Twilio Voice Call</div>
-                    <div className="text-[10px] text-[#54656f]">₹0.85/min Outbound</div>
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label className="font-semibold text-[#111b21] block mb-1">Target Phone Number</label>
-                <input
-                  type="text"
-                  value={telephonyPhone}
-                  onChange={e => setTelephonyPhone(e.target.value)}
-                  className="w-full px-3 py-2 border border-[#d1d7db] rounded-lg focus:outline-none focus:border-[#008069]"
-                  required
+                <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1.5">Calling Strategy</label>
+                <SalonSegmentedControl
+                  layoutId="connector-telephony-test-type"
+                  compact={false}
+                  equalWidth
+                  ariaLabel="Select calling test strategy"
+                  value={callType}
+                  onChange={(val) => setCallType(val as 'whatsapp_button' | 'outbound_twilio')}
+                  options={[
+                    { value: 'outbound_twilio', label: 'Cloud Voice (+91 · 12 Cr/m)' },
+                    { value: 'whatsapp_button', label: 'WhatsApp Call Invite' }
+                  ]}
                 />
               </div>
-
-              <div className="pt-2 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setActiveTestModal(null)}
-                  className="px-4 py-2 border border-[#d1d7db] text-[#54656f] rounded-lg hover:bg-gray-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={telephonyLoading}
-                  className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white font-semibold rounded-lg flex items-center gap-1.5 transition disabled:opacity-50"
-                >
-                  {telephonyLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Phone className="w-3.5 h-3.5" />}
-                  <span>{telephonyLoading ? 'Dispatching Call...' : 'Execute Call Action'}</span>
-                </button>
-              </div>
-            </form>
-
-            {telephonyResult && (
-              <div className={`p-3 rounded-lg space-y-1 text-xs border ${
-                telephonyResult.error
-                  ? 'bg-red-50 border-red-200 text-red-700'
-                  : 'bg-teal-50/60 border-teal-200 text-teal-900'
-              }`}>
-                {telephonyResult.error ? (
-                  <div className="space-y-1.5">
-                    <div className="font-semibold flex items-start gap-1.5">
-                      <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
-                      <span>{telephonyResult.error}</span>
-                    </div>
-                    {callType === 'whatsapp_button' && (
-                      telephonyResult.error.toLowerCase().includes('not registered on whatsapp') ||
-                      telephonyResult.error.toLowerCase().includes('not on whatsapp')
-                    ) && (
-                      <div className="pt-1 border-t border-red-200 flex items-center justify-between">
-                        <span className="text-[11px] text-red-600">Switch to Twilio carrier PSTN call:</span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCallType('outbound_twilio');
-                            setTelephonyResult(null);
-                          }}
-                          className="px-2 py-0.5 rounded bg-red-600 hover:bg-red-700 text-white font-semibold text-[10px]"
-                        >
-                          Switch to Twilio Voice
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <>
-                    <div className="font-bold text-teal-900 flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Calling Action Executed!</span>
-                    </div>
-                    <div className="text-[11px] text-[#54656f]">
-                      Method: <span className="font-semibold text-[#111b21]">{callType === 'whatsapp_button' ? 'WhatsApp Interactive Call Button' : 'Twilio Outbound Trunk'}</span>
-                    </div>
-                  </>
-                )}
+            ) : (
+              <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.10] flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-800 dark:text-zinc-200">Cloud Direct Voice (+91)</span>
+                <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">12 Calling Cr/min Outbound</span>
               </div>
             )}
-          </div>
+
+            <div>
+              <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Target Phone Number</label>
+              <input
+                type="text"
+                value={telephonyPhone}
+                onChange={e => setTelephonyPhone(e.target.value)}
+                className={`${RE_INPUT} tabular-nums`}
+                required
+              />
+            </div>
+          </form>
+
+          {telephonyResult && (
+            <div className={`p-3 rounded-xl space-y-1 border ${
+              telephonyResult.error
+                ? 'bg-amber-50/80 dark:bg-amber-950/25 border-amber-300/70 dark:border-amber-500/35 text-amber-800 dark:text-amber-300'
+                : 'bg-white/85 dark:bg-white/[0.06] border-emerald-300/70 dark:border-teal-500/35 text-slate-800 dark:text-zinc-100'
+            }`}>
+              {telephonyResult.error ? (
+                <div className="space-y-1.5">
+                  <div className="font-semibold flex items-start gap-1.5">
+                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>{telephonyResult.error}</span>
+                  </div>
+                  {callType === 'whatsapp_button' && (
+                    telephonyResult.error.toLowerCase().includes('not registered on whatsapp') ||
+                    telephonyResult.error.toLowerCase().includes('not on whatsapp')
+                  ) && (
+                    <div className="pt-1.5 border-t border-amber-300/60 dark:border-amber-500/30 flex items-center justify-between gap-2">
+                      <span className="text-[11px]">Switch to Cloud Voice (+91 PSTN):</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCallType('outbound_twilio');
+                          setTelephonyResult(null);
+                        }}
+                        className="h-7 px-2.5 rounded-lg bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-[11px] cursor-pointer"
+                      >
+                        Switch to Cloud Voice
+                      </button>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="font-semibold text-[#0f766e] dark:text-teal-400 flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>Calling Action Executed</span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-zinc-400">
+                    Method:{' '}
+                    <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                      {callType === 'whatsapp_button'
+                        ? 'WhatsApp Interactive Call Button'
+                        : 'Cloud Outbound Trunk (+91)'}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
         </div>
-      )}
+      </ReModal>
     </div>
   );
 };

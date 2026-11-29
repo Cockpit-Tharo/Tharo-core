@@ -232,10 +232,10 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
           agentName: activeLead.assignedAgentName || currentUserName
         })
       });
-      onNotify(`Twilio call initiated for ${activeLead.name}.`, 'info');
+      onNotify(`Cloud Dialer (Plivo India) call initiated for ${activeLead.name}.`, 'info');
     } catch (err: unknown) {
       setTimerRunning(false);
-      onNotify(extractErrorMessage(err, 'Could not place Twilio call.'), 'error');
+      onNotify(extractErrorMessage(err, 'Could not place Cloud Dialer call. Check Calling Credits.'), 'error');
     } finally {
       setIsDialingTwilio(false);
     }
@@ -408,13 +408,14 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
       className="fixed inset-0 z-[92] flex items-center justify-center p-4 bg-slate-950/35"
     >
       <motion.div
+        data-tahoe-tooltip-scope="true"
         initial={{ opacity: 0, scale: 0.985, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-        className="w-full max-w-5xl h-[86vh] max-h-[780px] rounded-2xl bg-white dark:bg-[#14151a] border border-slate-200/90 dark:border-white/[0.12] shadow-2xl flex flex-col overflow-hidden text-xs"
+        className="w-full max-w-5xl h-[86vh] max-h-[780px] rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/85 dark:border-white/[0.10] shadow-2xl flex flex-col overflow-hidden text-xs"
       >
         {/* Top Bar */}
-        <div className="px-6 py-4 border-b border-slate-200/80 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
+        <div className="px-6 py-4 border-b border-slate-200/75 dark:border-white/[0.08] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold text-slate-900 dark:text-zinc-100">
               {selectedKey ? `Selected Call Batch (${queue.length})` : 'Guided Call Queue'}
@@ -427,8 +428,9 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
           <button
             type="button"
             onClick={onClose}
+            data-tahoe-tooltip="Close call queue"
             aria-label="Close call queue"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
+            className="relative p-1.5 rounded-lg text-slate-400 hover:text-slate-900 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
           >
             <X className="w-4 h-4" />
           </button>
@@ -436,9 +438,9 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
 
         {/* Body */}
         {loadingQueue ? (
-          <div className="flex-1 flex items-center justify-center gap-2 text-slate-500">
-            <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-            <span>Building prioritized call queue...</span>
+          <div className="flex-1 flex items-center justify-center gap-2 text-slate-500 dark:text-zinc-400">
+            <Loader2 className="w-4 h-4 animate-spin text-[#0f766e] dark:text-teal-400" />
+            <span>Preparing prioritized call queue</span>
           </div>
         ) : queue.length === 0 ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 text-center space-y-3">
@@ -480,7 +482,7 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                     onClick={() => setActiveIndex(idx)}
                     className={`w-full px-4 py-3 text-left transition-colors cursor-pointer ${
                       isCurrent
-                        ? 'bg-emerald-50/80 dark:bg-emerald-950/30 border-l-2 border-l-emerald-600'
+                        ? 'bg-[#0f766e]/10 dark:bg-teal-500/15 border-l-2 border-l-[#0f766e] dark:border-l-teal-400'
                         : 'hover:bg-slate-100/60 dark:hover:bg-white/[0.03]'
                     }`}
                   >
@@ -560,7 +562,7 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                       ) : (
                         <PhoneCall className="w-3.5 h-3.5" />
                       )}
-                      <span>{isDialingTwilio ? 'Dialing...' : 'Twilio Call'}</span>
+                      <span>{isDialingTwilio ? 'Dialing' : 'Cloud Call'}</span>
                     </button>
                     <a
                       href={`tel:${activeLead.phone}`}
@@ -639,10 +641,10 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                           key={opt.key}
                           type="button"
                           onClick={() => setDisposition(opt.key)}
-                          className={`px-3 py-2 rounded-lg border font-medium text-center transition-colors cursor-pointer ${
+                          className={`px-3 py-2 rounded-xl border font-medium text-center transition-colors cursor-pointer ${
                             disposition === opt.key
-                              ? 'bg-emerald-600 border-emerald-600 text-white'
-                              : 'bg-white dark:bg-[#1a1a20] border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-zinc-200 hover:border-emerald-500/50'
+                              ? 'bg-[#0f766e] border-[#0f766e] dark:bg-teal-600 dark:border-teal-600 text-white'
+                              : 'bg-white/85 dark:bg-[#181a21] border-slate-200/80 dark:border-white/[0.10] text-slate-700 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/25'
                           }`}
                         >
                           {opt.label}
@@ -774,7 +776,7 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                           className={`px-2.5 py-1.5 rounded-lg border text-xs cursor-pointer ${
                             notInterestedReason === reason
                               ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
-                              : 'bg-white dark:bg-[#1a1a20] border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-zinc-300'
+                              : 'bg-white dark:bg-[#181a21] border-slate-200/80 dark:border-white/[0.10] text-slate-700 dark:text-zinc-300'
                           }`}
                         >
                           {reason}
@@ -789,7 +791,7 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                       rows={2}
                       value={notes}
                       onChange={(e) => setNotes(e.target.value)}
-                      placeholder="Quick notes on budget, unit interest or objections..."
+                      placeholder="Quick notes on budget, unit interest or objections"
                       className={CLEAN_INPUT_CLASS}
                     />
                   </div>
@@ -808,7 +810,7 @@ export const CallQueueRunner: React.FC<CallQueueRunnerProps> = ({
                 </button>
 
                 <div className="flex items-center gap-2">
-                  <span className="text-[11px] text-slate-400 hidden sm:inline">
+                  <span className="text-[11px] text-slate-400 dark:text-zinc-500 hidden sm:inline tabular-nums">
                     Lead {activeIndex + 1} of {queue.length}
                   </span>
                   <button

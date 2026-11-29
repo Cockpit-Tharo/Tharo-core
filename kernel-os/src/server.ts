@@ -872,10 +872,10 @@ app.get('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
     return res.status(200).json({
       aiConfig: tenant.aiConfig || {
         enabled: true,
-        provider: 'groq',
-        model: 'llama-3.3-70b-versatile',
-        temperature: 0.6,
-        maxTokens: 250
+        provider: 'gemini',
+        model: 'gemini-2.5-flash-lite',
+        temperature: 0.2,
+        maxTokens: 220
       }
     });
   } catch (err: any) {
@@ -907,10 +907,10 @@ app.put('/api/tenants/:slug/ai-config', requireAuth, async (req, res) => {
     if (!tenant.aiConfig) {
       tenant.aiConfig = {
         enabled: true,
-        provider: 'groq',
-        model: 'llama-3.3-70b-versatile',
-        temperature: 0.6,
-        maxTokens: 250
+        provider: 'gemini',
+        model: 'gemini-2.5-flash-lite',
+        temperature: 0.2,
+        maxTokens: 220
       };
     }
 

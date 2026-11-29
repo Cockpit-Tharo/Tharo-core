@@ -4,8 +4,6 @@ import Tenant, { ITenant, IWhatsAppChannel } from '../tenant/Tenant';
 import Customer, { ICustomer } from './Customer';
 import Message from './Message';
 import { broadcastRealtimeEvent } from '../events/pusherService';
-import WalletTransaction from '../wallet/WalletTransaction';
-import { debitTenantWallet } from '../wallet/walletService';
 import { checkWhatsAppNumberExists } from './numberVerifier';
 import MetaTemplate from '../templates/MetaTemplate';
 import {
@@ -574,12 +572,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
       console.log(`[Smart Interceptor] 24h window OPEN. Dispatched free-form message to ${cleanPhone} (Cost: ₹0)`);
     }
   } else if (!payload.type && templateName) {
-    // ── SENDING AS PAID META TEMPLATE (24H WINDOW CLOSED) ───────────────────
-    const ESTIMATED_TEMPLATE_COST = 0.85;
-    if (tenant.wallet.balance < ESTIMATED_TEMPLATE_COST) {
-      throw new Error(`Insufficient Meta credits. Wallet balance is ₹${tenant.wallet.balance.toFixed(2)}, required ₹${ESTIMATED_TEMPLATE_COST}. Please recharge.`);
-    }
-
+    // ── SENDING AS META TEMPLATE (BILLED DIRECTLY BY META TO BUSINESS WABA) ─
     if (templateDoc) {
       if (templateDoc.status === 'PAUSED') {
         throw new Error(`Template "${templateName}" is currently PAUSED by Meta due to low user quality feedback. Please choose an alternate template.`);
@@ -722,23 +715,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     replyTo: options.replyTo
   });
 
-  // 6. Atomically deduct Wallet Balance with ACID ledger entry if sent as paid template
-  if (!sendAsFreeForm && templateName) {
-    const cost = 0.85;
-    try {
-      await debitTenantWallet({
-        tenantId: tenant._id,
-        amount: cost,
-        description: `Paid template "${templateName}" dispatched to ${cleanPhone}`,
-        reference: wamid,
-        category: 'template_send',
-        messageId: savedMsg._id
-      });
-    } catch (debitErr: any) {
-      console.error(`[Wallet Alert] Failed to debit wallet for message ${wamid}:`, debitErr.message);
-    }
-  }
-
+  // Template charges are settled directly with Meta Business Manager and tracked via webhook `statuses[].pricing`.
   customer.lastMessageSentAt = new Date();
   customer.lastInteraction = new Date();
   await customer.save();

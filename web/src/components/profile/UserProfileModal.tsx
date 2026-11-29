@@ -13,6 +13,8 @@ import {
 import { apiClient } from '@/lib/api';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { SalonHoliday, formatHolidayTimingBadge } from '@/lib/salonHolidays';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
@@ -2681,15 +2683,214 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
 // 5. SECTION: BILLING & SUBSCRIPTION (Section 11: Preserved Intact)
 // Connected to branch limits and upgrade plan modal
 // ─────────────────────────────────────────────────────────────────────────────
-function SectionBillingSubscription({ tenant }: { tenant: Tenant | null }) {
-  const { planTier, branchLimit, branches, openUpgradeModal, demoPlan } = useBranch();
-  const [walletBalance, setWalletBalance] = useState(tenant?.walletBalance ?? 1450.5);
-  const [notice, setNotice] = useState<string | null>(null);
+interface DualWalletQuotaResponse {
+  pipoCredits: {
+    planTierKey: string;
+    monthlyQuota: number;
+    monthlyRemaining: number;
+    topUpBalance: number;
+    totalAvailable: number;
+    usedThisCycle: number;
+    cycleResetAt?: string;
+  };
+  callingCredits: {
+    didActive: boolean;
+    didCount: number;
+    didNumber?: string;
+    didMonthlyFeeInr: number;
+    didSetupFeeInr: number;
+    didSetupPaid: boolean;
+    kycStatus?: string;
+    monthlyQuota: number;
+    monthlyRemaining: number;
+    topUpBalance: number;
+    totalAvailable: number;
+    estimatedMinutesRemaining: number;
+    creditsPerMinute: number;
+    cycleResetAt?: string;
+  };
+  metaBilling?: {
+    mode: 'direct_to_meta';
+    paymentStatus: 'active' | 'payment_issue' | 'unknown';
+    lastPaymentIssueCode?: number;
+    lastPaymentIssueMessage?: string;
+    lastPaymentIssueAt?: string;
+    cycleStartAt: string;
+    cycleBillableCount: number;
+    cycleFreeTierCount: number;
+    cycleCategoryCounts: {
+      marketing: number;
+      utility: number;
+      authentication: number;
+      service: number;
+    };
+    estimatedSpendInr: number;
+    syncedSpendAmount?: number;
+    syncedCurrency: string;
+    syncedVolume?: number;
+    syncedCategoryBreakdown?: Array<{
+      category: string;
+      pricingType: string;
+      volume: number;
+      cost: number;
+    }>;
+    lastSyncedAt?: string;
+    lastWebhookAt?: string;
+    billingHubUrl: string;
+  };
+}
 
-  const handleTopUp = (amount: number) => {
-    setWalletBalance((prev) => prev + amount);
-    setNotice(`+₹${amount.toLocaleString()} credited to Meta Prepaid Balance (Razorpay Simulation).`);
-    setTimeout(() => setNotice(null), 4000);
+const PIPO_TOPUP_PACK_OPTIONS = [
+  { id: 'pipo_499', priceInr: 499, credits: 2000 },
+  { id: 'pipo_999', priceInr: 999, credits: 4500 },
+  { id: 'pipo_2999', priceInr: 2999, credits: 15000 },
+  { id: 'pipo_9999', priceInr: 9999, credits: 60000 }
+] as const;
+
+const CALLING_TOPUP_PACK_OPTIONS = [
+  { id: 'call_499', priceInr: 499, credits: 2400, minutesIncluded: 200 },
+  { id: 'call_999', priceInr: 999, credits: 5400, minutesIncluded: 450 },
+  { id: 'call_2499', priceInr: 2499, credits: 15000, minutesIncluded: 1250 },
+  { id: 'call_4999', priceInr: 4999, credits: 33000, minutesIncluded: 2750 }
+] as const;
+
+function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null }) {
+  void _tenant;
+  const { planTier, branchLimit, branches, openUpgradeModal } = useBranch();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dualQuota, setDualQuota] = useState<DualWalletQuotaResponse | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [activeBalanceTab, setActiveBalanceTab] = useState<'ai' | 'calling' | 'meta'>('ai');
+  const [pendingBillingConfirm, setPendingBillingConfirm] = useState<{
+    anchorEl: HTMLElement | null;
+    kind: 'pipo' | 'calling' | 'did';
+    id?: string;
+    title: string;
+    description: string;
+    confirmLabel: string;
+  } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiClient<DualWalletQuotaResponse>('/api/pipo/quota')
+      .then((res) => {
+        if (active && res?.pipoCredits && res?.callingCredits) {
+          setDualQuota(res);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handlePipoPackPurchase = async (packId: string) => {
+    if (busyAction) return;
+    setBusyAction(packId);
+    try {
+      const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/topup', {
+        method: 'POST',
+        body: JSON.stringify({ packId })
+      });
+      if (res?.pipoCredits) {
+        setDualQuota((prev) => (prev ? { ...prev, pipoCredits: res.pipoCredits } : res));
+      }
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      setNotice(res?.message || 'AI credits added to your balance.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to credit AI pack.';
+      setNotice(msg);
+    } finally {
+      setBusyAction(null);
+      setTimeout(() => setNotice(null), 4500);
+    }
+  };
+
+  const handleCallingPackPurchase = async (packId: string) => {
+    if (busyAction) return;
+    setBusyAction(packId);
+    try {
+      const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/calling-topup', {
+        method: 'POST',
+        body: JSON.stringify({ packId })
+      });
+      if (res?.callingCredits) {
+        setDualQuota((prev) => (prev ? { ...prev, callingCredits: res.callingCredits } : res));
+      }
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      setNotice(res?.message || 'Calling credits added to your balance.');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Failed to credit calling pack.';
+      setNotice(msg);
+    } finally {
+      setBusyAction(null);
+      setTimeout(() => setNotice(null), 4500);
+    }
+  };
+
+  const handleActivateIndiaDid = async () => {
+    if (busyAction) return;
+    setBusyAction('activate_did');
+    try {
+      const res = await apiClient<DualWalletQuotaResponse & { message?: string }>('/api/pipo/activate-did', {
+        method: 'POST',
+        body: JSON.stringify({ didCount: 1 })
+      });
+      if (res?.callingCredits) {
+        setDualQuota((prev) => (prev ? { ...prev, callingCredits: res.callingCredits } : res));
+      }
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      setNotice(res?.message || '+91 Calling Line activated (840 Cr / 70 mins credited).');
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not activate +91 Calling Line.';
+      setNotice(msg);
+    } finally {
+      setBusyAction(null);
+      setTimeout(() => setNotice(null), 4500);
+    }
+  };
+
+  const handleSyncMetaBilling = async () => {
+    if (busyAction) return;
+    setBusyAction('sync_meta');
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        syncedFromMeta?: boolean;
+        reason?: string;
+        metaBilling?: DualWalletQuotaResponse['metaBilling'];
+      }>('/api/pipo/meta-spend/sync', {
+        method: 'POST'
+      });
+      if (res?.metaBilling) {
+        setDualQuota((prev) => (prev ? { ...prev, metaBilling: res.metaBilling } : prev));
+      }
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      setNotice(
+        res?.syncedFromMeta
+          ? 'Synced live messaging spend from Meta Manager.'
+          : res?.reason || 'Webhook telemetry updated cleanly.'
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not sync Meta pricing analytics.';
+      setNotice(msg);
+    } finally {
+      setBusyAction(null);
+      setTimeout(() => setNotice(null), 5000);
+    }
+  };
+
+  const executePendingBillingConfirm = async () => {
+    const req = pendingBillingConfirm;
+    if (!req) return;
+    setPendingBillingConfirm(null);
+    if (req.kind === 'pipo' && req.id) {
+      await handlePipoPackPurchase(req.id);
+    } else if (req.kind === 'calling' && req.id) {
+      await handleCallingPackPurchase(req.id);
+    } else if (req.kind === 'did') {
+      await handleActivateIndiaDid();
+    }
   };
 
   const planPrices: Record<string, string> = {
@@ -2701,87 +2902,326 @@ function SectionBillingSubscription({ tenant }: { tenant: Tenant | null }) {
   return (
     <div className="space-y-4">
       {notice && (
-        <div className="p-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center justify-between shadow-xs animate-in fade-in">
+        <div className="p-3 rounded-xl bg-white/85 dark:bg-[#14161c]/95 border border-emerald-400/60 dark:border-teal-500/40 text-slate-900 dark:text-zinc-100 text-xs font-medium flex items-center justify-between shadow-2xs">
           <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="font-bold ml-2">✕</button>
+          <button
+            type="button"
+            onClick={() => setNotice(null)}
+            data-tahoe-tooltip="Dismiss"
+            aria-label="Dismiss notice"
+            className="relative p-1 rounded-lg text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-white cursor-pointer ml-2 after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
       {/* Current Plan Overview Card */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs space-y-3">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
           <div>
-            <div className="flex items-center gap-2">
-              <span className="font-extrabold text-base text-slate-900 dark:text-white">
-                {planTier === 'PRO' ? 'Pro Flagship Plan' : planTier === 'ENTERPRISE' ? 'Enterprise Network' : 'Starter Basic'}
-              </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                Active Subscription
-              </span>
+            <div className="text-base font-semibold text-slate-900 dark:text-zinc-100">
+              {planTier === 'PRO' ? 'Pro Flagship Plan' : planTier === 'ENTERPRISE' ? 'Enterprise Network' : 'Starter Basic'}
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {planPrices[planTier] || '₹4,999 / mo'} • Billed monthly via Razorpay e-NACH Autopay
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+              {planPrices[planTier] || '₹4,999 / mo'} · Active subscription via Razorpay e-NACH Autopay
             </p>
           </div>
 
           <button
             type="button"
             onClick={openUpgradeModal}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white dark:bg-white dark:text-slate-900 dark:hover:bg-slate-100 font-bold text-xs transition cursor-pointer shadow-xs"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer"
           >
-            <Zap className="w-3.5 h-3.5 text-amber-400" />
-            <span>Change / Upgrade Plan</span>
+            <Zap className="w-3.5 h-3.5" />
+            <span>Change Plan</span>
           </button>
         </div>
 
         {/* Branch Allocation Progress */}
-        <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-2 text-xs">
-          <div className="flex justify-between font-bold text-slate-900 dark:text-white">
+        <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.08] space-y-2 text-xs">
+          <div className="flex justify-between font-semibold text-slate-900 dark:text-zinc-100 tabular-nums">
             <span>Branch Entitlement Usage</span>
-            <span className="text-[#008069] dark:text-emerald-400">
+            <span className="text-[#0f766e] dark:text-teal-400">
               {branches.length} of {branchLimit} Branches Active
             </span>
           </div>
-          <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
+          <div className="w-full bg-slate-200 dark:bg-white/[0.10] h-2 rounded-full overflow-hidden">
             <div
-              className="bg-[#008069] h-full rounded-full transition-all"
+              className="bg-[#0f766e] dark:bg-teal-500 h-full rounded-full transition-all"
               style={{ width: `${Math.min(100, (branches.length / branchLimit) * 100)}%` }}
             />
           </div>
         </div>
       </div>
 
-      {/* Main Prepaid Wallet Card */}
-      <div className="p-5 rounded-3xl bg-gradient-to-br from-[#111b21] to-[#1e293b] text-white space-y-4 shadow-xl">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Wallet className="w-5 h-5 text-emerald-400" />
-            <span className="text-xs font-semibold text-slate-300 uppercase tracking-wider">
-              Meta Prepaid Messaging Wallet
-            </span>
+      {/* Unified Balances & Add-On Credits */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs space-y-4">
+        <SalonSegmentedControl
+          layoutId="profile-billing-wallets"
+          compact={false}
+          equalWidth
+          ariaLabel="Select balance category"
+          value={activeBalanceTab}
+          onChange={(val) => setActiveBalanceTab(val as 'ai' | 'calling' | 'meta')}
+          options={[
+            { value: 'ai', label: 'AI Credits' },
+            { value: 'calling', label: 'India Calling (+91)' },
+            { value: 'meta', label: 'Meta Direct Billing' }
+          ]}
+        />
+
+        {activeBalanceTab === 'ai' && (
+          <div className="space-y-3">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                  Pipo AI Credits
+                </div>
+                <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Monthly plan quota drains first; top-up credits never expire across billing cycles.
+                </p>
+              </div>
+              <div className="text-right tabular-nums shrink-0">
+                <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
+                  {(dualQuota?.pipoCredits.totalAvailable ?? 0).toLocaleString()} Cr
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Monthly {(dualQuota?.pipoCredits.monthlyRemaining ?? 0).toLocaleString()} /{' '}
+                  {(dualQuota?.pipoCredits.monthlyQuota ?? 0).toLocaleString()} · Top-Up{' '}
+                  {(dualQuota?.pipoCredits.topUpBalance ?? 0).toLocaleString()} Cr
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
+              {PIPO_TOPUP_PACK_OPTIONS.map((pack) => (
+                <button
+                  key={pack.id}
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={(e) =>
+                    setPendingBillingConfirm({
+                      anchorEl: e.currentTarget,
+                      kind: 'pipo',
+                      id: pack.id,
+                      title: 'Add AI Credits Pack?',
+                      description: `Charge ₹${pack.priceInr.toLocaleString()} to add ${pack.credits.toLocaleString()} non-expiring AI credits.`,
+                      confirmLabel: `Add ₹${pack.priceInr.toLocaleString()}`
+                    })
+                  }
+                  className="px-2.5 py-2 rounded-xl bg-slate-50/90 hover:bg-slate-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.10] text-left transition cursor-pointer disabled:opacity-50 tabular-nums"
+                >
+                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                    +₹{pack.priceInr.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-zinc-400">
+                    {busyAction === pack.id ? 'Crediting' : `${pack.credits.toLocaleString()} Cr`}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-            Auto-Recharge Active
-          </span>
-        </div>
+        )}
 
-        <div className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-          ₹{walletBalance.toFixed(2)}
-        </div>
+        {activeBalanceTab === 'calling' && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                  India Calling Balance ({dualQuota?.callingCredits.creditsPerMinute ?? 12} Cr/min)
+                </div>
+                <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                  +91 Line: ₹{dualQuota?.callingCredits.didMonthlyFeeInr ?? 279}/mo + ₹
+                  {dualQuota?.callingCredits.didSetupFeeInr ?? 400} one-time setup (840 Cr / 70 mins included monthly).
+                </p>
+              </div>
+              <div className="text-right tabular-nums shrink-0">
+                <div className="text-xl font-bold text-slate-900 dark:text-zinc-100">
+                  {(dualQuota?.callingCredits.totalAvailable ?? 0).toLocaleString()} Cr
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  ~{dualQuota?.callingCredits.estimatedMinutesRemaining ?? 0} mins remaining
+                </div>
+              </div>
+            </div>
 
-        <div className="flex flex-wrap gap-2 pt-2">
-          {[500, 1000, 2500, 5000].map((amt) => (
-            <button
-              key={amt}
-              type="button"
-              onClick={() => handleTopUp(amt)}
-              className="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition cursor-pointer border border-white/10"
-            >
-              +₹{amt.toLocaleString()}
-            </button>
-          ))}
-        </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.08] text-[11px]">
+              <span className="text-slate-600 dark:text-zinc-300">
+                {dualQuota?.callingCredits.didActive
+                  ? `+91 Line Active${dualQuota.callingCredits.didNumber ? ` (${dualQuota.callingCredits.didNumber})` : ''} · Toll-free or custom series require a custom request.`
+                  : 'Dedicated +91 line is not activated yet. Toll-free or custom numbers require a custom request.'}
+              </span>
+              {!dualQuota?.callingCredits.didActive && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={(e) =>
+                    setPendingBillingConfirm({
+                      anchorEl: e.currentTarget,
+                      kind: 'did',
+                      title: 'Activate +91 Calling Line?',
+                      description: `Activates a dedicated +91 number at ₹${dualQuota?.callingCredits.didMonthlyFeeInr ?? 279}/mo plus ₹${dualQuota?.callingCredits.didSetupFeeInr ?? 400} one-time setup (includes 840 Cr).`,
+                      confirmLabel: 'Activate +91 Line'
+                    })
+                  }
+                  className="h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {busyAction === 'activate_did' ? 'Activating' : 'Activate +91 Line (₹279/mo)'}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {CALLING_TOPUP_PACK_OPTIONS.map((pack) => (
+                <button
+                  key={pack.id}
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={(e) =>
+                    setPendingBillingConfirm({
+                      anchorEl: e.currentTarget,
+                      kind: 'calling',
+                      id: pack.id,
+                      title: 'Add Calling Balance?',
+                      description: `Charge ₹${pack.priceInr.toLocaleString()} for ${pack.minutesIncluded.toLocaleString()} mins (${pack.credits.toLocaleString()} calling credits).`,
+                      confirmLabel: `Add ₹${pack.priceInr.toLocaleString()}`
+                    })
+                  }
+                  className="px-2.5 py-2 rounded-xl bg-slate-50/90 hover:bg-slate-100 dark:bg-white/[0.04] dark:hover:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.10] text-left transition cursor-pointer disabled:opacity-50 tabular-nums"
+                >
+                  <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                    +₹{pack.priceInr.toLocaleString()}
+                  </div>
+                  <div className="text-[11px] text-slate-600 dark:text-zinc-400">
+                    {busyAction === pack.id
+                      ? 'Crediting'
+                      : `${pack.minutesIncluded.toLocaleString()}m (${pack.credits.toLocaleString()} Cr)`}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {activeBalanceTab === 'meta' && (
+          <div className="space-y-3.5">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100">
+                  Direct Meta Business Manager Billing
+                </div>
+                <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-relaxed">
+                  Template and conversation fees are charged directly by Meta to your WABA payment card with ₹0 Tharo markup.
+                </p>
+              </div>
+              <div className="text-right tabular-nums shrink-0">
+                <div className="text-xl font-bold tracking-tight text-slate-900 dark:text-zinc-100">
+                  {typeof dualQuota?.metaBilling?.syncedSpendAmount === 'number'
+                    ? `${dualQuota.metaBilling.syncedCurrency === 'USD' ? '$' : '₹'}${dualQuota.metaBilling.syncedSpendAmount.toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}`
+                    : `₹${(dualQuota?.metaBilling?.estimatedSpendInr ?? 0).toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}`}
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  {dualQuota?.metaBilling?.lastSyncedAt
+                    ? `Synced from Meta (${dualQuota.metaBilling.syncedVolume ?? 0} msgs)`
+                    : 'Webhook spend estimate'}
+                </div>
+              </div>
+            </div>
+
+            {dualQuota?.metaBilling?.paymentStatus === 'payment_issue' && (
+              <div className="p-3 rounded-xl bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300/70 dark:border-amber-500/35 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold">Meta Payment Issue Reported</div>
+                  <div className="text-[11px] mt-0.5">
+                    {dualQuota.metaBilling.lastPaymentIssueMessage ||
+                      'Update your card or invoice payment method in Meta Business Billing Hub to restore outbound template delivery.'}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs tabular-nums">
+              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Marketing</div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100 mt-0.5">
+                  {dualQuota?.metaBilling?.cycleCategoryCounts?.marketing ?? 0}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Utility</div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100 mt-0.5">
+                  {dualQuota?.metaBilling?.cycleCategoryCounts?.utility ?? 0}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Authentication</div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100 mt-0.5">
+                  {dualQuota?.metaBilling?.cycleCategoryCounts?.authentication ?? 0}
+                </div>
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">Service / Free Tier</div>
+                <div className="text-sm font-semibold text-slate-900 dark:text-zinc-100 mt-0.5">
+                  {(dualQuota?.metaBilling?.cycleCategoryCounts?.service ?? 0) +
+                    (dualQuota?.metaBilling?.cycleFreeTierCount ?? 0)}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                {dualQuota?.metaBilling?.lastSyncedAt
+                  ? `Last Meta sync: ${new Date(dualQuota.metaBilling.lastSyncedAt).toLocaleString()}`
+                  : dualQuota?.metaBilling?.lastWebhookAt
+                  ? `Last Meta webhook: ${new Date(dualQuota.metaBilling.lastWebhookAt).toLocaleString()}`
+                  : 'Listening to Meta pricing webhooks'}
+              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() => void handleSyncMetaBilling()}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl border border-slate-200/80 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/[0.12] text-xs font-semibold text-slate-800 dark:text-zinc-100 transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${busyAction === 'sync_meta' ? 'animate-spin' : ''}`} />
+                  <span>{busyAction === 'sync_meta' ? 'Syncing' : 'Sync Meta Charges'}</span>
+                </button>
+                <a
+                  href={dualQuota?.metaBilling?.billingHubUrl || 'https://business.facebook.com/billing_hub/accounts'}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition"
+                >
+                  <span>Open Meta Billing Hub</span>
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
+
+      <TahoeConfirmPopover
+        open={Boolean(pendingBillingConfirm)}
+        anchorEl={pendingBillingConfirm?.anchorEl ?? null}
+        title={pendingBillingConfirm?.title ?? ''}
+        description={pendingBillingConfirm?.description ?? ''}
+        confirmLabel={pendingBillingConfirm?.confirmLabel ?? 'Confirm'}
+        tone="primary"
+        accentTheme="teal"
+        isBusy={busyAction !== null}
+        onCancel={() => setPendingBillingConfirm(null)}
+        onConfirm={() => void executePendingBillingConfirm()}
+      />
     </div>
   );
 }
@@ -2898,7 +3338,7 @@ interface TenantOperationalSettingsPayload {
   };
   aiConfig: {
     enabled: boolean;
-    provider: 'groq' | 'openai' | 'custom';
+    provider: 'gemini' | 'groq' | 'openai' | 'custom';
     model: string;
     customEndpoint: string;
     systemPromptOverride: string;
@@ -2948,13 +3388,13 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     },
     aiConfig: {
       enabled: true,
-      provider: 'groq',
-      model: 'llama-3.3-70b-versatile',
+      provider: 'gemini',
+      model: 'gemini-2.5-flash-lite',
       customEndpoint: '',
       systemPromptOverride: '',
       knowledgeBaseText: '',
-      temperature: 0.6,
-      maxTokens: 250
+      temperature: 0.2,
+      maxTokens: 220
     },
     paymentGateways: {
       upiDirect: { enabled: true, vpa: '', payeeName: tenant?.name || '' },
@@ -3030,7 +3470,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
 }
 
 const SETTINGS_FIELD_CLASS =
-  'w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50/70 dark:bg-[#18181D] text-xs text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-[#008069]';
+  'w-full px-3 py-2 rounded-xl border border-slate-200/80 dark:border-white/[0.10] bg-white/82 dark:bg-white/[0.06] text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400/70 dark:focus:border-white/25 focus:ring-1 focus:ring-slate-400/40';
 
 function SettingsSwitch({
   checked,
@@ -3048,8 +3488,8 @@ function SettingsSwitch({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 ${
-        checked ? 'bg-[#008069]' : 'bg-slate-300 dark:bg-zinc-700'
+      className={`relative w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 sm:after:inset-0 ${
+        checked ? 'bg-[#0f766e] dark:bg-teal-600' : 'bg-slate-300 dark:bg-zinc-700'
       }`}
     >
       <span
@@ -3096,7 +3536,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
@@ -3118,44 +3558,50 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               AI Model Provider
             </label>
-            <select
+            <SalonSelect
+              aria-label="AI Model Provider"
               value={data.aiConfig.provider}
               disabled={loading}
-              onChange={(e) =>
+              onValueChange={(nextProvider) =>
                 setData((prev) => ({
                   ...prev,
-                  aiConfig: { ...prev.aiConfig, provider: e.target.value as 'groq' | 'openai' | 'custom' }
+                  aiConfig: {
+                    ...prev.aiConfig,
+                    provider: nextProvider as 'gemini' | 'groq' | 'openai' | 'custom'
+                  }
                 }))
               }
               className={SETTINGS_FIELD_CLASS}
             >
-              <option value="groq">Groq (Llama 3.3 70B)</option>
+              <option value="gemini">Pipo Unified AI (Gemini 2.5 Flash-Lite)</option>
+              <option value="groq">Groq (Llama 3.3 70B Backup)</option>
               <option value="openai">OpenAI</option>
               <option value="custom">Custom Endpoint</option>
-            </select>
+            </SalonSelect>
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               Human-Takeover Mute Duration
             </label>
-            <select
-              value={data.settings.humanTakeoverMuteMinutes}
+            <SalonSelect
+              aria-label="Human-Takeover Mute Duration"
+              value={String(data.settings.humanTakeoverMuteMinutes)}
               disabled={loading}
-              onChange={(e) =>
+              onValueChange={(val) =>
                 setData((prev) => ({
                   ...prev,
-                  settings: { ...prev.settings, humanTakeoverMuteMinutes: Number(e.target.value) }
+                  settings: { ...prev.settings, humanTakeoverMuteMinutes: Number(val) }
                 }))
               }
               className={SETTINGS_FIELD_CLASS}
             >
-              <option value={15}>15 minutes</option>
-              <option value={30}>30 minutes</option>
-              <option value={45}>45 minutes (Default)</option>
-              <option value={60}>60 minutes</option>
-              <option value={120}>120 minutes</option>
-            </select>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="45">45 minutes (Default)</option>
+              <option value="60">60 minutes</option>
+              <option value="120">120 minutes</option>
+            </SalonSelect>
           </div>
         </div>
 
@@ -3174,7 +3620,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
                   aiConfig: { ...prev.aiConfig, systemPromptOverride: e.target.value }
                 }))
               }
-              placeholder="Keep replies warm, concise, and invite patients or buyers to confirm an appointment time..."
+              placeholder="Keep replies warm, concise, and invite patients or buyers to confirm an appointment time"
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
@@ -3193,20 +3639,20 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
                   aiConfig: { ...prev.aiConfig, knowledgeBaseText: e.target.value }
                 }))
               }
-              placeholder="Paste key consultation fees, parking info, service timings, or property highlights for AI answers..."
+              placeholder="Paste key consultation fees, parking info, service timings, or property highlights for AI answers"
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
               After-Hours Auto-Responder
             </h4>
-            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
               Send a custom reply outside working hours ({data.settings.businessHours.start} to {data.settings.businessHours.end})
             </p>
           </div>
@@ -3241,10 +3687,10 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
         <button
           type="submit"
           disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+          className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
         >
           <Save className="w-3.5 h-3.5" />
-          <span>{saving ? 'Saving...' : 'Save AI Settings'}</span>
+          <span>{saving ? 'Saving' : 'Save AI Settings'}</span>
         </button>
       </div>
     </form>
@@ -3290,7 +3736,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
@@ -3353,7 +3799,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
             <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
@@ -3435,7 +3881,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
             GST &amp; Invoice Numbering
@@ -3629,7 +4075,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
             Business Hours &amp; Slot Defaults
@@ -3743,7 +4189,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 space-y-4">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
             Weekly Closed Days &amp; Holidays

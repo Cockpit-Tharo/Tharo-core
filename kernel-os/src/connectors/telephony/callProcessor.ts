@@ -3,21 +3,23 @@ import mongoose from 'mongoose';
 import Tenant from '../../core/tenant/Tenant';
 import CallRecord, { CallSentiment, ICallRecord } from '../../models/telephony/CallRecord';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
-import { debitTenantWallet } from '../../core/wallet/walletService';
-import { transcribeAudioStream } from '../../core/voice/whisperService';
+import { debitCallingCredits, debitTenantWallet } from '../../core/wallet/walletService';
+import { transcribeAudioResilient } from '../../core/voice/whisperService';
+import { runGeminiJson } from '../../core/ai/geminiService';
+import { downloadPlivoRecording } from './plivoService';
 import {
   appendCallToLeadAndChat,
   normalizeClientPhone,
   normalizeSegmentsList
 } from '../../core/real_estate/developerClientSyncService';
-import { ICallEndedPayload, ICallAIAnalysisResult, SupportedCallCountry, THARO_CALL_RATES } from './types';
+import {
+  CALLING_WALLET_RATES,
+  ICallEndedPayload,
+  ICallAIAnalysisResult,
+  SupportedCallCountry,
+  THARO_CALL_RATES
+} from './types';
 
-const OPENAI_API_KEY = process.env.OPENAI_API_KEY || '';
-const GROQ_API_KEY = process.env.GROQ_API_KEY || '';
-
-/**
- * Detects destination country from E.164 phone string
- */
 export function resolveCountryFromPhone(phone: string): SupportedCallCountry {
   const clean = phone.replace(/[^0-9]/g, '');
   if (clean.startsWith('91')) return 'IN';
@@ -27,34 +29,70 @@ export function resolveCountryFromPhone(phone: string): SupportedCallCountry {
   return 'OTHER';
 }
 
-/**
- * Calculates billed minutes and retail call charges based on rate card.
- */
 export function calculateCallCost(payload: {
   phone: string;
   durationSeconds: number;
-  channel: 'TWILIO_PSTN' | 'WHATSAPP_CALLING';
+  channel: string;
   direction: 'inbound' | 'outbound';
-}): { country: SupportedCallCountry; billedMinutes: number; ratePerMinute: number; totalCost: number } {
+}): {
+  country: SupportedCallCountry;
+  billedMinutes: number;
+  ratePerMinute: number;
+  totalCost: number;
+  creditsRequired: number;
+  usesCallingWallet: boolean;
+} {
+  const billedMinutes = Math.max(1, Math.ceil(Math.max(0, payload.durationSeconds) / 60));
+
+  if (payload.channel === 'PLIVO_WEBRTC') {
+    return {
+      country: resolveCountryFromPhone(payload.phone),
+      billedMinutes,
+      ratePerMinute: 2.0,
+      totalCost: 0,
+      creditsRequired: billedMinutes * CALLING_WALLET_RATES.WEBRTC_CREDITS_PER_MIN,
+      usesCallingWallet: true
+    };
+  }
+
+  if (payload.channel === 'PLIVO_SIM_BRIDGE') {
+    return {
+      country: resolveCountryFromPhone(payload.phone),
+      billedMinutes,
+      ratePerMinute: 2.5,
+      totalCost: 0,
+      creditsRequired: billedMinutes * CALLING_WALLET_RATES.SIM_BRIDGE_CREDITS_PER_MIN,
+      usesCallingWallet: true
+    };
+  }
+
   if (payload.channel === 'WHATSAPP_CALLING' && payload.direction === 'inbound') {
     return {
       country: resolveCountryFromPhone(payload.phone),
-      billedMinutes: Math.ceil(payload.durationSeconds / 60) || 1,
+      billedMinutes,
       ratePerMinute: 0,
-      totalCost: 0
+      totalCost: 0,
+      creditsRequired: 0,
+      usesCallingWallet: false
     };
   }
 
   const country = resolveCountryFromPhone(payload.phone);
   const rateConfig = THARO_CALL_RATES[country] || THARO_CALL_RATES.OTHER;
-  const billedMinutes = Math.max(1, Math.ceil(payload.durationSeconds / 60));
   const ratePerMinute =
     payload.channel === 'WHATSAPP_CALLING'
       ? rateConfig.outboundWhatsAppRatePerMin
-      : rateConfig.outboundPstnRatePerMin;
+      : Math.max(rateConfig.outboundPstnRatePerMin, CALLING_WALLET_RATES.TWILIO_FALLBACK_INR_PER_MIN);
   const totalCost = Number((billedMinutes * ratePerMinute).toFixed(2));
 
-  return { country, billedMinutes, ratePerMinute, totalCost };
+  return {
+    country,
+    billedMinutes,
+    ratePerMinute,
+    totalCost,
+    creditsRequired: 0,
+    usesCallingWallet: false
+  };
 }
 
 function buildHeuristicAnalysis(transcript: string): ICallAIAnalysisResult {
@@ -128,12 +166,12 @@ function buildHeuristicAnalysis(transcript: string): ICallAIAnalysisResult {
 }
 
 /**
- * AI Summarizer & Sentiment Engine
- * Analyzes call transcript or rough call notes using GPT-4o-mini, Groq Llama 3.3, or deterministic fallback.
+ * Gemini 2.5 Flash-Lite Call Summarizer & Speaker Role Resolver (Speaker 1/2 -> Agent:/Buyer:)
+ * Runs at temperature: 0.0, thinkingBudget: 0, with automatic secondary/heuristic fallback.
  */
 export async function analyzeCallTranscript(
   transcript: string,
-  context?: { contactName?: string; project?: string }
+  context?: { contactName?: string; project?: string; resolveSpeakers?: boolean }
 ): Promise<ICallAIAnalysisResult> {
   if (!transcript || transcript.trim().length === 0) {
     return {
@@ -148,95 +186,71 @@ export async function analyzeCallTranscript(
 
   const contextHint = [
     context?.contactName ? `Client Name: ${context.contactName}` : '',
-    context?.project ? `Interested Project: ${context.project}` : ''
+    context?.project ? `Project / Service Context: ${context.project}` : ''
   ]
     .filter(Boolean)
     .join('\n');
 
-  const prompt = `You are the Tharo Developer OS Real Estate Voice AI Analyzer.
-Analyze this real estate client phone call transcript or agent call notes:
-${contextHint ? `${contextHint}\n` : ''}"""
-${transcript}
-"""
+  const speakerInstruction = context?.resolveSpeakers
+    ? `- Rewrite speaker labels cleanly into "Agent:" and "Buyer:" (or "Client:") inside "labeledTranscript", preserving the exact spoken words.`
+    : `- Return original cleaned text in "labeledTranscript".`;
 
-Return a strict JSON object with plain text only (no emojis, no markdown):
+  const systemInstruction = `You are the Tharo OS Call Intelligence Engine.
+Analyze phone call transcripts or call notes (English, Hindi, or Hinglish) accurately at temperature 0. Never invent facts not in the transcript.
+${speakerInstruction}
+Output STRICT JSON matching:
 {
-  "summaryParagraph": "2-3 concise factual sentences summarizing buyer intent, requirements, objections, and outcome.",
+  "labeledTranscript": "string",
+  "summaryParagraph": "2-3 concise factual sentences",
   "summaryBullets": ["bullet 1", "bullet 2", "bullet 3"],
   "sentiment": "POSITIVE" | "NEUTRAL" | "FRUSTRATED" | "HIGH_BUYING_INTENT" | "URGENT_ESCALATION",
   "suggestedLeadStage": "contacted" | "qualified" | "appointment_scheduled" | "negotiation" | "closed_won" | "unresponsive",
-  "suggestedSegments": ["1 to 4 concise buyer segment labels like Hot Prospect, Site Visit Ready, High Budget, NRI Buyer, Investor, Loan Needed, Callback Requested"],
+  "suggestedSegments": ["up to 4 short tags"],
   "detectedBudget": "string or null",
   "detectedProject": "string or null",
   "nextFollowUpSuggestion": "string or null",
-  "actionItems": ["clear next step 1", "clear next step 2"]
+  "actionItems": ["next step 1", "next step 2"]
 }`;
 
-  try {
-    let rawJson = '';
+  const userPrompt = `${contextHint ? `${contextHint}\n` : ''}Transcript / Notes:\n"""\n${transcript}\n"""`;
 
-    if (OPENAI_API_KEY) {
-      const res = await axios.post(
-        'https://api.openai.com/v1/chat/completions',
-        {
-          model: 'gpt-4o-mini',
-          messages: [{ role: 'user', content: prompt }],
-          response_format: { type: 'json_object' },
-          temperature: 0.2
-        },
-        { headers: { Authorization: `Bearer ${OPENAI_API_KEY}` }, timeout: 12000 }
-      );
-      rawJson = res.data.choices[0]?.message?.content || '{}';
-    } else if (GROQ_API_KEY) {
-      const res = await axios.post(
-        'https://api.groq.com/openai/v1/chat/completions',
-        {
-          model: 'llama-3.3-70b-versatile',
-          messages: [{ role: 'user', content: prompt }],
-          response_format: { type: 'json_object' },
-          temperature: 0.2
-        },
-        { headers: { Authorization: `Bearer ${GROQ_API_KEY}` }, timeout: 12000 }
-      );
-      rawJson = res.data.choices[0]?.message?.content || '{}';
-    } else {
-      return buildHeuristicAnalysis(transcript);
-    }
+  const heuristic = buildHeuristicAnalysis(transcript);
+  const { data: parsed } = await runGeminiJson<Record<string, any>>({
+    systemInstruction,
+    userPrompt,
+    temperature: 0.0,
+    maxOutputTokens: 700,
+    fallbackFn: () => heuristic as any
+  });
 
-    const parsed = JSON.parse(rawJson);
-    const heuristic = buildHeuristicAnalysis(transcript);
-
-    return {
-      transcript,
-      summaryParagraph:
-        typeof parsed.summaryParagraph === 'string' && parsed.summaryParagraph.trim()
-          ? parsed.summaryParagraph.trim()
-          : heuristic.summaryParagraph,
-      summaryBullets:
-        Array.isArray(parsed.summaryBullets) && parsed.summaryBullets.length > 0
-          ? parsed.summaryBullets.map((b: any) => String(b).trim()).filter(Boolean)
-          : heuristic.summaryBullets,
-      sentiment: parsed.sentiment || heuristic.sentiment,
-      suggestedLeadStage: parsed.suggestedLeadStage || heuristic.suggestedLeadStage,
-      suggestedSegments: normalizeSegmentsList(
-        Array.isArray(parsed.suggestedSegments) && parsed.suggestedSegments.length > 0
-          ? parsed.suggestedSegments
-          : heuristic.suggestedSegments
-      ).slice(0, 4),
-      detectedBudget: parsed.detectedBudget ? String(parsed.detectedBudget).trim() : heuristic.detectedBudget,
-      detectedProject: parsed.detectedProject ? String(parsed.detectedProject).trim() : undefined,
-      nextFollowUpSuggestion: parsed.nextFollowUpSuggestion
-        ? String(parsed.nextFollowUpSuggestion).trim()
-        : undefined,
-      actionItems:
-        Array.isArray(parsed.actionItems) && parsed.actionItems.length > 0
-          ? parsed.actionItems.map((a: any) => String(a).trim()).filter(Boolean)
-          : heuristic.actionItems
-    };
-  } catch (err: any) {
-    console.error('[Call AI Analyzer] Falling back to heuristic analysis:', err.message);
-    return buildHeuristicAnalysis(transcript);
-  }
+  return {
+    transcript:
+      typeof parsed.labeledTranscript === 'string' && parsed.labeledTranscript.trim()
+        ? parsed.labeledTranscript.trim()
+        : transcript.trim(),
+    summaryParagraph:
+      typeof parsed.summaryParagraph === 'string' && parsed.summaryParagraph.trim()
+        ? parsed.summaryParagraph.trim()
+        : heuristic.summaryParagraph,
+    summaryBullets:
+      Array.isArray(parsed.summaryBullets) && parsed.summaryBullets.length > 0
+        ? parsed.summaryBullets.map((b: any) => String(b).trim()).filter(Boolean)
+        : heuristic.summaryBullets,
+    sentiment: parsed.sentiment || heuristic.sentiment,
+    suggestedLeadStage: parsed.suggestedLeadStage || heuristic.suggestedLeadStage,
+    suggestedSegments: normalizeSegmentsList(
+      Array.isArray(parsed.suggestedSegments) && parsed.suggestedSegments.length > 0
+        ? parsed.suggestedSegments
+        : heuristic.suggestedSegments
+    ).slice(0, 4),
+    detectedBudget: parsed.detectedBudget ? String(parsed.detectedBudget).trim() : heuristic.detectedBudget,
+    detectedProject: parsed.detectedProject ? String(parsed.detectedProject).trim() : undefined,
+    nextFollowUpSuggestion: parsed.nextFollowUpSuggestion ? String(parsed.nextFollowUpSuggestion).trim() : undefined,
+    actionItems:
+      Array.isArray(parsed.actionItems) && parsed.actionItems.length > 0
+        ? parsed.actionItems.map((a: any) => String(a).trim()).filter(Boolean)
+        : heuristic.actionItems
+  };
 }
 
 function delayMs(ms: number): Promise<void> {
@@ -283,7 +297,6 @@ export async function downloadTwilioRecording(
       } catch (err: any) {
         lastError = err;
         const statusCode = err?.response?.status;
-        // Do not retry permanent 401/403 credential failures
         if (statusCode === 401 || statusCode === 403) {
           throw err;
         }
@@ -298,12 +311,7 @@ export async function downloadTwilioRecording(
 }
 
 /**
- * End-to-End Post-Call Pipeline (Idempotent across status-callback & recording-callback):
- * 1. Deduplicate by CallRecord (tenantId + callSid).
- * 2. Calculate & atomically debit calling wallet balance at most once per call.
- * 3. Download recording (authenticated if Twilio) & transcribe via Groq Whisper.
- * 4. Run AI summary, sentiment, buying intent, segments & action items analysis.
- * 5. Sync CallRecord + internal Call Summary Message + Segments to Lead and Chats.
+ * End-to-End Post-Call Pipeline (Idempotent across status-callback & recording-callback).
  */
 export async function processEndedCall(payload: ICallEndedPayload) {
   const {
@@ -335,23 +343,22 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     normalizeClientPhone(rawTarget || existingRecord?.phone || '') || rawTarget || existingRecord?.phone || '';
 
   const effectiveDuration = Math.max(durationSeconds || 0, existingRecord?.durationSeconds || 0);
+  const isUnanswered = ['no-answer', 'busy', 'failed', 'canceled'].includes(status);
 
-  // 1. Calculate Billing
-  const { country, billedMinutes, totalCost } = calculateCallCost({
+  const { country, billedMinutes, totalCost, creditsRequired, usesCallingWallet } = calculateCallCost({
     phone: targetPhone,
     durationSeconds: effectiveDuration,
     channel,
     direction
   });
 
-  // Resolve matching Lead for context
   let lead = null;
   const resolvedLeadId = payload.leadId || existingRecord?.leadId?.toString();
   if (resolvedLeadId && mongoose.Types.ObjectId.isValid(resolvedLeadId)) {
     lead = await RealEstateLead.findOne({ _id: resolvedLeadId, tenantId: tenant._id.toString() });
   }
 
-  // Upsert / create CallRecord
+  const callMode = channel === 'PLIVO_WEBRTC' || channel === 'PLIVO_SIM_BRIDGE' ? 'plivo' : 'twilio';
   const callRecord: ICallRecord =
     existingRecord ||
     new CallRecord({
@@ -364,7 +371,7 @@ export async function processEndedCall(payload: ICallEndedPayload) {
           : undefined,
       phone: targetPhone,
       contactName: lead?.name || undefined,
-      mode: 'twilio',
+      mode: callMode,
       channel,
       direction,
       callSid,
@@ -379,6 +386,8 @@ export async function processEndedCall(payload: ICallEndedPayload) {
       durationSeconds: effectiveDuration,
       billedMinutes,
       cost: totalCost,
+      creditsCharged: creditsRequired,
+      walletScope: usesCallingWallet ? 'calling_credits' : 'inr',
       walletDebited: false,
       transcriptionStatus: recordingUrl || payload.transcriptOverride ? 'processing' : 'none',
       agentId: payload.agentId,
@@ -388,46 +397,67 @@ export async function processEndedCall(payload: ICallEndedPayload) {
   callRecord.durationSeconds = effectiveDuration;
   callRecord.billedMinutes = billedMinutes;
   callRecord.cost = Math.max(callRecord.cost || 0, totalCost);
+  callRecord.creditsCharged = Math.max(callRecord.creditsCharged || 0, creditsRequired);
+  callRecord.walletScope = usesCallingWallet ? 'calling_credits' : 'inr';
   if (status) callRecord.status = status;
   if (recordingUrl) callRecord.recordingUrl = recordingUrl;
   if (recordingSid) callRecord.recordingSid = recordingSid;
   if (payload.agentName && !callRecord.agentName) callRecord.agentName = payload.agentName;
   if (lead && !callRecord.leadId) callRecord.leadId = lead._id;
 
-  // 2. Atomic Wallet Deduction with idempotency guard
-  if (totalCost > 0 && !callRecord.walletDebited) {
-    try {
-      const debitResult = await debitTenantWallet({
-        tenantId: tenant._id,
-        amount: totalCost,
-        description: `Telephony ${channel} (${country}): ${billedMinutes} min call to ${targetPhone}`,
-        reference: callSid,
-        category: 'telephony_call'
-      });
-      callRecord.walletDebited = true;
-      console.log(`[Telephony Wallet] Debited ₹${totalCost} for Call ${callSid}. Balance: ₹${debitResult.balanceAfter}`);
-    } catch (debitErr: any) {
-      console.error(`[Telephony Wallet] Failed to debit call ${callSid}:`, debitErr.message);
+  // Atomic Wallet Deduction with idempotency guard
+  if (!callRecord.walletDebited && !isUnanswered && effectiveDuration > 0) {
+    if (usesCallingWallet && creditsRequired > 0) {
+      try {
+        const debitResult = await debitCallingCredits({
+          tenantId: tenant._id,
+          credits: creditsRequired,
+          minutes: billedMinutes,
+          category: 'telephony_call',
+          reference: callSid,
+          description: `Plivo ${channel} (${direction}): ${billedMinutes} min call with ${targetPhone}`
+        });
+        callRecord.walletDebited = true;
+        console.log(`[Calling Wallet 2] Debited ${creditsRequired} Cr (${billedMinutes}m) for Call ${callSid}. Balance: ${debitResult.balanceAfter} Cr`);
+      } catch (debitErr: any) {
+        console.error(`[Calling Wallet 2] Failed to debit call ${callSid}:`, debitErr.message);
+      }
+    } else if (totalCost > 0) {
+      try {
+        const debitResult = await debitTenantWallet({
+          tenantId: tenant._id,
+          amount: totalCost,
+          description: `Telephony ${channel} (${country}): ${billedMinutes} min call to ${targetPhone}`,
+          reference: callSid,
+          category: 'telephony_call'
+        });
+        callRecord.walletDebited = true;
+        console.log(`[INR Wallet] Debited ₹${totalCost} for Call ${callSid}. Balance: ₹${debitResult.balanceAfter}`);
+      } catch (debitErr: any) {
+        console.error(`[INR Wallet] Failed to debit call ${callSid}:`, debitErr.message);
+      }
     }
   }
 
-  // 3. Audio Transcription (Whisper) or Transcript Override
-  const isUnanswered = ['no-answer', 'busy', 'failed', 'canceled'].includes(status);
+  // Audio Transcription via Soniox Primary (+ Groq Whisper Backup)
   let transcript = (payload.transcriptOverride || callRecord.transcript || '').trim();
   if (!transcript && recordingUrl && !isUnanswered) {
     try {
       callRecord.transcriptionStatus = 'processing';
-      const accountSid =
-        tenant.integrations?.telephony?.twilioAccountSid || process.env.TWILIO_ACCOUNT_SID;
-      const authToken =
-        tenant.integrations?.telephony?.twilioAuthToken || process.env.TWILIO_AUTH_TOKEN;
+      const isPlivo = channel === 'PLIVO_WEBRTC' || channel === 'PLIVO_SIM_BRIDGE';
+      const downloaded = isPlivo
+        ? await downloadPlivoRecording(recordingUrl)
+        : await downloadTwilioRecording(recordingUrl, {
+            accountSid: tenant.integrations?.telephony?.twilioAccountSid || process.env.TWILIO_ACCOUNT_SID,
+            authToken: tenant.integrations?.telephony?.twilioAuthToken || process.env.TWILIO_AUTH_TOKEN
+          });
 
-      console.log(`[Call Processor] Downloading recording from ${recordingUrl}...`);
-      const downloaded = await downloadTwilioRecording(recordingUrl, { accountSid, authToken });
-      transcript = await transcribeAudioStream(
+      const sttRes = await transcribeAudioResilient(
         downloaded.buffer,
-        `call_${callSid || Date.now()}.${downloaded.extension}`
+        `call_${callSid || Date.now()}.${downloaded.extension}`,
+        { diarize: true }
       );
+      transcript = sttRes.text;
       callRecord.transcriptionStatus = transcript ? 'completed' : 'failed';
     } catch (err: any) {
       callRecord.transcriptionStatus = 'failed';
@@ -437,7 +467,7 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     callRecord.transcriptionStatus = 'completed';
   }
 
-  // 4. AI Summary, Sentiment & Buyer Segmentation (skip blank LLM call on unanswered calls)
+  // AI Summary, Agent/Buyer Speaker Resolution & Segmentation
   const analysis: ICallAIAnalysisResult =
     isUnanswered && !transcript
       ? {
@@ -450,10 +480,11 @@ export async function processEndedCall(payload: ICallEndedPayload) {
         }
       : await analyzeCallTranscript(transcript, {
           contactName: lead?.name || callRecord.contactName,
-          project: lead?.interestedProject
+          project: lead?.interestedProject,
+          resolveSpeakers: true
         });
 
-  callRecord.transcript = transcript || callRecord.transcript;
+  callRecord.transcript = analysis.transcript || transcript || callRecord.transcript;
   callRecord.summary = analysis.summaryParagraph;
   callRecord.summaryBullets = analysis.summaryBullets;
   callRecord.sentiment = analysis.sentiment;
@@ -473,7 +504,6 @@ export async function processEndedCall(payload: ICallEndedPayload) {
 
   await callRecord.save();
 
-  // 5. Sync to RealEstateLead & Customer Chat Thread
   const syncRes = await appendCallToLeadAndChat({
     tenantId: tenant._id.toString(),
     callRecord,
@@ -488,6 +518,7 @@ export async function processEndedCall(payload: ICallEndedPayload) {
     customer: syncRes.customer,
     message: syncRes.message,
     totalCost,
+    creditsCharged: creditsRequired,
     billedMinutes,
     sentiment: analysis.sentiment,
     summary: analysis.summaryBullets,

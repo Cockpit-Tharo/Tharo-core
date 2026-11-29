@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Mic,
-  MicOff,
   Send,
   Square,
   RotateCcw,
@@ -18,7 +17,8 @@ import {
   Activity,
   ChevronDown,
   ChevronUp,
-  Cpu
+  Pause,
+  Play
 } from 'lucide-react';
 import { getAuthToken, getStoredTenantId } from '@/lib/api';
 import { RE_SURFACE, RE_INPUT, RE_BTN_PRIMARY, RE_BTN_SECONDARY } from '../shared/RealEstatePrimitives';
@@ -121,6 +121,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSeconds, setRecordingSeconds] = useState(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -129,6 +130,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
   const [stagedPreview, setStagedPreview] = useState<ISiteVisitStagedData | null>(null);
   const [stagedPreviews, setStagedPreviews] = useState<ISiteVisitStagedData[] | null>(null);
   const [countdownSeconds, setCountdownSeconds] = useState<number>(15);
+  const [isCountdownPaused, setIsCountdownPaused] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
   const committingRef = useRef(false);
   const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -150,18 +152,29 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
     setSessionId(id);
   }, []);
 
-  // Cleanup timers on unmount
+  // Cleanup timers and active microphone stream on unmount
   useEffect(() => {
     return () => {
       if (recordTimerRef.current) clearInterval(recordTimerRef.current);
       if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
       if (undoIntervalRef.current) clearInterval(undoIntervalRef.current);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // Ignore unmount recorder error
+        }
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
     };
   }, []);
 
-  // Helper for authenticated requests
-  const getAuthHeaders = useCallback(async (isJson = true): Promise<Record<string, string>> => {
-    const token = await getAuthToken();
+  // Helper for authenticated requests with automatic 401 token refresh
+  const getAuthHeaders = useCallback(async (isJson = true, forceRefresh = false): Promise<Record<string, string>> => {
+    const token = await getAuthToken(forceRefresh);
     const tenantId = getStoredTenantId();
     const headers: Record<string, string> = {};
     if (isJson) headers['Content-Type'] = 'application/json';
@@ -170,17 +183,34 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
     return headers;
   }, []);
 
-  // 15-second countdown logic for staged preview (supports single and bulk)
+  const authedSiteVisitFetch = useCallback(
+    async (url: string, init: RequestInit, isJson = true): Promise<Response> => {
+      const headers = await getAuthHeaders(isJson, false);
+      let res = await fetch(url, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
+      if (res.status === 401) {
+        const refreshedHeaders = await getAuthHeaders(isJson, true);
+        res = await fetch(url, { ...init, headers: { ...refreshedHeaders, ...(init.headers as Record<string, string>) } });
+      }
+      return res;
+    },
+    [getAuthHeaders]
+  );
+
+  // Reset 15-second countdown & pause flag whenever staged previews change
   useEffect(() => {
-    if (!stagedPreviews || stagedPreviews.length === 0) {
+    setCountdownSeconds(15);
+    setIsCountdownPaused(false);
+  }, [stagedPreviews]);
+
+  // 15-second countdown logic for staged preview (supports single, bulk & pause)
+  useEffect(() => {
+    if (!stagedPreviews || stagedPreviews.length === 0 || isCountdownPaused) {
       if (countdownIntervalRef.current) {
         clearInterval(countdownIntervalRef.current);
         countdownIntervalRef.current = null;
       }
       return;
     }
-
-    setCountdownSeconds(15);
 
     countdownIntervalRef.current = setInterval(() => {
       setCountdownSeconds((prev) => {
@@ -203,7 +233,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
         countdownIntervalRef.current = null;
       }
     };
-  }, [stagedPreviews]);
+  }, [stagedPreviews, isCountdownPaused]);
 
   // 60-second countdown for undo window
   useEffect(() => {
@@ -309,15 +339,17 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
     setLiveStage('reasoning');
 
     try {
-      const headers = await getAuthHeaders(true);
-      const res = await fetch('/api/pipo/site-visit/chat', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          text: prompt,
-          sessionId
-        })
-      });
+      const res = await authedSiteVisitFetch(
+        '/api/pipo/site-visit/chat',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            text: prompt,
+            sessionId
+          })
+        },
+        true
+      );
 
       const data: ISiteVisitAgentResponse = await res.json();
       if (!res.ok || !data.success) {
@@ -360,10 +392,15 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
   const startRecording = async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       audioChunksRef.current = [];
 
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm')
+      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
+        ? 'audio/webm;codecs=opus'
+        : MediaRecorder.isTypeSupported('audio/webm')
         ? 'audio/webm'
+        : MediaRecorder.isTypeSupported('audio/mp4')
+        ? 'audio/mp4'
         : MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')
         ? 'audio/ogg;codecs=opus'
         : '';
@@ -378,7 +415,11 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
       recorder.onstop = async () => {
         stream.getTracks().forEach((track) => track.stop());
-        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType || 'audio/webm' });
+        if (streamRef.current === stream) {
+          streamRef.current = null;
+        }
+        const resolvedMime = mimeType || recorder.mimeType || 'audio/webm';
+        const audioBlob = new Blob(audioChunksRef.current, { type: resolvedMime });
         await sendAudioPayload(audioBlob);
       };
 
@@ -390,17 +431,24 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
       recordTimerRef.current = setInterval(() => {
         setRecordingSeconds((prev) => {
-          if (prev >= 44) {
-            // Auto-stop at 45 seconds to prevent unbounded audio file sizes and API credit loss
+          if (prev >= 29) {
+            // Auto-stop at 30 seconds to match Wallet 1 Pipo Voice Command cap
             stopRecording();
-            return 45;
+            return 30;
           }
           return prev + 1;
         });
       }, 1000);
     } catch (err: any) {
       console.error('Microphone access failed:', err);
-      alert('Microphone access is required for voice commands. Please check browser permissions.');
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ast_mic_err_${Date.now()}`,
+          sender: 'assistant',
+          text: 'Microphone access is required for voice commands. Allow microphone permission in your browser settings and retry.'
+        }
+      ]);
     }
   };
 
@@ -422,15 +470,18 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
     setLiveStage('transcribing');
     try {
       const formData = new FormData();
-      formData.append('audio', audioBlob, 'site_visit_voice.webm');
+      const ext = audioBlob.type.includes('mp4') ? 'm4a' : 'webm';
+      formData.append('audio', audioBlob, `site_visit_voice.${ext}`);
       formData.append('sessionId', sessionId);
 
-      const headers = await getAuthHeaders(false);
-      const res = await fetch('/api/pipo/site-visit/chat', {
-        method: 'POST',
-        headers,
-        body: formData
-      });
+      const res = await authedSiteVisitFetch(
+        '/api/pipo/site-visit/chat',
+        {
+          method: 'POST',
+          body: formData
+        },
+        false
+      );
 
       const data: ISiteVisitAgentResponse = await res.json();
       if (!res.ok || !data.success) {
@@ -467,17 +518,19 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
     setIsCommitting(true);
     try {
-      const headers = await getAuthHeaders(true);
-      const res = await fetch('/api/pipo/site-visit/commit', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          actions: stagedActions,
-          previews: list,
-          preview: list[0],
-          sessionId
-        })
-      });
+      const res = await authedSiteVisitFetch(
+        '/api/pipo/site-visit/commit',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            actions: stagedActions,
+            previews: list,
+            preview: list[0],
+            sessionId
+          })
+        },
+        true
+      );
 
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -523,12 +576,14 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
     setStagedPreviews(null);
 
     try {
-      const headers = await getAuthHeaders(true);
-      await fetch('/api/pipo/site-visit/cancel', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({ sessionId })
-      });
+      await authedSiteVisitFetch(
+        '/api/pipo/site-visit/cancel',
+        {
+          method: 'POST',
+          body: JSON.stringify({ sessionId })
+        },
+        true
+      );
     } catch {
       // Session clear failure is non-blocking
     }
@@ -580,11 +635,11 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
     if (!undoToken) return;
 
     try {
-      const headers = await getAuthHeaders(true);
-      const res = await fetch(`/api/pipo/site-visit/undo/${undoToken}`, {
-        method: 'POST',
-        headers
-      });
+      const res = await authedSiteVisitFetch(
+        `/api/pipo/site-visit/undo/${undoToken}`,
+        { method: 'POST' },
+        true
+      );
 
       const data = await res.json();
       if (!res.ok || !data.success) {
@@ -598,7 +653,14 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
         onVisitCreated();
       }
     } catch (err: any) {
-      alert(`Undo failed: ${err.message}`);
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `ast_undo_err_${Date.now()}`,
+          sender: 'assistant',
+          text: `Undo failed: ${err.message}`
+        }
+      ]);
     }
   };
 
@@ -609,7 +671,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
   };
 
   return (
-    <div className={`${RE_SURFACE} p-5 space-y-4`}>
+    <div data-tahoe-tooltip-scope="true" className={`${RE_SURFACE} p-5 space-y-4`}>
       {/* Top Header */}
       <div className="flex items-center justify-between">
         <div>
@@ -630,9 +692,9 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
       {/* Undo Banner (Active for 60s after commit) */}
       {undoToken && (
-        <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 dark:bg-[#18181d] dark:border-white/[0.08] flex items-center justify-between gap-3">
+        <div className="p-3.5 rounded-xl bg-slate-50/90 border border-slate-200/80 dark:bg-[#181a21]/90 dark:border-white/[0.10] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+            <Check className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
             <span className="text-xs text-slate-800 dark:text-zinc-200">
               {undoSuccessMessage || 'Site visit scheduled successfully.'}
             </span>
@@ -640,7 +702,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
           <button
             type="button"
             onClick={handleUndo}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:bg-[#232328] dark:border-white/[0.08] dark:text-zinc-200 cursor-pointer"
+            className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-white/90 border border-slate-200/80 text-xs font-medium text-slate-700 hover:bg-white dark:bg-white/[0.08] dark:border-white/[0.12] dark:text-zinc-200 cursor-pointer tabular-nums"
           >
             <RotateCcw className="w-3.5 h-3.5" />
             Undo ({undoSecondsRemaining}s)
@@ -660,7 +722,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                 className={`max-w-[85%] rounded-xl px-3.5 py-2 text-xs leading-relaxed ${
                   m.sender === 'user'
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-zinc-900 font-medium'
-                    : 'bg-slate-100 text-slate-800 dark:bg-[#1d1d23] dark:text-zinc-200'
+                    : 'bg-slate-100/90 text-slate-800 dark:bg-[#1c1f27] dark:text-zinc-200'
                 }`}
               >
                 {m.text}
@@ -669,9 +731,9 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
           ))}
           {isProcessing && (
             <div className="flex justify-start">
-              <div className="rounded-xl px-3.5 py-2 text-xs bg-slate-100 text-slate-500 dark:bg-[#1d1d23] dark:text-zinc-400 flex items-center gap-2">
+              <div className="rounded-xl px-3.5 py-2 text-xs bg-slate-100/90 text-slate-500 dark:bg-[#1c1f27] dark:text-zinc-400 flex items-center gap-2">
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Thinking...
+                Analyzing instruction
               </div>
             </div>
           )}
@@ -686,7 +748,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
               key={i}
               type="button"
               onClick={() => handleSelectOption(opt)}
-              className="px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 dark:bg-[#1d1d23] dark:border-white/[0.08] dark:text-zinc-200 dark:hover:bg-[#25252c] cursor-pointer transition-colors"
+              className="px-3 py-1.5 rounded-xl border border-slate-200/80 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 dark:bg-[#1c1f27] dark:border-white/[0.10] dark:text-zinc-200 dark:hover:bg-white/[0.10] cursor-pointer transition-colors"
             >
               {opt.label}
             </button>
@@ -696,8 +758,8 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
       {/* 15-Second Staged Preview Card (Single, Bulk, & Compound Actions) */}
       {((stagedActions && stagedActions.length > 0) || (stagedPreviews && stagedPreviews.length > 0)) && (
-        <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 dark:bg-[#18181d] dark:border-white/[0.08] space-y-3.5">
-          <div className="flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 dark:bg-[#181a21]/90 dark:border-white/[0.10] space-y-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
               {stagedActions && stagedActions.length > 1
                 ? `Staged Actions Preview (${stagedActions.length} Operations)`
@@ -705,15 +767,27 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                 ? `Bulk Site Visit Itinerary Preview (${stagedPreviews.length} Visits)`
                 : 'Site Visit Action Preview'}
             </h3>
-            <span className="text-xs text-slate-500 dark:text-zinc-400">
-              Auto-confirming in {countdownSeconds}s
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-slate-500 dark:text-zinc-400 tabular-nums">
+                {isCountdownPaused ? `Paused at ${countdownSeconds}s` : `Auto-confirming in ${countdownSeconds}s`}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIsCountdownPaused((prev) => !prev)}
+                data-tahoe-tooltip={isCountdownPaused ? 'Resume Auto-Confirm' : 'Pause Auto-Confirm'}
+                aria-label={isCountdownPaused ? 'Resume auto-confirm countdown' : 'Pause auto-confirm countdown'}
+                className="relative inline-flex items-center gap-1 h-7 px-2 rounded-lg border border-slate-200/80 dark:border-white/[0.12] bg-white/85 dark:bg-white/[0.06] text-[11px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/[0.12] transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
+              >
+                {isCountdownPaused ? <Play className="w-3 h-3" /> : <Pause className="w-3 h-3" />}
+                <span>{isCountdownPaused ? 'Resume' : 'Pause'}</span>
+              </button>
+            </div>
           </div>
 
           {/* Progress Countdown Bar */}
-          <div className="w-full h-1 bg-slate-200 dark:bg-zinc-800 rounded-full overflow-hidden">
+          <div className="w-full h-1 bg-slate-200 dark:bg-white/[0.08] rounded-full overflow-hidden">
             <div
-              className="h-full bg-emerald-600 transition-all duration-1000 ease-linear rounded-full"
+              className="h-full bg-[#0f766e] dark:bg-teal-500 transition-all duration-1000 ease-linear rounded-full"
               style={{ width: `${(countdownSeconds / 15) * 100}%` }}
             />
           </div>
@@ -724,7 +798,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
               {stagedActions.map((act, idx) => (
                 <div
                   key={idx}
-                  className="p-3 rounded-lg bg-white border border-slate-200/80 dark:bg-[#1d1d23] dark:border-white/[0.06] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                  className="p-3 rounded-lg bg-white border border-slate-200/80 dark:bg-[#1c1f27] dark:border-white/[0.08] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
@@ -747,7 +821,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
                   <div className="flex items-center gap-3">
                     <div className="text-left sm:text-right space-y-0.5">
-                      <p className="font-medium text-slate-800 dark:text-zinc-200 text-[11px]">
+                      <p className="font-medium text-slate-800 dark:text-zinc-200 text-[11px] tabular-nums">
                         {act.actionType === 'DELETE' ? 'Cancelling' : act.formattedDate || act.scheduledAt}
                       </p>
                       <p className="text-slate-400 dark:text-zinc-500 text-[10px]">
@@ -759,8 +833,9 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                       type="button"
                       onClick={() => handleRemoveAction(idx)}
                       disabled={isCommitting}
-                      className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
-                      title="Remove this task from staging"
+                      className="relative p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
+                      data-tahoe-tooltip="Remove task from staging"
+                      aria-label="Remove task from staging"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -785,7 +860,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                 <Phone className="w-4 h-4 text-slate-400 dark:text-zinc-500 mt-0.5 shrink-0" />
                 <div>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">Phone</p>
-                  <p className="font-medium text-slate-900 dark:text-zinc-100">
+                  <p className="font-medium text-slate-900 dark:text-zinc-100 tabular-nums">
                     {stagedPreviews[0].clientPhone}
                   </p>
                 </div>
@@ -805,7 +880,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                 <Calendar className="w-4 h-4 text-slate-400 dark:text-zinc-500 mt-0.5 shrink-0" />
                 <div>
                   <p className="text-[11px] text-slate-500 dark:text-zinc-400">Schedule Date &amp; Time</p>
-                  <p className="font-medium text-slate-900 dark:text-zinc-100">
+                  <p className="font-medium text-slate-900 dark:text-zinc-100 tabular-nums">
                     {stagedPreviews[0].formattedDate || stagedPreviews[0].scheduledAt}
                   </p>
                 </div>
@@ -827,14 +902,14 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
               {stagedPreviews.map((pv, idx) => (
                 <div
                   key={idx}
-                  className="p-3 rounded-lg bg-white border border-slate-200/80 dark:bg-[#1d1d23] dark:border-white/[0.06] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  className="p-3 rounded-lg bg-white border border-slate-200/80 dark:bg-[#1c1f27] dark:border-white/[0.08] text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                 >
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <span className="font-semibold text-slate-900 dark:text-zinc-100">
                         {pv.clientName}
                       </span>
-                      <span className="text-[11px] text-slate-400 dark:text-zinc-500">
+                      <span className="text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">
                         {pv.clientPhone}
                       </span>
                     </div>
@@ -845,7 +920,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
                   <div className="flex items-center gap-3">
                     <div className="text-left sm:text-right space-y-0.5">
-                      <p className="font-medium text-slate-800 dark:text-zinc-200 text-[11px]">
+                      <p className="font-medium text-slate-800 dark:text-zinc-200 text-[11px] tabular-nums">
                         {pv.formattedDate || pv.scheduledAt}
                       </p>
                       <p className="text-slate-400 dark:text-zinc-500 text-[10px]">
@@ -857,8 +932,9 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                       type="button"
                       onClick={() => handleRemoveAction(idx)}
                       disabled={isCommitting}
-                      className="p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors"
-                      title="Remove this task from staging"
+                      className="relative p-1 rounded text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer transition-colors after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
+                      data-tahoe-tooltip="Remove task from staging"
+                      aria-label="Remove task from staging"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
@@ -886,7 +962,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
             >
               {isCommitting ? (
                 <>
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Confirming...
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> Confirming
                 </>
               ) : (
                 <>
@@ -910,8 +986,9 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
           <button
             type="button"
             onClick={stopRecording}
-            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shrink-0 cursor-pointer"
-            title="Stop recording and submit"
+            className="inline-flex items-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-8 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-semibold shrink-0 cursor-pointer tabular-nums"
+            data-tahoe-tooltip="Stop recording and submit"
+            aria-label="Stop recording and submit"
           >
             <Square className="w-3.5 h-3.5" />
             <span>{formatTimer(recordingSeconds)}</span>
@@ -921,8 +998,9 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
             type="button"
             onClick={startRecording}
             disabled={isProcessing || Boolean(stagedPreviews && stagedPreviews.length > 0)}
-            className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 dark:bg-[#1d1d23] dark:hover:bg-[#282830] dark:text-zinc-200 shrink-0 cursor-pointer disabled:opacity-40"
-            title="Record voice instruction"
+            className="relative inline-flex items-center justify-center w-8 h-8 rounded-xl bg-white/82 border border-slate-200/80 hover:bg-white text-slate-700 dark:bg-white/[0.08] dark:border-white/[0.12] dark:hover:bg-white/[0.14] dark:text-zinc-200 shrink-0 cursor-pointer disabled:opacity-40 after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
+            data-tahoe-tooltip="Record voice instruction"
+            aria-label="Record voice instruction"
           >
             <Mic className="w-4 h-4" />
           </button>
@@ -936,8 +1014,8 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
           maxLength={500}
           placeholder={
             isRecording
-              ? 'Listening to speech...'
-              : 'Voice or text: "Schedule visit for Sharma ji tomorrow at 11am BKC pickup"...'
+              ? 'Listening to speech'
+              : 'Voice or text: "Schedule visit for Sharma ji tomorrow at 11am BKC pickup"'
           }
           disabled={isRecording || isProcessing || Boolean(stagedPreviews && stagedPreviews.length > 0)}
           className={RE_INPUT}
@@ -947,15 +1025,16 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
         <button
           type="submit"
           disabled={!inputText.trim() || isProcessing || isRecording || Boolean(stagedPreviews && stagedPreviews.length > 0)}
-          className="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white shrink-0 cursor-pointer disabled:opacity-40"
-          title="Send message"
+          className="relative inline-flex items-center justify-center w-8 h-8 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white shrink-0 cursor-pointer disabled:opacity-40 transition-colors after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
+          data-tahoe-tooltip="Send message"
+          aria-label="Send message"
         >
           <Send className="w-4 h-4" />
         </button>
       </form>
 
       {/* Live Pipeline Telemetry Inspector (Testing View) */}
-      <div className="pt-2 border-t border-slate-100 dark:border-white/[0.05]">
+      <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
         <button
           type="button"
           onClick={() => setShowInspector((prev) => !prev)}
@@ -973,18 +1052,18 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
         </button>
 
         {showInspector && (
-          <div className="mt-3 p-4 rounded-xl bg-slate-50 border border-slate-200 dark:bg-[#141418] dark:border-white/[0.06] space-y-4 text-xs">
+          <div className="mt-3 p-4 rounded-xl bg-slate-50/90 border border-slate-200/80 dark:bg-[#14161c]/95 dark:border-white/[0.08] space-y-4 text-xs">
             {/* Real-Time Processing Stepper */}
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
               <div
                 className={`p-2.5 rounded-lg border ${
                   liveStage === 'recording'
-                    ? 'border-slate-900 bg-white dark:border-white dark:bg-[#1f1f26]'
-                    : 'border-slate-200/60 bg-white/60 dark:border-white/[0.05] dark:bg-[#18181d]'
+                    ? 'border-slate-900 bg-white dark:border-white/40 dark:bg-[#1c1f27]'
+                    : 'border-slate-200/60 bg-white/70 dark:border-white/[0.08] dark:bg-[#181a21]'
                 }`}
               >
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">Step 1: Input Ingestion</p>
-                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5">
+                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5 tabular-nums">
                   {isRecording ? `Recording (${recordingSeconds}s)` : 'Audio / Text Stream'}
                 </p>
               </div>
@@ -992,14 +1071,14 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
               <div
                 className={`p-2.5 rounded-lg border ${
                   liveStage === 'transcribing'
-                    ? 'border-slate-900 bg-white dark:border-white dark:bg-[#1f1f26]'
-                    : 'border-slate-200/60 bg-white/60 dark:border-white/[0.05] dark:bg-[#18181d]'
+                    ? 'border-slate-900 bg-white dark:border-white/40 dark:bg-[#1c1f27]'
+                    : 'border-slate-200/60 bg-white/70 dark:border-white/[0.08] dark:bg-[#181a21]'
                 }`}
               >
-                <p className="text-[11px] text-slate-500 dark:text-zinc-400">Step 2: Groq Whisper v3</p>
-                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5">
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">Step 2: Soniox Speech (+ Whisper Backup)</p>
+                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5 tabular-nums">
                   {liveStage === 'transcribing'
-                    ? 'Transcribing audio...'
+                    ? 'Transcribing audio'
                     : telemetry?.stt
                     ? `${telemetry.stt.durationMs}ms`
                     : 'Speech-to-Text'}
@@ -1009,29 +1088,29 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
               <div
                 className={`p-2.5 rounded-lg border ${
                   liveStage === 'reasoning'
-                    ? 'border-slate-900 bg-white dark:border-white dark:bg-[#1f1f26]'
-                    : 'border-slate-200/60 bg-white/60 dark:border-white/[0.05] dark:bg-[#18181d]'
+                    ? 'border-slate-900 bg-white dark:border-white/40 dark:bg-[#1c1f27]'
+                    : 'border-slate-200/60 bg-white/70 dark:border-white/[0.08] dark:bg-[#181a21]'
                 }`}
               >
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">Step 3: LLM Reasoning</p>
-                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5 truncate">
+                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5 whitespace-normal break-words tabular-nums">
                   {liveStage === 'reasoning'
-                    ? 'Extracting entities...'
+                    ? 'Extracting entities'
                     : telemetry?.llm
                     ? `${telemetry.llm.model} (${telemetry.llm.durationMs}ms)`
-                    : 'Gemini 3.1 Flash-Lite'}
+                    : 'Gemini 2.5 Flash-Lite'}
                 </p>
               </div>
 
               <div
                 className={`p-2.5 rounded-lg border ${
                   stagedPreviews && stagedPreviews.length > 0
-                    ? 'border-emerald-600 bg-emerald-50/50 dark:border-emerald-500/40 dark:bg-emerald-950/20'
-                    : 'border-slate-200/60 bg-white/60 dark:border-white/[0.05] dark:bg-[#18181d]'
+                    ? 'border-emerald-600 bg-emerald-50/50 dark:border-teal-500/40 dark:bg-teal-950/20'
+                    : 'border-slate-200/60 bg-white/70 dark:border-white/[0.08] dark:bg-[#181a21]'
                 }`}
               >
                 <p className="text-[11px] text-slate-500 dark:text-zinc-400">Step 4: Output &amp; Staging</p>
-                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5">
+                <p className="font-semibold text-slate-800 dark:text-zinc-200 mt-0.5 tabular-nums">
                   {stagedPreviews && stagedPreviews.length > 0
                     ? stagedPreviews.length > 1
                       ? `Bulk (${stagedPreviews.length}) · ${countdownSeconds}s`
@@ -1045,21 +1124,21 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
 
             {/* Detailed Stage Telemetry */}
             {telemetry && (
-              <div className="space-y-3 pt-2 border-t border-slate-200/60 dark:border-white/[0.05]">
+              <div className="space-y-3 pt-2 border-t border-slate-200/60 dark:border-white/[0.08]">
                 {telemetry.stt && (
                   <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 font-semibold mb-1">
-                      <span>Whisper Large v3 Raw Output</span>
+                    <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 font-semibold mb-1 tabular-nums">
+                      <span>Speech-to-Text Raw Output</span>
                       <span>{telemetry.stt.durationMs}ms &middot; {telemetry.stt.audioBytes ? `${Math.round(telemetry.stt.audioBytes / 1024)} KB` : ''}</span>
                     </div>
-                    <p className="p-2.5 rounded-lg bg-white border border-slate-200 dark:bg-[#1c1c22] dark:border-white/[0.08] text-slate-800 dark:text-zinc-200 font-mono text-[11px]">
+                    <p className="p-2.5 rounded-lg bg-white border border-slate-200/80 dark:bg-[#1c1f27] dark:border-white/[0.08] text-slate-800 dark:text-zinc-200 font-mono text-[11px]">
                       &quot;{telemetry.stt.transcription}&quot;
                     </p>
                   </div>
                 )}
 
                 <div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 font-semibold mb-1">
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-zinc-400 font-semibold mb-1 tabular-nums">
                     <span>
                       LLM Entity Extraction ({telemetry.llm.engine} &middot; temp: {telemetry.llm.temperature})
                     </span>
@@ -1067,7 +1146,7 @@ export const SiteVisitPipoAssistant: React.FC<SiteVisitPipoAssistantProps> = ({ 
                       LLM: {telemetry.llm.durationMs}ms &middot; Total Turn: {telemetry.totalLatencyMs}ms
                     </span>
                   </div>
-                  <pre className="p-2.5 rounded-lg bg-white border border-slate-200 dark:bg-[#1c1c22] dark:border-white/[0.08] text-slate-800 dark:text-zinc-200 font-mono text-[11px] overflow-x-auto leading-relaxed">
+                  <pre className="p-2.5 rounded-lg bg-white border border-slate-200/80 dark:bg-[#1c1f27] dark:border-white/[0.08] text-slate-800 dark:text-zinc-200 font-mono text-[11px] overflow-x-auto leading-relaxed">
                     {JSON.stringify(telemetry.llm.extracted, null, 2)}
                   </pre>
                 </div>

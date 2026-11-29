@@ -29,6 +29,7 @@ import { RealEstateHubView } from '@/components/real_estate/RealEstateHubView';
 import { DeveloperOSHubView } from '@/components/real_estate/developer/DeveloperOSHubView';
 import { BrokerOSHubView } from '@/components/real_estate/broker/BrokerOSHubView';
 import { PipoAIDrawer } from '@/components/pipo/PipoAIDrawer';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
 import { useNotificationManager } from '@/hooks/useNotificationManager';
 import { NotificationDrawer } from '@/components/notifications/NotificationDrawer';
 import { PersonalProfileModal, SettingsModal, SettingsSectionId } from '@/components/profile/UserProfileModal';
@@ -1003,6 +1004,7 @@ function HomeContent() {
           onActionComplete={fetchTenantData}
           isDarkMode={isDarkMode}
         />
+        <TahoeDelegatedTooltips />
         </div>
 
         {/* Mobile Navigation Dock (Strictly hidden on Laptop & Desktop to prevent duplicate navigation) */}

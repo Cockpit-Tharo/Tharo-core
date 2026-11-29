@@ -8,7 +8,7 @@ export interface IMessage extends Document {
   
   senderId?: mongoose.Types.ObjectId;
   senderName?: string;
-  senderType: 'customer' | 'agent' | 'bot' | 'system' | 'coex_mobile_app';
+  senderType: 'customer' | 'agent' | 'ai' | 'bot' | 'system' | 'coex_mobile_app';
 
   direction: 'inbound' | 'outbound';
   isInternalNote: boolean; // Yellow message bubbles visible only to staff
@@ -35,7 +35,17 @@ export interface IMessage extends Document {
   };
   errorCode?: number;        // Meta Graph API error code (e.g. 131026, 131047, 132001)
   errorDetails?: string;     // Raw Meta error description
-  isRefunded?: boolean;      // If template fee was refunded upon delivery failure
+  isRefunded?: boolean;      // Legacy field kept for backward schema compatibility
+  metaPricing?: {
+    billable?: boolean;
+    pricingModel?: string;
+    category?: string;
+    pricingType?: string;
+    conversationId?: string;
+    conversationOriginType?: string;
+    estimatedCostInr?: number;
+    recordedAt?: Date;
+  };
 
   // Reactions & Interactive Metadata
   customerReaction?: string;
@@ -71,7 +81,7 @@ const MessageSchema = new Schema<IMessage>({
   senderName: { type: String },
   senderType: {
     type: String,
-    enum: ['customer', 'agent', 'bot', 'system', 'coex_mobile_app'],
+    enum: ['customer', 'agent', 'ai', 'bot', 'system', 'coex_mobile_app'],
     default: 'customer'
   },
 
@@ -109,6 +119,16 @@ const MessageSchema = new Schema<IMessage>({
   errorCode: { type: Number },
   errorDetails: { type: String },
   isRefunded: { type: Boolean, default: false },
+  metaPricing: {
+    billable: { type: Boolean },
+    pricingModel: { type: String },
+    category: { type: String },
+    pricingType: { type: String },
+    conversationId: { type: String },
+    conversationOriginType: { type: String },
+    estimatedCostInr: { type: Number },
+    recordedAt: { type: Date }
+  },
 
   customerReaction: { type: String },
   agentReaction: { type: String },

@@ -1,14 +1,33 @@
 import { Router, Request, Response, NextFunction } from 'express';
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
+import multer from 'multer';
 import twilio from 'twilio';
 import { requireAuth } from '../../core/auth/authMiddleware';
 import Tenant from '../../core/tenant/Tenant';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
 import CallRecord from '../../models/telephony/CallRecord';
 import { generateVoiceAccessToken, makeOutboundCall, buildDialTwiML } from './twilioService';
+import {
+  buildPlivoAnswerXml,
+  generatePlivoWebRtcSession,
+  isPlivoConfigured,
+  makePlivoOutboundCall,
+  verifyPlivoWebhookSignature
+} from './plivoService';
 import { analyzeCallTranscript, processEndedCall } from './callProcessor';
 import { parseWhatsAppCallWebhook } from './whatsAppCallingService';
-import { THARO_CALL_RATES } from './types';
+import { CALLING_WALLET_RATES, THARO_CALL_RATES } from './types';
+import {
+  CreditExhaustedError,
+  PIPO_CREDIT_COSTS,
+  PIPO_HARD_CAPS,
+  debitPipoCredits,
+  ensureTenantCreditWalletsInitialized,
+  getDualWalletSummary
+} from '../../core/wallet/walletService';
+import { estimateAudioDurationSeconds, issueSonioxTemporaryKey } from '../../core/voice/sonioxService';
+import { transcribeAudioResilient } from '../../core/voice/whisperService';
 import {
   appendCallToLeadAndChat,
   findCustomerByPhoneOrId,
@@ -21,6 +40,21 @@ import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor'
 import { checkWhatsAppNumberExists } from '../../core/messaging/numberVerifier';
 
 const router = Router();
+
+const ALLOWED_AUDIO_EXTENSIONS = new Set(['m4a', 'mp3', 'wav', 'ogg', 'webm', 'aac']);
+const audioUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: PIPO_HARD_CAPS.MAX_UPLOAD_BYTES },
+  fileFilter: (_req, file, cb) => {
+    const ext = file.originalname.split('.').pop()?.toLowerCase() || '';
+    const isAudioMime = file.mimetype.startsWith('audio/') || file.mimetype === 'video/webm';
+    if (ALLOWED_AUDIO_EXTENSIONS.has(ext) || isAudioMime) {
+      cb(null, true);
+    } else {
+      cb(new Error('Unsupported audio format. Upload .m4a, .mp3, .wav, .ogg, or .webm files only.'));
+    }
+  }
+});
 
 /**
  * Validates Twilio X-Twilio-Signature header on webhook routes when an Auth Token
@@ -126,7 +160,9 @@ router.get('/calls', requireAuth, async (req: Request, res: Response) => {
       query.$or = orMatches;
     }
 
-    if (mode === 'twilio' || mode === 'manual') {
+    if (mode === 'twilio') {
+      query.mode = { $in: ['twilio', 'plivo'] };
+    } else if (mode === 'plivo' || mode === 'manual') {
       query.mode = mode;
     }
     if (sentiment && sentiment !== 'all') {
@@ -141,8 +177,8 @@ router.get('/calls', requireAuth, async (req: Request, res: Response) => {
 });
 
 /**
- * POST /api/telephony/call & POST /api/telephony/twilio/call
- * Outbound PSTN Click-to-Call linked to Lead + Customer with automatic Whisper transcription on completion.
+ * POST /api/telephony/call, /api/telephony/plivo/call & /api/telephony/twilio/call
+ * Outbound Cloud Click-to-Call (Plivo India WebRTC Primary -> Wallet 2 Calling Credits).
  */
 const handleOutboundCall = async (req: Request, res: Response) => {
   try {
@@ -158,20 +194,36 @@ const handleOutboundCall = async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Destination phone number (toPhone) is required.' });
     }
 
-    const tenant = await Tenant.findById(tenantId);
-    if (!tenant) {
-      return res.status(404).json({ error: 'Tenant not found.' });
-    }
+    const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+    const telConfig = tenant.integrations?.telephony;
+    const useTwilioExplicitly = req.body?.provider === 'twilio' || (req.path.includes('twilio') && telConfig?.provider === 'twilio');
 
-    if (tenant.wallet.balance < 10) {
+    if (!useTwilioExplicitly) {
+      const w2Avail =
+        Math.max(0, Number(tenant.callingCredits?.monthlyRemaining || 0)) +
+        Math.max(0, Number(tenant.callingCredits?.topUpBalance || 0));
+      const requiredPerMin = telConfig?.simForwardingEnabled
+        ? CALLING_WALLET_RATES.SIM_BRIDGE_CREDITS_PER_MIN
+        : CALLING_WALLET_RATES.WEBRTC_CREDITS_PER_MIN;
+
+      if (w2Avail < requiredPerMin) {
+        return res.status(402).json({
+          success: false,
+          error: 'CALLING_CREDITS_EXHAUSTED',
+          code: 'CALLING_CREDITS_EXHAUSTED',
+          requiredCredits: requiredPerMin,
+          availableCredits: w2Avail,
+          message: `Insufficient Calling Credits (Wallet 2). At least ${requiredPerMin} Calling Credits (1 min) required. Normal Pipo AI credits remain unaffected.`
+        });
+      }
+    } else if (tenant.wallet.balance < 10) {
       return res.status(402).json({
         error: 'Insufficient Calling Balance',
         balance: tenant.wallet.balance,
-        message: 'Your calling wallet balance is below ₹10. Please top up to place outbound calls.'
+        message: 'Your INR wallet balance is below ₹10. Please top up to place legacy Twilio calls.'
       });
     }
 
-    // Ensure linked Customer & Lead relationship exists before dialing
     let resolvedCustomerId = customerId && mongoose.Types.ObjectId.isValid(customerId) ? customerId : '';
     let lead = null;
     if (leadId && mongoose.Types.ObjectId.isValid(leadId)) {
@@ -190,19 +242,36 @@ const handleOutboundCall = async (req: Request, res: Response) => {
     const agentName =
       String(req.body.agentName || lead?.assignedAgentName || req.user?.email || 'Sales Agent').trim();
     const webhookBaseUrl = process.env.PUBLIC_BACKEND_URL || `${req.protocol}://${req.get('host')}`;
-    const telConfig = tenant.integrations?.telephony;
 
-    const callResult = await makeOutboundCall({
-      to: cleanPhone,
-      from: telConfig?.twilioPhoneNumber || tenant.channels?.[0]?.displayPhoneNumber,
-      tenantId: tenant._id.toString(),
-      customerId: resolvedCustomerId,
-      leadId: lead?._id?.toString() || (leadId || ''),
-      agentName,
-      accountSid: telConfig?.twilioAccountSid,
-      authToken: telConfig?.twilioAuthToken,
-      webhookBaseUrl
-    });
+    const callResult = useTwilioExplicitly
+      ? await makeOutboundCall({
+          to: cleanPhone,
+          from: telConfig?.twilioPhoneNumber || tenant.channels?.[0]?.displayPhoneNumber,
+          tenantId: tenant._id.toString(),
+          customerId: resolvedCustomerId,
+          leadId: lead?._id?.toString() || (leadId || ''),
+          agentName,
+          accountSid: telConfig?.twilioAccountSid,
+          authToken: telConfig?.twilioAuthToken,
+          webhookBaseUrl
+        })
+      : await makePlivoOutboundCall({
+          to: cleanPhone,
+          from: telConfig?.plivoPhoneNumber || tenant.channels?.[0]?.displayPhoneNumber,
+          tenantId: tenant._id.toString(),
+          customerId: resolvedCustomerId,
+          leadId: lead?._id?.toString() || (leadId || ''),
+          agentName,
+          authId: telConfig?.plivoAuthId,
+          authToken: telConfig?.plivoAuthToken,
+          webhookBaseUrl
+        });
+
+    const channel = useTwilioExplicitly
+      ? 'TWILIO_PSTN'
+      : telConfig?.simForwardingEnabled
+      ? 'PLIVO_SIM_BRIDGE'
+      : 'PLIVO_WEBRTC';
 
     const callRecord = await CallRecord.create({
       tenantId: tenant._id,
@@ -211,8 +280,9 @@ const handleOutboundCall = async (req: Request, res: Response) => {
       customerId: resolvedCustomerId ? new mongoose.Types.ObjectId(resolvedCustomerId) : undefined,
       phone: cleanPhone,
       contactName: contactName || lead?.name || undefined,
-      mode: 'twilio',
-      channel: 'TWILIO_PSTN',
+      mode: useTwilioExplicitly ? 'twilio' : 'plivo',
+      channel,
+      walletScope: useTwilioExplicitly ? 'inr' : 'calling_credits',
       direction: 'outbound',
       callSid: callResult.callSid,
       status: 'initiated',
@@ -223,6 +293,7 @@ const handleOutboundCall = async (req: Request, res: Response) => {
 
     return res.json({
       success: true,
+      provider: useTwilioExplicitly ? 'twilio' : 'plivo',
       callSid: callResult.callSid,
       status: callResult.status,
       callRecord
@@ -233,11 +304,133 @@ const handleOutboundCall = async (req: Request, res: Response) => {
 };
 
 router.post('/call', requireAuth, handleOutboundCall);
+router.post('/plivo/call', requireAuth, handleOutboundCall);
 router.post('/twilio/call', requireAuth, handleOutboundCall);
 
 /**
+ * POST /api/telephony/manual-call/stt-token
+ * Short-lived Soniox Live WebSocket key capped at 60s for manual call notes mic dictation (Wallet 1).
+ */
+router.post('/manual-call/stt-token', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant ID required.' });
+
+    const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+    const w1Avail =
+      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+
+    if (w1Avail < PIPO_CREDIT_COSTS.MANUAL_MIC_DICTATE_SUMMARIZE) {
+      return res.status(402).json({
+        success: false,
+        code: 'PIPO_CREDITS_EXHAUSTED',
+        message: 'Insufficient Pipo AI credits (Wallet 1) for mic dictation.'
+      });
+    }
+
+    const tokenInfo = await issueSonioxTemporaryKey(PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS);
+    return res.json({ success: true, ...tokenInfo });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/telephony/manual-call/transcribe-mic
+ * Multipart audio dictation (capped <= 60s) -> Soniox primary (+ Groq backup) + optional Gemini summary -> 2 Cr Wallet 1.
+ */
+router.post('/manual-call/transcribe-mic', requireAuth, audioUpload.single('audio'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user?.tenantId || req.body?.tenantId;
+    if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.status(400).json({ error: 'Valid Tenant ID required.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: 'Audio recording file is required.' });
+    }
+
+    const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+    const w1Avail =
+      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+
+    const creditsToDebit = PIPO_CREDIT_COSTS.MANUAL_MIC_DICTATE_SUMMARIZE;
+    if (w1Avail < creditsToDebit) {
+      return res.status(402).json({
+        success: false,
+        code: 'PIPO_CREDITS_EXHAUSTED',
+        requiredCredits: creditsToDebit,
+        availableCredits: w1Avail,
+        message: `Insufficient Pipo AI credits (Wallet 1). Required ${creditsToDebit} Cr.`
+      });
+    }
+
+    const clientDuration = req.body?.durationSeconds ? Number(req.body.durationSeconds) : undefined;
+    const estDuration = clientDuration || estimateAudioDurationSeconds(req.file.buffer, req.file.originalname);
+    if (estDuration > PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS + 5) {
+      return res.status(400).json({
+        success: false,
+        code: 'MIC_DURATION_CAP_EXCEEDED',
+        maxSeconds: PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS,
+        detectedSeconds: estDuration,
+        message: `Inline mic dictation is capped at ${PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS}s (2 Cr). Use Upload Phone Recording (3 Cr/min) for longer files.`
+      });
+    }
+
+    const stt = await transcribeAudioResilient(req.file.buffer, req.file.originalname, {
+      diarize: false,
+      maxDurationSeconds: PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS + 5
+    });
+
+    const transcriptText = stt.text || String(req.body?.fallbackText || '').trim();
+    if (!transcriptText) {
+      return res.status(400).json({ error: 'No speech detected in mic recording.' });
+    }
+
+    const shouldSummarize = String(req.body?.summarize ?? 'true') !== 'false';
+    const analysis = shouldSummarize
+      ? await analyzeCallTranscript(transcriptText, {
+          contactName: req.body?.contactName,
+          project: req.body?.project
+        })
+      : undefined;
+
+    const debit = await debitPipoCredits({
+      tenantId: tenant._id,
+      credits: creditsToDebit,
+      category: 'pipo_manual_mic',
+      description: `Manual Call Mic Dictation (${stt.durationSeconds}s, ${stt.providerUsed})`,
+      performedBy: req.user?.userId
+    });
+
+    return res.json({
+      success: true,
+      transcript: transcriptText,
+      durationSeconds: stt.durationSeconds,
+      providerUsed: stt.providerUsed,
+      analysis,
+      creditsCharged: creditsToDebit,
+      walletBalanceAfter: debit.balanceAfter
+    });
+  } catch (err: any) {
+    if (String(err?.message || '').startsWith('AUDIO_DURATION_EXCEEDED:')) {
+      return res.status(400).json({
+        success: false,
+        code: 'MIC_DURATION_CAP_EXCEEDED',
+        message: `Inline mic dictation exceeds ${PIPO_HARD_CAPS.MAX_INLINE_MIC_SECONDS}s limit. Use Phone Recording Upload (3 Cr/min).`
+      });
+    }
+    if (err instanceof CreditExhaustedError || err?.statusCode === 402) {
+      return res.status(402).json({ success: false, code: 'PIPO_CREDITS_EXHAUSTED', message: err.message });
+    }
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
  * POST /api/telephony/manual-call/assist
- * Uses AI / heuristic analyzer to structure rough manual call notes into summary, sentiment, segments & action items.
+ * Structures rough typed call notes via Gemini 2.5 Flash-Lite -> debits 1 Cr (or 2 Cr if mic) from Wallet 1.
  */
 router.post('/manual-call/assist', requireAuth, async (req: Request, res: Response) => {
   try {
@@ -245,12 +438,216 @@ router.post('/manual-call/assist', requireAuth, async (req: Request, res: Respon
     if (!notes) {
       return res.status(400).json({ error: 'Call notes are required to generate summary.' });
     }
+
+    const tenantId = req.user?.tenantId || req.body?.tenantId;
+    const creditsToDebit = req.body?.usedMicDictation
+      ? PIPO_CREDIT_COSTS.MANUAL_MIC_DICTATE_SUMMARIZE
+      : PIPO_CREDIT_COSTS.TEXT_PARSE_OR_CMD;
+
+    let walletBalanceAfter: number | undefined;
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+      const w1Avail =
+        Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
+        Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+
+      if (w1Avail < creditsToDebit) {
+        return res.status(402).json({
+          success: false,
+          code: 'PIPO_CREDITS_EXHAUSTED',
+          requiredCredits: creditsToDebit,
+          availableCredits: w1Avail,
+          message: `Insufficient Pipo AI credits (Wallet 1). Required ${creditsToDebit} Cr.`
+        });
+      }
+
+      const analysis = await analyzeCallTranscript(notes, {
+        contactName: req.body?.contactName,
+        project: req.body?.project
+      });
+
+      const debit = await debitPipoCredits({
+        tenantId: tenant._id,
+        credits: creditsToDebit,
+        category: req.body?.usedMicDictation ? 'pipo_manual_mic' : 'pipo_text_cmd',
+        description: `Manual call AI summarize (${creditsToDebit} Cr)`,
+        performedBy: req.user?.userId
+      });
+      walletBalanceAfter = debit.balanceAfter;
+
+      return res.json({
+        success: true,
+        analysis,
+        creditsCharged: creditsToDebit,
+        walletBalanceAfter
+      });
+    }
+
     const analysis = await analyzeCallTranscript(notes, {
       contactName: req.body?.contactName,
       project: req.body?.project
     });
-    return res.json({ success: true, analysis });
+    return res.json({ success: true, analysis, creditsCharged: 0 });
   } catch (err: any) {
+    if (err instanceof CreditExhaustedError || err?.statusCode === 402) {
+      return res.status(402).json({ success: false, code: 'PIPO_CREDITS_EXHAUSTED', message: err.message });
+    }
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/telephony/manual-call/upload-recording
+ * Uploads .m4a / .mp3 / .wav / .ogg phone recording (Wallet 1: 3 Cr/min, No DID Required) -> Soniox Diarized -> Gemini Agent:/Buyer:.
+ */
+router.post('/manual-call/upload-recording', requireAuth, audioUpload.single('recording'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user?.tenantId || req.body?.tenantId;
+    if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.status(400).json({ error: 'Valid Tenant ID required.' });
+    }
+    if (!req.file) {
+      return res.status(400).json({ error: 'Phone call recording audio file is required.' });
+    }
+
+    const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+    const estDuration = Math.max(
+      1,
+      Number(req.body?.durationSeconds || estimateAudioDurationSeconds(req.file.buffer, req.file.originalname))
+    );
+    const estMinutes = Math.max(1, Math.ceil(estDuration / 60));
+
+    if (estMinutes > PIPO_HARD_CAPS.MAX_UPLOAD_RECORDING_MINUTES) {
+      return res.status(400).json({
+        success: false,
+        code: 'RECORDING_DURATION_EXCEEDED',
+        message: `Uploaded recordings are capped at ${PIPO_HARD_CAPS.MAX_UPLOAD_RECORDING_MINUTES} minutes per file.`
+      });
+    }
+
+    const w1Avail =
+      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+    const estimatedCredits = estMinutes * PIPO_CREDIT_COSTS.UPLOADED_RECORDING_PER_MIN;
+
+    if (w1Avail < estimatedCredits) {
+      return res.status(402).json({
+        success: false,
+        code: 'PIPO_CREDITS_EXHAUSTED',
+        requiredCredits: estimatedCredits,
+        availableCredits: w1Avail,
+        message: `Insufficient Pipo AI credits (Wallet 1) for ${estMinutes}m recording upload (${estimatedCredits} Cr needed at 3 Cr/min).`
+      });
+    }
+
+    // 1. Transcribe via Soniox Async primary (free Speaker 1/2 diarization) + Groq backup
+    const stt = await transcribeAudioResilient(req.file.buffer, req.file.originalname, { diarize: true });
+    const actualDuration = Math.max(estDuration, stt.durationSeconds || estDuration);
+    const billedMinutes = Math.max(1, Math.ceil(actualDuration / 60));
+    const creditsToCharge = billedMinutes * PIPO_CREDIT_COSTS.UPLOADED_RECORDING_PER_MIN;
+
+    if (w1Avail < creditsToCharge) {
+      return res.status(402).json({
+        success: false,
+        code: 'PIPO_CREDITS_EXHAUSTED',
+        requiredCredits: creditsToCharge,
+        availableCredits: w1Avail,
+        message: `Insufficient Pipo AI credits (Wallet 1): actual duration ${billedMinutes}m requires ${creditsToCharge} Cr.`
+      });
+    }
+
+    // Resolve lead / customer context
+    const { leadId, customerId, contactName, direction, agentName } = req.body || {};
+    let lead = null;
+    if (leadId && mongoose.Types.ObjectId.isValid(String(leadId))) {
+      lead = await RealEstateLead.findOne({ _id: leadId, tenantId });
+    }
+
+    const phone = normalizeClientPhone(req.body?.phone || lead?.phone || '');
+    if (!phone && !lead && !customerId) {
+      return res.status(400).json({ error: 'Client phone, leadId, or customerId is required.' });
+    }
+
+    const rawTranscript = stt.text || String(req.body?.fallbackTranscript || '').trim() || '[Uploaded Call Audio]';
+    const analysis = await analyzeCallTranscript(rawTranscript, {
+      contactName: contactName || lead?.name,
+      project: lead?.interestedProject,
+      resolveSpeakers: true
+    });
+
+    // 2. Atomically debit Wallet 1 (3 Cr/min)
+    const debit = await debitPipoCredits({
+      tenantId: tenant._id,
+      credits: creditsToCharge,
+      category: 'call_recording_upload',
+      description: `Phone recording upload (${billedMinutes}m · ${stt.providerUsed}) for ${phone || contactName || 'client'}`,
+      performedBy: req.user?.userId
+    });
+
+    // 3. Save CallRecord + sync to Lead Dossier & Chats
+    const callRecord = await CallRecord.create({
+      tenantId: tenant._id,
+      vertical: lead?.vertical || 'developer_os',
+      leadId: lead?._id,
+      customerId:
+        customerId && mongoose.Types.ObjectId.isValid(String(customerId))
+          ? new mongoose.Types.ObjectId(String(customerId))
+          : undefined,
+      phone: phone || lead?.phone || '+919800000000',
+      contactName: contactName || lead?.name || undefined,
+      mode: 'manual',
+      channel: 'MANUAL_UPLOAD',
+      direction: direction === 'inbound' ? 'inbound' : 'outbound',
+      status: 'completed',
+      outcome:
+        analysis.suggestedLeadStage === 'appointment_scheduled'
+          ? 'Site Visit Booked'
+          : analysis.sentiment === 'HIGH_BUYING_INTENT'
+          ? 'Interested'
+          : 'Connected',
+      durationSeconds: actualDuration,
+      billedMinutes,
+      cost: 0,
+      creditsCharged: creditsToCharge,
+      walletScope: 'pipo_credits',
+      walletDebited: true,
+      transcriptionStatus: 'completed',
+      transcript: analysis.transcript || rawTranscript,
+      summary: analysis.summaryParagraph,
+      summaryBullets: analysis.summaryBullets,
+      sentiment: analysis.sentiment,
+      suggestedStage: analysis.suggestedLeadStage,
+      suggestedSegments: analysis.suggestedSegments,
+      detectedBudget: analysis.detectedBudget,
+      detectedProject: analysis.detectedProject,
+      actionItems: analysis.actionItems,
+      agentId: req.user?.userId,
+      agentName: String(agentName || lead?.assignedAgentName || req.user?.email || 'Sales Desk').trim()
+    });
+
+    const syncRes = await appendCallToLeadAndChat({
+      tenantId,
+      callRecord,
+      lead,
+      applyStage: analysis.suggestedLeadStage,
+      addSegments: analysis.suggestedSegments
+    });
+
+    return res.status(201).json({
+      success: true,
+      providerUsed: stt.providerUsed,
+      billedMinutes,
+      creditsCharged: creditsToCharge,
+      walletBalanceAfter: debit.balanceAfter,
+      callRecord,
+      lead: syncRes.lead,
+      customer: syncRes.customer,
+      message: syncRes.message
+    });
+  } catch (err: any) {
+    if (err instanceof CreditExhaustedError || err?.statusCode === 402) {
+      return res.status(402).json({ success: false, code: 'PIPO_CREDITS_EXHAUSTED', message: err.message });
+    }
     return res.status(500).json({ error: err.message });
   }
 });
@@ -852,6 +1249,21 @@ router.post('/status-callback', verifyTwilioSignature, async (req: Request, res:
  */
 router.post('/whatsapp/webhook', async (req: Request, res: Response) => {
   try {
+    const appSecret = process.env.META_APP_SECRET || '';
+    const sigHeader = req.header('x-hub-signature-256') || '';
+    if (process.env.NODE_ENV === 'production' || sigHeader) {
+      if (!appSecret || !sigHeader || !sigHeader.startsWith('sha256=')) {
+        return res.status(401).json({ error: 'Missing or invalid Meta webhook signature.' });
+      }
+      const rawBody = (req as any).rawBody || JSON.stringify(req.body || {});
+      const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+      const a = Buffer.from(expected);
+      const b = Buffer.from(sigHeader);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(401).json({ error: 'Invalid Meta webhook signature.' });
+      }
+    }
+
     const event = parseWhatsAppCallWebhook(req.body);
     if (!event) {
       return res.status(200).json({ status: 'ignored' });
@@ -888,9 +1300,14 @@ router.post('/whatsapp/webhook', async (req: Request, res: Response) => {
 router.get('/config', requireAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
-    const tenant = tenantId ? await Tenant.findById(tenantId) : null;
+    if (!tenantId) {
+      return res.status(400).json({ error: 'Tenant ID required.' });
+    }
+    const summary = await getDualWalletSummary(tenantId);
+    const tenant = await Tenant.findById(tenantId);
     const telConfig = tenant?.integrations?.telephony;
 
+    const hasPlivo = isPlivoConfigured(tenant);
     const hasTwilio = Boolean(
       (telConfig?.twilioAccountSid && telConfig?.twilioAuthToken) ||
         (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN)
@@ -898,14 +1315,34 @@ router.get('/config', requireAuth, async (req: Request, res: Response) => {
 
     return res.json({
       success: true,
+      provider: telConfig?.provider || 'plivo',
+      plivoConfigured: hasPlivo,
+      didActive: summary.callingCredits.didActive,
+      didMonthlyFeeInr: summary.callingCredits.didMonthlyFeeInr,
+      didSetupFeeInr: summary.callingCredits.didSetupFeeInr,
+      didSetupPaid: summary.callingCredits.didSetupPaid,
+      kycStatus: summary.callingCredits.kycStatus,
+      simForwardingEnabled: Boolean(telConfig?.simForwardingEnabled),
+      specialSeriesType: telConfig?.specialSeriesType || 'none',
+      customQuoteRequired: Boolean(telConfig?.customQuoteRequired),
       twilioConfigured: hasTwilio,
       accountSidMasked: telConfig?.twilioAccountSid
         ? `${telConfig.twilioAccountSid.slice(0, 6)}••••`
         : process.env.TWILIO_ACCOUNT_SID
         ? 'Configured (Env)'
         : '',
-      phoneNumber: telConfig?.twilioPhoneNumber || process.env.TWILIO_PHONE_NUMBER || '+1 (555) 019-2831',
-      whatsappVoipEnabled: true
+      phoneNumber:
+        telConfig?.plivoPhoneNumber ||
+        telConfig?.twilioPhoneNumber ||
+        process.env.PLIVO_CALLER_ID ||
+        process.env.TWILIO_PHONE_NUMBER ||
+        '+91 22 4890 1234',
+      whatsappVoipEnabled: process.env.ENABLE_WHATSAPP_CALLING === 'true',
+      pipoCredits: summary.pipoCredits,
+      callingCredits: summary.callingCredits,
+      rates: summary.rates,
+      caps: summary.caps,
+      packs: summary.packs
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -920,7 +1357,18 @@ router.put('/config', requireAuth, async (req: Request, res: Response) => {
     const tenantId = req.user!.tenantId;
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
 
-    const { twilioAccountSid, twilioAuthToken, twilioPhoneNumber } = req.body;
+    const {
+      provider,
+      plivoAuthId,
+      plivoAuthToken,
+      plivoAppId,
+      plivoPhoneNumber,
+      simForwardingEnabled,
+      specialSeriesType,
+      twilioAccountSid,
+      twilioAuthToken,
+      twilioPhoneNumber
+    } = req.body;
     const tenant = await Tenant.findById(tenantId);
     if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
@@ -928,21 +1376,205 @@ router.put('/config', requireAuth, async (req: Request, res: Response) => {
       tenant.integrations = {};
     }
 
+    const prev = tenant.integrations.telephony || ({} as any);
     tenant.integrations.telephony = {
-      enabled: Boolean(twilioAccountSid && twilioAuthToken),
-      twilioAccountSid: twilioAccountSid?.trim(),
-      twilioAuthToken: twilioAuthToken?.trim(),
-      twilioPhoneNumber: twilioPhoneNumber?.trim()
+      ...prev,
+      enabled: Boolean(
+        (plivoAuthId && plivoAuthToken) ||
+          (twilioAccountSid && twilioAuthToken) ||
+          prev.plivoAuthId ||
+          prev.twilioAccountSid ||
+          tenant.callingCredits?.didActive
+      ),
+      provider: provider || prev.provider || 'plivo',
+      ...(plivoAuthId !== undefined ? { plivoAuthId: String(plivoAuthId).trim() } : {}),
+      ...(plivoAuthToken !== undefined ? { plivoAuthToken: String(plivoAuthToken).trim() } : {}),
+      ...(plivoAppId !== undefined ? { plivoAppId: String(plivoAppId).trim() } : {}),
+      ...(plivoPhoneNumber !== undefined ? { plivoPhoneNumber: String(plivoPhoneNumber).trim() } : {}),
+      ...(simForwardingEnabled !== undefined ? { simForwardingEnabled: Boolean(simForwardingEnabled) } : {}),
+      ...(specialSeriesType !== undefined
+        ? {
+            specialSeriesType,
+            customQuoteRequired: ['1800', '140', '1600'].includes(String(specialSeriesType))
+          }
+        : {}),
+      ...(twilioAccountSid !== undefined ? { twilioAccountSid: String(twilioAccountSid).trim() } : {}),
+      ...(twilioAuthToken !== undefined ? { twilioAuthToken: String(twilioAuthToken).trim() } : {}),
+      ...(twilioPhoneNumber !== undefined ? { twilioPhoneNumber: String(twilioPhoneNumber).trim() } : {})
     };
 
     await tenant.save();
 
     return res.json({
       success: true,
-      message: 'Telephony & Twilio credentials saved successfully.'
+      message: 'Telephony & Plivo/Twilio credentials saved successfully.'
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/telephony/plivo/token
+ * Returns Plivo Browser WebRTC session + maxDurationSeconds gated cleanly by Wallet 2 Calling Credits.
+ */
+router.post('/plivo/token', requireAuth, async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user?.tenantId;
+    if (!tenantId) return res.status(400).json({ error: 'Tenant ID required.' });
+
+    const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+    const w2Avail =
+      Math.max(0, Number(tenant.callingCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(tenant.callingCredits?.topUpBalance || 0));
+    const creditsPerMin = tenant.integrations?.telephony?.simForwardingEnabled
+      ? CALLING_WALLET_RATES.SIM_BRIDGE_CREDITS_PER_MIN
+      : CALLING_WALLET_RATES.WEBRTC_CREDITS_PER_MIN;
+
+    if (w2Avail < creditsPerMin) {
+      return res.status(402).json({
+        success: false,
+        error: 'CALLING_CREDITS_EXHAUSTED',
+        code: 'CALLING_CREDITS_EXHAUSTED',
+        requiredCredits: creditsPerMin,
+        availableCredits: w2Avail,
+        message: 'Insufficient Calling Credits (Wallet 2). Recharge a Calling Pack to unlock Browser Dialer. Normal Pipo AI credits remain unaffected.'
+      });
+    }
+
+    const session = generatePlivoWebRtcSession({
+      tenant,
+      agentIdentity: req.user?.userId || 'agent_browser',
+      availableCallingCredits: w2Avail,
+      creditsPerMinute: creditsPerMin
+    });
+
+    return res.json({ success: true, ...session });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+/**
+ * POST /api/telephony/plivo/answer-xml
+ * Plivo answer XML with free MP3 dual-channel recording and 30s ring timeout cap.
+ */
+router.post('/plivo/answer-xml', async (req: Request, res: Response) => {
+  const tenantId = String(req.query.tenantId || '');
+  const tenant = tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? await Tenant.findById(tenantId).lean() : null;
+  const authToken = (tenant as any)?.integrations?.telephony?.plivoAuthToken || process.env.PLIVO_AUTH_TOKEN;
+
+  if (!verifyPlivoWebhookSignature(req, authToken)) {
+    return res.status(403).send('Invalid Plivo signature.');
+  }
+
+  const to = String(req.query.to || req.body?.To || '');
+  const callerId = String(req.body?.From || process.env.PLIVO_CALLER_ID || '+912248901234');
+  const qs = new URLSearchParams({
+    tenantId,
+    customerId: String(req.query.customerId || ''),
+    leadId: String(req.query.leadId || ''),
+    agentName: String(req.query.agentName || '')
+  }).toString();
+
+  const webhookBaseUrl = process.env.PUBLIC_BACKEND_URL || `${req.protocol}://${req.get('host')}`;
+  const xml = buildPlivoAnswerXml({
+    to,
+    callerId,
+    recordingCallbackUrl: `${webhookBaseUrl}/api/telephony/plivo/recording-callback?${qs}`,
+    maxDurationSeconds: Number(req.query.maxSec || 1800)
+  });
+
+  res.type('text/xml');
+  return res.send(xml);
+});
+
+/**
+ * POST /api/telephony/plivo/recording-callback & status-callback
+ */
+router.post('/plivo/recording-callback', async (req: Request, res: Response) => {
+  try {
+    const tenantId = String(req.query.tenantId || '');
+    const tenant = tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? await Tenant.findById(tenantId).lean() : null;
+    const authToken = (tenant as any)?.integrations?.telephony?.plivoAuthToken || process.env.PLIVO_AUTH_TOKEN;
+
+    if (!verifyPlivoWebhookSignature(req, authToken)) {
+      return res.status(403).send('Invalid Plivo signature.');
+    }
+
+    const recordingUrl = req.body?.RecordUrl || req.body?.RecordingUrl;
+    const callSid = req.body?.CallUUID || req.body?.CallSid;
+    const durationSeconds = Number(req.body?.RecordingDuration || req.body?.Duration || 60);
+
+    if (tenantId && recordingUrl) {
+      await processEndedCall({
+        tenantId,
+        callSid,
+        from: req.body?.From || '',
+        to: req.body?.To || '',
+        durationSeconds,
+        channel: (tenant as any)?.integrations?.telephony?.simForwardingEnabled ? 'PLIVO_SIM_BRIDGE' : 'PLIVO_WEBRTC',
+        direction: 'outbound',
+        recordingUrl,
+        recordingSid: req.body?.RecordingID || req.body?.RecordingSid,
+        status: 'completed',
+        customerId: (req.query.customerId as string) || undefined,
+        leadId: (req.query.leadId as string) || undefined,
+        agentName: (req.query.agentName as string) || undefined
+      });
+    }
+
+    return res.status(200).send('<Response/>');
+  } catch (err: any) {
+    console.error('[Plivo Recording Callback Error]:', err.message);
+    return res.status(200).send('<Response/>');
+  }
+});
+
+router.post('/plivo/status-callback', async (req: Request, res: Response) => {
+  try {
+    const tenantId = String(req.query.tenantId || '');
+    const tenant = tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? await Tenant.findById(tenantId).lean() : null;
+    const authToken = (tenant as any)?.integrations?.telephony?.plivoAuthToken || process.env.PLIVO_AUTH_TOKEN;
+
+    if (!verifyPlivoWebhookSignature(req, authToken)) {
+      return res.status(403).send('Invalid Plivo signature.');
+    }
+
+    const callSid = req.body?.CallUUID || req.body?.CallSid;
+    const durationSeconds = Number(req.body?.Duration || req.body?.BillDuration || 0);
+    const rawStatus = String(req.body?.CallStatus || req.body?.HangupCause || 'completed').toLowerCase();
+    const mappedStatus: any =
+      rawStatus.includes('busy')
+        ? 'busy'
+        : rawStatus.includes('no_answer') || rawStatus.includes('no-answer')
+        ? 'no-answer'
+        : rawStatus.includes('cancel')
+        ? 'canceled'
+        : rawStatus.includes('fail')
+        ? 'failed'
+        : 'completed';
+
+    if (tenantId && (durationSeconds > 0 || ['busy', 'no-answer', 'failed', 'canceled'].includes(mappedStatus))) {
+      await processEndedCall({
+        tenantId,
+        callSid,
+        from: req.body?.From || '',
+        to: req.body?.To || '',
+        durationSeconds,
+        channel: (tenant as any)?.integrations?.telephony?.simForwardingEnabled ? 'PLIVO_SIM_BRIDGE' : 'PLIVO_WEBRTC',
+        direction: 'outbound',
+        status: mappedStatus,
+        customerId: (req.query.customerId as string) || undefined,
+        leadId: (req.query.leadId as string) || undefined,
+        agentName: (req.query.agentName as string) || undefined
+      });
+    }
+
+    return res.status(200).send('<Response/>');
+  } catch (err: any) {
+    console.error('[Plivo Status Callback Error]:', err.message);
+    return res.status(200).send('<Response/>');
   }
 });
 

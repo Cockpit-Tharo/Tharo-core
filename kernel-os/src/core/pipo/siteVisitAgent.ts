@@ -1,5 +1,5 @@
 import axios from 'axios';
-import FormData from 'form-data';
+import { transcribeAudioResilient } from '../voice/whisperService';
 import { GoogleGenAI, Type } from '@google/genai';
 import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
 
@@ -347,17 +347,12 @@ STRICT GUARDRAILS & INVARIANTS:
 `;
 
 /**
- * Transcribe spoken voice note using Groq Whisper Large v3 with domain prompt biasing.
+ * Transcribe spoken voice note using Soniox primary + Groq Whisper backup.
  */
 export async function transcribeWithGroqWhisperV3(
   audioBuffer: Buffer,
   filename: string = 'site_visit_voice.webm'
 ): Promise<string> {
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey || apiKey.trim().length === 0) {
-    throw new Error('GROQ_API_KEY is not set in kernel-os/.env');
-  }
-
   if (audioBuffer.length < 300) {
     throw new Error('Audio recording too short or silent. Please speak into the microphone.');
   }
@@ -366,33 +361,21 @@ export async function transcribeWithGroqWhisperV3(
     throw new Error('Audio recording exceeds the 8MB safety limit.');
   }
 
-  const form = new FormData();
-  form.append('file', audioBuffer, { filename });
-  form.append('model', 'whisper-large-v3'); // Locked to Whisper Large v3 exclusively
-  form.append('temperature', '0');
-  form.append(
-    'prompt',
-    'Indian Real Estate Developer Hinglish: Skyline Elysium Towers, The Grand Canal Waterfront Suite, site visit booking, Push, Raunak, Ronak, Himank, Hemank, Sita, Shankar, Shanker, Vikrant, Rudra, Sharma ji, Verma ji, kal subah 11 baje, parso sham 4 baje, shift kar de, reschedule, cancel kar do, Bandra se cab pickup bhej do, 2BHK, 3BHK.'
-  );
-  form.append('response_format', 'json');
-
-  const response = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', form, {
-    headers: {
-      ...form.getHeaders(),
-      Authorization: `Bearer ${apiKey}`,
-    },
-    timeout: 15000,
+  const res = await transcribeAudioResilient(audioBuffer, filename, {
+    diarize: false,
+    languageHints: ['en', 'hi'],
+    maxDurationSeconds: 60
   });
 
-  if (!response.data?.text) {
-    throw new Error('Groq Whisper Large v3 returned an empty transcription.');
+  if (!res.text) {
+    throw new Error('Speech transcription failed (ensure SONIOX_API_KEY or GROQ_API_KEY is configured).');
   }
 
-  return response.data.text.trim();
+  return res.text;
 }
 
 /**
- * Process text or voice input through the Gemini 3.1 Flash-Lite reasoning engine
+ * Process text or voice input through the Gemini 2.5 Flash-Lite reasoning engine
  * with multi-turn disambiguation and strict guardrails.
  */
 export async function processSiteVisitAgentTurn(
@@ -402,7 +385,7 @@ export async function processSiteVisitAgentTurn(
   let sttDurationMs = 0;
   let llmDurationMs = 0;
   let engineUsed: 'Google Gemini' | 'Groq Cloud' = 'Google Gemini';
-  let modelName = 'gemini-3.1-flash-lite';
+  let modelName = 'gemini-2.5-flash-lite';
 
   const sessionId = input.sessionId || `sv_session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
   let session = sessionStore.get(sessionId);
@@ -661,18 +644,19 @@ Inspect the conversation and call extract_site_visit_details:
       const llmStart = Date.now();
       const ai = new GoogleGenAI({ apiKey: geminiApiKey });
       const geminiResponse = await ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
+        model: 'gemini-2.5-flash-lite',
         contents: [{ role: 'user', parts: [{ text: promptContent }] }],
         config: {
           systemInstruction: SITE_VISIT_SYSTEM_PROMPT,
           tools: developerTools,
           temperature: 0,
-        },
+          thinkingConfig: { thinkingBudget: 0 }
+        } as any,
       });
 
       llmDurationMs = Date.now() - llmStart;
       engineUsed = 'Google Gemini';
-      modelName = 'gemini-3.1-flash-lite';
+      modelName = 'gemini-2.5-flash-lite';
 
       const calls = geminiResponse.functionCalls;
       if (calls && calls.length > 0) {

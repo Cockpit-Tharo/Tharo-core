@@ -17,11 +17,36 @@ import {
   ThumbsDown,
   Sparkles,
   Clock,
-  X
+  X,
+  Zap,
+  Send,
+  FileCheck2
 } from 'lucide-react';
-import { apiClient } from '@/lib/api';
+import { apiClient, getAuthToken } from '@/lib/api';
 import { usePipoVoiceRecorder } from './usePipoVoiceRecorder';
 import styles from '../layout/TahoeShell.module.css';
+
+interface PipoAdvisorCard {
+  title: string;
+  detail?: string;
+  diagnosis?: string;
+  metric?: string;
+  fixActionLabel?: string;
+  fixPrompt?: string;
+}
+
+interface PipoSuggestedAction {
+  label: string;
+  prompt: string;
+}
+
+type PipoAvailableTemplate =
+  | string
+  | {
+      name: string;
+      category?: string;
+      language?: string;
+    };
 
 interface PipoMessage {
   id: string;
@@ -35,7 +60,26 @@ interface PipoMessage {
   isUndone?: boolean;
   isError?: boolean;
   feedback?: 'up' | 'down' | null;
+  requiresConfirmation?: boolean;
+  stagedPayload?: Record<string, unknown>;
+  confirmed?: boolean;
+  dismissed?: boolean;
+  advisorCards?: PipoAdvisorCard[];
+  suggestedActions?: PipoSuggestedAction[];
+  errorCode?: string;
+  availableTemplates?: PipoAvailableTemplate[];
+  creditsCharged?: number;
   createdAt: string;
+}
+
+interface PipoQuotaState {
+  pipoCredits: {
+    planTierKey: string;
+    monthlyQuota: number;
+    monthlyRemaining: number;
+    topUpBalance: number;
+    totalAvailable: number;
+  };
 }
 
 interface PipoThread {
@@ -58,26 +102,58 @@ interface PipoAIDrawerProps {
 const STARTER_PROMPTS = [
   'Book appointment tomorrow 4 PM',
   'Tag latest lead as VIP',
+  'Ask Pipo Business Advisor: where are we losing revenue?',
   'Summarize open follow-ups'
 ];
 
 const SALON_STARTER_PROMPTS = [
   'Hold haircut slot tomorrow 4 PM',
   'Add salon client Priya +91 9876543210',
-  'Mark appointment completed for Vikram',
+  'Ask Pipo Business Advisor: which stylists or slots are under-booked?',
   'Send WhatsApp booking reminder to Kavita'
 ];
+
+const BROKER_STARTER_PROMPTS = [
+  'Schedule site visit tomorrow 11 AM',
+  'Show my hot buyer leads this week',
+  'Ask Pipo Business Advisor: why are site visits not converting?',
+  'Log follow-up note for Vikram'
+];
+
+const DEVELOPER_STARTER_PROMPTS = [
+  'List overdue milestone demands this week',
+  'Show new buyer enquiries today',
+  'Ask Pipo Business Advisor: where is pipeline stalling?',
+  'Update site visit status for Ananya'
+];
+
+const DENTAL_STARTER_PROMPTS = [
+  'Book dental checkup tomorrow 11 AM',
+  'Show pending recall patients',
+  'Ask Pipo Business Advisor: where are chair slots leaking?',
+  'Add patient Rohan +91 9820111223'
+];
+
+function getStarterPromptsForVertical(vertical?: string): string[] {
+  const v = (vertical || '').toLowerCase();
+  if (v === 'salon') return SALON_STARTER_PROMPTS;
+  if (v.includes('broker') || v === 'channel_partner') return BROKER_STARTER_PROMPTS;
+  if (v.includes('developer')) return DEVELOPER_STARTER_PROMPTS;
+  if (v.includes('dental') || v.includes('clinic')) return DENTAL_STARTER_PROMPTS;
+  return STARTER_PROMPTS;
+}
 
 const QUICK_PRESETS = [
   'Schedule site visit for tomorrow 11 AM',
   'Move lead to Qualified stage',
+  'Ask Pipo Business Advisor how to recover pending leads',
   'Draft WhatsApp follow-up reminder'
 ];
 
 const SALON_QUICK_PRESETS = [
   'Hold keratin slot with Meera tomorrow 3 PM',
   'Add VIP client Ananya +91 9820111223',
-  'Add styling note for hair color 7.1 + 20 Vol',
+  'Ask Pipo Business Advisor about weak days this week',
   'Send WhatsApp appointment reminder'
 ];
 
@@ -108,10 +184,59 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   const [threadSearchQuery, setThreadSearchQuery] = useState('');
   const [showPresetsMenu, setShowPresetsMenu] = useState(false);
   const [undoingMsgId, setUndoingMsgId] = useState<string | null>(null);
+  const [confirmingMsgId, setConfirmingMsgId] = useState<string | null>(null);
+  const [quota, setQuota] = useState<PipoQuotaState | null>(null);
+  const [showTopUpStrip, setShowTopUpStrip] = useState(false);
+  const [topUpLoadingPack, setTopUpLoadingPack] = useState<string | null>(null);
+  const [creditsExhausted, setCreditsExhausted] = useState(false);
 
   const feedEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const seqRef = useRef(0);
+
+  const refreshQuota = React.useCallback(async () => {
+    try {
+      const res = await apiClient<PipoQuotaState>('/api/pipo/quota');
+      if (res?.pipoCredits) {
+        setQuota(res);
+        setCreditsExhausted((res.pipoCredits.totalAvailable ?? 0) <= 0);
+      }
+    } catch {
+      // Ignore quota polling failures silently
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    apiClient<PipoQuotaState>('/api/pipo/quota')
+      .then((res) => {
+        if (!active || !res?.pipoCredits) return;
+        setQuota(res);
+        setCreditsExhausted((res.pipoCredits.totalAvailable ?? 0) <= 0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  const pipoAuthedFetch = async (url: string, init: RequestInit): Promise<Response> => {
+    const token = await getAuthToken();
+    const buildHeaders = (bearer: string): Record<string, string> => ({
+      ...(init.headers as Record<string, string>),
+      ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
+      ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+      ...(vertical ? { 'x-vertical': vertical } : {})
+    });
+
+    let response = await fetch(url, { ...init, headers: buildHeaders(token) });
+    if (response.status === 401) {
+      const fresh = await getAuthToken(true);
+      response = await fetch(url, { ...init, headers: buildHeaders(fresh) });
+    }
+    return response;
+  };
 
   const nextMsgId = (prefix: string) => {
     seqRef.current += 1;
@@ -194,18 +319,36 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
     try {
       const formData = new FormData();
-      formData.append('audio', audioBlob, 'command.webm');
+      const ext = audioBlob.type.includes('mp4') ? 'm4a' : 'webm';
+      formData.append('audio', audioBlob, `command.${ext}`);
       if (vertical) formData.append('vertical', vertical);
 
-      const response = await fetch('/api/pipo/command', {
+      const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
-        headers: {
-          ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
-          ...(vertical ? { 'x-vertical': vertical } : {})
-        },
         body: formData
       });
       const data = await response.json();
+
+      if (response.status === 402 || data.errorCode === 'PIPO_CREDITS_EXHAUSTED') {
+        setCreditsExhausted(true);
+        setShowTopUpStrip(true);
+      }
+
+      if (typeof data.walletBalanceAfter === 'number') {
+        setQuota((prev) =>
+          prev?.pipoCredits
+            ? {
+                ...prev,
+                pipoCredits: {
+                  ...prev.pipoCredits,
+                  totalAvailable: data.walletBalanceAfter,
+                  monthlyRemaining: data.monthlyRemaining ?? prev.pipoCredits.monthlyRemaining,
+                  topUpBalance: data.topUpBalance ?? prev.pipoCredits.topUpBalance
+                }
+              }
+            : prev
+        );
+      }
 
       if (data.success) {
         const transcriptText = data.transcript || userMsg.text;
@@ -214,21 +357,31 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           {
             id: nextMsgId('ast'),
             role: 'assistant',
-            text: data.summary || 'Action completed.',
+            text: data.summary || data.message || 'Action completed.',
             action: data.action,
             affectedModel: data.affectedModel,
             latencyMs: data.latencyMs,
             undoToken: data.undoToken,
+            requiresConfirmation: Boolean(data.requiresConfirmation),
+            stagedPayload: data.stagedPayload,
+            advisorCards: data.advisorCards,
+            suggestedActions: data.suggestedActions,
+            errorCode: data.errorCode,
+            availableTemplates: data.availableTemplates,
+            creditsCharged: data.creditsCharged,
             createdAt: new Date().toISOString()
           }
         );
+        void refreshQuota();
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
           id: nextMsgId('err'),
           role: 'assistant',
-          text: data.message || 'Could not process voice command. Try rephrasing clearly.',
+          text: data.message || data.error || 'Could not process voice command. Try rephrasing clearly.',
+          errorCode: data.errorCode,
+          availableTemplates: data.availableTemplates,
           isError: true,
           createdAt: new Date().toISOString()
         });
@@ -252,7 +405,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     toggleRecording
   } = usePipoVoiceRecorder({
     onRecordingComplete: handleAudioComplete,
-    keyboardShortcut: 'v'
+    keyboardShortcut: 'v',
+    maxDurationSeconds: 30
   });
 
   // Automatically open Pipo drawer when user invokes Alt+V shortcut
@@ -278,35 +432,62 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     };
 
     try {
-      const response = await fetch('/api/pipo/command', {
+      const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
-          ...(vertical ? { 'x-vertical': vertical } : {})
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ transcript: trimmed, ...(vertical ? { vertical } : {}) })
       });
       const data = await response.json();
+
+      if (response.status === 402 || data.errorCode === 'PIPO_CREDITS_EXHAUSTED') {
+        setCreditsExhausted(true);
+        setShowTopUpStrip(true);
+      }
+
+      if (typeof data.walletBalanceAfter === 'number') {
+        setQuota((prev) =>
+          prev?.pipoCredits
+            ? {
+                ...prev,
+                pipoCredits: {
+                  ...prev.pipoCredits,
+                  totalAvailable: data.walletBalanceAfter,
+                  monthlyRemaining: data.monthlyRemaining ?? prev.pipoCredits.monthlyRemaining,
+                  topUpBalance: data.topUpBalance ?? prev.pipoCredits.topUpBalance
+                }
+              }
+            : prev
+        );
+      }
 
       if (data.success) {
         appendMessagesToThread(userMsg, {
           id: nextMsgId('ast'),
           role: 'assistant',
-          text: data.summary || 'Action completed successfully.',
+          text: data.summary || data.message || 'Action completed successfully.',
           action: data.action,
           affectedModel: data.affectedModel,
           latencyMs: data.latencyMs,
           undoToken: data.undoToken,
+          requiresConfirmation: Boolean(data.requiresConfirmation),
+          stagedPayload: data.stagedPayload,
+          advisorCards: data.advisorCards,
+          suggestedActions: data.suggestedActions,
+          errorCode: data.errorCode,
+          availableTemplates: data.availableTemplates,
+          creditsCharged: data.creditsCharged,
           createdAt: new Date().toISOString()
         });
+        void refreshQuota();
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
           id: nextMsgId('err'),
           role: 'assistant',
-          text: data.message || 'Pipo could not match an action for that instruction.',
+          text: data.message || data.error || 'Pipo could not match an action for that instruction.',
+          errorCode: data.errorCode,
+          availableTemplates: data.availableTemplates,
           isError: true,
           createdAt: new Date().toISOString()
         });
@@ -321,6 +502,57 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       });
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmStaged = async (msg: PipoMessage) => {
+    if (!msg.stagedPayload || confirmingMsgId) return;
+    setConfirmingMsgId(msg.id);
+    try {
+      const res = await apiClient('/api/pipo/confirm-staged', {
+        method: 'POST',
+        body: JSON.stringify(msg.stagedPayload)
+      });
+      if (res?.success) {
+        const nextThreads = threads.map((t) =>
+          t.id !== activeThread.id
+            ? t
+            : {
+                ...t,
+                messages: t.messages.map((m) =>
+                  m.id === msg.id ? { ...m, confirmed: true, requiresConfirmation: false } : m
+                )
+              }
+        );
+        persistThreads(nextThreads);
+        void refreshQuota();
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        onActionComplete?.();
+      }
+    } catch {
+      // Keep staged button available if network failed
+    } finally {
+      setConfirmingMsgId(null);
+    }
+  };
+
+  const handleQuickTopUp = async (packId: 'pipo_499' | 'pipo_999') => {
+    if (topUpLoadingPack) return;
+    setTopUpLoadingPack(packId);
+    try {
+      const res = await apiClient<PipoQuotaState & { success?: boolean }>('/api/pipo/topup', {
+        method: 'POST',
+        body: JSON.stringify({ packId })
+      });
+      if (res?.pipoCredits) {
+        setQuota(res);
+        setCreditsExhausted(false);
+        setShowTopUpStrip(false);
+      }
+    } catch {
+      // Keep strip open on failure
+    } finally {
+      setTopUpLoadingPack(null);
     }
   };
 
@@ -368,6 +600,20 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     persistThreads(nextThreads);
   };
 
+  const handleDismissStaged = (msgId: string) => {
+    const nextThreads = threads.map((t) =>
+      t.id !== activeThread.id
+        ? t
+        : {
+            ...t,
+            messages: t.messages.map((m) =>
+              m.id === msgId ? { ...m, requiresConfirmation: false, dismissed: true } : m
+            )
+          }
+    );
+    persistThreads(nextThreads);
+  };
+
   const handleCreateNewThread = () => {
     const fresh: PipoThread = {
       id: nextMsgId('thread'),
@@ -390,6 +636,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     <aside
       aria-label="Pipo AI Conversation"
       data-testid="pipo-ai-drawer"
+      data-tahoe-tooltip-scope="true"
       data-open={isOpen ? 'true' : 'false'}
       className={`fixed top-[46px] right-0 bottom-0 lg:static flex flex-col shrink-0 h-[calc(100dvh-46px)] lg:h-full select-none z-40 lg:z-20 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         isOpen
@@ -397,16 +644,16 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           : 'w-0 opacity-0 border-l-0 overflow-hidden pointer-events-none'
       } ${isDarkMode ? styles.pipoDrawerDark : styles.pipoDrawerLight}`}
     >
-      {/* Antigravity-Style Drawer Header */}
-      <div className="h-11 px-2.5 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/8 shrink-0">
+      {/* Unified Drawer Header */}
+      <div className="h-11 px-2.5 flex items-center justify-between gap-2 border-b border-slate-200/70 dark:border-white/[0.08] shrink-0">
         <div className="flex items-center gap-1 min-w-0">
           <button
             type="button"
             onClick={() => setShowHistory((prev) => !prev)}
-            title="Conversation History"
+            data-tahoe-tooltip="Conversation History"
             aria-label="Toggle Conversation History"
             aria-expanded={showHistory}
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 sm:after:inset-0 ${
               showHistory
                 ? 'bg-slate-900/8 dark:bg-white/12 text-slate-950 dark:text-white'
                 : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8'
@@ -418,10 +665,10 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           <button
             type="button"
             onClick={() => setShowThreadSearch((prev) => !prev)}
-            title="Search Messages"
+            data-tahoe-tooltip="Search Messages"
             aria-label="Search Conversation"
             aria-expanded={showThreadSearch}
-            className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+            className={`relative w-7 h-7 rounded-lg flex items-center justify-center transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 sm:after:inset-0 ${
               showThreadSearch
                 ? 'bg-slate-900/8 dark:bg-white/12 text-slate-950 dark:text-white'
                 : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8'
@@ -430,7 +677,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             <Search className="w-4 h-4" />
           </button>
 
-          <span className="ml-1 text-[13px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+          <span className="ml-1 text-[13px] font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words line-clamp-1">
             {activeThread.messages.length === 0 ? 'Pipo Assistant' : activeThread.title}
           </span>
         </div>
@@ -439,9 +686,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           <button
             type="button"
             onClick={handleCreateNewThread}
-            title="New Conversation"
+            data-tahoe-tooltip="New Conversation"
             aria-label="New Conversation"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+            className="relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
           >
             <Plus className="w-4 h-4" />
           </button>
@@ -449,36 +696,70 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="Close Pipo AI Drawer"
+            data-tahoe-tooltip="Close Pipo AI Drawer"
             aria-label="Close Pipo AI Drawer"
             data-testid="pipo-drawer-close"
-            className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+            className="relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
           >
             <PanelRightClose className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      {/* Inline Search Strip */}
-      {showThreadSearch && (
-        <div className="px-3 py-2 border-b border-slate-200/70 dark:border-white/8 flex items-center gap-2 shrink-0">
-          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
-          <input
-            type="text"
-            value={threadSearchQuery}
-            onChange={(e) => setThreadSearchQuery(e.target.value)}
-            placeholder="Filter conversation..."
-            className="flex-1 bg-transparent text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 focus:outline-none"
-          />
-          {threadSearchQuery && (
+      {/* Inline AI Credits Quick Top-Up Strip */}
+      {(showTopUpStrip || creditsExhausted || (quota?.pipoCredits && quota.pipoCredits.totalAvailable <= 50)) && (
+        <div className="px-3 py-2 bg-amber-50/75 dark:bg-amber-950/25 border-b border-amber-300/70 dark:border-amber-500/30 flex items-center justify-between gap-2 text-[11px] shrink-0">
+          <span className="text-slate-700 dark:text-zinc-200 font-medium leading-snug tabular-nums">
+            {creditsExhausted
+              ? 'AI credits exhausted. Add a non-expiring pack:'
+              : `AI Credits: ${quota?.pipoCredits.totalAvailable.toLocaleString() ?? 0} Cr left`}
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
             <button
               type="button"
-              onClick={() => setThreadSearchQuery('')}
-              className="text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+              disabled={topUpLoadingPack !== null}
+              onClick={() => void handleQuickTopUp('pipo_499')}
+              className="h-7 px-2.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold tabular-nums cursor-pointer disabled:opacity-50 transition-colors"
             >
-              <X className="w-3.5 h-3.5" />
+              {topUpLoadingPack === 'pipo_499' ? 'Adding' : '+₹499 (2k Cr)'}
             </button>
-          )}
+            <button
+              type="button"
+              disabled={topUpLoadingPack !== null}
+              onClick={() => void handleQuickTopUp('pipo_999')}
+              className="h-7 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] hover:bg-white dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 font-semibold tabular-nums cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              {topUpLoadingPack === 'pipo_999' ? 'Adding' : '+₹999 (4.5k Cr)'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Neutral Monochrome Search Well */}
+      {showThreadSearch && (
+        <div className="px-3 py-2 border-b border-slate-200/70 dark:border-white/[0.08] shrink-0">
+          <div className="h-8 px-2.5 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/[0.10] focus-within:border-slate-400/70 dark:focus-within:border-white/25 focus-within:ring-1 focus-within:ring-slate-400/40 flex items-center gap-2 transition-colors">
+            <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-500 shrink-0" />
+            <input
+              type="text"
+              value={threadSearchQuery}
+              onChange={(e) => setThreadSearchQuery(e.target.value)}
+              placeholder="Filter conversation"
+              aria-label="Filter conversation messages"
+              className="flex-1 bg-transparent text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+            />
+            {threadSearchQuery && (
+              <button
+                type="button"
+                onClick={() => setThreadSearchQuery('')}
+                data-tahoe-tooltip="Clear filter"
+                aria-label="Clear conversation filter"
+                className="w-4 h-4 rounded-full bg-slate-200/80 dark:bg-white/15 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-300/80 dark:hover:bg-white/25 cursor-pointer"
+              >
+                <X className="w-2.5 h-2.5" />
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -505,8 +786,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 }`}
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-[12.5px] truncate">{t.title}</div>
-                  <div className="text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                  <div className="text-[12.5px] whitespace-normal break-words">{t.title}</div>
+                  <div className="text-[11px] text-slate-400 dark:text-zinc-500 mt-0.5 tabular-nums">
                     {t.messages.length} messages
                   </div>
                 </div>
@@ -535,14 +816,14 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 <div className="text-[11.5px] font-medium text-slate-400 dark:text-zinc-500">
                   Suggested commands
                 </div>
-                {(vertical === 'salon' ? SALON_STARTER_PROMPTS : STARTER_PROMPTS).map((prompt) => (
+                {getStarterPromptsForVertical(vertical).map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
                     onClick={() => void dispatchTextCommand(prompt)}
                     className="w-full text-left px-3 py-2 rounded-xl bg-slate-900/4 dark:bg-white/5 hover:bg-slate-900/8 dark:hover:bg-white/9 text-[12px] text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer flex items-center justify-between gap-2"
                   >
-                    <span className="truncate">{prompt}</span>
+                    <span className="whitespace-normal break-words">{prompt}</span>
                     <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   </button>
                 ))}
@@ -570,13 +851,154 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                         <CheckCircle2 className="w-4 h-4 text-[#008069] dark:text-emerald-400 shrink-0 mt-0.5" />
                       )}
                       <div className="min-w-0 flex-1 space-y-1.5">
-                        <p className="text-[12.5px] leading-relaxed text-slate-800 dark:text-zinc-200 break-words">
+                        <p className="text-[12.5px] leading-relaxed text-slate-800 dark:text-zinc-200 whitespace-pre-wrap break-words">
                           {msg.text}
                         </p>
 
-                        {(msg.action || msg.latencyMs) && (
-                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-zinc-500">
+                        {msg.advisorCards && msg.advisorCards.length > 0 && (
+                          <div className="space-y-2 pt-1">
+                            {msg.advisorCards.map((card, cardIdx) => (
+                              <div
+                                key={`${msg.id}_card_${cardIdx}`}
+                                className="rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 p-2.5 space-y-1.5"
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="text-[12px] font-semibold text-slate-900 dark:text-zinc-100 leading-snug">
+                                    {card.title}
+                                  </span>
+                                  {card.metric && (
+                                    <span className="text-[10.5px] font-semibold tabular-nums px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 shrink-0">
+                                      {card.metric}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-[11.5px] text-slate-600 dark:text-zinc-300 leading-relaxed whitespace-normal break-words">
+                                  {card.diagnosis || card.detail}
+                                </p>
+                                {card.fixPrompt && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void dispatchTextCommand(card.fixPrompt!)}
+                                    className="px-2.5 py-1 rounded-lg bg-slate-900/6 dark:bg-white/10 hover:bg-slate-900/12 text-[11px] font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1 transition-colors cursor-pointer"
+                                  >
+                                    <span>{card.fixActionLabel || 'Apply fix'}</span>
+                                    <ArrowRight className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+
+                        {msg.errorCode === 'TEMPLATE_NOT_APPROVED' && (
+                          <div className="rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 p-2.5 space-y-1.5 text-[11.5px]">
+                            <div className="font-semibold text-amber-800 dark:text-amber-300">
+                              Approved Meta Template Required
+                            </div>
+                            {msg.availableTemplates && msg.availableTemplates.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {msg.availableTemplates.slice(0, 6).map((tpl) => {
+                                  const tplName = typeof tpl === 'string' ? tpl : tpl.name;
+                                  return (
+                                    <button
+                                      key={tplName}
+                                      type="button"
+                                      onClick={() => void dispatchTextCommand(`Send WhatsApp template ${tplName}`)}
+                                      className="px-2 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/18 text-emerald-800 dark:text-emerald-300 font-medium cursor-pointer flex items-center gap-1"
+                                    >
+                                      <FileCheck2 className="w-3 h-3 shrink-0" />
+                                      <span>{tplName}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : (
+                              <p className="text-slate-600 dark:text-zinc-300">
+                                Create and get a template approved under Meta Templates before dispatching outbound WhatsApp campaigns.
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {msg.isError && msg.errorCode !== 'TEMPLATE_NOT_APPROVED' && msg.errorCode !== 'PIPO_CREDITS_EXHAUSTED' && (
+                          <div className="pt-1 space-y-1">
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                              Try a workspace command:
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {getStarterPromptsForVertical(vertical)
+                                .slice(0, 2)
+                                .map((example) => (
+                                  <button
+                                    key={`${msg.id}_ex_${example}`}
+                                    type="button"
+                                    onClick={() => void dispatchTextCommand(example)}
+                                    className="px-2.5 py-1 rounded-xl bg-slate-900/5 dark:bg-white/[0.07] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-[11px] font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer text-left whitespace-normal break-words"
+                                  >
+                                    {example}
+                                  </button>
+                                ))}
+                            </div>
+                          </div>
+                        )}
+
+                        {msg.requiresConfirmation && msg.stagedPayload && !msg.confirmed && (
+                          <div className="pt-1 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => void handleConfirmStaged(msg)}
+                              disabled={confirmingMsgId === msg.id}
+                              className="h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11.5px] font-semibold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {confirmingMsgId === msg.id ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Send className="w-3.5 h-3.5" />
+                              )}
+                              <span>{confirmingMsgId === msg.id ? 'Sending' : 'Confirm & Send'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDismissStaged(msg.id)}
+                              disabled={confirmingMsgId === msg.id}
+                              className="h-8 px-3 rounded-xl bg-white/82 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] hover:bg-white dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 text-[11.5px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        )}
+
+                        {msg.dismissed && (
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                            Staged send dismissed
+                          </div>
+                        )}
+
+                        {msg.confirmed && (
+                          <div className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                            Confirmed and queued via Meta API
+                          </div>
+                        )}
+
+                        {msg.suggestedActions && msg.suggestedActions.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5 pt-0.5">
+                            {msg.suggestedActions.map((act, actIdx) => (
+                              <button
+                                key={`${msg.id}_act_${actIdx}`}
+                                type="button"
+                                onClick={() => void dispatchTextCommand(act.prompt)}
+                                className="px-2.5 py-1 rounded-full bg-slate-900/5 dark:bg-white/8 hover:bg-slate-900/10 dark:hover:bg-white/14 text-[11px] font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer"
+                              >
+                                {act.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {(msg.action || msg.latencyMs || msg.creditsCharged) && (
+                          <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-400 dark:text-zinc-500 tabular-nums">
                             {msg.affectedModel && <span>{msg.affectedModel}</span>}
+                            {msg.creditsCharged ? <span>· -{msg.creditsCharged} Cr</span> : null}
                             {msg.latencyMs ? <span>· {msg.latencyMs}ms</span> : null}
                             {msg.isUndone && (
                               <span className="text-amber-600 dark:text-amber-400 font-medium">
@@ -595,15 +1017,16 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                               className="px-2.5 py-1 rounded-full bg-slate-900/6 dark:bg-white/10 hover:bg-slate-900/12 dark:hover:bg-white/16 text-[11px] font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
                             >
                               <RotateCcw className="w-3 h-3" />
-                              <span>{undoingMsgId === msg.id ? 'Undoing...' : 'Undo'}</span>
+                              <span>{undoingMsgId === msg.id ? 'Undoing action' : 'Undo'}</span>
                             </button>
                           )}
 
                           <button
                             type="button"
                             onClick={() => handleFeedback(msg.id, 'up')}
+                            data-tahoe-tooltip="Helpful response"
                             aria-label="Helpful response"
-                            className={`p-1 rounded-md transition-colors cursor-pointer ${
+                            className={`relative p-1 rounded-md transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0 ${
                               msg.feedback === 'up'
                                 ? 'text-[#008069] dark:text-emerald-400'
                                 : 'text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200'
@@ -615,8 +1038,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                           <button
                             type="button"
                             onClick={() => handleFeedback(msg.id, 'down')}
+                            data-tahoe-tooltip="Needs improvement"
                             aria-label="Needs improvement"
-                            className={`p-1 rounded-md transition-colors cursor-pointer ${
+                            className={`relative p-1 rounded-md transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0 ${
                               msg.feedback === 'down'
                                 ? 'text-rose-500'
                                 : 'text-slate-400 dark:text-zinc-500 hover:text-slate-700 dark:hover:text-zinc-200'
@@ -636,12 +1060,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           {(isSubmitting || isProcessing) && (
             <div className="flex items-center gap-2 px-2 text-xs text-slate-500 dark:text-zinc-400">
               <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              <span>Running command...</span>
+              <span>{isProcessing ? 'Transcribing voice instruction' : 'Processing command'}</span>
             </div>
           )}
 
           {recorderError && (
-            <div className="px-3 py-2 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[11.5px]">
+            <div className="px-3 py-2 rounded-xl bg-amber-50/85 dark:bg-amber-950/25 border border-amber-300/70 dark:border-amber-500/30 text-amber-800 dark:text-amber-300 text-[11.5px]">
               {recorderError}
             </div>
           )}
@@ -650,10 +1074,10 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         </div>
       )}
 
-      {/* Bottom Pinned Antigravity-Style Composer */}
-      <div className="p-3 shrink-0 relative">
+      {/* Bottom Pinned Composer */}
+      <div className="p-3 shrink-0 relative space-y-1.5">
         {showPresetsMenu && (
-          <div className="absolute bottom-[calc(100%-4px)] left-3 right-3 rounded-2xl bg-white dark:bg-[#1c1c21] border border-slate-200/80 dark:border-white/12 shadow-xl p-1.5 z-20 space-y-0.5">
+          <div className="absolute bottom-[calc(100%-4px)] left-3 right-3 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.12] shadow-xl p-1.5 z-20 space-y-0.5">
             <div className="px-2.5 py-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
               Quick Command Templates
             </div>
@@ -666,7 +1090,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                   setShowPresetsMenu(false);
                   textareaRef.current?.focus();
                 }}
-                className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer"
+                className="w-full text-left px-2.5 py-1.5 rounded-xl text-xs text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer whitespace-normal break-words"
               >
                 {preset}
               </button>
@@ -679,7 +1103,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             e.preventDefault();
             void dispatchTextCommand(inputText);
           }}
-          className="rounded-2xl bg-slate-100/90 dark:bg-[#19191f] border border-slate-200/80 dark:border-white/10 p-2.5 flex flex-col gap-2"
+          className="rounded-2xl bg-white/82 dark:bg-[#14161c]/90 border border-slate-200/80 dark:border-white/[0.10] focus-within:border-slate-400/70 dark:focus-within:border-white/25 focus-within:ring-1 focus-within:ring-slate-400/40 p-2.5 flex flex-col gap-2 transition-colors"
         >
           <textarea
             ref={textareaRef}
@@ -692,7 +1116,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 void dispatchTextCommand(inputText);
               }
             }}
-            placeholder="Ask anything, or command Pipo AI... (Alt+V)"
+            placeholder="Ask anything, or command Pipo AI (Alt+V)"
             className="w-full resize-none bg-transparent text-[12.5px] leading-relaxed text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
           />
 
@@ -702,14 +1126,33 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 type="button"
                 onClick={() => setShowPresetsMenu((prev) => !prev)}
                 aria-label="Quick command presets"
-                title="Quick Command Presets"
-                className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                data-tahoe-tooltip="Quick Command Presets"
+                className="relative w-7 h-7 rounded-full flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/6 dark:hover:bg-white/10 transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
               >
                 <Plus className="w-4 h-4" />
               </button>
-              <span className="text-[11.5px] font-medium text-slate-500 dark:text-zinc-400 truncate">
-                Pipo Copilot
-              </span>
+              {quota?.pipoCredits ? (
+                <button
+                  type="button"
+                  onClick={() => setShowTopUpStrip((prev) => !prev)}
+                  data-tahoe-tooltip={`Monthly: ${quota.pipoCredits.monthlyRemaining.toLocaleString()} Cr · Top-Up: ${quota.pipoCredits.topUpBalance.toLocaleString()} Cr`}
+                  className={`inline-flex items-center gap-1 text-[11px] font-medium tabular-nums cursor-pointer transition-colors ${
+                    creditsExhausted || quota.pipoCredits.totalAvailable <= 50
+                      ? 'text-amber-700 dark:text-amber-300'
+                      : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-100'
+                  }`}
+                >
+                  <Zap className="w-3 h-3 text-[#0f766e] dark:text-teal-400 shrink-0" />
+                  <span>AI Credits: {quota.pipoCredits.totalAvailable.toLocaleString()} Cr</span>
+                  <span className="text-[#0f766e] dark:text-teal-400 font-semibold ml-0.5">
+                    {showTopUpStrip ? 'Hide' : 'Top up'}
+                  </span>
+                </button>
+              ) : (
+                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                  Pipo Copilot
+                </span>
+              )}
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
@@ -717,8 +1160,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                 type="button"
                 onClick={toggleRecording}
                 aria-label={isRecording ? 'Stop voice recording' : 'Start voice command (Alt+V)'}
-                title={isRecording ? 'Stop recording' : 'Voice command (Alt+V)'}
-                className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                data-tahoe-tooltip={isRecording ? 'Stop recording' : 'Voice command (Alt+V)'}
+                className={`relative w-7 h-7 rounded-full flex items-center justify-center transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0 ${
                   isRecording
                     ? 'bg-rose-500 text-white'
                     : isProcessing
@@ -745,8 +1188,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
               <button
                 type="submit"
                 disabled={isSubmitting || !inputText.trim()}
+                data-tahoe-tooltip="Send command"
                 aria-label="Send command to Pipo AI"
-                className="w-7 h-7 rounded-full bg-blue-600 hover:bg-blue-700 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer"
+                className="relative w-7 h-7 rounded-full bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 disabled:opacity-40 text-white flex items-center justify-center transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
               >
                 {isSubmitting ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -757,6 +1201,10 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             </div>
           </div>
         </form>
+
+        <p className="px-1 text-[10.5px] leading-snug text-slate-400 dark:text-zinc-500">
+          Review staged sends before confirming. Automated record changes include instant Undo.
+        </p>
       </div>
     </aside>
   );

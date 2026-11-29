@@ -3,60 +3,71 @@ export type SupportedCallCountry = 'IN' | 'UK' | 'SG' | 'AE' | 'OTHER';
 export interface ICountryCallRate {
   countryCode: SupportedCallCountry;
   label: string;
-  inboundWhatsAppRatePerMin: number;  // 0 INR (100% Free worldwide)
-  outboundWhatsAppRatePerMin: number; // Official Meta Cloud API per-minute list rate
-  outboundPstnRatePerMin: number;     // INR per minute (Twilio PSTN carrier)
-  dialPrefix: string;
+  inboundWhatsAppRatePerMin: number;
+  outboundWhatsAppRatePerMin: number;
+  outboundPstnRatePerMin: number;
 }
 
-/**
- * Tharo Retail Call Rate Card (INR per billed minute)
- * - Inbound WhatsApp VoIP: ₹0.00 / min worldwide (100% free)
- * - Outbound WhatsApp VoIP: Meta Cloud Calling API official rate card (e.g. ₹0.3885/min in India)
- * - Outbound PSTN: Carrier telecom dialer (Twilio)
- */
-export const THARO_CALL_RATES: Record<SupportedCallCountry, ICountryCallRate> = {
+export const CALLING_WALLET_RATES = {
+  WEBRTC_CREDITS_PER_MIN: 12,
+  SIM_BRIDGE_CREDITS_PER_MIN: 15,
+  UPLOAD_PIPO_CREDITS_PER_MIN: 3,
+  DID_MONTHLY_FEE_INR: 279,
+  DID_SETUP_FEE_INR: 400,
+  DID_INCLUDED_MONTHLY_CREDITS: 840, // 70 minutes included
+  TWILIO_FALLBACK_INR_PER_MIN: 5.50
+} as const;
+
+export const THARO_CALL_RATES: Record<SupportedCallCountry, ICountryCallRate & { dialPrefix: string }> = {
   IN: {
     countryCode: 'IN',
-    label: 'India (+91)',
-    inboundWhatsAppRatePerMin: 0.00,
+    label: 'India (+91 · Plivo WebRTC 12 Cr/min)',
+    inboundWhatsAppRatePerMin: 0.0,
     outboundWhatsAppRatePerMin: 0.3885,
-    outboundPstnRatePerMin: 1.80,
+    outboundPstnRatePerMin: 2.0,
     dialPrefix: '+91'
   },
   UK: {
     countryCode: 'UK',
     label: 'United Kingdom (+44)',
-    inboundWhatsAppRatePerMin: 0.00,
+    inboundWhatsAppRatePerMin: 0.0,
     outboundWhatsAppRatePerMin: 0.7257,
-    outboundPstnRatePerMin: 2.80,
+    outboundPstnRatePerMin: 2.8,
     dialPrefix: '+44'
   },
   SG: {
     countryCode: 'SG',
     label: 'Singapore (+65)',
-    inboundWhatsAppRatePerMin: 0.00,
+    inboundWhatsAppRatePerMin: 0.0,
     outboundWhatsAppRatePerMin: 0.8356,
-    outboundPstnRatePerMin: 5.50,
+    outboundPstnRatePerMin: 5.5,
     dialPrefix: '+65'
   },
   AE: {
     countryCode: 'AE',
     label: 'Dubai / UAE (+971)',
-    inboundWhatsAppRatePerMin: 0.00,
+    inboundWhatsAppRatePerMin: 0.0,
     outboundWhatsAppRatePerMin: 0.9309,
-    outboundPstnRatePerMin: 35.00,
+    outboundPstnRatePerMin: 35.0,
     dialPrefix: '+971'
   },
   OTHER: {
     countryCode: 'OTHER',
     label: 'International (Rest of World)',
-    inboundWhatsAppRatePerMin: 0.00,
+    inboundWhatsAppRatePerMin: 0.0,
     outboundWhatsAppRatePerMin: 0.9676,
-    outboundPstnRatePerMin: 15.00,
+    outboundPstnRatePerMin: 15.0,
     dialPrefix: '+'
   }
 };
+
+export type TelephonyChannel =
+  | 'PLIVO_WEBRTC'
+  | 'PLIVO_SIM_BRIDGE'
+  | 'TWILIO_PSTN'
+  | 'WHATSAPP_CALLING'
+  | 'MANUAL_PHONE'
+  | 'MANUAL_UPLOAD';
 
 export interface IInitiateCallPayload {
   tenantId: string;
@@ -64,7 +75,7 @@ export interface IInitiateCallPayload {
   toPhone: string;
   fromPhone?: string;
   agentId?: string;
-  channel?: 'TWILIO_PSTN' | 'WHATSAPP_CALLING';
+  channel?: TelephonyChannel;
 }
 
 export interface ICallEndedPayload {
@@ -73,7 +84,7 @@ export interface ICallEndedPayload {
   from: string;
   to: string;
   durationSeconds: number;
-  channel: 'TWILIO_PSTN' | 'WHATSAPP_CALLING';
+  channel: TelephonyChannel;
   direction: 'inbound' | 'outbound';
   recordingUrl?: string;
   recordingSid?: string;

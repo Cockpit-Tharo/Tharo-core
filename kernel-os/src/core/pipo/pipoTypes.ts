@@ -4,7 +4,14 @@ export type PipoActionType =
   | 'UPDATE_STATUS'
   | 'ADD_NOTE'
   | 'STAGE_WHATSAPP'
-  | 'DISPATCH_BROADCAST';
+  | 'DISPATCH_BROADCAST'
+  | 'QUERY_WORKSPACE'
+  | 'BUSINESS_ADVICE'
+  | 'MOVE_STAGE'
+  | 'ASSIGN_ADVISOR'
+  | 'SCHEDULE_SITE_VISIT'
+  | 'LOG_CALL_NOTE'
+  | 'REJECT_OFF_TOPIC';
 
 export interface PipoParsedEntities {
   customerName?: string;
@@ -12,10 +19,14 @@ export interface PipoParsedEntities {
   scheduledAt?: string;
   verticalFields?: Record<string, any>;
   status?: string;
+  stage?: string;
   messageText?: string;
   notes?: string;
   templateName?: string;
   targetSegment?: string;
+  projectName?: string;
+  advisorName?: string;
+  queryTopic?: string;
 }
 
 export interface PipoParsedCommand {
@@ -31,11 +42,28 @@ export interface PipoExecutionResult {
   success: boolean;
   action: PipoActionType;
   summary: string;
-  affectedModel: 'Customer' | 'Appointment' | 'Message' | 'Tenant' | 'SalonClient' | 'SalonAppointment';
+  affectedModel:
+    | 'Customer'
+    | 'Appointment'
+    | 'Message'
+    | 'Tenant'
+    | 'SalonClient'
+    | 'SalonAppointment'
+    | 'RealEstateLead'
+    | 'RealEstateSiteVisit'
+    | 'WorkspaceQuery';
   affectedId?: string;
   undoToken?: string;
   stagedPayload?: any;
   requiresConfirmation?: boolean;
+  advisorCards?: Array<{ title: string; metric?: string; detail: string }>;
+  suggestedActions?: Array<{ label: string; prompt: string; actionType?: string }>;
+  errorCode?: string;
+  availableTemplates?: string[];
+  creditsCharged?: number;
+  walletBalanceAfter?: number;
+  monthlyRemaining?: number;
+  topUpBalance?: number;
 }
 
 export interface IPipoAuditLog {

@@ -3,8 +3,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { TabType, Tenant, Customer } from '@/types';
+import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { CommandSearchModal } from './CommandSearchModal';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import {
   Wallet,
   Plug,
@@ -14,7 +16,9 @@ import {
   Bell,
   Menu,
   Cpu,
-  X
+  X,
+  Phone,
+  Settings
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -86,11 +90,128 @@ export const Header: React.FC<HeaderProps> = ({
   const [isWhatsAppExpanded, setIsWhatsAppExpanded] = useState(true);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [isWalletOpen, setIsWalletOpen] = useState(false);
+  const [walletQuotaLoading, setWalletQuotaLoading] = useState(false);
+  const [walletQuota, setWalletQuota] = useState<{
+    pipoCredits?: {
+      planTierKey?: string;
+      monthlyRemaining: number;
+      topUpBalance: number;
+      totalAvailable: number;
+    };
+    callingCredits?: {
+      didActive: boolean;
+      totalAvailable: number;
+      estimatedMinutesRemaining: number;
+    };
+    metaBilling?: {
+      mode: 'direct_to_meta';
+      paymentStatus: 'active' | 'payment_issue' | 'unknown';
+      cycleBillableCount: number;
+      cycleFreeTierCount: number;
+      estimatedSpendInr: number;
+      syncedSpendAmount?: number;
+      syncedCurrency?: string;
+      lastSyncedAt?: string;
+      billingHubUrl?: string;
+    };
+  } | null>(null);
 
-  const searchMenuRef = useRef<HTMLDivElement>(null);
+  const [searchAnchorEl, setSearchAnchorEl] = useState<HTMLDivElement | null>(null);
+  const [walletAnchorEl, setWalletAnchorEl] = useState<HTMLButtonElement | null>(null);
   const inlineSearchInputRef = useRef<HTMLInputElement>(null);
 
   const { activeVertical } = useBranch();
+
+  useEffect(() => {
+    let active = true;
+    const syncQuota = () => {
+      apiClient<{
+        pipoCredits?: {
+          planTierKey?: string;
+          monthlyRemaining: number;
+          topUpBalance: number;
+          totalAvailable: number;
+        };
+        callingCredits?: {
+          didActive: boolean;
+          totalAvailable: number;
+          estimatedMinutesRemaining: number;
+        };
+        metaBilling?: {
+          mode: 'direct_to_meta';
+          paymentStatus: 'active' | 'payment_issue' | 'unknown';
+          cycleBillableCount: number;
+          cycleFreeTierCount: number;
+          estimatedSpendInr: number;
+          syncedSpendAmount?: number;
+          syncedCurrency?: string;
+          lastSyncedAt?: string;
+          billingHubUrl?: string;
+        };
+      }>('/api/pipo/quota')
+        .then((res) => {
+          if (active && res) {
+            setWalletQuota(res);
+          }
+        })
+        .catch(() => {});
+    };
+
+    syncQuota();
+    window.addEventListener('salon-data-updated', syncQuota);
+    window.addEventListener('tharo:metadata_updated', syncQuota);
+    return () => {
+      active = false;
+      window.removeEventListener('salon-data-updated', syncQuota);
+      window.removeEventListener('tharo:metadata_updated', syncQuota);
+    };
+  }, []);
+
+  const refreshWalletQuota = () => {
+    setWalletQuotaLoading(true);
+    void apiClient<{
+      pipoCredits?: {
+        planTierKey?: string;
+        monthlyRemaining: number;
+        topUpBalance: number;
+        totalAvailable: number;
+      };
+      callingCredits?: {
+        didActive: boolean;
+        totalAvailable: number;
+        estimatedMinutesRemaining: number;
+      };
+      metaBilling?: {
+        mode: 'direct_to_meta';
+        paymentStatus: 'active' | 'payment_issue' | 'unknown';
+        cycleBillableCount: number;
+        cycleFreeTierCount: number;
+        estimatedSpendInr: number;
+        syncedSpendAmount?: number;
+        syncedCurrency?: string;
+        lastSyncedAt?: string;
+        billingHubUrl?: string;
+      };
+    }>('/api/pipo/quota')
+      .then((res) => {
+        if (res) {
+          setWalletQuota(res);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        setWalletQuotaLoading(false);
+      });
+  };
+
+  const handleToggleWallet = () => {
+    const nextOpen = !isWalletOpen;
+    setIsWalletOpen(nextOpen);
+    if (nextOpen) {
+      refreshWalletQuota();
+    }
+  };
 
   const toggleWhatsAppPill = () => {
     setIsWhatsAppExpanded((prev) => !prev);
@@ -274,22 +395,171 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* Trailing Group (Exact Order): Wallet -> Suggestions -> Search -> Pipo AI -> Notifications */}
       <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-        {/* 1. Wallet (Hover-expanding balance pill) */}
+        {/* 1. Wallet (Hover-expanding credit readout + Connected Anchored Popover) */}
         <button
+          ref={setWalletAnchorEl}
           type="button"
-          onClick={() => {
-            if (onOpenBilling) onOpenBilling();
-            else onOpenSettings?.('billing');
-          }}
-          aria-label={`Wallet Balance ₹${(tenant?.walletBalance ?? 0).toFixed(2)}`}
+          onClick={handleToggleWallet}
+          aria-expanded={isWalletOpen}
+          aria-haspopup="dialog"
+          aria-label="Wallet and Credits"
           data-testid="topbar-wallet-btn"
-          className={`${actionPillClass(false)} px-2 group`}
+          className={`${actionPillClass(isWalletOpen)} px-2 group`}
         >
           <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span className="text-[12px] font-semibold tabular-nums whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[100px] group-hover:opacity-100 group-hover:ml-1.5">
-            ₹{(tenant?.walletBalance ?? 0).toFixed(2)}
+          <span className="text-[12px] font-semibold tabular-nums whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[110px] group-hover:opacity-100 group-hover:ml-1.5">
+            {walletQuota?.pipoCredits
+              ? `${walletQuota.pipoCredits.totalAvailable.toLocaleString('en-IN')} Cr`
+              : 'Credits'}
           </span>
         </button>
+
+        <TahoeAnchoredPopover
+          open={isWalletOpen}
+          onClose={() => setIsWalletOpen(false)}
+          anchorEl={walletAnchorEl}
+          preferredPlacement="bottom-end"
+          width={320}
+          maxHeight={420}
+          zIndex={270}
+          showArrow
+          mobileMode="sheet"
+          ariaLabel="Wallet balances and Meta spend"
+        >
+          <div className="p-3.5 space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-2 px-0.5">
+              <span className="text-[13px] font-semibold text-slate-900 dark:text-zinc-100">
+                Wallet &amp; Credits
+              </span>
+              {(walletQuota?.pipoCredits?.planTierKey || tenant?.planTier) && (
+                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                  {(() => {
+                    const tier = (walletQuota?.pipoCredits?.planTierKey || tenant?.planTier || '').toUpperCase();
+                    if (tier === 'STARTER_2499' || tier === 'STARTER') return 'Starter Plan';
+                    if (tier === 'GROWTH_4999' || tier === 'PRO' || tier === 'STANDARD_PRO') return 'Growth Plan';
+                    if (tier === 'SCALE_9999') return 'Scale Plan';
+                    if (tier === 'CUSTOM_19999' || tier === 'ENTERPRISE') return 'Enterprise Plan';
+                    return tier;
+                  })()}
+                </span>
+              )}
+            </div>
+
+            <div className="rounded-xl bg-white/75 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.08] divide-y divide-slate-200/70 dark:divide-white/[0.08]">
+              {/* AI Credits */}
+              <div className="px-3 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-[#0f766e]/10 dark:bg-teal-500/15 text-[#0f766e] dark:text-teal-400 flex items-center justify-center shrink-0">
+                    <Sparkles className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-zinc-100 leading-snug">
+                      AI Credits
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
+                      {walletQuota?.pipoCredits
+                        ? `Monthly ${walletQuota.pipoCredits.monthlyRemaining.toLocaleString('en-IN')} · Top-up ${walletQuota.pipoCredits.topUpBalance.toLocaleString('en-IN')}`
+                        : walletQuotaLoading
+                        ? 'Checking balance'
+                        : 'Assistant & voice notes'}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[12.5px] font-bold text-slate-900 dark:text-zinc-100 tabular-nums shrink-0">
+                  {walletQuota?.pipoCredits
+                    ? `${walletQuota.pipoCredits.totalAvailable.toLocaleString('en-IN')} Cr`
+                    : '—'}
+                </span>
+              </div>
+
+              {/* India Calling (+91) */}
+              <div className="px-3 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-slate-900/6 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 flex items-center justify-center shrink-0">
+                    <Phone className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-zinc-100 leading-snug">
+                      India Calling (+91)
+                    </div>
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words">
+                      {walletQuota?.callingCredits
+                        ? walletQuota.callingCredits.didActive
+                          ? `+91 Line Active · ~${walletQuota.callingCredits.estimatedMinutesRemaining}m`
+                          : `~${walletQuota.callingCredits.estimatedMinutesRemaining}m · +91 Line inactive`
+                        : walletQuotaLoading
+                        ? 'Checking balance'
+                        : 'Cloud dialer minutes'}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[12.5px] font-bold text-slate-900 dark:text-zinc-100 tabular-nums shrink-0">
+                  {walletQuota?.callingCredits
+                    ? `${walletQuota.callingCredits.totalAvailable.toLocaleString('en-IN')} Cr`
+                    : '—'}
+                </span>
+              </div>
+
+              {/* Meta Direct Billing Spend (Paid directly to Meta Manager, zero Tharo markup) */}
+              <div className="px-3 py-2.5 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-7 h-7 rounded-lg bg-emerald-500/12 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <Wallet className="w-3.5 h-3.5" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-zinc-100 leading-snug">
+                      Meta Direct Spend
+                    </div>
+                    <div
+                      className={`text-[11px] whitespace-normal break-words tabular-nums ${
+                        walletQuota?.metaBilling?.paymentStatus === 'payment_issue'
+                          ? 'text-amber-700 dark:text-amber-300 font-medium'
+                          : 'text-slate-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      {walletQuota?.metaBilling?.paymentStatus === 'payment_issue'
+                        ? 'Payment issue flagged in Meta'
+                        : walletQuota?.metaBilling?.lastSyncedAt
+                        ? `Synced from Meta · ${walletQuota.metaBilling.cycleBillableCount} billable`
+                        : walletQuota?.metaBilling
+                        ? `Paid directly to Meta · ${walletQuota.metaBilling.cycleBillableCount} billable`
+                        : 'Paid directly to Meta'}
+                    </div>
+                  </div>
+                </div>
+                <span className="text-[12.5px] font-bold text-slate-900 dark:text-zinc-100 tabular-nums shrink-0">
+                  {typeof walletQuota?.metaBilling?.syncedSpendAmount === 'number'
+                    ? `${walletQuota.metaBilling.syncedCurrency === 'USD' ? '$' : '₹'}${walletQuota.metaBilling.syncedSpendAmount.toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}`
+                    : walletQuota?.metaBilling
+                    ? `₹${walletQuota.metaBilling.estimatedSpendInr.toLocaleString('en-IN', {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2
+                      })}`
+                    : 'Direct'}
+                </span>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08]">
+              <button
+                type="button"
+                onClick={() => {
+                  setIsWalletOpen(false);
+                  if (onOpenBilling) onOpenBilling();
+                  else onOpenSettings?.('billing');
+                }}
+                data-testid="wallet-popover-settings-btn"
+                className="w-full min-h-[44px] sm:min-h-0 sm:h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>Manage Credits &amp; Meta Billing</span>
+              </button>
+            </div>
+          </div>
+        </TahoeAnchoredPopover>
 
         {/* 2. Suggestions (Hover-expanding pill) */}
         <button
@@ -312,7 +582,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* 3. Search (Hover-expanding when WhatsApp expanded; Auto-expanded input when WhatsApp collapsed) */}
-        <div className="relative shrink-0" ref={searchMenuRef}>
+        <div className="relative shrink-0" ref={setSearchAnchorEl}>
           {showExpandedSearchInput ? (
             <div
               data-testid="topbar-search-expanded"
@@ -383,7 +653,7 @@ export const Header: React.FC<HeaderProps> = ({
             externalQuery={showExpandedSearchInput ? searchQuery : undefined}
             onExternalQueryChange={showExpandedSearchInput ? setSearchQuery : undefined}
             hideInternalInput={showExpandedSearchInput}
-            anchorEl={searchMenuRef.current}
+            anchorEl={searchAnchorEl}
           />
         </div>
 

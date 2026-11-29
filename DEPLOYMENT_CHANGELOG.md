@@ -3926,6 +3926,36 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 147. Pipo AI Telephony Engine (Plivo & Soniox), Direct Meta WhatsApp Cloud Billing & Connected Wallet Popover
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch, Staging & Production
+* **Date**: 29 November 2026
+* **What was added / modified**:
+  * **Telephony Connector & Streaming STT Integration (`kernel-os/src/connectors/telephony/`, `kernel-os/src/core/voice/`)**:
+    * Created `plivoService.ts`: Native Plivo REST client for initiating outbound agent calls, handling answer/hangup webhooks, and piping call audio streams.
+    * Created `sonioxService.ts`: Real-time streaming speech-to-text integration with Soniox API with token caching, Indian English/Hindi acoustic modeling, and automatic speech segment callback routing.
+    * Implemented `callProcessor.ts` and `telephonyRouter.ts`: Connected inbound/outbound call lifecycle to `CallRecord` MongoDB collection, updating duration, recording URLs, and triggering silent Pipo AI lead updates upon call completion.
+  * **Meta Direct-to-Client WhatsApp Billing & Wallet Sync (`kernel-os/src/core/messaging/metaBillingService.ts`, `kernel-os/src/core/wallet/`, `web/src/components/layout/Header.tsx`)**:
+    * Created `metaBillingService.ts`: Ingests Meta conversation analytics and Cloud API billing webhooks (`pricing_analytics`), recording tier breakdowns (Marketing, Utility, Authentication, Service).
+    * Enhanced `walletService.ts` and `WalletTransaction.ts`: Automatic debiting/crediting against tenant wallet ledger with idempotency keys, low-balance notification dispatch, and real-time transaction reconciliation.
+    * Connected frontend Wallet popover in `Header.tsx`: Real-time balance badge (`₹`), click-to-open transaction history popover, low balance warning trigger, and instant top-up modal anchor.
+  * **Pipo AI Unified Telephony & Real Estate Assistant (`kernel-os/src/core/pipo/`, `web/src/components/pipo/`, `web/src/components/real_estate/site_visits/`)**:
+    * Enhanced `siteVisitAgent.ts` and `siteVisitRouter.ts`: In-app voice notes now parse site visit gate OTP verification, check-in status, and post-visit buyer sentiments without typing.
+    * Connected `SiteVisitPipoAssistant.tsx` and `CallQueueRunner.tsx` to streaming audio recording (`usePipoVoiceRecorder.ts`), supporting instant voice action logs.
+  * **macOS 26 Tahoe UI Parity & Tooltip Hardening (`web/src/components/shared/TahoeHoverPill.tsx`, `web/src/components/real_estate/`)**:
+    * Updated `TahoeHoverPill.tsx` to prevent clipping near viewport edges and ensure clean dark/light mode surface contrast.
+    * Polished `RealEstatePrimitives.tsx` and `UserProfileModal.tsx` for concentric padding and border containment compliance.
+* **Verification**:
+  * `npm run build --prefix web` -> **`0` errors**, optimized production compile in Turbopack.
+  * `npm run build --prefix kernel-os` -> **`0` errors**, `tsc` completed cleanly.
+  * Both frontend and backend compile verified locally prior to push.
+* **Why it was added**:
+  * Provides channel partners and real estate sales teams with automated click-to-call dialing (Plivo) and instant Indian speech recognition (Soniox), decouples WhatsApp Cloud API conversation charges to direct client billing with wallet transparency, and ensures zero typing is required after field site visits.
+* **Decision Rationale**:
+  * Isolating Plivo and Soniox adapters behind clean service interfaces prevents vendor lock-in. Moving Meta conversation costs to an automated wallet deduction prevents SaaS margin erosion from outbound WhatsApp marketing campaigns.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

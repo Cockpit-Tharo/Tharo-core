@@ -2,8 +2,16 @@ import { Router, Request, Response } from 'express';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import RealEstateSiteVisit from '../../models/real_estate/RealEstateSiteVisit';
-import Tenant from '../tenant/Tenant';
 import { resolveTenantId } from '../real_estate/realEstateSecurity';
+import {
+  CreditExhaustedError,
+  PIPO_CREDIT_COSTS,
+  PIPO_HARD_CAPS,
+  debitPipoCredits,
+  ensureTenantCreditWalletsInitialized
+} from '../wallet/walletService';
+import { estimateAudioDurationSeconds } from '../voice/sonioxService';
+import PipoAuditLog from './PipoAuditLog';
 import {
   processSiteVisitAgentTurn,
   clearSiteVisitSession,
@@ -71,27 +79,42 @@ router.post('/chat', pipoSiteVisitLimiter, upload.single('audio'), async (req: R
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
 
-    // Check Pipo Task Quota
-    const tenant = tenantId ? await Tenant.findById(tenantId) : null;
-    if (tenant?.pipoUsage) {
-      const tasksUsed = tenant.pipoUsage.tasksUsed ?? 0;
-      const quota = tenant.pipoUsage.quota ?? 1000;
-      if (tasksUsed >= quota) {
-        res.status(402).json({
+    const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+    const audioBuffer = req.file?.buffer;
+    const creditsRequired = audioBuffer ? PIPO_CREDIT_COSTS.VOICE_CMD_OR_VOICE_QA : PIPO_CREDIT_COSTS.TEXT_PARSE_OR_CMD;
+
+    if (audioBuffer) {
+      const estSeconds = Number(
+        req.body?.durationSeconds || estimateAudioDurationSeconds(audioBuffer, req.file?.originalname || 'voice.webm')
+      );
+      if (estSeconds > PIPO_HARD_CAPS.MAX_VOICE_CMD_SECONDS + 5) {
+        res.status(400).json({
           success: false,
-          error: 'Pipo task quota exceeded. Please upgrade plan or top up task credits.',
-          code: 'QUOTA_EXCEEDED',
-          tasksUsed,
-          quota,
+          code: 'VOICE_CMD_TOO_LONG',
+          error: `Voice commands are capped at ${PIPO_HARD_CAPS.MAX_VOICE_CMD_SECONDS}s (${creditsRequired} Cr). Use Call Recording Upload (3 Cr/min) for longer audio.`,
+          maxSeconds: PIPO_HARD_CAPS.MAX_VOICE_CMD_SECONDS
         });
         return;
       }
     }
 
-    let text = req.body?.text || '';
-    const sessionId = req.body?.sessionId || (req.query?.sessionId as string) || '';
-    const audioBuffer = req.file?.buffer;
+    const w1Avail =
+      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
 
+    if (w1Avail < creditsRequired) {
+      res.status(402).json({
+        success: false,
+        error: 'Insufficient Pipo AI credits (Wallet 1). Please recharge a Pipo Credits pack.',
+        code: 'PIPO_CREDITS_EXHAUSTED',
+        requiredCredits: creditsRequired,
+        availableCredits: w1Avail,
+      });
+      return;
+    }
+
+    const text = req.body?.text || '';
+    const sessionId = req.body?.sessionId || (req.query?.sessionId as string) || '';
     const agentName = (req as any).user?.name || 'Sales Desk';
 
     const result = await processSiteVisitAgentTurn({
@@ -102,11 +125,46 @@ router.post('/chat', pipoSiteVisitLimiter, upload.single('audio'), async (req: R
       tenantId: tenantId.toString(),
     });
 
+    let walletBalanceAfter = w1Avail;
+    if (result.status !== 'REJECTED_OFF_TOPIC') {
+      const debit = await debitPipoCredits({
+        tenantId: tenant._id,
+        credits: creditsRequired,
+        category: audioBuffer ? 'pipo_voice_cmd' : 'pipo_text_cmd',
+        description: `Site Visit Pipo ${audioBuffer ? 'voice' : 'text'} (${result.status})`,
+        performedBy: (req as any).user?.userId
+      });
+      walletBalanceAfter = debit.balanceAfter;
+
+      await PipoAuditLog.create({
+        tenantId: tenant._id,
+        userId: (req as any).user?.userId,
+        audioLengthSeconds: audioBuffer
+          ? estimateAudioDurationSeconds(audioBuffer, req.file?.originalname || 'voice.webm')
+          : undefined,
+        rawTranscript: result.transcription || text || '[voice]',
+        action: `SITE_VISIT_${result.status}`,
+        entities: result.accumulatedData || {},
+        affectedModel: 'RealEstateSiteVisit',
+        latencyMs: result.telemetry?.totalLatencyMs || 0
+      }).catch(() => {});
+    }
+
     res.json({
       success: true,
+      creditsCharged: result.status === 'REJECTED_OFF_TOPIC' ? 0 : creditsRequired,
+      walletBalanceAfter,
       ...result,
     });
   } catch (error: any) {
+    if (error instanceof CreditExhaustedError || error?.statusCode === 402) {
+      res.status(402).json({
+        success: false,
+        code: error.code || 'PIPO_CREDITS_EXHAUSTED',
+        error: error.message
+      });
+      return;
+    }
     console.error('[SiteVisit Agent Error]:', error);
     res.status(500).json({
       success: false,
@@ -205,13 +263,6 @@ router.post('/commit', async (req: Request, res: Response): Promise<void> => {
         expiresAt: Date.now() + 60000,
       });
 
-      // Update tenant task consumption for new creates
-      if (createdVisitIds.length > 0) {
-        await Tenant.findByIdAndUpdate(tenantId, {
-          $inc: { 'pipoUsage.tasksUsed': createdVisitIds.length },
-        }).catch((e) => console.warn('[Pipo Quota Increment Error]:', e.message));
-      }
-
       if (sessionId) {
         clearSiteVisitSession(sessionId);
       }
@@ -275,11 +326,6 @@ router.post('/commit', async (req: Request, res: Response): Promise<void> => {
       expiresAt: Date.now() + 60000,
     });
 
-    // Increment tenant Pipo task consumption by count of scheduled visits
-    await Tenant.findByIdAndUpdate(tenantId, {
-      $inc: { 'pipoUsage.tasksUsed': createdVisits.length },
-    }).catch((e) => console.warn('[Pipo Quota Increment Error]:', e.message));
-
     if (sessionId) {
       clearSiteVisitSession(sessionId);
     }
@@ -322,6 +368,9 @@ router.post('/cancel', (req: Request, res: Response) => {
  */
 router.post('/undo/:token', async (req: Request, res: Response): Promise<void> => {
   try {
+    const tenantId = await resolveTenantId(req, res);
+    if (!tenantId) return;
+
     const { token } = req.params;
     const record = undoStore.get(token);
 
@@ -329,6 +378,14 @@ router.post('/undo/:token', async (req: Request, res: Response): Promise<void> =
       res.status(404).json({
         success: false,
         error: 'Undo token expired or not found. Action could not be reverted.',
+      });
+      return;
+    }
+
+    if (String(record.tenantId) !== String(tenantId)) {
+      res.status(403).json({
+        success: false,
+        error: 'Forbidden: undo token belongs to a different workspace.',
       });
       return;
     }
@@ -344,13 +401,13 @@ router.post('/undo/:token', async (req: Request, res: Response): Promise<void> =
 
     // 1. Delete created visits
     if (record.createdVisitIds && record.createdVisitIds.length > 0) {
-      await RealEstateSiteVisit.deleteMany({ _id: { $in: record.createdVisitIds } });
+      await RealEstateSiteVisit.deleteMany({ _id: { $in: record.createdVisitIds }, tenantId });
     }
 
     // 2. Restore updated visits to previous snapshot
     if (record.updatedSnapshots && record.updatedSnapshots.length > 0) {
       for (const u of record.updatedSnapshots) {
-        await RealEstateSiteVisit.findByIdAndUpdate(u.visitId, u.previousDoc);
+        await RealEstateSiteVisit.findOneAndUpdate({ _id: u.visitId, tenantId }, u.previousDoc);
       }
     }
 
@@ -360,13 +417,6 @@ router.post('/undo/:token', async (req: Request, res: Response): Promise<void> =
     }
 
     undoStore.delete(token);
-
-    // Rollback tenant Pipo task consumption for created visits
-    if (record.tenantId && record.createdVisitIds && record.createdVisitIds.length > 0) {
-      await Tenant.findByIdAndUpdate(record.tenantId, {
-        $inc: { 'pipoUsage.tasksUsed': -record.createdVisitIds.length },
-      }).catch((e) => console.warn('[Pipo Quota Decrement Error]:', e.message));
-    }
 
     res.json({
       success: true,

@@ -7,8 +7,8 @@ export type CallSentiment =
   | 'HIGH_BUYING_INTENT'
   | 'URGENT_ESCALATION';
 
-export type CallMode = 'twilio' | 'manual';
-export type CallChannel = 'TWILIO_PSTN' | 'WHATSAPP_CALLING' | 'MANUAL_PHONE';
+export type CallMode = 'twilio' | 'plivo' | 'manual';
+export type CallChannel = 'TWILIO_PSTN' | 'PLIVO_WEBRTC' | 'PLIVO_SIM_BRIDGE' | 'WHATSAPP_CALLING' | 'MANUAL_PHONE' | 'MANUAL_UPLOAD';
 export type CallTranscriptionStatus = 'none' | 'pending' | 'processing' | 'completed' | 'failed';
 export type CallOutcome =
   | 'Connected'
@@ -39,6 +39,8 @@ export interface ICallRecord extends Document {
   durationSeconds: number;
   billedMinutes: number;
   cost: number;
+  creditsCharged?: number;
+  walletScope?: 'inr' | 'calling_credits' | 'pipo_credits';
   walletDebited: boolean;
   transcriptionStatus: CallTranscriptionStatus;
   transcript?: string;
@@ -72,11 +74,11 @@ const CallRecordSchema = new Schema<ICallRecord>(
     customerId: { type: Schema.Types.ObjectId, ref: 'Customer', index: true },
     phone: { type: String, required: true, trim: true, index: true },
     contactName: { type: String, trim: true },
-    mode: { type: String, enum: ['twilio', 'manual'], required: true, index: true },
+    mode: { type: String, enum: ['twilio', 'plivo', 'manual'], required: true, index: true },
     channel: {
       type: String,
-      enum: ['TWILIO_PSTN', 'WHATSAPP_CALLING', 'MANUAL_PHONE'],
-      default: 'TWILIO_PSTN'
+      enum: ['TWILIO_PSTN', 'PLIVO_WEBRTC', 'PLIVO_SIM_BRIDGE', 'WHATSAPP_CALLING', 'MANUAL_PHONE', 'MANUAL_UPLOAD'],
+      default: 'PLIVO_WEBRTC'
     },
     direction: { type: String, enum: ['inbound', 'outbound'], default: 'outbound' },
     callSid: { type: String, trim: true },
@@ -91,6 +93,8 @@ const CallRecordSchema = new Schema<ICallRecord>(
     durationSeconds: { type: Number, default: 0, min: 0 },
     billedMinutes: { type: Number, default: 0, min: 0 },
     cost: { type: Number, default: 0, min: 0 },
+    creditsCharged: { type: Number, default: 0, min: 0 },
+    walletScope: { type: String, enum: ['inr', 'calling_credits', 'pipo_credits'], default: 'calling_credits' },
     walletDebited: { type: Boolean, default: false },
     transcriptionStatus: {
       type: String,

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Phone,
   PhoneCall,
@@ -12,14 +12,19 @@ import {
   Loader2,
   Play,
   Square,
-  MessageSquare
+  MessageSquare,
+  Mic,
+  Upload
 } from 'lucide-react';
-import { apiClient } from '@/lib/api';
+import { apiClient, getAuthToken } from '@/lib/api';
+import { usePipoVoiceRecorder } from '@/components/pipo/usePipoVoiceRecorder';
 import { CallRecord } from '@/types/realEstate';
 import { ReModal } from '../shared/RealEstatePrimitives';
 import { ReSelect } from '../shared/ReSelect';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { extractErrorMessage } from '../shared/realEstateUtils';
 import {
   CALL_OUTCOMES,
@@ -60,10 +65,28 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
 }) => {
   const [mode, setMode] = useState<'twilio' | 'manual'>(initialMode);
   const [twilioConfig, setTwilioConfig] = useState<{
-    twilioConfigured: boolean;
+    twilioConfigured?: boolean;
+    plivoConfigured?: boolean;
+    didActive?: boolean;
     phoneNumber?: string;
     accountSidMasked?: string;
+    pipoCredits?: {
+      totalAvailable: number;
+      monthlyRemaining: number;
+      topUpBalance: number;
+    };
+    callingCredits?: {
+      didActive: boolean;
+      didNumber?: string;
+      totalAvailable: number;
+      estimatedMinutesRemaining: number;
+      creditsPerMinute: number;
+    };
   } | null>(null);
+  const [callingExhausted, setCallingExhausted] = useState(false);
+  const [topUpLoading, setTopUpLoading] = useState<string | null>(null);
+  const [isUploadingRecording, setIsUploadingRecording] = useState(false);
+  const recordingInputRef = useRef<HTMLInputElement | null>(null);
 
   // Twilio state
   const [isDialingTwilio, setIsDialingTwilio] = useState(false);
@@ -116,7 +139,7 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
           setCompletedCall(matched);
           setStatusMsg(
             matched.transcriptionStatus === 'completed'
-              ? 'Twilio recording transcribed and AI summary synced automatically to Lead and Chats.'
+              ? 'Cloud call recording transcribed and AI summary synced automatically to Lead and Chats.'
               : `Call ended (${matched.status}). You can send a 1-click WhatsApp follow-up below.`
           );
           onCallSaved?.({ callRecord: matched });
@@ -178,7 +201,8 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
         setActiveCallSid(null);
         setActiveCallRecordId(null);
         setTwilioConfig(res);
-        if (!res.twilioConfigured) {
+        setCallingExhausted(Boolean(res.callingCredits && res.callingCredits.totalAvailable < 12));
+        if (!res.plivoConfigured && !res.twilioConfigured) {
           setShowTranscriptBox(true);
         }
       })
@@ -187,6 +211,40 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
       active = false;
     };
   }, [open, initialMode]);
+
+  const refreshTelephonyConfig = async () => {
+    try {
+      const res = await apiClient('/api/telephony/config');
+      if (res?.success) {
+        setTwilioConfig(res);
+        setCallingExhausted(Boolean(res.callingCredits && res.callingCredits.totalAvailable < 12));
+      }
+    } catch {
+      // Ignore silent refresh error
+    }
+  };
+
+  const uploadAuthedFormData = async (url: string, formData: FormData) => {
+    let token = await getAuthToken();
+    const doPost = (bearer: string) =>
+      fetch(url, {
+        method: 'POST',
+        headers: {
+          ...(bearer ? { Authorization: `Bearer ${bearer}` } : {})
+        },
+        body: formData
+      });
+    let res = await doPost(token);
+    if (res.status === 401) {
+      token = await getAuthToken(true);
+      res = await doPost(token);
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Request failed (${res.status})`);
+    }
+    return data;
+  };
 
   useEffect(() => {
     if (!timerRunning) return;
@@ -213,26 +271,86 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
           customerId,
           toPhone: phone,
           contactName,
-          agentName
+          agentName,
+          provider: twilioConfig?.plivoConfigured ? 'plivo' : undefined
         })
       });
       setActiveCallSid(res.callSid || null);
       setActiveCallRecordId(res.callRecord?._id || null);
       setStatusMsg(
-        `Twilio call initiated (${res.callSid}). Recording, Whisper transcription and AI summary run automatically when the call ends.`
+        `Cloud Dialer call initiated (${res.callSid || 'Connected'}). Recording, Soniox transcription and AI summary run automatically when the call ends.`
       );
+      void refreshTelephonyConfig();
       window.dispatchEvent(new Event('tharo:metadata_updated'));
       onCallSaved?.({ callRecord: res.callRecord });
     } catch (err: unknown) {
-      setErrorMsg(
-        extractErrorMessage(
-          err,
-          'Could not initiate Twilio call. Check Twilio credentials or wallet balance, or paste the transcript below.'
-        )
+      const msg = extractErrorMessage(
+        err,
+        'Could not initiate Cloud Dialer call. Check Calling Credits or paste transcript below.'
       );
+      if (msg.toLowerCase().includes('exhausted') || msg.toLowerCase().includes('calling credits')) {
+        setCallingExhausted(true);
+      }
+      setErrorMsg(msg);
       setShowTranscriptBox(true);
     } finally {
       setIsDialingTwilio(false);
+    }
+  };
+
+  const [pendingWalletConfirm, setPendingWalletConfirm] = useState<{
+    anchorEl: HTMLElement | null;
+    kind: 'did' | 'pack';
+    packId?: 'call_499' | 'call_999';
+    title: string;
+    description: string;
+    confirmLabel: string;
+  } | null>(null);
+
+  const handleCallingTopUp = async (packId: 'call_499' | 'call_999') => {
+    setTopUpLoading(packId);
+    setErrorMsg(null);
+    try {
+      await apiClient('/api/pipo/calling-topup', {
+        method: 'POST',
+        body: JSON.stringify({ packId })
+      });
+      await refreshTelephonyConfig();
+      setCallingExhausted(false);
+      setStatusMsg('Calling balance topped up.');
+    } catch (err: unknown) {
+      setErrorMsg(extractErrorMessage(err, 'Could not add calling balance.'));
+    } finally {
+      setTopUpLoading(null);
+    }
+  };
+
+  const handleActivateDid = async () => {
+    setTopUpLoading('activate_did');
+    setErrorMsg(null);
+    try {
+      await apiClient('/api/pipo/activate-did', {
+        method: 'POST',
+        body: JSON.stringify({ didCount: 1 })
+      });
+      await refreshTelephonyConfig();
+      setCallingExhausted(false);
+      setStatusMsg('+91 Calling Line activated (840 Cr / 70 mins credited).');
+    } catch (err: unknown) {
+      setErrorMsg(extractErrorMessage(err, 'Could not activate +91 Calling Line.'));
+    } finally {
+      setTopUpLoading(null);
+    }
+  };
+
+  const executePendingWalletConfirm = async () => {
+    const req = pendingWalletConfirm;
+    if (!req) return;
+    setPendingWalletConfirm(null);
+    if (req.kind === 'did') {
+      await handleActivateDid();
+    } else if (req.kind === 'pack' && req.packId) {
+      await handleCallingTopUp(req.packId);
     }
   };
 
@@ -256,7 +374,7 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
           setStatusMsg(`Latest call status: ${latest.status} (transcription ${latest.transcriptionStatus}).`);
         }
       } else {
-        setStatusMsg('No completed Twilio call record yet.');
+        setStatusMsg('No completed cloud call record yet.');
       }
     } catch (err: unknown) {
       setErrorMsg(extractErrorMessage(err, 'Failed to check call status.'));
@@ -298,7 +416,7 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
   const handleAssistManualNotes = async () => {
     const sourceText = rawNotes.trim() || manualSummary.trim();
     if (!sourceText) {
-      setErrorMsg('Write rough call notes first so AI can structure your summary.');
+      setErrorMsg('Write or dictate rough call notes first so AI can structure your summary.');
       return;
     }
     setErrorMsg(null);
@@ -323,11 +441,99 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
           setSelectedSegments((prev) => Array.from(new Set([...prev, ...a.suggestedSegments])));
         }
         setStatusMsg('Drafted structured summary, action items and suggested segments from your notes.');
+        void refreshTelephonyConfig();
       }
     } catch (err: unknown) {
       setErrorMsg(extractErrorMessage(err, 'Could not structure notes.'));
     } finally {
       setIsAssisting(false);
+    }
+  };
+
+  const handleMicDictateComplete = async (audioBlob: Blob, durationSeconds?: number) => {
+    setErrorMsg(null);
+    setStatusMsg(null);
+    try {
+      const fd = new FormData();
+      const ext = audioBlob.type.includes('mp4') ? 'm4a' : 'webm';
+      fd.append('audio', audioBlob, `manual_note.${ext}`);
+      fd.append('durationSeconds', String(Math.min(60, durationSeconds || 15)));
+      fd.append('summarize', 'true');
+      if (contactName) fd.append('contactName', contactName);
+      if (project) fd.append('project', project);
+
+      const res = await uploadAuthedFormData('/api/telephony/manual-call/transcribe-mic', fd);
+      if (res?.transcript) {
+        setRawNotes((prev) => (prev.trim() ? `${prev.trim()}\n${res.transcript}` : res.transcript));
+      }
+      const a = res?.analysis;
+      if (a) {
+        if (a.summaryParagraph) setManualSummary(a.summaryParagraph);
+        if (a.sentiment) setSentiment(a.sentiment);
+        if (Array.isArray(a.actionItems) && a.actionItems.length > 0) {
+          setActionItemsText(a.actionItems.join('\n'));
+        }
+        if (Array.isArray(a.suggestedSegments) && a.suggestedSegments.length > 0) {
+          setSelectedSegments((prev) => Array.from(new Set([...prev, ...a.suggestedSegments])));
+        }
+      }
+      setStatusMsg(
+        `Transcribed voice note via ${res.providerUsed || 'Soniox'} (-${res.creditsCharged ?? 2} Pipo Cr).`
+      );
+      void refreshTelephonyConfig();
+    } catch (err: unknown) {
+      setErrorMsg(extractErrorMessage(err, 'Could not transcribe voice note.'));
+    }
+  };
+
+  const {
+    isRecording: isMicRecording,
+    isProcessing: isMicProcessing,
+    toggleRecording: toggleMicDictate
+  } = usePipoVoiceRecorder({
+    onRecordingComplete: handleMicDictateComplete,
+    maxDurationSeconds: 60
+  });
+
+  const handleUploadPhoneRecording = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setErrorMsg(null);
+    setStatusMsg(null);
+    setIsUploadingRecording(true);
+    try {
+      const fd = new FormData();
+      fd.append('recording', file);
+      fd.append('phone', phone);
+      if (leadId) fd.append('leadId', leadId);
+      if (customerId) fd.append('customerId', customerId);
+      if (contactName) fd.append('contactName', contactName);
+      const totalSec =
+        Math.max(0, Number(manualDurationMin || 0)) * 60 +
+        Math.max(0, Number(manualDurationSec || 0));
+      if (totalSec > 0) fd.append('durationSeconds', String(totalSec));
+
+      const res = await uploadAuthedFormData('/api/telephony/manual-call/upload-recording', fd);
+      if (res?.callRecord) {
+        if (res.callRecord.transcript) setRawNotes(res.callRecord.transcript);
+        if (res.callRecord.summary) setManualSummary(res.callRecord.summary);
+        if (res.callRecord.sentiment) setSentiment(res.callRecord.sentiment);
+        if (Array.isArray(res.callRecord.actionItems) && res.callRecord.actionItems.length > 0) {
+          setActionItemsText(res.callRecord.actionItems.join('\n'));
+        }
+        onCallSaved?.({ callRecord: res.callRecord });
+      }
+      setStatusMsg(
+        `Phone recording processed (${res.billedMinutes || 1}m · -${res.creditsCharged ?? 3} Pipo Cr) and synced to Chats.`
+      );
+      void refreshTelephonyConfig();
+      window.dispatchEvent(new Event('tharo:metadata_updated'));
+    } catch (err: unknown) {
+      setErrorMsg(extractErrorMessage(err, 'Could not upload or transcribe recording.'));
+    } finally {
+      setIsUploadingRecording(false);
     }
   };
 
@@ -449,46 +655,117 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4 text-xs">
-        {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
-          <button
-            type="button"
-            onClick={() => setMode('twilio')}
-            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-              mode === 'twilio'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-[#222229] dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400'
-            }`}
-          >
-            <PhoneCall className="w-3.5 h-3.5 text-emerald-600" />
-            <span>Twilio Auto-Transcribed Call</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('manual')}
-            className={`px-3 py-2 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer ${
-              mode === 'manual'
-                ? 'bg-white text-slate-900 shadow-xs dark:bg-[#222229] dark:text-white'
-                : 'text-slate-600 hover:text-slate-900 dark:text-zinc-400'
-            }`}
-          >
-            <Phone className="w-3.5 h-3.5 text-sky-600" />
-            <span>Manual Call & Summary</span>
-          </button>
-        </div>
+        {/* Calm Inline Balance Caption */}
+        {(twilioConfig?.callingCredits || twilioConfig?.pipoCredits) && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+            <span>
+              Calling Balance:{' '}
+              <strong className="font-semibold text-slate-800 dark:text-zinc-200">
+                {(twilioConfig?.callingCredits?.totalAvailable ?? 0).toLocaleString()} Cr
+              </strong>{' '}
+              (~{twilioConfig?.callingCredits?.estimatedMinutesRemaining ?? 0} mins) · AI Credits:{' '}
+              <strong className="font-semibold text-slate-800 dark:text-zinc-200">
+                {(twilioConfig?.pipoCredits?.totalAvailable ?? 0).toLocaleString()} Cr
+              </strong>
+            </span>
+            <span>12 Cr/min</span>
+          </div>
+        )}
+
+        {/* Calm Recharge Banner on Exhausted Calling Balance */}
+        {callingExhausted && (
+          <div className="p-3 rounded-xl bg-amber-50/75 dark:bg-amber-950/25 border border-amber-300/70 dark:border-amber-500/35 flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-0.5">
+              <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                {twilioConfig?.didActive ? 'Calling balance exhausted' : 'Activate +91 Calling Line (₹279/mo + ₹400 Setup)'}
+              </div>
+              <div className="text-[11px] text-slate-600 dark:text-zinc-300">
+                Manual call logging and Pipo AI remain active while you add calling minutes.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {!twilioConfig?.didActive && (
+                <button
+                  type="button"
+                  disabled={topUpLoading !== null}
+                  onClick={(e) =>
+                    setPendingWalletConfirm({
+                      anchorEl: e.currentTarget,
+                      kind: 'did',
+                      title: 'Activate +91 Calling Line?',
+                      description: 'Activates a dedicated +91 number at ₹279/mo plus ₹400 one-time setup (includes 840 Cr / 70 mins).',
+                      confirmLabel: 'Activate +91 Line'
+                    })
+                  }
+                  className="h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[11px] font-semibold cursor-pointer disabled:opacity-50"
+                >
+                  {topUpLoading === 'activate_did' ? 'Activating' : 'Activate +91 Line (70m)'}
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={topUpLoading !== null}
+                onClick={(e) =>
+                  setPendingWalletConfirm({
+                    anchorEl: e.currentTarget,
+                    kind: 'pack',
+                    packId: 'call_499',
+                    title: 'Add 200 Calling Minutes?',
+                    description: 'Charge ₹499 to credit 200 minutes (2,400 calling credits) to your calling balance.',
+                    confirmLabel: 'Add ₹499'
+                  })
+                }
+                className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] hover:bg-white dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 text-[11px] font-semibold tabular-nums cursor-pointer disabled:opacity-50"
+              >
+                {topUpLoading === 'call_499' ? 'Adding' : '+₹499 (200m)'}
+              </button>
+              <button
+                type="button"
+                disabled={topUpLoading !== null}
+                onClick={(e) =>
+                  setPendingWalletConfirm({
+                    anchorEl: e.currentTarget,
+                    kind: 'pack',
+                    packId: 'call_999',
+                    title: 'Add 450 Calling Minutes?',
+                    description: 'Charge ₹999 to credit 450 minutes (5,400 calling credits) to your calling balance.',
+                    confirmLabel: 'Add ₹999'
+                  })
+                }
+                className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/80 dark:border-white/[0.12] hover:bg-white dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 text-[11px] font-semibold tabular-nums cursor-pointer disabled:opacity-50"
+              >
+                {topUpLoading === 'call_999' ? 'Adding' : '+₹999 (450m)'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Concentric Segmented Mode Switcher */}
+        <SalonSegmentedControl
+          layoutId="call-workflow-mode"
+          compact={false}
+          equalWidth
+          ariaLabel="Select call mode"
+          value={mode}
+          onChange={(val) => setMode(val as 'twilio' | 'manual')}
+          options={[
+            { value: 'twilio', label: 'Cloud Call (+91 · 12 Cr/min)' },
+            { value: 'manual', label: 'Manual Call & AI Notes' }
+          ]}
+        />
 
         {mode === 'twilio' ? (
           <div className="space-y-4">
-            <div className="p-3.5 rounded-xl border border-slate-200 dark:border-white/[0.08] bg-slate-50/70 dark:bg-white/[0.02] space-y-2.5">
+            <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.08] bg-slate-50/75 dark:bg-white/[0.03] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div>
                   <div className="font-semibold text-slate-900 dark:text-zinc-100">
-                    Twilio Voice Bridge
+                    Cloud Voice Bridge (+91)
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-zinc-400">
-                    {twilioConfig?.twilioConfigured
-                      ? `Connected · Caller ID ${twilioConfig.phoneNumber}`
-                      : 'Twilio credentials not active on tenant. Configure under Connectors or process a transcript directly below.'}
+                    {twilioConfig?.plivoConfigured || twilioConfig?.twilioConfigured
+                      ? `Connected · Caller ID ${twilioConfig.phoneNumber || twilioConfig?.callingCredits?.didNumber || '+91 Calling Line'}`
+                      : 'Activate your +91 Calling Line under Billing, or paste a call transcript below.'}
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
@@ -513,12 +790,12 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
                     ) : (
                       <PhoneCall className="w-3.5 h-3.5" />
                     )}
-                    <span>{isDialingTwilio ? 'Dialing' : 'Start Twilio Call'}</span>
+                    <span>{isDialingTwilio ? 'Dialing' : 'Start Cloud Call'}</span>
                   </button>
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-zinc-400 leading-relaxed">
-                Twilio records dual-channel audio, transcribes via Whisper, generates AI summary bullets, sentiment, buyer segments and next actions, and posts the call summary directly into Chats.
+                Records India PSTN audio natively at zero recording surcharge, transcribes via Soniox + Whisper backup, identifies Agent &amp; Buyer speakers with Gemini 2.5 Flash-Lite, and syncs action items into Chats.
               </p>
             </div>
 
@@ -741,30 +1018,77 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="text-xs font-medium text-slate-600 dark:text-zinc-400">
-                  Raw Call Notes (Optional)
-                </label>
+            <div className="space-y-2">
+              <label className={FIELD_LABEL_CLASS}>
+                Raw Call Notes / Transcript
+              </label>
+              <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.05] border border-slate-200/70 dark:border-white/[0.08] w-fit">
+                <button
+                  type="button"
+                  onClick={toggleMicDictate}
+                  disabled={isMicProcessing}
+                  className={`inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-[11px] font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                    isMicRecording
+                      ? 'bg-rose-500 text-white'
+                      : 'bg-white/90 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-white dark:hover:bg-white/[0.14]'
+                  }`}
+                >
+                  {isMicProcessing ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : isMicRecording ? (
+                    <Square className="w-3 h-3 fill-current" />
+                  ) : (
+                    <Mic className="w-3 h-3 text-rose-500" />
+                  )}
+                  <span className="tabular-nums">
+                    {isMicRecording
+                      ? 'Stop Dictate'
+                      : isMicProcessing
+                      ? 'Transcribing'
+                      : 'Dictate ≤60s (2 Cr)'}
+                  </span>
+                </button>
+
+                <input
+                  ref={recordingInputRef}
+                  type="file"
+                  accept=".m4a,.mp3,.wav,audio/mp4,audio/mpeg,audio/wav"
+                  onChange={handleUploadPhoneRecording}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => recordingInputRef.current?.click()}
+                  disabled={isUploadingRecording}
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-white/90 dark:bg-white/[0.08] hover:bg-white dark:hover:bg-white/[0.14] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer disabled:opacity-50 tabular-nums"
+                >
+                  {isUploadingRecording ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <Upload className="w-3 h-3 text-sky-600 dark:text-sky-400" />
+                  )}
+                  <span>{isUploadingRecording ? 'Uploading' : 'Upload .m4a/.mp3 (3 Cr/m)'}</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={handleAssistManualNotes}
                   disabled={isAssisting}
-                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-[#0f766e]/10 dark:bg-teal-500/15 hover:bg-[#0f766e]/18 dark:hover:bg-teal-500/25 text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 transition-colors cursor-pointer disabled:opacity-50 tabular-nums"
                 >
                   {isAssisting ? (
                     <Loader2 className="w-3 h-3 animate-spin" />
                   ) : (
                     <Sparkles className="w-3 h-3" />
                   )}
-                  <span>Auto-Structure Summary from Notes</span>
+                  <span>Summarize with AI (1 Cr)</span>
                 </button>
               </div>
               <textarea
                 rows={2}
                 value={rawNotes}
                 onChange={(e) => setRawNotes(e.target.value)}
-                placeholder="Jot quick notes during your call"
+                placeholder="Jot quick notes, dictate a 60s voice note, or upload a phone call recording"
                 className={CLEAN_INPUT_CLASS}
               />
             </div>
@@ -835,10 +1159,10 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
                       key={seg}
                       type="button"
                       onClick={() => toggleSegment(seg)}
-                      className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium transition-colors cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-medium transition-colors cursor-pointer ${
                         active
-                          ? 'bg-emerald-600 border-emerald-600 text-white'
-                          : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50 dark:bg-[#18181d] dark:border-white/[0.1] dark:text-zinc-300'
+                          ? 'bg-[#0f766e] border-[#0f766e] dark:bg-teal-600 dark:border-teal-600 text-white'
+                          : 'bg-white/85 border-slate-200/80 text-slate-600 hover:bg-slate-50 dark:bg-[#181a21] dark:border-white/[0.10] dark:text-zinc-300'
                       }`}
                     >
                       {seg}
@@ -866,19 +1190,32 @@ export const CallWorkflowModal: React.FC<CallWorkflowModalProps> = ({
         )}
 
         {statusMsg && (
-          <div className="p-3 rounded-lg border border-emerald-300 bg-emerald-50/70 dark:bg-emerald-950/30 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-200 flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+          <div className="p-3 rounded-xl border border-emerald-300/70 bg-white/85 dark:bg-white/[0.06] dark:border-teal-500/35 text-slate-800 dark:text-zinc-100 flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
             <span>{statusMsg}</span>
           </div>
         )}
 
         {errorMsg && (
-          <div className="p-3 rounded-lg border border-rose-300 bg-rose-50/70 dark:bg-rose-950/30 dark:border-rose-500/30 text-rose-700 dark:text-rose-300 flex items-center gap-2">
+          <div className="p-3 rounded-xl border border-amber-300/70 bg-amber-50/75 dark:bg-amber-950/25 dark:border-amber-500/35 text-amber-800 dark:text-amber-300 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             <span>{errorMsg}</span>
           </div>
         )}
       </div>
+
+      <TahoeConfirmPopover
+        open={Boolean(pendingWalletConfirm)}
+        anchorEl={pendingWalletConfirm?.anchorEl ?? null}
+        title={pendingWalletConfirm?.title ?? ''}
+        description={pendingWalletConfirm?.description ?? ''}
+        confirmLabel={pendingWalletConfirm?.confirmLabel ?? 'Confirm'}
+        tone="primary"
+        accentTheme="teal"
+        isBusy={topUpLoading !== null}
+        onCancel={() => setPendingWalletConfirm(null)}
+        onConfirm={() => void executePendingWalletConfirm()}
+      />
     </ReModal>
   );
 };

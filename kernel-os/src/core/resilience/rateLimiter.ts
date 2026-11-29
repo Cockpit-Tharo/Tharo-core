@@ -25,6 +25,14 @@ class LeakyBucketPacerManager {
   private getOrCreateBucket(channelId: string, tier: string = 'TIER_10K'): ILeakyBucket {
     let bucket = this.buckets.get(channelId);
     if (!bucket) {
+      if (this.buckets.size > 5000) {
+        const now = Date.now();
+        for (const [k, b] of this.buckets.entries()) {
+          if (b.currentWater <= 0 && now - b.lastLeakTimestamp > 10 * 60 * 1000) {
+            this.buckets.delete(k);
+          }
+        }
+      }
       const config = TIER_LEAK_RATES[tier] || TIER_LEAK_RATES.TIER_10K;
       bucket = {
         capacity: config.capacity,
@@ -125,7 +133,7 @@ export const tenantApiLimiter = rateLimit({
     return process.env.NODE_ENV === 'production' ? 600 : 3000;
   },
   keyGenerator: (req: Request) => {
-    const tenantId = (req as any).user?.tenantId || req.headers['x-tenant-id'] || req.ip;
+    const tenantId = (req as any).user?.tenantId || req.ip || 'anon';
     return `tenant:${tenantId}`;
   },
   standardHeaders: true,
@@ -195,6 +203,12 @@ export async function checkAudioTranscriptionRate(customerPhone: string): Promis
   // 2. Resilient In-Memory Fallback
   const now = Date.now();
   const windowMs = windowSec * 1000;
+
+  if (audioUsageTracker.size > 5000) {
+    for (const [key, entry] of audioUsageTracker.entries()) {
+      if (now > entry.resetAt) audioUsageTracker.delete(key);
+    }
+  }
 
   let record = audioUsageTracker.get(customerPhone);
   if (!record || now > record.resetAt) {

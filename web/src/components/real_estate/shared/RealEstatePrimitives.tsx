@@ -5,31 +5,31 @@ import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 
 export const RE_SURFACE =
-  'rounded-2xl bg-white border border-slate-200/80 shadow-sm dark:bg-[#121216]/90 dark:border-white/[0.08] dark:shadow-none';
+  'rounded-2xl bg-white border border-slate-200/80 shadow-sm dark:bg-[#14161c]/95 dark:border-white/[0.08] dark:shadow-none';
 
 export const RE_CARD =
-  'rounded-2xl bg-white border border-slate-200/80 shadow-sm transition-colors dark:bg-[#18181d]/90 dark:border-white/[0.08] dark:shadow-none';
+  'rounded-2xl bg-white border border-slate-200/80 shadow-sm transition-colors dark:bg-[#181920]/95 dark:border-white/[0.08] dark:shadow-none';
 
 export const RE_INPUT =
-  'w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-xs font-medium outline-none transition-colors focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15 dark:bg-[#0d0e11] dark:border-white/[0.09] dark:text-zinc-100 dark:placeholder:text-zinc-500';
+  'w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 text-xs font-medium outline-none transition-colors focus:ring-1 focus:ring-slate-400/55 dark:focus:ring-white/25';
 
 export const RE_LABEL =
-  'block text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-zinc-400 mb-1';
+  'block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1.5';
 
 export const RE_PILL_BAR =
-  'inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100/90 border border-slate-200/70 dark:bg-[#121216] dark:border-white/[0.08]';
+  'inline-flex flex-wrap items-center gap-1 p-[3px] rounded-xl salon-tahoe-track';
 
 export const RE_PILL_ACTIVE =
-  'bg-white text-emerald-600 shadow-sm dark:bg-[#232329] dark:text-emerald-400';
+  'salon-tahoe-thumb text-[#0f766e] dark:text-teal-300 font-semibold';
 
 export const RE_PILL_IDLE =
-  'text-slate-500 hover:text-slate-800 dark:text-zinc-400 dark:hover:text-zinc-200';
+  'text-slate-600 hover:text-slate-900 dark:text-white/65 dark:hover:text-white';
 
 export const RE_BTN_PRIMARY =
-  'inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white text-xs font-bold shadow-sm transition-all disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
+  'inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-8 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold shadow-2xs transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
 
 export const RE_BTN_SECONDARY =
-  'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-semibold transition-all dark:bg-[#18181d] dark:hover:bg-[#222228] dark:border-white/[0.09] dark:text-zinc-200 cursor-pointer';
+  'inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-8 px-3.5 rounded-xl bg-white/85 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.12] border border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200 text-xs font-semibold transition-colors disabled:opacity-50 cursor-pointer';
 
 export interface ReToastMessage {
   id: number;
@@ -134,6 +134,7 @@ export function ReModal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
+      data-tahoe-tooltip-scope="true"
       className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/[0.08] dark:bg-black/[0.2] animate-in fade-in duration-150"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -142,25 +143,30 @@ export function ReModal({
       <div
         className={`w-full ${maxWidthClass} max-h-[88dvh] sm:max-h-[90vh] flex flex-col rounded-t-[24px] sm:rounded-2xl salon-liquid-glass text-slate-900 dark:text-zinc-100 overflow-hidden pb-[env(safe-area-inset-bottom)] sm:pb-0`}
       >
-        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-200/80 dark:border-white/[0.08]">
+        <div className="flex items-start justify-between gap-4 px-5 py-4 border-b border-slate-200/50 dark:border-white/[0.06]">
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">{title}</h3>
+            <h3 className="text-[15px] sm:text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+              {title}
+            </h3>
             {subtitle && (
-              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 truncate">{subtitle}</p>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 whitespace-normal break-words leading-snug tabular-nums">
+                {subtitle}
+              </p>
             )}
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-white/[0.06] transition-colors cursor-pointer"
+            data-tahoe-tooltip="Close"
+            className="relative w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-800 hover:bg-black/5 dark:text-zinc-400 dark:hover:text-zinc-100 dark:hover:bg-white/10 transition-colors cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 md:after:hidden"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
-        <div className="p-5 overflow-y-auto flex-1 space-y-4">{children}</div>
+        <div className="p-5 overflow-y-auto flex-1 space-y-4 [scrollbar-width:thin]">{children}</div>
         {footer && (
-          <div className="px-5 py-3.5 border-t border-slate-200/80 dark:border-white/[0.08] bg-slate-50/70 dark:bg-[#16161b] flex flex-wrap items-center justify-end gap-2">
+          <div className="px-5 py-3.5 border-t border-slate-200/50 dark:border-white/[0.06] bg-transparent flex flex-wrap items-center justify-end gap-2">
             {footer}
           </div>
         )}

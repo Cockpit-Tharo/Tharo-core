@@ -952,10 +952,6 @@ export function useSuggestionsEngine({
   }, [telemetry, tenant]);
 
   const readinessItems: ReadinessItem[] = useMemo(() => {
-    const formattedWallet = metrics.walletBalance.toLocaleString('en-IN', {
-      minimumFractionDigits: metrics.walletBalance % 1 === 0 ? 0 : 2,
-      maximumFractionDigits: 2,
-    });
     return [
       {
         id: 'ready_channel',
@@ -1005,10 +1001,10 @@ export function useSuggestionsEngine({
       },
       {
         id: 'ready_wallet',
-        label: 'Meta Wallet',
-        statusText: `₹${formattedWallet}`,
-        isReady: metrics.walletBalance >= 200,
-        targetTab: 'broadcast',
+        label: 'Meta Direct Billing',
+        statusText: metrics.channelsCount > 0 ? 'Billed via Meta' : 'Connect WABA',
+        isReady: metrics.channelsCount > 0,
+        targetTab: 'connectors',
       },
     ];
   }, [metrics]);
@@ -1123,17 +1119,17 @@ export function useSuggestionsEngine({
       });
     }
 
-    // 6. Low Meta wallet check
-    if (metrics.walletBalance < 200) {
+    // 6. Meta Direct Billing setup reminder when no channel connected
+    if (metrics.channelsCount === 0) {
       items.push({
         id: 'wallet_low_balance',
         phase: 'before',
         contextLabel: 'Before Dispatching Templates',
         category: 'Account',
-        title: 'Recharge Meta Wallet Balance',
-        description: `Current balance is ₹${metrics.walletBalance.toLocaleString('en-IN')}. Keep ₹500 or more so template dispatches do not pause.`,
-        actionLabel: 'Review Billing',
-        targetTab: 'broadcast',
+        title: 'Link Payment Method in Meta Business Manager',
+        description: 'WhatsApp template charges are billed directly by Meta to your WABA payment card with zero Tharo markup.',
+        actionLabel: 'Open Connectors',
+        targetTab: 'connectors',
         relevantTabs: ['broadcast', 'templates', 'automation'],
         priorityScore: 91,
       });
@@ -1337,7 +1333,7 @@ export function useSuggestionsEngine({
     const flowLive = metrics.activeWorkflowsCount > 0;
     const contactsReady = metrics.labeledCustomersCount > 0;
     const campaignDone = metrics.campaignsTotal > 0;
-    const walletReady = metrics.walletBalance >= 500;
+    const walletReady = metrics.channelsCount > 0;
     const channelReady = metrics.channelsCount > 0;
 
     return [

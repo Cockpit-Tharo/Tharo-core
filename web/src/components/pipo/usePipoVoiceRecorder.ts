@@ -3,28 +3,47 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 
 interface UsePipoVoiceRecorderOptions {
-  onRecordingComplete: (audioBlob: Blob) => Promise<void>;
+  onRecordingComplete: (audioBlob: Blob, durationSeconds?: number) => Promise<void>;
   keyboardShortcut?: string; // e.g. 'v' with Alt/Option
+  maxDurationSeconds?: number;
+  onMaxDurationReached?: () => void;
 }
 
-export function usePipoVoiceRecorder({ onRecordingComplete, keyboardShortcut = 'v' }: UsePipoVoiceRecorderOptions) {
+export function usePipoVoiceRecorder({
+  onRecordingComplete,
+  keyboardShortcut = 'v',
+  maxDurationSeconds,
+  onMaxDurationReached,
+}: UsePipoVoiceRecorderOptions) {
   const [isRecording, setIsRecording] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const animationFrameRef = useRef<number | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
+  const autoStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const startedAtRef = useRef<number>(0);
 
   const stopRecording = useCallback(() => {
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
     if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
       mediaRecorderRef.current.stop();
       setIsRecording(false);
     }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
     if (animationFrameRef.current) {
       cancelAnimationFrame(animationFrameRef.current);
+      animationFrameRef.current = null;
     }
     if (audioContextRef.current) {
       audioContextRef.current.close().catch(() => {});
@@ -36,6 +55,10 @@ export function usePipoVoiceRecorder({ onRecordingComplete, keyboardShortcut = '
   const startRecording = useCallback(async () => {
     setError(null);
     audioChunksRef.current = [];
+    if (autoStopTimerRef.current) {
+      clearTimeout(autoStopTimerRef.current);
+      autoStopTimerRef.current = null;
+    }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -45,10 +68,14 @@ export function usePipoVoiceRecorder({ onRecordingComplete, keyboardShortcut = '
           sampleRate: 44100,
         },
       });
+      streamRef.current = stream;
+      startedAtRef.current = Date.now();
 
       // Setup audio analyzer for responsive visual ring pulsation
       try {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
         const ctx = new AudioCtx();
         audioContextRef.current = ctx;
         const source = ctx.createMediaStreamSource(stream);
@@ -68,15 +95,23 @@ export function usePipoVoiceRecorder({ onRecordingComplete, keyboardShortcut = '
           animationFrameRef.current = requestAnimationFrame(updateLevel);
         };
         updateLevel();
-      } catch (e) {
+      } catch {
         // AudioContext optional for visualizer
       }
 
-      const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
-        ? 'audio/webm;codecs=opus'
-        : 'audio/webm';
+      const candidateMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+      ];
+      const mimeType =
+        typeof MediaRecorder !== 'undefined' && typeof MediaRecorder.isTypeSupported === 'function'
+          ? candidateMimes.find((candidate) => MediaRecorder.isTypeSupported(candidate)) || ''
+          : '';
 
-      const mediaRecorder = new MediaRecorder(stream, { mimeType });
+      const mediaRecorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
       mediaRecorderRef.current = mediaRecorder;
 
       mediaRecorder.ondataavailable = (event) => {
@@ -86,14 +121,25 @@ export function usePipoVoiceRecorder({ onRecordingComplete, keyboardShortcut = '
       };
 
       mediaRecorder.onstop = async () => {
+        if (autoStopTimerRef.current) {
+          clearTimeout(autoStopTimerRef.current);
+          autoStopTimerRef.current = null;
+        }
         // Stop all tracks to turn off mic indicator
         stream.getTracks().forEach((track) => track.stop());
+        if (streamRef.current === stream) {
+          streamRef.current = null;
+        }
 
-        const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
+        const resolvedMime = mimeType || mediaRecorder.mimeType || 'audio/webm';
+        const audioBlob = new Blob(audioChunksRef.current, { type: resolvedMime });
+        const durationSeconds = startedAtRef.current
+          ? Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000))
+          : 1;
         if (audioBlob.size > 0) {
           setIsProcessing(true);
           try {
-            await onRecordingComplete(audioBlob);
+            await onRecordingComplete(audioBlob, durationSeconds);
           } finally {
             setIsProcessing(false);
           }
@@ -102,12 +148,48 @@ export function usePipoVoiceRecorder({ onRecordingComplete, keyboardShortcut = '
 
       mediaRecorder.start(250); // Slice chunks every 250ms
       setIsRecording(true);
-    } catch (err: any) {
+
+      if (maxDurationSeconds && maxDurationSeconds > 0) {
+        autoStopTimerRef.current = setTimeout(() => {
+          onMaxDurationReached?.();
+          stopRecording();
+        }, maxDurationSeconds * 1000);
+      }
+    } catch (err: unknown) {
       console.warn('Microphone access error:', err);
-      setError(err.message || 'Microphone access denied');
+      const message = err instanceof Error ? err.message : 'Microphone access denied';
+      setError(message);
       setIsRecording(false);
     }
-  }, [onRecordingComplete]);
+  }, [maxDurationSeconds, onMaxDurationReached, onRecordingComplete, stopRecording]);
+
+  useEffect(() => {
+    return () => {
+      if (autoStopTimerRef.current) {
+        clearTimeout(autoStopTimerRef.current);
+        autoStopTimerRef.current = null;
+      }
+      if (animationFrameRef.current) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state === 'recording') {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {
+          // Ignore unmount stop errors
+        }
+      }
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((track) => track.stop());
+        streamRef.current = null;
+      }
+      if (audioContextRef.current) {
+        audioContextRef.current.close().catch(() => {});
+        audioContextRef.current = null;
+      }
+    };
+  }, []);
 
   const toggleRecording = useCallback(() => {
     if (isRecording) {

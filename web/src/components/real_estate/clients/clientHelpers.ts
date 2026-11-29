@@ -175,10 +175,10 @@ export function parseCsvPreview(text: string): { headers: string[]; rows: Record
 
 export const FIELD_LABEL_CLASS = 'block text-xs font-medium text-slate-600 dark:text-zinc-400 mb-1.5';
 export const CLEAN_INPUT_CLASS =
-  'w-full px-3 py-2 rounded-lg bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-xs outline-none transition-colors focus:border-emerald-600 focus:bg-white dark:bg-[#0d0e11] dark:border-white/[0.1] dark:text-zinc-100 dark:placeholder:text-zinc-500';
+  'w-full px-3 py-2 rounded-xl bg-white/82 focus:bg-white border border-slate-200/85 text-slate-900 placeholder:text-slate-400 text-xs font-medium outline-none transition-colors focus:ring-1 focus:ring-slate-400/55 dark:bg-white/[0.06] dark:focus:bg-white/[0.1] dark:border-white/10 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:ring-white/25';
 export const CLEAN_SURFACE_CLASS =
-  'rounded-xl bg-white border border-slate-200/80 dark:bg-[#141418] dark:border-white/[0.08]';
+  'rounded-2xl bg-white border border-slate-200/80 dark:bg-[#14161c]/95 dark:border-white/[0.08]';
 export const CLEAN_BTN_PRIMARY =
-  'inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
+  'inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-8 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition-colors disabled:opacity-50 disabled:pointer-events-none cursor-pointer';
 export const CLEAN_BTN_SECONDARY =
-  'inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-200 text-slate-700 text-xs font-medium transition-colors dark:bg-[#1a1a20] dark:hover:bg-[#22222a] dark:border-white/[0.1] dark:text-zinc-200 disabled:opacity-50 cursor-pointer';
+  'inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-0 sm:h-8 px-3.5 rounded-xl bg-white/85 hover:bg-white border border-slate-200/85 text-slate-700 text-xs font-semibold transition-colors dark:bg-white/[0.06] dark:hover:bg-white/[0.12] dark:border-white/12 dark:text-zinc-200 disabled:opacity-50 cursor-pointer';

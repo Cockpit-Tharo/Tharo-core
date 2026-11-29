@@ -1,6 +1,88 @@
 import mongoose, { ClientSession, Types } from 'mongoose';
-import Tenant, { ITenant } from '../tenant/Tenant';
-import WalletTransaction, { IWalletTransaction } from './WalletTransaction';
+import Tenant, { ITenant, invalidateTenantCache } from '../tenant/Tenant';
+import WalletTransaction, { IWalletTransaction, WalletTransactionCategory } from './WalletTransaction';
+import { getMetaBillingSummary } from '../messaging/metaBillingService';
+
+export const PIPO_CREDIT_COSTS = {
+  TEXT_PARSE_OR_CMD: 1,
+  WHATSAPP_AUTOREPLY: 1,
+  STRICT_DB_QA_OR_ADVICE: 1,
+  VOICE_CMD_OR_VOICE_QA: 2,
+  MANUAL_MIC_DICTATE_SUMMARIZE: 2,
+  UPLOADED_RECORDING_PER_MIN: 3
+} as const;
+
+export const CALLING_CREDIT_COSTS = {
+  WEBRTC_PER_MIN: 12,
+  SIM_BRIDGE_PER_MIN: 15,
+  DID_MONTHLY_FEE_INR: 279,
+  DID_SETUP_FEE_INR: 400,
+  DID_INCLUDED_MONTHLY_CREDITS: 840 // 70 minutes * 12 credits/min
+} as const;
+
+export const PIPO_HARD_CAPS = {
+  MAX_QA_DB_ROWS: 25,
+  MAX_DIAGNOSTIC_SNAPSHOT_ROWS: 5,
+  MAX_VOICE_CMD_SECONDS: 30,
+  MAX_INLINE_MIC_SECONDS: 60,
+  MAX_UPLOAD_RECORDING_MINUTES: 60,
+  MAX_UPLOAD_BYTES: 25 * 1024 * 1024,
+  PLIVO_RING_TIMEOUT_SECONDS: 30
+} as const;
+
+export type PipoPlanTierKey = 'starter_2499' | 'growth_4999' | 'scale_9999' | 'custom_19999';
+
+export const PIPO_PLAN_QUOTAS: Record<PipoPlanTierKey, number> = {
+  starter_2499: 1000,
+  growth_4999: 2500,
+  scale_9999: 6000,
+  custom_19999: 20000
+};
+
+export interface CreditTopUpPack {
+  id: string;
+  label: string;
+  priceInr: number;
+  credits: number;
+  minutesIncluded?: number;
+  effectiveRateLabel: string;
+}
+
+export const PIPO_TOPUP_PACKS: CreditTopUpPack[] = [
+  { id: 'pipo_499', label: 'Starter Pack', priceInr: 499, credits: 2000, effectiveRateLabel: '₹0.25 / Cr' },
+  { id: 'pipo_999', label: 'Growth Pack', priceInr: 999, credits: 4500, effectiveRateLabel: '₹0.22 / Cr' },
+  { id: 'pipo_2999', label: 'Scale Pack', priceInr: 2999, credits: 15000, effectiveRateLabel: '₹0.20 / Cr' },
+  { id: 'pipo_9999', label: 'Agency Bulk Pack', priceInr: 9999, credits: 60000, effectiveRateLabel: '₹0.167 / Cr' }
+];
+
+export const CALLING_TOPUP_PACKS: CreditTopUpPack[] = [
+  { id: 'call_499', label: 'Starter Calling', priceInr: 499, credits: 2400, minutesIncluded: 200, effectiveRateLabel: '₹2.50 / min' },
+  { id: 'call_999', label: 'Popular Calling', priceInr: 999, credits: 5400, minutesIncluded: 450, effectiveRateLabel: '₹2.22 / min' },
+  { id: 'call_2499', label: 'Team Calling', priceInr: 2499, credits: 15000, minutesIncluded: 1250, effectiveRateLabel: '₹2.00 / min' },
+  { id: 'call_4999', label: 'Agency Calling', priceInr: 4999, credits: 33000, minutesIncluded: 2750, effectiveRateLabel: '₹1.82 / min' }
+];
+
+const CYCLE_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
+
+export class CreditExhaustedError extends Error {
+  public code: 'PIPO_CREDITS_EXHAUSTED' | 'CALLING_CREDITS_EXHAUSTED';
+  public statusCode = 402;
+  public requiredCredits: number;
+  public availableCredits: number;
+
+  constructor(
+    code: 'PIPO_CREDITS_EXHAUSTED' | 'CALLING_CREDITS_EXHAUSTED',
+    requiredCredits: number,
+    availableCredits: number,
+    message: string
+  ) {
+    super(message);
+    this.name = 'CreditExhaustedError';
+    this.code = code;
+    this.requiredCredits = requiredCredits;
+    this.availableCredits = availableCredits;
+  }
+}
 
 export interface DebitWalletParams {
   tenantId: string | Types.ObjectId;
@@ -238,4 +320,476 @@ export async function getTenantWalletBalance(tenantId: string | Types.ObjectId):
   const tenant = await Tenant.findById(tenantId).select('wallet.balance');
   if (!tenant) throw new Error(`Tenant not found: ${tenantId}`);
   return tenant.wallet.balance;
+}
+
+export interface CreditDebitParams {
+  tenantId: string | Types.ObjectId;
+  credits: number;
+  category: WalletTransactionCategory;
+  description: string;
+  reference?: string;
+  minutes?: number;
+  performedBy?: string | Types.ObjectId;
+}
+
+export interface CreditPackParams {
+  tenantId: string | Types.ObjectId;
+  credits: number;
+  packPriceInr?: number;
+  category: 'pipo_credit_pack' | 'calling_credit_pack' | 'refund' | 'adjustment';
+  description: string;
+  reference?: string;
+  performedBy?: string | Types.ObjectId;
+}
+
+export interface CreditOperationResult {
+  success: boolean;
+  walletScope: 'pipo_credits' | 'calling_credits';
+  creditsChanged: number;
+  balanceBefore: number;
+  balanceAfter: number;
+  monthlyRemaining: number;
+  topUpBalance: number;
+  transaction: IWalletTransaction;
+}
+
+function resolveDefaultPlanTierKey(tenant: ITenant): PipoPlanTierKey {
+  if (tenant.pipoCredits?.planTierKey && tenant.pipoCredits.planTierKey in PIPO_PLAN_QUOTAS) {
+    return tenant.pipoCredits.planTierKey;
+  }
+  const legacyQuota = tenant.pipoUsage?.quota ?? 1000;
+  if (legacyQuota >= 20000) return 'custom_19999';
+  if (legacyQuota >= 6000) return 'scale_9999';
+  if (legacyQuota >= 2500) return 'growth_4999';
+  return 'starter_2499';
+}
+
+/**
+ * Ensures both Wallet 1 (pipoCredits) and Wallet 2 (callingCredits) exist and
+ * automatically resets expired 30-day monthly pools while preserving non-expiring topUpBalance.
+ */
+export async function ensureTenantCreditWalletsInitialized(
+  tenantId: string | Types.ObjectId,
+  session: ClientSession | null = null
+): Promise<ITenant> {
+  const tenant = await Tenant.findById(tenantId).session(session);
+  if (!tenant) {
+    throw new Error(`Tenant not found: ${tenantId}`);
+  }
+
+  const now = new Date();
+  const nextReset = new Date(Date.now() + CYCLE_DURATION_MS);
+  const updateSet: Record<string, any> = {};
+
+  if (
+    !tenant.pipoCredits ||
+    !tenant.pipoCredits.cycleResetAt ||
+    (tenant.pipoCredits.monthlyQuota === 1000 &&
+      tenant.pipoCredits.usedThisCycle === 0 &&
+      tenant.pipoCredits.lifetimeUsed === 0 &&
+      (resolveDefaultPlanTierKey(tenant) !== 'starter_2499' || (tenant.pipoUsage?.quota ?? 0) > 1000))
+  ) {
+    const tierKey = resolveDefaultPlanTierKey(tenant);
+    const monthlyQuota = tenant.pipoUsage?.quota && tenant.pipoUsage.quota > 1000
+      ? tenant.pipoUsage.quota
+      : PIPO_PLAN_QUOTAS[tierKey];
+    const usedLegacy = Math.min(monthlyQuota, Math.max(0, tenant.pipoUsage?.tasksUsed ?? 0));
+    updateSet.pipoCredits = {
+      planTierKey: tierKey,
+      monthlyQuota,
+      monthlyRemaining: Math.max(0, monthlyQuota - usedLegacy),
+      topUpBalance: 0,
+      usedThisCycle: usedLegacy,
+      lifetimeUsed: usedLegacy,
+      cycleResetAt: nextReset
+    };
+  } else if (new Date(tenant.pipoCredits.cycleResetAt) <= now) {
+    const quota = tenant.pipoCredits.monthlyQuota || PIPO_PLAN_QUOTAS[resolveDefaultPlanTierKey(tenant)];
+    updateSet['pipoCredits.monthlyRemaining'] = quota;
+    updateSet['pipoCredits.usedThisCycle'] = 0;
+    updateSet['pipoCredits.cycleResetAt'] = nextReset;
+    updateSet['pipoUsage.tasksUsed'] = 0;
+    updateSet['pipoUsage.quota'] = quota;
+  }
+
+  if (!tenant.callingCredits || !tenant.callingCredits.cycleResetAt) {
+    const didActive = Boolean(tenant.callingCredits?.didActive);
+    const didCount = didActive ? Math.max(1, Number(tenant.callingCredits?.didCount || 1)) : 0;
+    const monthlyQuota = didActive ? didCount * CALLING_CREDIT_COSTS.DID_INCLUDED_MONTHLY_CREDITS : 0;
+    updateSet.callingCredits = {
+      didActive,
+      didCount,
+      monthlyQuota,
+      monthlyRemaining: monthlyQuota,
+      topUpBalance: Math.max(0, Number(tenant.callingCredits?.topUpBalance || 0)),
+      usedThisCycle: 0,
+      lifetimeCreditsUsed: Math.max(0, Number(tenant.callingCredits?.lifetimeCreditsUsed || 0)),
+      lifetimeMinutesUsed: Math.max(0, Number(tenant.callingCredits?.lifetimeMinutesUsed || 0)),
+      cycleResetAt: nextReset
+    };
+  } else if (new Date(tenant.callingCredits.cycleResetAt) <= now) {
+    const didActive = Boolean(tenant.callingCredits.didActive);
+    const didCount = didActive ? Math.max(1, Number(tenant.callingCredits.didCount || 1)) : 0;
+    const monthlyQuota = didActive ? didCount * CALLING_CREDIT_COSTS.DID_INCLUDED_MONTHLY_CREDITS : 0;
+    updateSet['callingCredits.monthlyQuota'] = monthlyQuota;
+    updateSet['callingCredits.monthlyRemaining'] = monthlyQuota;
+    updateSet['callingCredits.usedThisCycle'] = 0;
+    updateSet['callingCredits.cycleResetAt'] = nextReset;
+  }
+
+  if (Object.keys(updateSet).length > 0) {
+    const refreshed = await Tenant.findByIdAndUpdate(
+      tenant._id,
+      { $set: updateSet },
+      { new: true, session }
+    );
+    if (refreshed) {
+      await invalidateTenantCache(refreshed).catch(() => {});
+      return refreshed;
+    }
+  }
+
+  return tenant;
+}
+
+/**
+ * Shared atomic two-bucket credit drain (drains monthlyRemaining first, then non-expiring topUpBalance).
+ */
+async function debitBucketedCredits(
+  walletScope: 'pipo_credits' | 'calling_credits',
+  params: CreditDebitParams
+): Promise<CreditOperationResult> {
+  const credits = Math.max(1, Math.ceil(Number(params.credits || 0)));
+  if (!Number.isFinite(credits) || credits <= 0) {
+    throw new Error('Credit deduction must be a positive integer.');
+  }
+
+  return withMongoTransaction(async (session) => {
+    const tenant = await ensureTenantCreditWalletsInitialized(params.tenantId, session);
+    const fieldPrefix = walletScope === 'pipo_credits' ? 'pipoCredits' : 'callingCredits';
+    const walletObj = (tenant as any)[fieldPrefix] || { monthlyRemaining: 0, topUpBalance: 0 };
+
+    const monthlyAvail = Math.max(0, Number(walletObj.monthlyRemaining || 0));
+    const topUpAvail = Math.max(0, Number(walletObj.topUpBalance || 0));
+    const balanceBefore = monthlyAvail + topUpAvail;
+
+    if (balanceBefore < credits) {
+      if (walletScope === 'calling_credits') {
+        throw new CreditExhaustedError(
+          'CALLING_CREDITS_EXHAUSTED',
+          credits,
+          balanceBefore,
+          `Insufficient Calling Credits (Wallet 2). Required ${credits} Calling Cr, available ${balanceBefore} Cr. Normal Pipo AI credits (Wallet 1) remain unaffected.`
+        );
+      }
+      throw new CreditExhaustedError(
+        'PIPO_CREDITS_EXHAUSTED',
+        credits,
+        balanceBefore,
+        `Insufficient Pipo AI Credits (Wallet 1). Required ${credits} Cr, available ${balanceBefore} Cr. Please buy a Pipo top-up pack.`
+      );
+    }
+
+    const fromMonthly = Math.min(monthlyAvail, credits);
+    const fromTopUp = credits - fromMonthly;
+
+    const incUpdate: Record<string, number> = {
+      [`${fieldPrefix}.monthlyRemaining`]: -fromMonthly,
+      [`${fieldPrefix}.topUpBalance`]: -fromTopUp,
+      [`${fieldPrefix}.usedThisCycle`]: credits
+    };
+
+    if (walletScope === 'pipo_credits') {
+      incUpdate[`${fieldPrefix}.lifetimeUsed`] = credits;
+      incUpdate['pipoUsage.tasksUsed'] = credits;
+    } else {
+      incUpdate[`${fieldPrefix}.lifetimeCreditsUsed`] = credits;
+      incUpdate[`${fieldPrefix}.lifetimeMinutesUsed`] = Math.max(0, Number(params.minutes || Math.ceil(credits / 12)));
+    }
+
+    const updatedTenant = await Tenant.findOneAndUpdate(
+      {
+        _id: tenant._id,
+        [`${fieldPrefix}.monthlyRemaining`]: { $gte: fromMonthly },
+        [`${fieldPrefix}.topUpBalance`]: { $gte: fromTopUp }
+      },
+      { $inc: incUpdate },
+      { new: true, session }
+    );
+
+    if (!updatedTenant) {
+      throw new CreditExhaustedError(
+        walletScope === 'calling_credits' ? 'CALLING_CREDITS_EXHAUSTED' : 'PIPO_CREDITS_EXHAUSTED',
+        credits,
+        balanceBefore,
+        `Concurrent credit debit conflict or insufficient ${walletScope} balance.`
+      );
+    }
+
+    const nextWallet = (updatedTenant as any)[fieldPrefix];
+    const monthlyRemaining = Math.max(0, Number(nextWallet.monthlyRemaining || 0));
+    const topUpBalance = Math.max(0, Number(nextWallet.topUpBalance || 0));
+    const balanceAfter = monthlyRemaining + topUpBalance;
+
+    const [transaction] = await WalletTransaction.create(
+      [
+        {
+          tenantId: updatedTenant._id,
+          walletScope,
+          type: 'debit',
+          amount: credits,
+          creditsDelta: -credits,
+          balanceBefore,
+          balanceAfter,
+          description: params.description,
+          reference: params.reference,
+          category: params.category,
+          performedBy: params.performedBy
+        }
+      ],
+      session ? { session } : {}
+    );
+
+    await invalidateTenantCache(updatedTenant).catch(() => {});
+
+    return {
+      success: true,
+      walletScope,
+      creditsChanged: -credits,
+      balanceBefore,
+      balanceAfter,
+      monthlyRemaining,
+      topUpBalance,
+      transaction
+    };
+  });
+}
+
+async function creditBucketedTopUp(
+  walletScope: 'pipo_credits' | 'calling_credits',
+  params: CreditPackParams
+): Promise<CreditOperationResult> {
+  const credits = Math.max(1, Math.ceil(Number(params.credits || 0)));
+  if (!Number.isFinite(credits) || credits <= 0) {
+    throw new Error('Credit pack amount must be positive.');
+  }
+
+  return withMongoTransaction(async (session) => {
+    const tenant = await ensureTenantCreditWalletsInitialized(params.tenantId, session);
+    const fieldPrefix = walletScope === 'pipo_credits' ? 'pipoCredits' : 'callingCredits';
+    const walletObj = (tenant as any)[fieldPrefix] || { monthlyRemaining: 0, topUpBalance: 0 };
+    const balanceBefore = Math.max(0, Number(walletObj.monthlyRemaining || 0)) + Math.max(0, Number(walletObj.topUpBalance || 0));
+
+    const updatedTenant = await Tenant.findByIdAndUpdate(
+      tenant._id,
+      { $inc: { [`${fieldPrefix}.topUpBalance`]: credits } },
+      { new: true, session }
+    );
+
+    if (!updatedTenant) {
+      throw new Error(`Failed to credit ${walletScope} for tenant ${params.tenantId}`);
+    }
+
+    const nextWallet = (updatedTenant as any)[fieldPrefix];
+    const monthlyRemaining = Math.max(0, Number(nextWallet.monthlyRemaining || 0));
+    const topUpBalance = Math.max(0, Number(nextWallet.topUpBalance || 0));
+    const balanceAfter = monthlyRemaining + topUpBalance;
+
+    const [transaction] = await WalletTransaction.create(
+      [
+        {
+          tenantId: updatedTenant._id,
+          walletScope,
+          type: 'credit',
+          amount: credits,
+          creditsDelta: credits,
+          packPriceInr: params.packPriceInr,
+          balanceBefore,
+          balanceAfter,
+          description: params.description,
+          reference: params.reference,
+          category: params.category,
+          performedBy: params.performedBy
+        }
+      ],
+      session ? { session } : {}
+    );
+
+    await invalidateTenantCache(updatedTenant).catch(() => {});
+
+    return {
+      success: true,
+      walletScope,
+      creditsChanged: credits,
+      balanceBefore,
+      balanceAfter,
+      monthlyRemaining,
+      topUpBalance,
+      transaction
+    };
+  });
+}
+
+export function debitPipoCredits(params: CreditDebitParams): Promise<CreditOperationResult> {
+  return debitBucketedCredits('pipo_credits', params);
+}
+
+export function creditPipoCredits(params: CreditPackParams): Promise<CreditOperationResult> {
+  return creditBucketedTopUp('pipo_credits', params);
+}
+
+export function debitCallingCredits(params: CreditDebitParams): Promise<CreditOperationResult> {
+  return debitBucketedCredits('calling_credits', params);
+}
+
+export function creditCallingCredits(params: CreditPackParams): Promise<CreditOperationResult> {
+  return creditBucketedTopUp('calling_credits', params);
+}
+
+/**
+ * Activates or renews a dedicated Plivo India +91 DID (₹279/mo + ₹400 one-time setup),
+ * granting flat 840 Calling Credits (70 mins) / month in Wallet 2 cleanly isolated from Wallet 1.
+ */
+export async function activateOrRenewCallingDid(params: {
+  tenantId: string | Types.ObjectId;
+  phoneNumber?: string;
+  didCount?: number;
+  kycStatus?: 'unverified' | 'pending' | 'verified';
+  performedBy?: string | Types.ObjectId;
+}): Promise<CreditOperationResult> {
+  return withMongoTransaction(async (session) => {
+    const tenant = await ensureTenantCreditWalletsInitialized(params.tenantId, session);
+    const didCount = Math.max(1, Math.floor(Number(params.didCount || tenant.callingCredits?.didCount || 1)));
+    const monthlyGrant = didCount * CALLING_CREDIT_COSTS.DID_INCLUDED_MONTHLY_CREDITS;
+    const prevMonthly = Math.max(0, Number(tenant.callingCredits?.monthlyRemaining || 0));
+    const topUpBalance = Math.max(0, Number(tenant.callingCredits?.topUpBalance || 0));
+    const balanceBefore = prevMonthly + topUpBalance;
+    const nextReset = new Date(Date.now() + CYCLE_DURATION_MS);
+
+    const updatedTenant = await Tenant.findByIdAndUpdate(
+      tenant._id,
+      {
+        $set: {
+          'callingCredits.didActive': true,
+          'callingCredits.didCount': didCount,
+          'callingCredits.monthlyQuota': monthlyGrant,
+          'callingCredits.monthlyRemaining': monthlyGrant,
+          'callingCredits.usedThisCycle': 0,
+          'callingCredits.cycleResetAt': nextReset,
+          'integrations.telephony.enabled': true,
+          'integrations.telephony.provider': 'plivo',
+          'integrations.telephony.didMonthlyFeeInr': CALLING_CREDIT_COSTS.DID_MONTHLY_FEE_INR,
+          'integrations.telephony.didSetupFeeInr': CALLING_CREDIT_COSTS.DID_SETUP_FEE_INR,
+          'integrations.telephony.didSetupPaid': true,
+          'integrations.telephony.kycStatus': params.kycStatus || tenant.integrations?.telephony?.kycStatus || 'pending',
+          ...(params.phoneNumber ? { 'integrations.telephony.plivoPhoneNumber': params.phoneNumber.trim() } : {})
+        }
+      },
+      { new: true, session }
+    );
+
+    if (!updatedTenant) {
+      throw new Error(`Failed to activate calling DID for tenant ${params.tenantId}`);
+    }
+
+    const balanceAfter = monthlyGrant + topUpBalance;
+    const [transaction] = await WalletTransaction.create(
+      [
+        {
+          tenantId: updatedTenant._id,
+          walletScope: 'calling_credits',
+          type: 'credit',
+          amount: monthlyGrant,
+          creditsDelta: monthlyGrant,
+          packPriceInr: CALLING_CREDIT_COSTS.DID_MONTHLY_FEE_INR * didCount,
+          balanceBefore,
+          balanceAfter,
+          description: `Activated ${didCount} India +91 Plivo DID (${monthlyGrant} Calling Credits / ${monthlyGrant / 12} mins monthly)`,
+          category: 'calling_did_rental',
+          performedBy: params.performedBy
+        }
+      ],
+      session ? { session } : {}
+    );
+
+    await invalidateTenantCache(updatedTenant).catch(() => {});
+
+    return {
+      success: true,
+      walletScope: 'calling_credits',
+      creditsChanged: monthlyGrant,
+      balanceBefore,
+      balanceAfter,
+      monthlyRemaining: monthlyGrant,
+      topUpBalance,
+      transaction
+    };
+  });
+}
+
+/**
+ * Returns complete Wallet 1 (Normal Pipo AI), Wallet 2 (India Calling), INR Wallet,
+ * hard caps, and top-up pack catalogs for UI & quota endpoints.
+ */
+export async function getDualWalletSummary(tenantId: string | Types.ObjectId) {
+  const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
+  const w1 = tenant.pipoCredits!;
+  const w2 = tenant.callingCredits!;
+
+  const w1Monthly = Math.max(0, Number(w1.monthlyRemaining || 0));
+  const w1TopUp = Math.max(0, Number(w1.topUpBalance || 0));
+  const w2Monthly = Math.max(0, Number(w2.monthlyRemaining || 0));
+  const w2TopUp = Math.max(0, Number(w2.topUpBalance || 0));
+  const w2Total = w2Monthly + w2TopUp;
+  const perMinCost = tenant.integrations?.telephony?.simForwardingEnabled
+    ? CALLING_CREDIT_COSTS.SIM_BRIDGE_PER_MIN
+    : CALLING_CREDIT_COSTS.WEBRTC_PER_MIN;
+
+  return {
+    tenantId: tenant._id.toString(),
+    planTier: tenant.planTier,
+    inrWallet: {
+      balance: tenant.wallet?.balance ?? 0,
+      currency: tenant.wallet?.currency || 'INR'
+    },
+    pipoCredits: {
+      planTierKey: w1.planTierKey || 'starter_2499',
+      monthlyQuota: w1.monthlyQuota || 1000,
+      monthlyRemaining: w1Monthly,
+      topUpBalance: w1TopUp,
+      totalAvailable: w1Monthly + w1TopUp,
+      usedThisCycle: w1.usedThisCycle || 0,
+      lifetimeUsed: w1.lifetimeUsed || 0,
+      cycleResetAt: w1.cycleResetAt
+    },
+    callingCredits: {
+      didActive: Boolean(w2.didActive),
+      didCount: w2.didCount || 0,
+      didNumber: tenant.integrations?.telephony?.plivoPhoneNumber || null,
+      didMonthlyFeeInr: tenant.integrations?.telephony?.didMonthlyFeeInr ?? CALLING_CREDIT_COSTS.DID_MONTHLY_FEE_INR,
+      didSetupFeeInr: tenant.integrations?.telephony?.didSetupFeeInr ?? CALLING_CREDIT_COSTS.DID_SETUP_FEE_INR,
+      didSetupPaid: Boolean(tenant.integrations?.telephony?.didSetupPaid),
+      kycStatus: tenant.integrations?.telephony?.kycStatus || 'unverified',
+      monthlyQuota: w2.monthlyQuota || 0,
+      monthlyRemaining: w2Monthly,
+      topUpBalance: w2TopUp,
+      totalAvailable: w2Total,
+      estimatedMinutesRemaining: Math.floor(w2Total / perMinCost),
+      creditsPerMinute: perMinCost,
+      usedThisCycle: w2.usedThisCycle || 0,
+      lifetimeCreditsUsed: w2.lifetimeCreditsUsed || 0,
+      lifetimeMinutesUsed: w2.lifetimeMinutesUsed || 0,
+      cycleResetAt: w2.cycleResetAt
+    },
+    rates: {
+      pipo: PIPO_CREDIT_COSTS,
+      calling: CALLING_CREDIT_COSTS
+    },
+    caps: PIPO_HARD_CAPS,
+    packs: {
+      pipoTopUps: PIPO_TOPUP_PACKS,
+      callingTopUps: CALLING_TOPUP_PACKS
+    },
+    metaBilling: getMetaBillingSummary(tenant)
+  };
 }

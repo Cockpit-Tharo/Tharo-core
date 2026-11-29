@@ -126,9 +126,10 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     );
   }
 
+  // Estimated Meta direct spend (paid to Meta Business Manager, never debited from Tharo credits)
   const estimatedCost = totalRecipients * TEMPLATE_COST_INR;
   const currentBalance = tenant.wallet?.balance ?? 0;
-  const walletSufficient = currentBalance >= estimatedCost;
+  const walletSufficient = true;
 
   const campaign = await BroadcastCampaign.create({
     ...options,

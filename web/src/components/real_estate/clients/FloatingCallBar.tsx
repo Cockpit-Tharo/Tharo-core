@@ -222,12 +222,15 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
       });
       setActiveCallSid(res?.callSid || null);
       setActiveCallRecordId(res?.callRecord?._id || null);
-      onNotify(`Dialing ${lead.name} via Twilio. Browse freely while speaking.`, 'info');
+      onNotify(`Dialing ${lead.name} via Cloud Dialer (Plivo India). Browse freely while speaking.`, 'info');
       window.dispatchEvent(new Event('tharo:metadata_updated'));
     } catch (err: unknown) {
       setTimerRunning(false);
       onNotify(
-        extractErrorMessage(err, 'Could not place Twilio call. Use Device Dial or log manually.'),
+        extractErrorMessage(
+          err,
+          'Could not place Cloud Dialer call. Check Calling Credits balance, use Device Dial, or log manually.'
+        ),
         'error'
       );
     } finally {
@@ -418,19 +421,20 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
 
   return (
     <motion.div
+      data-tahoe-tooltip-scope="true"
       initial={{ opacity: 0, y: 18 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-      className="fixed bottom-4 right-4 z-[85] w-[400px] max-w-[calc(100vw-2rem)] rounded-xl bg-white dark:bg-[#14151a] border border-slate-200/90 dark:border-white/[0.12] shadow-2xl text-xs"
+      className="fixed bottom-4 right-4 z-[85] w-[400px] max-w-[calc(100vw-2rem)] rounded-2xl bg-white/95 dark:bg-[#14161c]/95 border border-slate-200/85 dark:border-white/[0.10] shadow-2xl text-xs"
     >
       {/* Docked Bar Header */}
-      <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/[0.08] flex items-center justify-between gap-2 bg-slate-50/70 dark:bg-white/[0.02] rounded-t-xl">
+      <div className="px-4 py-3 border-b border-slate-200/75 dark:border-white/[0.08] flex items-center justify-between gap-2 bg-slate-50/75 dark:bg-white/[0.03] rounded-t-2xl">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-slate-900 dark:text-zinc-100 truncate">
               {lead.name}
             </span>
-            <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+            <span className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-400 tabular-nums">
               {formatCallDuration(elapsedSec)}
             </span>
           </div>
@@ -445,24 +449,27 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
           <button
             type="button"
             onClick={() => onExpandFullModal(lead, initialMode)}
-            title="Open Full Call Modal"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] cursor-pointer"
+            data-tahoe-tooltip="Open Full Call Modal"
+            aria-label="Open Full Call Modal"
+            className="relative p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
           >
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => setMinimized((v) => !v)}
-            title={minimized ? 'Expand bar' : 'Minimize bar'}
-            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] cursor-pointer"
+            data-tahoe-tooltip={minimized ? 'Expand bar' : 'Minimize bar'}
+            aria-label={minimized ? 'Expand bar' : 'Minimize bar'}
+            className="relative p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-200/60 dark:text-zinc-400 dark:hover:text-white dark:hover:bg-white/[0.08] cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
           >
             <Minimize2 className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={onClose}
-            title="Close call bar"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-200/60 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-white/[0.08] cursor-pointer"
+            data-tahoe-tooltip="Close call bar"
+            aria-label="Close call bar"
+            className="relative p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-slate-200/60 dark:text-zinc-400 dark:hover:text-rose-400 dark:hover:bg-white/[0.08] cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
           >
             <X className="w-3.5 h-3.5" />
           </button>
@@ -484,7 +491,7 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
               ) : (
                 <PhoneCall className="w-3.5 h-3.5" />
               )}
-              <span>{activeCallSid ? 'Dial Again' : 'Twilio Call'}</span>
+              <span>{activeCallSid ? 'Dial Again' : 'Cloud Call'}</span>
             </button>
 
             <a
@@ -492,7 +499,7 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
               onClick={() => setTimerRunning(true)}
               className={CLEAN_BTN_SECONDARY}
             >
-              <Phone className="w-3.5 h-3.5 text-sky-600" />
+              <Phone className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
               <span>Device Dial</span>
             </a>
 
@@ -508,20 +515,20 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
                 </>
               ) : (
                 <>
-                  <Play className="w-3 h-3 text-emerald-600" />
+                  <Play className="w-3 h-3 text-[#0f766e] dark:text-teal-400" />
                   <span>Timer</span>
                 </>
               )}
             </button>
           </div>
 
-          {/* Live Twilio Auto-Summary Banner */}
+          {/* Live Cloud Auto-Summary Banner */}
           {liveTwilioResult && (
-            <div className="p-2.5 rounded-lg border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50/70 dark:bg-emerald-950/25 space-y-1">
-              <div className="flex items-center justify-between font-semibold text-emerald-900 dark:text-emerald-200">
+            <div className="p-2.5 rounded-xl border border-emerald-300/60 dark:border-teal-500/35 bg-white/85 dark:bg-white/[0.05] space-y-1">
+              <div className="flex items-center justify-between font-semibold text-slate-900 dark:text-zinc-100">
                 <span className="flex items-center gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                  Twilio Summary Synced
+                  <CheckCircle2 className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+                  Cloud Call Summary Synced
                 </span>
                 <span className="text-[11px]">{liveTwilioResult.status}</span>
               </div>
@@ -550,10 +557,10 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
                     key={item.key}
                     type="button"
                     onClick={() => selectDisposition(item.key)}
-                    className={`px-2.5 py-2 rounded-lg border text-left font-medium transition-colors cursor-pointer ${
+                    className={`px-2.5 py-2 rounded-xl border text-left font-medium transition-colors cursor-pointer ${
                       active
-                        ? 'bg-emerald-600 border-emerald-600 text-white'
-                        : 'bg-slate-50/70 dark:bg-white/[0.03] border-slate-200 dark:border-white/[0.1] text-slate-700 dark:text-zinc-200 hover:border-emerald-500/50'
+                        ? 'bg-[#0f766e] border-[#0f766e] dark:bg-teal-600 dark:border-teal-600 text-white'
+                        : 'bg-white/80 dark:bg-[#181a21] border-slate-200/80 dark:border-white/[0.10] text-slate-700 dark:text-zinc-200 hover:border-slate-300 dark:hover:border-white/25'
                     }`}
                   >
                     {item.label}
@@ -584,21 +591,21 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
                 <button
                   type="button"
                   onClick={() => setFollowUpAt(toLocalDateTimeInput(new Date(Date.now() + 2 * 3600000)))}
-                  className="px-2 py-1 rounded border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#1a1a20] text-[11px] cursor-pointer"
+                  className="px-2 py-1 rounded-lg border border-slate-200/80 dark:border-white/[0.12] bg-white dark:bg-[#181a21] text-[11px] cursor-pointer"
                 >
                   +2 Hours
                 </button>
                 <button
                   type="button"
                   onClick={() => setFollowUpAt(getTomorrow11Am())}
-                  className="px-2 py-1 rounded border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#1a1a20] text-[11px] cursor-pointer"
+                  className="px-2 py-1 rounded-lg border border-slate-200/80 dark:border-white/[0.12] bg-white dark:bg-[#181a21] text-[11px] cursor-pointer"
                 >
                   Tomorrow 11 AM
                 </button>
                 <button
                   type="button"
                   onClick={() => setFollowUpAt(getNextSaturday11Am())}
-                  className="px-2 py-1 rounded border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#1a1a20] text-[11px] cursor-pointer"
+                  className="px-2 py-1 rounded-lg border border-slate-200/80 dark:border-white/[0.12] bg-white dark:bg-[#181a21] text-[11px] cursor-pointer"
                 >
                   Saturday 11 AM
                 </button>
@@ -694,7 +701,7 @@ export const FloatingCallBar: React.FC<FloatingCallBarProps> = ({
                   className={`px-2 py-1 rounded border text-[11px] cursor-pointer ${
                     notInterestedReason === reason
                       ? 'bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900'
-                      : 'bg-white dark:bg-[#1a1a20] border-slate-200 dark:border-white/[0.1] text-slate-600 dark:text-zinc-300'
+                      : 'bg-white dark:bg-[#181a21] border-slate-200/80 dark:border-white/[0.10] text-slate-600 dark:text-zinc-300'
                   }`}
                 >
                   {reason}

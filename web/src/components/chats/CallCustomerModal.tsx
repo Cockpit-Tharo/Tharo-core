@@ -1,20 +1,22 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Customer, Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
 import {
-  X,
   Phone,
   PhoneCall,
   Smartphone,
   AlertCircle,
   CheckCircle2,
-  RefreshCw,
-  ShieldAlert,
-  Zap,
-  Clock
+  RefreshCw
 } from 'lucide-react';
+import {
+  ReModal,
+  RE_BTN_PRIMARY,
+  RE_BTN_SECONDARY
+} from '@/components/real_estate/shared/RealEstatePrimitives';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 
 interface CallCustomerModalProps {
   tenant: Tenant | null;
@@ -35,6 +37,32 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [waCheckStatus, setWaCheckStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
   const [waCheckDetails, setWaCheckDetails] = useState<string | null>(null);
+  const [telephonyConfig, setTelephonyConfig] = useState<{
+    whatsappVoipEnabled?: boolean;
+    plivoConfigured?: boolean;
+    callingCredits?: {
+      totalAvailable: number;
+      estimatedMinutesRemaining: number;
+    };
+  } | null>(null);
+
+  useEffect(() => {
+    if (!customer) return;
+    let active = true;
+    apiClient('/api/telephony/config')
+      .then((res) => {
+        if (active && res?.success) {
+          setTelephonyConfig(res);
+          if (!res.whatsappVoipEnabled) {
+            setActiveCallType('twilio');
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [customer]);
 
   if (!customer) return null;
 
@@ -73,17 +101,19 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
         body: JSON.stringify({
           customerId: customer._id,
           toPhone: customer.phone,
-          tenantId: tenant?.id
+          tenantId: tenant?.id,
+          contactName: customer.name,
+          provider: telephonyConfig?.plivoConfigured ? 'plivo' : undefined
         })
       });
 
-      setSuccessMsg(`Outbound Twilio call initiated! Call SID: ${res.callSid || 'Dialing...'}`);
+      setSuccessMsg(`Outbound Cloud Voice call initiated! Call SID: ${res.callSid || 'Dialing'}`);
       setTimeout(() => {
         onSuccess();
         onClose();
       }, 2500);
     } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to initiate outbound Twilio voice call.');
+      setErrorMsg(err.message || 'Failed to initiate outbound Cloud Voice call.');
     } finally {
       setIsLoading(false);
     }
@@ -130,7 +160,7 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
       handleInitiateTwilioCall();
     } else {
       if (waCheckStatus === 'invalid') {
-        setErrorMsg(`Cannot call via WhatsApp: ${waCheckDetails || 'This phone number is not registered on WhatsApp.'} Please switch to Twilio Direct Voice.`);
+        setErrorMsg(`Cannot call via WhatsApp: ${waCheckDetails || 'This phone number is not registered on WhatsApp.'} Switch to Cloud Direct Voice.`);
         return;
       }
       handleInitiateWhatsAppCallInvite();
@@ -144,188 +174,19 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
   );
 
   return (
-    <div
-      tabIndex={-1}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/[0.08] dark:bg-black/[0.2] p-4"
-    >
-      <div className="bg-white/95 dark:bg-[#1a1a1e]/95 backdrop-blur-2xl rounded-[24px] shadow-[0_24px_64px_rgba(0,0,0,0.22)] max-w-md w-full flex flex-col overflow-hidden border border-slate-200/80 dark:border-white/15 transition-colors">
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between bg-white/60 dark:bg-white/[0.04] transition-colors">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-[10px] bg-[#008069]/12 dark:bg-emerald-500/15 text-[#008069] dark:text-emerald-400 flex items-center justify-center border border-[#008069]/20 dark:border-emerald-400/25">
-              <Phone className="w-4 h-4" />
-            </div>
-            <div>
-              <h2 className="text-[15px] font-semibold text-[#111b21] dark:text-[#e9edef] leading-tight">
-                Call {customer.name || 'Contact'}
-              </h2>
-              <span className="text-[12px] text-[#54656f] dark:text-[#8696a0] tabular-nums">
-                {customer.phone}
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={onClose}
-            aria-label="Close"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-[#54656f] dark:text-[#8696a0] hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Content Body */}
-        <div className="p-5 space-y-4">
-          {errorMsg && (
-            <div className="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-xl text-xs text-red-700 dark:text-red-300 space-y-2">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
-                <span className="leading-relaxed font-medium">{errorMsg}</span>
-              </div>
-              {isNotOnWhatsAppError && (
-                <div className="pt-1 border-t border-red-200/60 dark:border-red-900/60 flex items-center justify-between">
-                  <span className="text-[11px] text-red-600 dark:text-red-400">
-                    Fallback available: Direct mobile/landline call via Twilio PSTN.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveCallType('twilio');
-                      setErrorMsg(null);
-                      handleInitiateTwilioCall();
-                    }}
-                    className="px-2.5 py-1 text-[11px] font-semibold bg-red-600 hover:bg-red-700 text-white rounded-md shadow-xs transition cursor-pointer"
-                  >
-                    Switch to Twilio & Call
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
-
-          {successMsg && (
-            <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 rounded-xl text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-600 mt-0.5" />
-              <span>{successMsg}</span>
-            </div>
-          )}
-
-          <div className="text-[12px] font-semibold text-[#54656f] dark:text-[#8696a0]">
-            Select Calling Channel
-          </div>
-
-          {/* Option 1: Twilio Direct Voice Call */}
-          <div
-            onClick={() => !isLoading && setActiveCallType('twilio')}
-            className={`p-3.5 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-              activeCallType === 'twilio'
-                ? 'border-[#008069] bg-[#008069]/5 dark:bg-[#008069]/10 dark:border-emerald-500 ring-1 ring-[#008069]/30'
-                : 'border-[#e9edef] dark:border-[#202c33] hover:border-[#008069]/40 bg-white dark:bg-[#202c33]/40'
-            }`}
-          >
-            <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-              activeCallType === 'twilio'
-                ? 'bg-[#008069] text-white'
-                : 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400'
-            }`}>
-              <PhoneCall className="w-4 h-4" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="text-xs font-bold text-[#111b21] dark:text-[#e9edef]">
-                  Twilio Direct Voice (PSTN)
-                </span>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
-                  ₹1.80/min
-                </span>
-              </div>
-              <p className="text-[11px] text-[#54656f] dark:text-[#8696a0] leading-relaxed">
-                Direct phone call to mobile/landline with automatic Groq Whisper audio transcription and AI sentiment summary. Works on any mobile number.
-              </p>
-            </div>
-          </div>
-
-          {/* Option 2: WhatsApp Voice Call / Invite */}
-          <div
-            onClick={() => !isLoading && setActiveCallType('whatsapp')}
-            className={`p-3.5 rounded-xl border cursor-pointer transition flex items-start gap-3 ${
-              activeCallType === 'whatsapp'
-                ? 'border-[#008069] bg-[#008069]/5 dark:bg-[#008069]/10 dark:border-emerald-500 ring-1 ring-[#008069]/30'
-                : 'border-[#e9edef] dark:border-[#202c33] hover:border-[#008069]/40 bg-white dark:bg-[#202c33]/40'
-            }`}
-          >
-            <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-              activeCallType === 'whatsapp'
-                ? 'bg-[#008069] text-white'
-                : 'bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400'
-            }`}>
-              <Smartphone className="w-4 h-4" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between mb-0.5">
-                <span className="text-xs font-bold text-[#111b21] dark:text-[#e9edef]">
-                  WhatsApp Call (Cloud API VoIP)
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {waCheckStatus === 'valid' && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" /> Valid WhatsApp
-                    </span>
-                  )}
-                  {waCheckStatus === 'invalid' && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300 flex items-center gap-1">
-                      <AlertCircle className="w-3 h-3" /> Not on WhatsApp
-                    </span>
-                  )}
-                  {waCheckStatus === 'checking' && (
-                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-teal-100 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 flex items-center gap-1">
-                      <RefreshCw className="w-3 h-3 animate-spin" /> Checking...
-                    </span>
-                  )}
-                  {waCheckStatus === 'idle' && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        handleVerifyWhatsApp();
-                      }}
-                      className="text-[10px] font-semibold text-teal-600 dark:text-teal-400 hover:underline px-1.5 py-0.5 rounded bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-800"
-                    >
-                      Verify Number
-                    </button>
-                  )}
-                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300">
-                    ₹0.3885/min
-                  </span>
-                </div>
-              </div>
-              <p className="text-[11px] text-[#54656f] dark:text-[#8696a0] leading-relaxed">
-                Official Meta WhatsApp Business Calling rate (billed at ₹0.3885/min in 6s pulses). Automated backup verifies number existence on WhatsApp before connecting.
-              </p>
-            </div>
-          </div>
-
-          {/* Wallet Note */}
-          <div className="p-2.5 rounded-lg bg-[#f0f2f5] dark:bg-[#202c33]/40 border border-[#e9edef] dark:border-[#2a3942] text-[11px] text-[#54656f] dark:text-[#8696a0] flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <Zap className="w-3.5 h-3.5 text-amber-500" />
-              <span>Available Wallet Balance:</span>
-            </span>
-            <span className="font-bold text-[#111b21] dark:text-[#e9edef]">
-              ₹{tenant?.walletBalance?.toFixed(2) || '0.00'}
-            </span>
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.04] flex items-center justify-end gap-2 transition-colors">
+    <ReModal
+      open={Boolean(customer)}
+      onClose={onClose}
+      title={`Call ${customer.name || 'Contact'}`}
+      subtitle={customer.phone}
+      maxWidthClass="max-w-md"
+      footer={
+        <>
           <button
             type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="px-3.5 py-1.5 text-xs text-[#54656f] dark:text-[#8696a0] hover:bg-[#e9edef] dark:hover:bg-[#202c33] rounded-lg transition"
+            className={RE_BTN_SECONDARY}
           >
             Cancel
           </button>
@@ -333,12 +194,12 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
             type="button"
             onClick={handleCall}
             disabled={isLoading}
-            className="flex items-center gap-2 px-4 py-1.5 text-xs font-medium text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shadow-sm transition disabled:opacity-50 cursor-pointer"
+            className={RE_BTN_PRIMARY}
           >
             {isLoading ? (
               <>
                 <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                <span>{activeCallType === 'twilio' ? 'Dialing Twilio...' : 'Sending WhatsApp Invite...'}</span>
+                <span>{activeCallType === 'twilio' ? 'Dialing Cloud Voice' : 'Sending WhatsApp Invite'}</span>
               </>
             ) : (
               <>
@@ -347,8 +208,136 @@ export const CallCustomerModal: React.FC<CallCustomerModalProps> = ({
               </>
             )}
           </button>
+        </>
+      }
+    >
+      <div className="space-y-4 text-xs">
+        {errorMsg && (
+          <div className="p-3 bg-amber-50/80 dark:bg-amber-950/25 border border-amber-300/70 dark:border-amber-500/35 rounded-xl text-xs text-amber-800 dark:text-amber-300 space-y-2">
+            <div className="flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+              <span className="leading-relaxed font-medium">{errorMsg}</span>
+            </div>
+            {isNotOnWhatsAppError && (
+              <div className="pt-1.5 border-t border-amber-300/60 dark:border-amber-500/30 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-amber-700 dark:text-amber-300">
+                  Fallback available: Direct mobile or landline call via Cloud Voice.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveCallType('twilio');
+                    setErrorMsg(null);
+                    handleInitiateTwilioCall();
+                  }}
+                  className="h-7 px-2.5 text-[11px] font-semibold bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white rounded-lg transition cursor-pointer shrink-0"
+                >
+                  Switch to Cloud Voice
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {successMsg && (
+          <div className="p-3 bg-white/85 dark:bg-white/[0.06] border border-emerald-300/70 dark:border-teal-500/35 rounded-xl text-xs text-slate-800 dark:text-zinc-100 flex items-start gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0 text-[#0f766e] dark:text-teal-400 mt-0.5" />
+            <span>{successMsg}</span>
+          </div>
+        )}
+
+        {telephonyConfig?.whatsappVoipEnabled === true && (
+          <SalonSegmentedControl
+            layoutId="call-customer-channel"
+            compact={false}
+            equalWidth
+            ariaLabel="Select calling channel"
+            value={activeCallType}
+            onChange={(val) => !isLoading && setActiveCallType(val as 'twilio' | 'whatsapp')}
+            options={[
+              { value: 'twilio', label: 'Cloud Voice (+91)' },
+              { value: 'whatsapp', label: 'WhatsApp Call' }
+            ]}
+          />
+        )}
+
+        {activeCallType === 'twilio' || telephonyConfig?.whatsappVoipEnabled !== true ? (
+          <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.10] bg-white/82 dark:bg-white/[0.04] flex items-start gap-3">
+            <div className="w-8 h-8 rounded-xl bg-[#0f766e] dark:bg-teal-600 text-white flex items-center justify-center shrink-0">
+              <PhoneCall className="w-4 h-4" />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                  Cloud Direct Voice (+91)
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                  12 Cr/min
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Direct mobile/landline call with Soniox + Whisper backup transcription and Gemini 2.5 Flash-Lite AI summary. Works on any Indian or international phone number.
+              </p>
+            </div>
+          </div>
+        ) : (
+          <div className="p-3.5 rounded-xl border border-slate-200/80 dark:border-white/[0.10] bg-white/82 dark:bg-white/[0.04] flex items-start gap-3">
+            <div className="w-8 h-8 rounded-xl bg-[#0f766e] dark:bg-teal-600 text-white flex items-center justify-center shrink-0">
+              <Smartphone className="w-4 h-4" />
+            </div>
+            <div className="flex-1 min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-900 dark:text-zinc-100">
+                  WhatsApp Call (Cloud API VoIP)
+                </span>
+                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 tabular-nums">
+                  ₹0.3885/min
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-zinc-400 leading-relaxed">
+                Official Meta WhatsApp Business Calling rate (billed at ₹0.3885/min in 6s pulses).
+              </p>
+              <div className="flex items-center gap-2 pt-0.5 text-[11px]">
+                {waCheckStatus === 'valid' && (
+                  <span className="inline-flex items-center gap-1 font-medium text-[#0f766e] dark:text-teal-400">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Valid WhatsApp number
+                  </span>
+                )}
+                {waCheckStatus === 'invalid' && (
+                  <span className="inline-flex items-center gap-1 font-medium text-amber-700 dark:text-amber-400">
+                    <AlertCircle className="w-3.5 h-3.5" /> Not on WhatsApp
+                  </span>
+                )}
+                {waCheckStatus === 'checking' && (
+                  <span className="inline-flex items-center gap-1 font-medium text-slate-600 dark:text-zinc-300">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin" /> Checking
+                  </span>
+                )}
+                {waCheckStatus === 'idle' && (
+                  <button
+                    type="button"
+                    onClick={handleVerifyWhatsApp}
+                    className="h-7 px-2.5 rounded-lg bg-slate-900/6 dark:bg-white/[0.08] hover:bg-slate-900/12 dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 font-medium transition-colors cursor-pointer"
+                  >
+                    Verify Number
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Balance Caption */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+          <span>Calling Balance</span>
+          <span className="font-semibold text-slate-800 dark:text-zinc-200">
+            {telephonyConfig?.callingCredits
+              ? `${telephonyConfig.callingCredits.totalAvailable.toLocaleString()} Cr (~${telephonyConfig.callingCredits.estimatedMinutesRemaining}m)`
+              : 'Checking'}
+            {' · '}Meta Direct Billing
+          </span>
         </div>
       </div>
-    </div>
+    </ReModal>
   );
 };

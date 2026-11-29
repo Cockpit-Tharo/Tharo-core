@@ -1,13 +1,16 @@
-import axios from 'axios';
-import Tenant, { ITenant } from '../tenant/Tenant';
-import Customer, { ICustomer } from '../messaging/Customer';
-import Message, { IMessage } from '../messaging/Message';
+import { ITenant } from '../tenant/Tenant';
+import { ICustomer } from '../messaging/Customer';
+import Message from '../messaging/Message';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { getAdapterForVertical } from '../../adapters';
-
-const DEFAULT_GROQ_API_KEY = process.env.GROQ_API_KEY || '';
-const GROQ_CHAT_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const OPENAI_CHAT_URL = 'https://api.openai.com/v1/chat/completions';
+import RealEstateProject from '../../models/real_estate/RealEstateProject';
+import SalonService from '../../models/salon/SalonService';
+import {
+  PIPO_CREDIT_COSTS,
+  debitPipoCredits,
+  ensureTenantCreditWalletsInitialized
+} from '../wallet/walletService';
+import { isGeminiConfigured, runGeminiAdvisorOrChat } from './geminiService';
 
 export interface IAIReplyOptions {
   tenant: ITenant;
@@ -15,18 +18,9 @@ export interface IAIReplyOptions {
   incomingText: string;
 }
 
-/**
- * Universal AI Auto-Reply & Reasoning Engine
- * Supports:
- * - 100% Free Groq Llama 3.3 70B (~350ms response)
- * - OpenAI (gpt-4o, gpt-4o-mini)
- * - Custom Self-Hosted / Fine-Tuned Models (vLLM, Ollama, RunPod, Together AI)
- * - In-Context Clinic/Business Knowledge Base & RAG FAQ Injection
- * - CoEx Human Takeover Lock (botMutedUntil)
- */
-/**
- * Returns true if current wall-clock time in tenant timezone is outside business hours or on a closed day/holiday.
- */
+const HIGH_RISK_BUYER_REGEX =
+  /\b(\d+\s*%\s*(?:off|discount)|give\s+(?:me\s+)?(?:a\s+)?discount|best\s+discount|negotiate|assured\s+(?:return|roi)|guaranteed\s+(?:roi|return|appreciation)|illegal|litigation|court\s+case|prescribe\s+(?:medicine|antibiotic|painkiller)|diagnosis)\b/i;
+
 function isOutsideBusinessHours(settings?: ITenant['settings']): boolean {
   if (!settings?.businessHours) return false;
   const tz = settings.businessHours.timezone || 'Asia/Kolkata';
@@ -61,7 +55,51 @@ function isOutsideBusinessHours(settings?: ITenant['settings']): boolean {
   return currentMin < startMin || currentMin > endMin;
 }
 
-export async function handleAIAutoReply(options: IAIReplyOptions): Promise<{ replied: boolean; replyText?: string; reason?: string }> {
+async function buildLiveVerticalCatalogContext(tenant: ITenant): Promise<string> {
+  const vertical = String(tenant.vertical || '').toLowerCase();
+  const tidStr = tenant._id.toString();
+
+  try {
+    if (vertical === 'salon') {
+      const services = await SalonService.find({ tenantId: tidStr, isActive: true })
+        .select('name category price durationMinutes')
+        .limit(8)
+        .lean();
+      if (services.length > 0) {
+        return `ACTIVE SERVICES:\n${services
+          .map((s: any) => `- ${s.name} (${s.category || 'Studio'}): ₹${s.price}, ${s.durationMinutes || 45} mins`)
+          .join('\n')}`;
+      }
+    } else if (vertical === 'real_estate' || vertical === 'developer_os' || vertical === 'broker_os') {
+      const projects = await RealEstateProject.find({ tenantId: tidStr })
+        .select('name location configurations startingPrice status reraNumber')
+        .limit(6)
+        .lean();
+      if (projects.length > 0) {
+        return `ACTIVE PROJECTS / MANDATES:\n${projects
+          .map(
+            (p: any) =>
+              `- ${p.name} (${p.location || 'India'}) · Starting ${p.startingPrice || 'on request'} · Status: ${p.status || 'Active'}${p.reraNumber ? ` · RERA: ${p.reraNumber}` : ''}`
+          )
+          .join('\n')}`;
+      }
+    }
+  } catch {
+    // Non-blocking catalog lookup
+  }
+
+  return '';
+}
+
+/**
+ * Universal WhatsApp AI Auto-Reply Engine:
+ * - Gemini 2.5 Flash-Lite primary (temperature: 0.2, maxOutputTokens: 220, thinkingBudget: 0)
+ * - 3-Path Safety Router: CoEx Mute -> High-Risk Escalation -> Grounded Catalog/KB Reply
+ * - Meters 1 Pipo Credit (Wallet 1) atomically on successful send.
+ */
+export async function handleAIAutoReply(
+  options: IAIReplyOptions
+): Promise<{ replied: boolean; replyText?: string; reason?: string; creditsCharged?: number }> {
   const { tenant, customer, incomingText } = options;
 
   // 1. Guard: Customer Opt-Out Check
@@ -69,14 +107,14 @@ export async function handleAIAutoReply(options: IAIReplyOptions): Promise<{ rep
     return { replied: false, reason: 'Customer opted out' };
   }
 
-  // 2. Guard: CoEx Human Takeover Lock (Staff replying from mobile or web)
+  // 2. Guard: CoEx Human Takeover Lock
   const now = new Date();
   if (customer.botMutedUntil && new Date(customer.botMutedUntil) > now) {
     const minutesLeft = Math.ceil((new Date(customer.botMutedUntil).getTime() - now.getTime()) / (60 * 1000));
     return { replied: false, reason: `CoEx bot muted for human staff (${minutesLeft} mins remaining)` };
   }
 
-  // 2.5 After-Hours Auto-Responder (works whenever enabled, even without AI LLM generation)
+  // 2.5 After-Hours Auto-Responder (deterministic, no LLM credit cost)
   if (tenant.settings?.afterHoursAutoReplyEnabled && isOutsideBusinessHours(tenant.settings)) {
     const start = tenant.settings.businessHours?.start || '09:00';
     const end = tenant.settings.businessHours?.end || '20:00';
@@ -89,7 +127,7 @@ export async function handleAIAutoReply(options: IAIReplyOptions): Promise<{ rep
       customText: afterHoursCopy,
       senderRole: 'ai'
     });
-    return { replied: true, replyText: afterHoursCopy };
+    return { replied: true, replyText: afterHoursCopy, creditsCharged: 0 };
   }
 
   // 3. Guard: Check if AI is enabled for this tenant
@@ -98,101 +136,137 @@ export async function handleAIAutoReply(options: IAIReplyOptions): Promise<{ rep
     return { replied: false, reason: 'AI auto-reply disabled in tenant configuration' };
   }
 
-  // 4. Resolve Provider, API Key, and Endpoint
-  const provider = aiConfig?.provider || 'groq';
-  let apiUrl = GROQ_CHAT_URL;
-  let apiKey = DEFAULT_GROQ_API_KEY;
-  let model = aiConfig?.model || 'llama-3.3-70b-versatile';
+  // 4. Pre-check Wallet 1 (Normal Pipo AI Credits >= 1 Cr)
+  const freshTenant = await ensureTenantCreditWalletsInitialized(tenant._id);
+  const w1Avail =
+    Math.max(0, Number(freshTenant.pipoCredits?.monthlyRemaining || 0)) +
+    Math.max(0, Number(freshTenant.pipoCredits?.topUpBalance || 0));
 
-  if (provider === 'openai') {
-    apiUrl = OPENAI_CHAT_URL;
-    apiKey = aiConfig?.customApiKey || process.env.OPENAI_API_KEY || '';
-    model = aiConfig?.model || 'gpt-4o-mini';
-  } else if (provider === 'custom') {
-    apiUrl = aiConfig?.customEndpoint || 'http://localhost:11434/v1/chat/completions';
-    apiKey = aiConfig?.customApiKey || 'dummy-key';
-    model = aiConfig?.model || 'custom-model';
+  if (w1Avail < PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY) {
+    return { replied: false, reason: 'Insufficient Pipo AI credits (Wallet 1 exhausted)' };
   }
 
-  if (!apiKey && provider !== 'custom') {
-    return { replied: false, reason: `Missing API Key for AI provider: ${provider}` };
+  // 5. High-Risk Advice Hard Stop (Discounts / Guaranteed ROI / Legal / Medical Prescriptions)
+  if (HIGH_RISK_BUYER_REGEX.test(incomingText)) {
+    const escalationReply = `Thank you for asking! To make sure you get accurate verified pricing and official details, let me connect our senior advisor right away — they will share the confirmed options with you shortly.`;
+    const sendRes = await sendWhatsAppSmartMessage({
+      tenantId: tenant._id.toString(),
+      customerId: customer._id.toString(),
+      customText: escalationReply,
+      senderRole: 'ai'
+    });
+
+    if (sendRes.success) {
+      if (!customer.tags.includes('#advisor-attention')) {
+        customer.tags.push('#advisor-attention');
+      }
+      customer.slaBreached = true;
+      await customer.save().catch(() => {});
+
+      await debitPipoCredits({
+        tenantId: tenant._id,
+        credits: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY,
+        category: 'pipo_whatsapp_autoreply',
+        reference: sendRes.wamid,
+        description: `WhatsApp AI high-risk escalation reply to ${customer.phone}`
+      }).catch(() => {});
+    }
+
+    return {
+      replied: true,
+      replyText: escalationReply,
+      creditsCharged: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY
+    };
+  }
+
+  // 6. Check LLM Key availability
+  const provider = (aiConfig?.provider || 'gemini') as 'gemini' | 'groq' | 'openai' | 'custom';
+  if (provider === 'gemini' && !isGeminiConfigured() && !process.env.GROQ_API_KEY && !process.env.OPENAI_API_KEY) {
+    return { replied: false, reason: 'Missing GEMINI_API_KEY / fallback LLM API key' };
   }
 
   try {
     const adapter = getAdapterForVertical(tenant.vertical);
+    const [recentMessages, catalogContext] = await Promise.all([
+      Message.find({
+        tenantId: tenant._id,
+        customerId: customer._id,
+        isDeleted: { $ne: true }
+      })
+        .sort({ createdAt: -1 })
+        .limit(6)
+        .lean(),
+      buildLiveVerticalCatalogContext(tenant)
+    ]);
 
-    // 5. Fetch Recent Conversational Memory Context (Last 6 messages)
-    const recentMessages = await Message.find({
-      tenantId: tenant._id,
-      customerId: customer._id,
-      isDeleted: { $ne: true }
-    })
-      .sort({ createdAt: -1 })
-      .limit(6)
-      .lean();
-
-    const formattedHistory = recentMessages.reverse().map(m => ({
-      role: m.direction === 'inbound' ? 'user' as const : 'assistant' as const,
+    const formattedHistory = recentMessages.reverse().map((m) => ({
+      role: m.direction === 'inbound' ? ('user' as const) : ('assistant' as const),
       content: m.content
     }));
 
-    // 6. Build Contextual System Prompt & Knowledge Base
-    const businessHoursNotice = tenant.settings.businessHours
+    const businessHoursNotice = tenant.settings?.businessHours
       ? `Operating Hours: ${tenant.settings.businessHours.start} - ${tenant.settings.businessHours.end} (${tenant.settings.businessHours.timezone}).`
       : '';
 
-    let systemPrompt = aiConfig?.systemPromptOverride || `You are a polite, helpful, and professional AI receptionist for "${tenant.name}", a premier ${adapter.displayName}.
+    let systemPrompt =
+      aiConfig?.systemPromptOverride ||
+      `You are Pipo, the polite AI receptionist for "${tenant.name}" (${adapter.displayName}).
 ${businessHoursNotice}
-Primary Guidelines:
-- Answer client inquiries concisely (under 3 sentences).
-- Speak naturally in a warm, welcoming tone. If the client greets in Hindi/Hinglish, reply respectfully in friendly Hinglish or English as appropriate.
-- Never make up medical, financial, or legal promises. For emergencies or complex issues, advise them that a specialist doctor/staff member is reviewing their message.
-- Invite them to schedule a visit or consultation if they are seeking appointments.
-- Keep responses concise and WhatsApp-friendly (emojis are welcome, avoid walls of text).`;
+Strict Guardrails:
+- Answer concisely (under 3 short sentences) in warm English or Hinglish matching the customer's language.
+- ONLY cite facts, prices, projects, or services present in the BUSINESS KNOWLEDGE BASE or ACTIVE CATALOG below.
+- STRICTLY FORBIDDEN from offering unauthorized discounts, guaranteeing investment returns/appreciation, inventing unverified RERA/OC/possession dates, or giving medical diagnoses. For those, politely connect our senior advisor/specialist.
+- Always nudge gently toward booking a consultation, visit, or callback.`;
 
-    // Inject Knowledge Base / Clinic FAQ / Pricing if provided
+    if (catalogContext) {
+      systemPrompt += `\n\n--- LIVE CATALOG ---\n${catalogContext}\n--- END CATALOG ---`;
+    }
     if (aiConfig?.knowledgeBaseText) {
       systemPrompt += `\n\n--- BUSINESS KNOWLEDGE BASE & FAQs ---\n${aiConfig.knowledgeBaseText}\n--- END KNOWLEDGE BASE ---`;
     }
 
-    // 7. Query LLM
-    const response = await axios.post(
-      apiUrl,
-      {
-        model,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          ...formattedHistory,
-          { role: 'user', content: incomingText }
-        ],
-        temperature: aiConfig?.temperature ?? 0.6,
-        max_tokens: aiConfig?.maxTokens ?? 250
-      },
-      {
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        timeout: 12000
-      }
-    );
+    const llmRes = await runGeminiAdvisorOrChat({
+      systemInstruction: systemPrompt,
+      history: formattedHistory,
+      userPrompt: incomingText,
+      temperature: 0.2,
+      maxOutputTokens: Math.min(220, aiConfig?.maxTokens ?? 220),
+      providerOverride: provider,
+      modelOverride: aiConfig?.model,
+      customEndpoint: aiConfig?.customEndpoint,
+      customApiKey: aiConfig?.customApiKey
+    });
 
-    const generatedReply = response.data.choices?.[0]?.message?.content?.trim();
+    const generatedReply = llmRes.text?.trim();
     if (!generatedReply) {
       return { replied: false, reason: 'Empty response returned by AI provider' };
     }
 
-    // 8. Dispatch reply via Smart Interceptor (Zero Meta cost within 24h window)
-    await sendWhatsAppSmartMessage({
+    const sendRes = await sendWhatsAppSmartMessage({
       tenantId: tenant._id.toString(),
       customerId: customer._id.toString(),
-      customText: generatedReply
+      customText: generatedReply,
+      senderRole: 'ai'
     });
 
-    console.log(`[AI Auto-Reply] Dispatched (${provider}/${model}) reply to ${customer.phone} for Tenant: ${tenant.slug}`);
-    return { replied: true, replyText: generatedReply };
+    if (sendRes.success) {
+      await debitPipoCredits({
+        tenantId: tenant._id,
+        credits: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY,
+        category: 'pipo_whatsapp_autoreply',
+        reference: sendRes.wamid,
+        description: `WhatsApp AI auto-reply (${llmRes.model}) to ${customer.phone}`
+      });
+    }
+
+    console.log(`[AI Auto-Reply] Dispatched (${llmRes.provider}/${llmRes.model}) reply to ${customer.phone} (-1 Pipo Cr)`);
+    return {
+      replied: true,
+      replyText: generatedReply,
+      creditsCharged: PIPO_CREDIT_COSTS.WHATSAPP_AUTOREPLY
+    };
   } catch (err: any) {
-    console.error(`[AI Auto-Reply Error] (${provider}):`, err.response?.data || err.message);
+    console.error('[AI Auto-Reply Error]:', err.response?.data || err.message);
     return { replied: false, reason: err.message };
   }
 }

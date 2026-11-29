@@ -4,18 +4,32 @@ import Tenant, { getTenantByPhoneNumberIdCached } from '../tenant/Tenant';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import WebhookDeadLetter from './WebhookDeadLetter';
-import { transcribeAudioStream } from '../voice/whisperService';
+import { transcribeAudioResilient, transcribeAudioStream } from '../voice/whisperService';
+import { estimateAudioDurationSeconds } from '../voice/sonioxService';
 import { streamMediaToR2 } from '../media/r2StorageService';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { getAdapterForVertical } from '../../adapters';
 import { handleAIAutoReply } from '../ai/aiReplyEngine';
 import MetaTemplate from '../templates/MetaTemplate';
+import SalonStaff from '../../models/salon/SalonStaff';
+import CallRecord from '../../models/telephony/CallRecord';
+import { analyzeCallTranscript } from '../../connectors/telephony/callProcessor';
+import { appendCallToLeadAndChat } from '../real_estate/developerClientSyncService';
 import { getActiveSession, advanceSessionStep, completeSession } from '../session/sessionService';
 import { classifyMessageIntent } from '../messaging/intentClassifier';
 import { tripCircuitBreaker } from '../resilience/circuitBreaker';
 import { checkAudioTranscriptionRate } from '../resilience/rateLimiter';
 import WalletTransaction from '../wallet/WalletTransaction';
-import { creditTenantWallet } from '../wallet/walletService';
+import {
+  PIPO_CREDIT_COSTS,
+  PIPO_HARD_CAPS,
+  debitPipoCredits,
+  ensureTenantCreditWalletsInitialized
+} from '../wallet/walletService';
+import {
+  recordMetaWebhookPaymentIssue,
+  recordMetaWebhookPricing
+} from '../messaging/metaBillingService';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { triggerWorkflowsForEvent, resumeWaitingWorkflows } from '../automation/workflowEngine';
 import { handleInboundNumericMenuOrSalonReply } from '../messaging/numericMenuHandler';
@@ -47,14 +61,17 @@ export const verifyWebhook = (req: Request, res: Response) => {
  */
 export const verifyMetaSignature = (req: Request, res: Response, next: Function) => {
   if (!META_APP_SECRET) {
-    // If running in development without app secret configured, pass through with warning
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(401).json({ error: 'META_APP_SECRET not configured.' });
+    }
+    // In development without app secret configured, pass through with warning
     console.warn('[Security Warning] META_APP_SECRET not configured. Skipping HMAC check.');
     return next();
   }
 
-  const signatureHeader = req.headers['x-hub-signature-256'] as string;
-  if (!signatureHeader) {
-    return res.status(403).json({ error: 'Missing X-Hub-Signature-256 header' });
+  const signatureHeader = String(req.headers['x-hub-signature-256'] || '').trim();
+  if (!signatureHeader || !signatureHeader.startsWith('sha256=')) {
+    return res.status(401).json({ error: 'Missing or malformed X-Hub-Signature-256 header' });
   }
 
   const rawBody = (req as any).rawBody || JSON.stringify(req.body);
@@ -63,10 +80,15 @@ export const verifyMetaSignature = (req: Request, res: Response, next: Function)
     .update(rawBody)
     .digest('hex');
 
-  const expectedSignature = `sha256=${expectedHash}`;
-  if (!crypto.timingSafeEqual(Buffer.from(signatureHeader), Buffer.from(expectedSignature))) {
+  const receivedHash = signatureHeader.slice('sha256='.length);
+  const expectedBuf = Buffer.from(expectedHash, 'hex');
+  const receivedBuf = /^[0-9a-fA-F]+$/.test(receivedHash)
+    ? Buffer.from(receivedHash, 'hex')
+    : Buffer.alloc(0);
+
+  if (expectedBuf.length === 0 || expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
     console.error('[Security Alert] Invalid Webhook HMAC-SHA256 Signature detected!');
-    return res.status(403).json({ error: 'Invalid HMAC signature' });
+    return res.status(401).json({ error: 'Invalid HMAC signature' });
   }
 
   next();
@@ -80,6 +102,11 @@ export async function processWebhookPayload(payload: any) {
   if (object !== 'whatsapp_business_account' || !entry || !entry[0]) return;
 
   for (const e of entry) {
+    const entryWabaId = e.id ? String(e.id) : undefined;
+    const wabaTenant = entryWabaId
+      ? await Tenant.findOne({ 'channels.wabaId': entryWabaId }).select('_id').lean()
+      : null;
+
     for (const change of (e.changes || [])) {
       // ── QUALITY RATING UPDATE WEBHOOK ──────────────────────────────────────
       if (change.field === 'phone_number_quality_update') {
@@ -122,6 +149,7 @@ export async function processWebhookPayload(payload: any) {
               : undefined;
           const updatedTpl = await MetaTemplate.findOneAndUpdate(
             {
+              ...(wabaTenant ? { tenantId: wabaTenant._id } : entryWabaId ? { wabaId: entryWabaId } : {}),
               $or: [
                 { metaTemplateId: String(val.message_template_id) },
                 ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
@@ -159,6 +187,7 @@ export async function processWebhookPayload(payload: any) {
 
           const updatedTpl = await MetaTemplate.findOneAndUpdate(
             {
+              ...(wabaTenant ? { tenantId: wabaTenant._id } : entryWabaId ? { wabaId: entryWabaId } : {}),
               $or: [
                 ...(val.message_template_id ? [{ metaTemplateId: String(val.message_template_id) }] : []),
                 ...(val.message_template_name ? [{ name: val.message_template_name }] : [])
@@ -216,7 +245,14 @@ export async function processWebhookPayload(payload: any) {
           if (tenant) {
             const channel = tenant.channels.find(c => c.displayPhoneNumber === phone);
             if (channel) {
-              if (val.event === 'DISABLED' || val.event === 'RESTRICTED') {
+              if (val.event === 'PAYMENT_ISSUE') {
+                await tripCircuitBreaker(tenant._id.toString(), channel.phoneNumberId, 'Meta WABA payment issue reported', 'PAYMENT_ISSUE');
+                await recordMetaWebhookPaymentIssue({
+                  tenantId: tenant._id,
+                  code: 131042,
+                  message: 'Meta Business Manager reported a WABA payment issue. Update your card in Meta Billing Hub.'
+                });
+              } else if (val.event === 'DISABLED' || val.event === 'RESTRICTED') {
                 await tripCircuitBreaker(tenant._id.toString(), channel.phoneNumberId, `WABA account status: ${val.event}`, 'RESTRICTED');
               } else if (val.current_limit) {
                 channel.messagingLimitTier = val.current_limit;
@@ -262,6 +298,20 @@ export async function processWebhookPayload(payload: any) {
             updateFields.errorCode = err.code;
             updateFields.errorDetails = err.message || err.title || err.error_data?.details || 'Meta delivery failed';
             console.warn(`[Webhook Delivery Alert] Message ${wamid} failed with Meta code ${err.code}: ${updateFields.errorDetails}`);
+
+            if (err.code === 131042) {
+              await tripCircuitBreaker(
+                tenant._id.toString(),
+                incomingPhoneNumberId,
+                updateFields.errorDetails,
+                'PAYMENT_ISSUE'
+              );
+              await recordMetaWebhookPaymentIssue({
+                tenantId: tenant._id,
+                code: err.code,
+                message: updateFields.errorDetails
+              });
+            }
           }
 
           const updated = await Message.findOneAndUpdate(
@@ -271,29 +321,17 @@ export async function processWebhookPayload(payload: any) {
           );
 
           if (updated) {
-            // Auto-refund failed template send to eliminate merchant financial loss
-            if (newStatus === 'failed' && updated.messageType === 'template' && !updated.isRefunded) {
-              const claimed = await Message.findOneAndUpdate(
-                { _id: updated._id, isRefunded: false },
-                { $set: { isRefunded: true } },
-                { new: true }
-              );
-
-              if (claimed) {
-                const refundAmount = 0.85;
-                try {
-                  await creditTenantWallet({
-                    tenantId: tenant._id,
-                    amount: refundAmount,
-                    description: `Auto-refund for undelivered Meta template (${updateFields.errorDetails || 'Meta Error'})`,
-                    reference: wamid,
-                    category: 'refund',
-                    messageId: updated._id
-                  });
-                  console.log(`[Wallet Guard] Auto-refunded ₹${refundAmount} for failed template message ${wamid} to tenant ${tenant.slug}`);
-                } catch (creditErr: any) {
-                  console.error(`[Wallet Alert] Failed to credit refund for message ${wamid}:`, creditErr.message);
-                }
+            // Track Meta's real-time `pricing` webhook block (billed directly by Meta to the business WABA)
+            if (statusObj.pricing && (newStatus === 'delivered' || newStatus === 'read' || newStatus === 'sent')) {
+              try {
+                await recordMetaWebhookPricing({
+                  tenantId: tenant._id,
+                  messageId: updated._id,
+                  pricing: statusObj.pricing,
+                  conversation: statusObj.conversation
+                });
+              } catch (pricingErr: any) {
+                console.warn(`[Meta Pricing Webhook] Failed to record pricing telemetry for ${wamid}:`, pricingErr.message);
               }
             }
 
@@ -301,6 +339,7 @@ export async function processWebhookPayload(payload: any) {
               messageId: updated._id,
               whatsappMessageId: wamid,
               status: newStatus,
+              metaPricing: statusObj.pricing || undefined,
               errorCode: updated.errorCode,
               errorDetails: updated.errorDetails
             });
@@ -423,18 +462,99 @@ export async function processWebhookPayload(payload: any) {
           const mediaId = messageObj.audio?.id;
           content = '[Voice Note]';
 
-          // Stream to Cloudflare R2 Vault and Transcribe with Groq Whisper (Rate-Guarded)
+          // Stream to Cloudflare R2 Vault and Transcribe (Soniox Primary + Groq Whisper Backup)
           if (mediaId) {
             const r2Result = await streamMediaToR2(tenant._id.toString(), channel.accessToken, mediaId, 'audio/ogg');
             mediaUrl = r2Result.publicUrl;
 
-            const rateCheck = await checkAudioTranscriptionRate(customer.phone);
-            if (rateCheck.allowed) {
-              transcription = await transcribeAudioStream(r2Result.fileBuffer, 'voice_note.ogg');
-              content = transcription ? `Audio note: "${transcription}"` : '[Voice Note]';
+            const estSeconds = estimateAudioDurationSeconds(r2Result.fileBuffer, 'voice_note.ogg');
+            const senderDigits = fromPhone.replace(/[^0-9]/g, '').slice(-10);
+            const matchedStaff = senderDigits
+              ? await SalonStaff.findOne({ tenantId: tenant._id, phone: { $regex: `${senderDigits}$` } }).lean()
+              : null;
+            const isStaffForwardedRecording =
+              Boolean(matchedStaff) ||
+              Boolean((messageObj as any).audio?.voice === false && estSeconds > 45);
+
+            if (isStaffForwardedRecording) {
+              const billedMinutes = Math.min(
+                PIPO_HARD_CAPS.MAX_UPLOAD_RECORDING_MINUTES,
+                Math.max(1, Math.ceil(estSeconds / 60))
+              );
+              const creditsRequired = billedMinutes * PIPO_CREDIT_COSTS.UPLOADED_RECORDING_PER_MIN;
+
+              try {
+                const freshTenant = await ensureTenantCreditWalletsInitialized(tenant._id);
+                const w1Avail =
+                  Math.max(0, Number(freshTenant.pipoCredits?.monthlyRemaining || 0)) +
+                  Math.max(0, Number(freshTenant.pipoCredits?.topUpBalance || 0));
+                if (w1Avail < creditsRequired) {
+                  content = `[Forwarded Call Recording - Needs ${creditsRequired} Pipo Cr in Wallet 1]`;
+                } else {
+                  const stt = await transcribeAudioResilient(r2Result.fileBuffer, 'wa_call_recording.ogg', {
+                    diarize: true,
+                    languageHints: ['en', 'hi']
+                  });
+                  transcription = stt.text;
+
+                  if (transcription) {
+                    await debitPipoCredits({
+                      tenantId: tenant._id,
+                      credits: creditsRequired,
+                      category: 'call_recording_upload',
+                      description: `WhatsApp forwarded call recording (${billedMinutes} min @ 3 Cr/min)`,
+                      minutes: billedMinutes
+                    });
+
+                    const analysis = await analyzeCallTranscript(transcription, {
+                      contactName: customer.name,
+                      resolveSpeakers: true
+                    });
+
+                    const callRecord = await CallRecord.create({
+                      tenantId: tenant._id,
+                      customerId: customer._id,
+                      phone: customer.phone,
+                      contactName: customer.name,
+                      agentName: (matchedStaff as any)?.name || 'Staff',
+                      direction: 'outbound',
+                      channel: 'MANUAL_UPLOAD',
+                      status: 'completed',
+                      durationSeconds: stt.durationSeconds || estSeconds,
+                      recordingUrl: mediaUrl,
+                      transcript: analysis.transcript,
+                      summary: analysis.summaryParagraph,
+                      summaryBullets: analysis.summaryBullets,
+                      sentiment: analysis.sentiment,
+                      suggestedSegments: analysis.suggestedSegments,
+                      actionItems: analysis.actionItems,
+                      creditsCharged: creditsRequired,
+                      walletScope: 'pipo_credits',
+                      aiProcessedAt: new Date()
+                    });
+
+                    await appendCallToLeadAndChat({
+                      tenantId: tenant._id.toString(),
+                      callRecord,
+                      customer
+                    });
+
+                    content = `Forwarded Call Recording (${billedMinutes}m · -${creditsRequired} Cr): ${analysis.summaryParagraph}`;
+                  }
+                }
+              } catch (recErr: any) {
+                console.warn('[WA Forwarded Recording Error]:', recErr.message);
+                content = '[Forwarded Call Recording - Could not process cleanly]';
+              }
             } else {
-              console.warn(`[Whisper Guard] Audio transcription throttled for ${customer.phone}`);
-              content = '[Voice Note - Transcription throttled]';
+              const rateCheck = await checkAudioTranscriptionRate(customer.phone);
+              if (rateCheck.allowed) {
+                transcription = await transcribeAudioStream(r2Result.fileBuffer, 'voice_note.ogg');
+                content = transcription ? `Audio note: "${transcription}"` : '[Voice Note]';
+              } else {
+                console.warn(`[Whisper Guard] Audio transcription throttled for ${customer.phone}`);
+                content = '[Voice Note - Transcription throttled]';
+              }
             }
           }
         } else if (['image', 'document', 'video'].includes(messageObj.type)) {
