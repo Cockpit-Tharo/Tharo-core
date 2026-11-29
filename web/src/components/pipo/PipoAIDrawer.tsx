@@ -25,6 +25,15 @@ import {
 import { apiClient, getAuthToken } from '@/lib/api';
 import { usePipoVoiceRecorder } from './usePipoVoiceRecorder';
 import styles from '../layout/TahoeShell.module.css';
+import {
+  PipoActionPreviewCard,
+  PipoDisambiguationCard,
+  PipoDisambiguationData,
+  PipoExecutedStepResult,
+  PipoFactualCard,
+  PipoFactualCardsList,
+  PipoStagedActionData
+} from './PipoActionPreviewCard';
 
 interface PipoAdvisorCard {
   title: string;
@@ -65,10 +74,16 @@ interface PipoMessage {
   confirmed?: boolean;
   dismissed?: boolean;
   advisorCards?: PipoAdvisorCard[];
-  suggestedActions?: PipoSuggestedAction[];
+  suggestedActions?: Array<PipoSuggestedAction | string>;
   errorCode?: string;
   availableTemplates?: PipoAvailableTemplate[];
   creditsCharged?: number;
+  v2StagedAction?: PipoStagedActionData;
+  v2StagedStatus?: 'PENDING' | 'EXECUTED' | 'CANCELLED';
+  v2ExecutionResults?: PipoExecutedStepResult[];
+  v2Disambiguation?: PipoDisambiguationData;
+  v2DisambiguationResolved?: boolean;
+  v2Cards?: PipoFactualCard[];
   createdAt: string;
 }
 
@@ -95,6 +110,8 @@ interface PipoAIDrawerProps {
   onOpen: () => void;
   tenantId?: string;
   vertical?: string;
+  activeSubTab?: string;
+  onNavigateSubTab?: (subTab: string) => void;
   onActionComplete?: () => void;
   isDarkMode?: boolean;
 }
@@ -114,10 +131,10 @@ const SALON_STARTER_PROMPTS = [
 ];
 
 const BROKER_STARTER_PROMPTS = [
-  'Schedule site visit tomorrow 11 AM',
-  'Show my hot buyer leads this week',
-  'Ask Pipo Business Advisor: why are site visits not converting?',
-  'Log follow-up note for Vikram'
+  'Show my day briefing and AI triage alerts',
+  'Add client Vikram Shah +91 9820112233, 3 BHK Bandra West budget 6 Cr, and book a follow-up task tomorrow 11 AM',
+  'Calculate 2% brokerage on 4.5 Cr with 35% sub-broker split, GST and TDS',
+  'List today’s site visits and expiring CP tags'
 ];
 
 const DEVELOPER_STARTER_PROMPTS = [
@@ -172,6 +189,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   onOpen,
   tenantId,
   vertical,
+  activeSubTab,
+  onNavigateSubTab,
   onActionComplete,
   isDarkMode = false
 }) => {
@@ -184,6 +203,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
   const [threadSearchQuery, setThreadSearchQuery] = useState('');
   const [showPresetsMenu, setShowPresetsMenu] = useState(false);
   const [undoingMsgId, setUndoingMsgId] = useState<string | null>(null);
+  const [undoingStepToken, setUndoingStepToken] = useState<string | null>(null);
   const [confirmingMsgId, setConfirmingMsgId] = useState<string | null>(null);
   const [quota, setQuota] = useState<PipoQuotaState | null>(null);
   const [showTopUpStrip, setShowTopUpStrip] = useState(false);
@@ -322,6 +342,8 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       const ext = audioBlob.type.includes('mp4') ? 'm4a' : 'webm';
       formData.append('audio', audioBlob, `command.${ext}`);
       if (vertical) formData.append('vertical', vertical);
+      formData.append('sessionId', activeThread.id);
+      if (activeSubTab) formData.append('activeSubTab', activeSubTab);
 
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
@@ -352,6 +374,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
       if (data.success) {
         const transcriptText = data.transcript || userMsg.text;
+        if (data.navigateTo?.subTab && onNavigateSubTab) {
+          onNavigateSubTab(data.navigateTo.subTab);
+        }
         appendMessagesToThread(
           { ...userMsg, text: transcriptText },
           {
@@ -362,18 +387,23 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             affectedModel: data.affectedModel,
             latencyMs: data.latencyMs,
             undoToken: data.undoToken,
-            requiresConfirmation: Boolean(data.requiresConfirmation),
+            requiresConfirmation: Boolean(data.requiresConfirmation && !data.stagedAction),
             stagedPayload: data.stagedPayload,
             advisorCards: data.advisorCards,
             suggestedActions: data.suggestedActions,
             errorCode: data.errorCode,
             availableTemplates: data.availableTemplates,
             creditsCharged: data.creditsCharged,
+            v2StagedAction: data.stagedAction,
+            v2StagedStatus: data.stagedAction ? 'PENDING' : undefined,
+            v2Disambiguation: data.disambiguation,
+            v2Cards: data.cards,
             createdAt: new Date().toISOString()
           }
         );
         void refreshQuota();
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
@@ -435,7 +465,12 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       const response = await pipoAuthedFetch('/api/pipo/command', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ transcript: trimmed, ...(vertical ? { vertical } : {}) })
+        body: JSON.stringify({
+          transcript: trimmed,
+          sessionId: activeThread.id,
+          ...(vertical ? { vertical } : {}),
+          ...(activeSubTab ? { activeSubTab } : {})
+        })
       });
       const data = await response.json();
 
@@ -461,6 +496,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       }
 
       if (data.success) {
+        if (data.navigateTo?.subTab && onNavigateSubTab) {
+          onNavigateSubTab(data.navigateTo.subTab);
+        }
         appendMessagesToThread(userMsg, {
           id: nextMsgId('ast'),
           role: 'assistant',
@@ -469,17 +507,22 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           affectedModel: data.affectedModel,
           latencyMs: data.latencyMs,
           undoToken: data.undoToken,
-          requiresConfirmation: Boolean(data.requiresConfirmation),
+          requiresConfirmation: Boolean(data.requiresConfirmation && !data.stagedAction),
           stagedPayload: data.stagedPayload,
           advisorCards: data.advisorCards,
           suggestedActions: data.suggestedActions,
           errorCode: data.errorCode,
           availableTemplates: data.availableTemplates,
           creditsCharged: data.creditsCharged,
+          v2StagedAction: data.stagedAction,
+          v2StagedStatus: data.stagedAction ? 'PENDING' : undefined,
+          v2Disambiguation: data.disambiguation,
+          v2Cards: data.cards,
           createdAt: new Date().toISOString()
         });
         void refreshQuota();
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
         onActionComplete?.();
       } else {
         appendMessagesToThread(userMsg, {
@@ -612,6 +655,204 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           }
     );
     persistThreads(nextThreads);
+  };
+
+  const handleConfirmV2Action = async (
+    msg: PipoMessage,
+    enabledStepIds: string[],
+    inlineOverrides: Record<string, Record<string, string>>
+  ) => {
+    if (!msg.v2StagedAction || confirmingMsgId) return;
+    setConfirmingMsgId(msg.id);
+    try {
+      const response = await pipoAuthedFetch('/api/pipo/confirm-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          stagedActionId: msg.v2StagedAction.stagedActionId,
+          enabledStepIds,
+          inlineOverrides
+        })
+      });
+      const data = await response.json();
+      if (typeof data.walletBalanceAfter === 'number') {
+        setQuota((prev) =>
+          prev?.pipoCredits
+            ? {
+                ...prev,
+                pipoCredits: {
+                  ...prev.pipoCredits,
+                  totalAvailable: data.walletBalanceAfter,
+                  monthlyRemaining: data.monthlyRemaining ?? prev.pipoCredits.monthlyRemaining,
+                  topUpBalance: data.topUpBalance ?? prev.pipoCredits.topUpBalance
+                }
+              }
+            : prev
+        );
+      }
+      if (data.executionResults || data.success) {
+        const nextThreads = threads.map((t) =>
+          t.id !== activeThread.id
+            ? t
+            : {
+                ...t,
+                messages: t.messages.map((m) =>
+                  m.id === msg.id
+                    ? {
+                        ...m,
+                        text: data.message || m.text,
+                        v2StagedStatus: 'EXECUTED' as const,
+                        v2ExecutionResults: data.executionResults || [],
+                        creditsCharged: data.creditsCharged ?? m.creditsCharged
+                      }
+                    : m
+                )
+              }
+        );
+        persistThreads(nextThreads);
+        void refreshQuota();
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+        onActionComplete?.();
+      }
+    } catch {
+      // Keep preview card actionable on transient error
+    } finally {
+      setConfirmingMsgId(null);
+    }
+  };
+
+  const handleCancelV2Action = async (msg: PipoMessage) => {
+    if (!msg.v2StagedAction) return;
+    try {
+      await pipoAuthedFetch('/api/pipo/cancel-action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stagedActionId: msg.v2StagedAction.stagedActionId })
+      });
+    } catch {
+      // Non-blocking cancel
+    }
+    const nextThreads = threads.map((t) =>
+      t.id !== activeThread.id
+        ? t
+        : {
+            ...t,
+            messages: t.messages.map((m) =>
+              m.id === msg.id ? { ...m, v2StagedStatus: 'CANCELLED' as const } : m
+            )
+          }
+    );
+    persistThreads(nextThreads);
+  };
+
+  const handleUndoV2Step = async (msgId: string, undoToken: string, stepId: string) => {
+    if (undoingStepToken) return;
+    setUndoingStepToken(undoToken);
+    try {
+      const response = await pipoAuthedFetch('/api/pipo/undo', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ undoToken })
+      });
+      const data = await response.json();
+      if (data?.success) {
+        const nextThreads = threads.map((t) =>
+          t.id !== activeThread.id
+            ? t
+            : {
+                ...t,
+                messages: t.messages.map((m) =>
+                  m.id !== msgId
+                    ? m
+                    : {
+                        ...m,
+                        v2ExecutionResults: (m.v2ExecutionResults || []).map((r) =>
+                          r.stepId === stepId ? { ...r, status: 'UNDONE' as const } : r
+                        )
+                      }
+                )
+              }
+        );
+        persistThreads(nextThreads);
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+        onActionComplete?.();
+      }
+    } catch {
+      // Keep Undo button intact on failure
+    } finally {
+      setUndoingStepToken(null);
+    }
+  };
+
+  const handleDisambiguationSelect = async (
+    msg: PipoMessage,
+    candidate: { id: string; label: string }
+  ) => {
+    if (!msg.v2Disambiguation || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const response = await pipoAuthedFetch('/api/pipo/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          transcript: candidate.label,
+          sessionId: activeThread.id,
+          ...(vertical ? { vertical } : {}),
+          ...(activeSubTab ? { activeSubTab } : {}),
+          disambiguationPick: {
+            stepId: msg.v2Disambiguation.stepId,
+            fieldKey: msg.v2Disambiguation.fieldKey,
+            entityId: candidate.id,
+            label: candidate.label
+          }
+        })
+      });
+      const data = await response.json();
+      const userPickMsg: PipoMessage = {
+        id: nextMsgId('usr'),
+        role: 'user',
+        text: `Selected: ${candidate.label}`,
+        createdAt: new Date().toISOString()
+      };
+      const astMsg: PipoMessage = {
+        id: nextMsgId('ast'),
+        role: 'assistant',
+        text: data.summary || data.message || 'Resolved selection.',
+        action: data.action,
+        latencyMs: data.latencyMs,
+        suggestedActions: data.suggestedActions,
+        creditsCharged: data.creditsCharged,
+        v2StagedAction: data.stagedAction,
+        v2StagedStatus: data.stagedAction ? 'PENDING' : undefined,
+        v2Disambiguation: data.disambiguation,
+        v2Cards: data.cards,
+        isError: !data.success,
+        createdAt: new Date().toISOString()
+      };
+      const nextThreads = threads.map((t) =>
+        t.id !== activeThread.id
+          ? t
+          : {
+              ...t,
+              messages: [
+                ...t.messages.map((m) =>
+                  m.id === msg.id ? { ...m, v2DisambiguationResolved: true } : m
+                ),
+                userPickMsg,
+                astMsg
+              ],
+              updatedAt: new Date().toISOString()
+            }
+      );
+      persistThreads(nextThreads);
+      void refreshQuota();
+    } catch {
+      // Non-blocking
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const handleCreateNewThread = () => {
@@ -980,18 +1221,53 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                           </div>
                         )}
 
+                        {msg.v2Cards && msg.v2Cards.length > 0 && (
+                          <PipoFactualCardsList
+                            cards={msg.v2Cards}
+                            onNavigateSubTab={onNavigateSubTab}
+                          />
+                        )}
+
+                        {msg.v2Disambiguation && !msg.v2DisambiguationResolved && (
+                          <PipoDisambiguationCard
+                            data={msg.v2Disambiguation}
+                            disabled={isSubmitting}
+                            onSelect={(cand) => void handleDisambiguationSelect(msg, cand)}
+                          />
+                        )}
+
+                        {msg.v2StagedAction && (
+                          <PipoActionPreviewCard
+                            stagedAction={msg.v2StagedAction}
+                            status={msg.v2StagedStatus || 'PENDING'}
+                            executionResults={msg.v2ExecutionResults}
+                            isExecuting={confirmingMsgId === msg.id}
+                            undoingStepToken={undoingStepToken}
+                            onConfirm={(enabledStepIds, inlineOverrides) =>
+                              void handleConfirmV2Action(msg, enabledStepIds, inlineOverrides)
+                            }
+                            onCancel={() => void handleCancelV2Action(msg)}
+                            onUndoStep={(token, stepId) => void handleUndoV2Step(msg.id, token, stepId)}
+                            onNavigateSubTab={onNavigateSubTab}
+                          />
+                        )}
+
                         {msg.suggestedActions && msg.suggestedActions.length > 0 && (
                           <div className="flex flex-wrap gap-1.5 pt-0.5">
-                            {msg.suggestedActions.map((act, actIdx) => (
-                              <button
-                                key={`${msg.id}_act_${actIdx}`}
-                                type="button"
-                                onClick={() => void dispatchTextCommand(act.prompt)}
-                                className="px-2.5 py-1 rounded-full bg-slate-900/5 dark:bg-white/8 hover:bg-slate-900/10 dark:hover:bg-white/14 text-[11px] font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer"
-                              >
-                                {act.label}
-                              </button>
-                            ))}
+                            {msg.suggestedActions.map((act, actIdx) => {
+                              const label = typeof act === 'string' ? act : act.label;
+                              const prompt = typeof act === 'string' ? act : act.prompt;
+                              return (
+                                <button
+                                  key={`${msg.id}_act_${actIdx}`}
+                                  type="button"
+                                  onClick={() => void dispatchTextCommand(prompt)}
+                                  className="px-2.5 py-1 rounded-full bg-slate-900/5 dark:bg-white/8 hover:bg-slate-900/10 dark:hover:bg-white/14 text-[11px] font-medium text-slate-700 dark:text-zinc-200 transition-colors cursor-pointer text-left whitespace-normal break-words"
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
 

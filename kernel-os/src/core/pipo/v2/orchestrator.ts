@@ -1,0 +1,1247 @@
+import crypto from 'node:crypto';
+import PipoSession, { IPipoSession } from '../PipoSession';
+import PipoStagedAction, {
+  IExecutedStepRecord,
+  IStagedActionStep,
+  IStagedStepPreviewField
+} from '../PipoStagedAction';
+import PipoAuditLog from '../PipoAuditLog';
+import { sanitizeInput } from '../../real_estate/realEstateSecurity';
+import {
+  BrokerRole,
+  BrokerToolContext,
+  PipoV2ResponsePayload,
+  PlannedRawStep,
+  RiskTier
+} from './types';
+import {
+  getBrokerTool,
+  isToolBlockedByKillSwitch,
+  normalizeBrokerRole,
+  roleSatisfiesMinRole
+} from './toolRegistry';
+import { classifyBrokerDomains, planBrokerSteps } from './domainRouter';
+import { PIPO_UNDO_MODELS, isStepRef } from './entityResolver';
+
+const RISK_ORDER: Record<RiskTier, number> = { T0: 0, T1: 1, T2: 2, T3: 3 };
+
+/**
+ * Resolves {{step_N.outputKey}} placeholders inside step arguments using outputs from earlier executed steps.
+ */
+function resolveStepReferences(
+  value: any,
+  stepOutputs: Record<string, Record<string, any>>
+): { resolved: any; missingRef?: string } {
+  if (typeof value === 'string') {
+    const fullMatch = value.trim().match(/^\{\{\s*(step_\d+)\.([a-zA-Z0-9_.\[\]]+)\s*\}\}$/);
+    if (fullMatch) {
+      const [, refStepId, pathExpr] = fullMatch;
+      const out = stepOutputs[refStepId];
+      if (!out) return { resolved: undefined, missingRef: `${refStepId}.${pathExpr}` };
+      const val = getNestedValue(out, pathExpr);
+      if (val === undefined) return { resolved: undefined, missingRef: `${refStepId}.${pathExpr}` };
+      return { resolved: val };
+    }
+    // Also support interpolated strings like "Visit for {{step_1.clientName}}"
+    let missingRef: string | undefined;
+    const replaced = value.replace(/\{\{\s*(step_\d+)\.([a-zA-Z0-9_.\[\]]+)\s*\}\}/g, (_m, refStepId, pathExpr) => {
+      const out = stepOutputs[refStepId];
+      const val = out ? getNestedValue(out, pathExpr) : undefined;
+      if (val === undefined) {
+        missingRef = `${refStepId}.${pathExpr}`;
+        return '';
+      }
+      return String(val);
+    });
+    return { resolved: replaced, missingRef };
+  }
+  if (Array.isArray(value)) {
+    const outArr: any[] = [];
+    for (const item of value) {
+      const r = resolveStepReferences(item, stepOutputs);
+      if (r.missingRef) return { resolved: outArr, missingRef: r.missingRef };
+      outArr.push(r.resolved);
+    }
+    return { resolved: outArr };
+  }
+  if (value && typeof value === 'object') {
+    const outObj: Record<string, any> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const r = resolveStepReferences(v, stepOutputs);
+      if (r.missingRef) return { resolved: outObj, missingRef: r.missingRef };
+      outObj[k] = r.resolved;
+    }
+    return { resolved: outObj };
+  }
+  return { resolved: value };
+}
+
+function getNestedValue(obj: any, pathExpr: string): any {
+  const parts = pathExpr.replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+  let cur = obj;
+  for (const p of parts) {
+    if (cur === null || cur === undefined) return undefined;
+    cur = cur[p];
+  }
+  return cur;
+}
+
+function buildContextSummary(session: IPipoSession | null, reqCtx: {
+  activeSubTab?: string;
+  selectedEntityType?: string;
+  selectedEntityId?: string;
+  branchId: string;
+}): string {
+  const lines: string[] = [`Branch: ${reqCtx.branchId}`];
+  const subTab = reqCtx.activeSubTab || session?.activeContext?.activeSubTab;
+  if (subTab) lines.push(`Current Screen Tab: ${subTab}`);
+  const entType = reqCtx.selectedEntityType || session?.activeContext?.selectedEntityType;
+  const entId = reqCtx.selectedEntityId || session?.activeContext?.selectedEntityId;
+  if (entType && entId) lines.push(`Selected Record on Screen: ${entType} (${entId})`);
+  if (session?.activeContext?.lastClientId) {
+    lines.push(`Last Referenced Client: ${session.activeContext.lastClientName || ''} (${session.activeContext.lastClientId})`);
+  }
+  if (session?.activeContext?.lastPropertyId) {
+    lines.push(`Last Referenced Property: ${session.activeContext.lastPropertyTitle || ''} (${session.activeContext.lastPropertyId})`);
+  }
+  if (session?.activeContext?.lastDealId) {
+    lines.push(`Last Referenced Deal ID: ${session.activeContext.lastDealId}`);
+  }
+  return lines.join('\n');
+}
+
+function defaultPreviewFieldsFromArgs(args: Record<string, any>): IStagedStepPreviewField[] {
+  const fields: IStagedStepPreviewField[] = [];
+  for (const [k, v] of Object.entries(args || {})) {
+    if (v === undefined || v === null || v === '') continue;
+    if (k.endsWith('Id') && typeof v === 'string' && /^[0-9a-fA-F]{24}$/.test(v)) continue;
+    const label = k
+      .replace(/([A-Z])/g, ' $1')
+      .replace(/_/g, ' ')
+      .replace(/^\w/, (c) => c.toUpperCase());
+    const valStr = isStepRef(v)
+      ? `Linked from ${String(v).replace(/[{}]/g, '').trim()}`
+      : typeof v === 'object'
+      ? JSON.stringify(v)
+      : String(v);
+    fields.push({ key: k, label, value: valStr, editable: typeof v === 'string' && !isStepRef(v) });
+  }
+  return fields.slice(0, 8);
+}
+
+async function getOrCreateSession(params: {
+  tenantId: string;
+  userId: string;
+  sessionId: string;
+  branchId: string;
+  activeSubTab?: string;
+  selectedEntityType?: string;
+  selectedEntityId?: string;
+}): Promise<IPipoSession> {
+  const updateCtx: Record<string, any> = {
+    branchId: params.branchId,
+    expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+  };
+  if (params.activeSubTab) updateCtx['activeContext.activeSubTab'] = params.activeSubTab;
+  if (params.selectedEntityType) updateCtx['activeContext.selectedEntityType'] = params.selectedEntityType;
+  if (params.selectedEntityId) updateCtx['activeContext.selectedEntityId'] = params.selectedEntityId;
+
+  const session = await PipoSession.findOneAndUpdate(
+    { tenantId: params.tenantId, sessionId: params.sessionId },
+    {
+      $setOnInsert: {
+        tenantId: params.tenantId,
+        userId: params.userId,
+        sessionId: params.sessionId,
+        vertical: 'broker_os'
+      },
+      $set: updateCtx
+    },
+    { upsert: true, new: true }
+  );
+  return session;
+}
+
+export interface HandleBrokerCommandInput {
+  tenantId: string;
+  userId: string;
+  userName?: string;
+  rawJwtRole?: string;
+  branchId: string;
+  sessionId?: string;
+  transcript: string;
+  isVoice: boolean;
+  activeSubTab?: string;
+  selectedEntityType?: string;
+  selectedEntityId?: string;
+  disambiguationPick?: {
+    stepId: string;
+    fieldKey: string;
+    entityId: string;
+    label?: string;
+  };
+}
+
+/**
+ * Main Pipo AI v2 entry point for Channel Partner OS (`broker_os`).
+ * Enforces Stage 1 -> Stage 2 -> Stage 3 -> T0 immediate grounded read OR T1/T2/T3 server-signed preview card.
+ */
+export async function handleBrokerPipoV2Command(
+  input: HandleBrokerCommandInput
+): Promise<{ payload: PipoV2ResponsePayload; shouldChargeCredits: boolean }> {
+  const startTime = Date.now();
+  const sessionId = input.sessionId?.trim() || `pipo_${crypto.randomBytes(6).toString('hex')}`;
+  const userRole: BrokerRole = normalizeBrokerRole(input.rawJwtRole);
+
+  const session = await getOrCreateSession({
+    tenantId: input.tenantId,
+    userId: input.userId,
+    sessionId,
+    branchId: input.branchId,
+    activeSubTab: input.activeSubTab,
+    selectedEntityType: input.selectedEntityType,
+    selectedEntityId: input.selectedEntityId
+  });
+
+  const ctx: BrokerToolContext = {
+    tenantId: input.tenantId,
+    userId: input.userId,
+    userName: input.userName,
+    userRole,
+    rawJwtRole: input.rawJwtRole,
+    branchId: input.branchId,
+    sessionId,
+    activeSubTab: input.activeSubTab || session.activeContext?.activeSubTab,
+    selectedEntityType: input.selectedEntityType || session.activeContext?.selectedEntityType,
+    selectedEntityId: input.selectedEntityId || session.activeContext?.selectedEntityId
+  };
+
+  let plannedSteps: PlannedRawStep[] = [];
+  let planTitle = 'Channel Partner Action Plan';
+  let planSummary = '';
+  let domains: any[] = [];
+  let confidence = 0.95;
+  let effectiveTranscript = input.transcript;
+
+  // Fast Path: Resuming after user clicked a Disambiguation chip (0 extra LLM calls!)
+  if (input.disambiguationPick && session.pendingDisambiguation?.rawPlannedSteps?.length) {
+    const pending = session.pendingDisambiguation;
+    effectiveTranscript = pending.originalTranscript || input.transcript;
+    plannedSteps = (pending.rawPlannedSteps as PlannedRawStep[]).map((s) => {
+      if (s.stepId === input.disambiguationPick!.stepId) {
+        return {
+          ...s,
+          args: {
+            ...s.args,
+            [input.disambiguationPick!.fieldKey]: input.disambiguationPick!.entityId
+          }
+        };
+      }
+      return s;
+    });
+    planTitle = 'Resolved Action Plan';
+    planSummary = `Selected ${input.disambiguationPick.label || input.disambiguationPick.entityId}.`;
+    await PipoSession.updateOne({ _id: session._id }, { $set: { pendingDisambiguation: null } });
+  } else {
+    const contextSummary = buildContextSummary(session, {
+      activeSubTab: input.activeSubTab,
+      selectedEntityType: input.selectedEntityType,
+      selectedEntityId: input.selectedEntityId,
+      branchId: input.branchId
+    });
+    const recentHistory = (session.turns || []).slice(-6).map((t) => ({
+      role: t.role,
+      content: t.text
+    }));
+
+    // STAGE 1: Domain Classification
+    const classification = await classifyBrokerDomains(input.transcript, contextSummary, recentHistory);
+    if (classification.isOffTopic) {
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: false,
+          v2: true,
+          responseType: 'OFF_TOPIC',
+          transcript: input.transcript,
+          sessionId,
+          action: 'REJECT_OFF_TOPIC',
+          summary: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
+          message: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
+          confidence: classification.confidence,
+          requiresConfirmation: false,
+          suggestedActions: ['Show my day briefing', 'Search 3 BHK properties', 'Show today’s site visits'],
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+
+    domains = classification.domains;
+
+    // STAGE 2: Domain-Scoped Structured Step Planner (1..12 steps)
+    const plan = await planBrokerSteps({
+      transcript: input.transcript,
+      domains,
+      contextSummary,
+      history: recentHistory
+    });
+
+    if (plan.intentType === 'OFF_TOPIC') {
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: false,
+          v2: true,
+          responseType: 'OFF_TOPIC',
+          transcript: input.transcript,
+          sessionId,
+          action: 'REJECT_OFF_TOPIC',
+          summary: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
+          message: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
+          confidence: plan.confidence,
+          requiresConfirmation: false,
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+
+    if (plan.intentType === 'NEED_INFO' || plan.steps.length === 0) {
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: true,
+          v2: true,
+          responseType: 'NEED_INFO',
+          transcript: input.transcript,
+          sessionId,
+          action: 'NEED_INFO',
+          summary: plan.missingInfoPrompt || 'Please share a bit more detail so I can prepare the exact action.',
+          message: plan.missingInfoPrompt || 'Please share a bit more detail so I can prepare the exact action.',
+          domains,
+          confidence: plan.confidence,
+          requiresConfirmation: false,
+          suggestedActions: plan.quickReplies || ['Show my day briefing', 'List active leads'],
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+
+    plannedSteps = plan.steps;
+    planTitle = plan.planTitle;
+    planSummary = plan.planSummary;
+    confidence = plan.confidence;
+  }
+
+  // STAGE 3: Deterministic RBAC, Kill-Switch, Sanitization, Validation & Entity Resolution
+  for (const step of plannedSteps) {
+    const tool = getBrokerTool(step.toolName);
+    if (!tool) {
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: false,
+          v2: true,
+          responseType: 'ERROR',
+          transcript: effectiveTranscript,
+          sessionId,
+          action: 'UNKNOWN_TOOL',
+          summary: `Unsupported tool "${step.toolName}".`,
+          message: `Unsupported tool "${step.toolName}".`,
+          confidence,
+          requiresConfirmation: false,
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+
+    const killReason = isToolBlockedByKillSwitch(tool);
+    if (killReason) {
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: false,
+          v2: true,
+          responseType: 'PERMISSION_DENIED',
+          transcript: effectiveTranscript,
+          sessionId,
+          action: 'KILL_SWITCH_BLOCKED',
+          summary: killReason,
+          message: killReason,
+          confidence,
+          requiresConfirmation: false,
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+
+    if (!roleSatisfiesMinRole(userRole, tool.minRole)) {
+      const msg = `Permission denied: "${tool.title}" requires ${tool.minRole} role (your role: ${userRole}).`;
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: false,
+          v2: true,
+          responseType: 'PERMISSION_DENIED',
+          transcript: effectiveTranscript,
+          sessionId,
+          action: 'PERMISSION_DENIED',
+          summary: msg,
+          message: msg,
+          domains,
+          confidence,
+          requiresConfirmation: false,
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+  }
+
+  // Determine if ALL steps are Read-Only / Navigation (T0) or if ANY step writes (T1/T2/T3)
+  const hasAnyWrite = plannedSteps.some((s) => {
+    const tool = getBrokerTool(s.toolName)!;
+    return tool.riskTier !== 'T0';
+  });
+
+  // CASE A: Pure Read-Only / Navigation Plan -> Execute immediately & return grounded DB facts!
+  if (!hasAnyWrite) {
+    const stepOutputs: Record<string, Record<string, any>> = {};
+    const allCards: NonNullable<PipoV2ResponsePayload['cards']> = [];
+    const summaries: string[] = [];
+    let navigateTo: PipoV2ResponsePayload['navigateTo'];
+    let lastData: any = null;
+    const suggested = new Set<string>();
+
+    for (const step of plannedSteps) {
+      const tool = getBrokerTool(step.toolName)!;
+      const sanitized = sanitizeInput(step.args || {});
+      const refRes = resolveStepReferences(sanitized, stepOutputs);
+      const parsed = tool.inputSchema.safeParse(refRes.resolved);
+      if (!parsed.success) {
+        const issueMsg = parsed.error.issues.map((i) => `${i.path.join('.') || 'input'}: ${i.message}`).join('; ');
+        return {
+          shouldChargeCredits: false,
+          payload: {
+            success: true,
+            v2: true,
+            responseType: 'NEED_INFO',
+            transcript: effectiveTranscript,
+            sessionId,
+            action: tool.name,
+            summary: `Missing or invalid details for ${tool.title}: ${issueMsg}`,
+            message: `Missing or invalid details for ${tool.title}: ${issueMsg}`,
+            domains,
+            confidence,
+            requiresConfirmation: false,
+            creditsCharged: 0,
+            latencyMs: Date.now() - startTime
+          }
+        };
+      }
+
+      if (tool.prepare) {
+        const prep = await tool.prepare(parsed.data, { ...ctx, stepOutputs });
+        if (prep.disambiguation) {
+          await PipoSession.updateOne(
+            { _id: session._id },
+            {
+              $set: {
+                pendingDisambiguation: {
+                  originalTranscript: effectiveTranscript,
+                  stepId: step.stepId,
+                  fieldKey: prep.disambiguation.fieldKey,
+                  entityType: prep.disambiguation.entityType,
+                  candidates: prep.disambiguation.candidates,
+                  rawPlannedSteps: plannedSteps
+                }
+              }
+            }
+          );
+          return {
+            shouldChargeCredits: false,
+            payload: {
+              success: true,
+              v2: true,
+              responseType: 'NEED_DISAMBIGUATION',
+              transcript: effectiveTranscript,
+              sessionId,
+              action: tool.name,
+              summary: prep.disambiguation.prompt,
+              message: prep.disambiguation.prompt,
+              domains,
+              confidence,
+              requiresConfirmation: false,
+              disambiguation: {
+                stepId: step.stepId,
+                ...prep.disambiguation
+              },
+              creditsCharged: 0,
+              latencyMs: Date.now() - startTime
+            }
+          };
+        }
+        if (prep.missingInfoPrompt) {
+          return {
+            shouldChargeCredits: false,
+            payload: {
+              success: true,
+              v2: true,
+              responseType: 'NEED_INFO',
+              transcript: effectiveTranscript,
+              sessionId,
+              action: tool.name,
+              summary: prep.missingInfoPrompt,
+              message: prep.missingInfoPrompt,
+              domains,
+              confidence,
+              requiresConfirmation: false,
+              suggestedActions: prep.quickReplies,
+              creditsCharged: 0,
+              latencyMs: Date.now() - startTime
+            }
+          };
+        }
+        const execRes = await tool.execute(prep.resolvedArgs, { ...ctx, stepOutputs });
+        if (execRes.outputs) stepOutputs[step.stepId] = execRes.outputs;
+        if (execRes.summary) summaries.push(execRes.summary);
+        if (execRes.cards) allCards.push(...execRes.cards);
+        if (execRes.suggestedPrompts) execRes.suggestedPrompts.forEach((p) => suggested.add(p));
+        if (execRes.data?.navigateTo) navigateTo = execRes.data.navigateTo;
+        lastData = execRes.data;
+      } else {
+        const execRes = await tool.execute(parsed.data, { ...ctx, stepOutputs });
+        if (execRes.outputs) stepOutputs[step.stepId] = execRes.outputs;
+        if (execRes.summary) summaries.push(execRes.summary);
+        if (execRes.cards) allCards.push(...execRes.cards);
+        if (execRes.suggestedPrompts) execRes.suggestedPrompts.forEach((p) => suggested.add(p));
+        if (execRes.data?.navigateTo) navigateTo = execRes.data.navigateTo;
+        lastData = execRes.data;
+      }
+    }
+
+    const combinedSummary = summaries.join('\n') || planSummary;
+    await appendSessionTurns(session._id, effectiveTranscript, combinedSummary, domains);
+
+    return {
+      shouldChargeCredits: !navigateTo, // Free navigation, 1 Cr for DB Q&A
+      payload: {
+        success: true,
+        v2: true,
+        responseType: navigateTo ? 'NAVIGATION' : 'READ_RESULT',
+        transcript: effectiveTranscript,
+        sessionId,
+        action: plannedSteps.map((s) => s.toolName).join('+'),
+        summary: combinedSummary,
+        message: combinedSummary,
+        domains,
+        confidence,
+        requiresConfirmation: false,
+        cards: allCards.slice(0, 12),
+        data: lastData,
+        navigateTo,
+        suggestedActions: Array.from(suggested).slice(0, 4),
+        creditsCharged: 0,
+        latencyMs: Date.now() - startTime
+      }
+    };
+  }
+
+  // CASE B: Write Plan (1..12 steps, T1/T2/T3) -> Prepare EVERY step, check disambiguation/missing info, stage server-signed Preview Card!
+  const stagedSteps: IStagedActionStep[] = [];
+  let highestRisk: 'T1' | 'T2' | 'T3' = 'T1';
+
+  for (let i = 0; i < plannedSteps.length; i++) {
+    const step = plannedSteps[i];
+    const tool = getBrokerTool(step.toolName)!;
+    const sanitized = sanitizeInput(step.args || {});
+
+    // Validate schema (allow {{step_N.key}} placeholder strings temporarily for string fields)
+    const parsed = tool.inputSchema.safeParse(sanitized);
+    if (!parsed.success) {
+      const issueMsg = parsed.error.issues.map((iss) => `${iss.path.join('.') || 'field'}: ${iss.message}`).join('; ');
+      return {
+        shouldChargeCredits: false,
+        payload: {
+          success: true,
+          v2: true,
+          responseType: 'NEED_INFO',
+          transcript: effectiveTranscript,
+          sessionId,
+          action: tool.name,
+          summary: `Before I prepare "${tool.title}", please provide: ${issueMsg}`,
+          message: `Before I prepare "${tool.title}", please provide: ${issueMsg}`,
+          domains,
+          confidence,
+          requiresConfirmation: false,
+          creditsCharged: 0,
+          latencyMs: Date.now() - startTime
+        }
+      };
+    }
+
+    let resolvedArgs = parsed.data;
+    let previewFields: IStagedStepPreviewField[] = defaultPreviewFieldsFromArgs(resolvedArgs);
+    let preFlightWarnings: string[] = [];
+    let stepTitle = tool.title;
+    let stepSubtitle = step.rationale || tool.description;
+    let deepLinkTab = tool.deepLinkTab;
+
+    if (tool.prepare) {
+      const prep = await tool.prepare(parsed.data, ctx);
+      if (prep.disambiguation) {
+        await PipoSession.updateOne(
+          { _id: session._id },
+          {
+            $set: {
+              pendingDisambiguation: {
+                originalTranscript: effectiveTranscript,
+                stepId: step.stepId,
+                fieldKey: prep.disambiguation.fieldKey,
+                entityType: prep.disambiguation.entityType,
+                candidates: prep.disambiguation.candidates,
+                rawPlannedSteps: plannedSteps
+              }
+            }
+          }
+        );
+        return {
+          shouldChargeCredits: false,
+          payload: {
+            success: true,
+            v2: true,
+            responseType: 'NEED_DISAMBIGUATION',
+            transcript: effectiveTranscript,
+            sessionId,
+            action: tool.name,
+            summary: prep.disambiguation.prompt,
+            message: prep.disambiguation.prompt,
+            domains,
+            confidence,
+            requiresConfirmation: false,
+            disambiguation: {
+              stepId: step.stepId,
+              ...prep.disambiguation
+            },
+            creditsCharged: 0,
+            latencyMs: Date.now() - startTime
+          }
+        };
+      }
+      if (prep.missingInfoPrompt) {
+        return {
+          shouldChargeCredits: false,
+          payload: {
+            success: true,
+            v2: true,
+            responseType: 'NEED_INFO',
+            transcript: effectiveTranscript,
+            sessionId,
+            action: tool.name,
+            summary: prep.missingInfoPrompt,
+            message: prep.missingInfoPrompt,
+            domains,
+            confidence,
+            requiresConfirmation: false,
+            suggestedActions: prep.quickReplies,
+            creditsCharged: 0,
+            latencyMs: Date.now() - startTime
+          }
+        };
+      }
+      resolvedArgs = prep.resolvedArgs;
+      previewFields = prep.previewFields.length > 0 ? prep.previewFields : previewFields;
+      preFlightWarnings = prep.preFlightWarnings || [];
+      if (prep.title) stepTitle = prep.title;
+      if (prep.subtitle) stepSubtitle = prep.subtitle;
+      if (prep.deepLinkTab) deepLinkTab = prep.deepLinkTab;
+    }
+
+    if (tool.riskTier !== 'T0' && RISK_ORDER[tool.riskTier] > RISK_ORDER[highestRisk]) {
+      highestRisk = tool.riskTier;
+    }
+
+    stagedSteps.push({
+      stepId: step.stepId,
+      order: i + 1,
+      toolName: tool.name,
+      domain: tool.domain,
+      title: stepTitle,
+      subtitle: stepSubtitle,
+      riskTier: tool.riskTier,
+      enabledByDefault: true,
+      dependsOnStepIds: step.dependsOnStepIds || [],
+      validatedArgs: resolvedArgs,
+      previewFields,
+      preFlightWarnings,
+      deepLinkTab,
+      undoSupported: tool.undoSupported,
+      reversibleNote: tool.undoSupported
+        ? 'Can be undone individually after execution'
+        : 'External / irreversible — cannot be undone once sent'
+    });
+  }
+
+  // STRICT GUARDRAIL: T3 (external WhatsApp / financial / reassignment / destructive) NEVER auto-executes on timer!
+  // T1/T2 show a pauseable 8-second countdown timer (10s for multi-step plans) so users can inspect, uncheck any step, or pause/edit!
+  const timerMode = highestRisk === 'T3' ? 'MANUAL_ONLY' : 'AUTO_COUNTDOWN';
+  const countdownSeconds = highestRisk === 'T3' ? 0 : stagedSteps.length > 1 ? 10 : 8;
+  const stagedActionId = `stg_${crypto.randomBytes(10).toString('hex')}`;
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+
+  await PipoStagedAction.create({
+    stagedActionId,
+    tenantId: input.tenantId,
+    userId: input.userId,
+    userRole,
+    branchId: input.branchId,
+    sessionId,
+    vertical: 'broker_os',
+    rawTranscript: effectiveTranscript,
+    isVoice: input.isVoice,
+    planTitle: stagedSteps.length > 1 ? `${planTitle} (${stagedSteps.length} tasks)` : stagedSteps[0].title,
+    planSummary:
+      planSummary ||
+      `Review ${stagedSteps.length} task${stagedSteps.length > 1 ? 's' : ''} before execution.`,
+    riskTier: highestRisk,
+    timerMode,
+    countdownSeconds,
+    steps: stagedSteps,
+    status: 'PENDING',
+    expiresAt
+  });
+
+  await PipoSession.updateOne(
+    { _id: session._id },
+    { $set: { pendingStagedActionId: stagedActionId } }
+  );
+
+  const previewMsg =
+    timerMode === 'MANUAL_ONLY'
+      ? `Prepared ${stagedSteps.length} task${stagedSteps.length > 1 ? 's' : ''}. High-impact action requires your explicit confirmation.`
+      : `Prepared ${stagedSteps.length} task${stagedSteps.length > 1 ? 's' : ''}. Review preview — auto-running in ${countdownSeconds}s unless paused, edited, or unchecked.`;
+
+  return {
+    shouldChargeCredits: false, // Charged ONLY upon actual execution in /confirm-action!
+    payload: {
+      success: true,
+      v2: true,
+      responseType: 'STAGED_PREVIEW',
+      transcript: effectiveTranscript,
+      sessionId,
+      action: stagedSteps.map((s) => s.toolName).join('+'),
+      summary: previewMsg,
+      message: previewMsg,
+      domains,
+      confidence,
+      requiresConfirmation: true,
+      stagedAction: {
+        stagedActionId,
+        planTitle: stagedSteps.length > 1 ? `${planTitle} (${stagedSteps.length} tasks)` : stagedSteps[0].title,
+        planSummary: planSummary || previewMsg,
+        riskTier: highestRisk,
+        timerMode,
+        countdownSeconds,
+        expiresAt: expiresAt.toISOString(),
+        steps: stagedSteps
+      },
+      creditsCharged: 0,
+      latencyMs: Date.now() - startTime
+    }
+  };
+}
+
+/**
+ * STAGE 4: Atomic Server-Verified Execution of a Staged Action Plan.
+ * Supports selective step skipping ("let one go" via enabledStepIds), inline edits,
+ * DAG variable chaining ({{step_N.key}}), and independent per-step Undo tokens!
+ */
+export async function confirmBrokerStagedAction(params: {
+  stagedActionId: string;
+  tenantId: string;
+  userId: string;
+  rawJwtRole?: string;
+  enabledStepIds?: string[];
+  inlineOverrides?: Record<string, Record<string, any>>;
+}): Promise<{
+  success: boolean;
+  statusCode: number;
+  message: string;
+  stagedActionId: string;
+  isVoice?: boolean;
+  rawTranscript?: string;
+  executedCount: number;
+  skippedCount: number;
+  failedCount: number;
+  executionResults: IExecutedStepRecord[];
+}> {
+  const now = new Date();
+  const staged = await PipoStagedAction.findOneAndUpdate(
+    {
+      stagedActionId: params.stagedActionId,
+      tenantId: params.tenantId,
+      status: 'PENDING',
+      expiresAt: { $gt: now }
+    },
+    { $set: { status: 'EXECUTING' } },
+    { new: true }
+  );
+
+  if (!staged) {
+    const existing = (await PipoStagedAction.findOne({ stagedActionId: params.stagedActionId, tenantId: params.tenantId }).lean()) as any;
+    if (!existing) {
+      return {
+        success: false,
+        statusCode: 404,
+        message: 'Staged action not found for this workspace.',
+        stagedActionId: params.stagedActionId,
+        executedCount: 0,
+        skippedCount: 0,
+        failedCount: 0,
+        executionResults: []
+      };
+    }
+    if (existing.status === 'EXECUTED' || existing.status === 'PARTIAL') {
+      return {
+        success: false,
+        statusCode: 409,
+        message: 'This action plan was already executed (duplicate prevented).',
+        stagedActionId: params.stagedActionId,
+        executedCount: 0,
+        skippedCount: 0,
+        failedCount: 0,
+        executionResults: existing.executionResults || []
+      };
+    }
+    return {
+      success: false,
+      statusCode: 410,
+      message: existing.status === 'CANCELLED' ? 'This action plan was cancelled.' : 'This preview has expired (15 min limit). Please re-prompt Pipo.',
+      stagedActionId: params.stagedActionId,
+      executedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      executionResults: []
+    };
+  }
+
+  // Enforce same-user check unless Principal/Admin
+  const currentRole = normalizeBrokerRole(params.rawJwtRole || staged.userRole);
+  if (staged.userId !== params.userId && currentRole !== 'principal') {
+    await PipoStagedAction.updateOne({ _id: staged._id }, { $set: { status: 'PENDING' } });
+    return {
+      success: false,
+      statusCode: 403,
+      message: 'Forbidden: Only the user who staged this action may confirm it.',
+      stagedActionId: params.stagedActionId,
+      executedCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      executionResults: []
+    };
+  }
+
+  const stagedStepsList: IStagedActionStep[] = Array.isArray(staged.steps) ? staged.steps : [];
+  const enabledSet = params.enabledStepIds
+    ? new Set(params.enabledStepIds)
+    : new Set(stagedStepsList.filter((s) => s.enabledByDefault !== false).map((s) => s.stepId));
+
+  const stepOutputs: Record<string, Record<string, any>> = {};
+  const skippedOrFailedIds = new Set<string>();
+  const results: IExecutedStepRecord[] = [];
+  const contextUpdates: Record<string, any> = {};
+
+  for (const step of stagedStepsList) {
+    // 1. Check if user opted to skip ("let one go")
+    if (!enabledSet.has(step.stepId)) {
+      skippedOrFailedIds.add(step.stepId);
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'SKIPPED',
+        summary: 'Skipped by user before execution.',
+        undoSupported: false,
+        deepLinkTab: step.deepLinkTab
+      });
+      continue;
+    }
+
+    // 2. Check if any strict dependency was skipped or failed
+    const brokenDep = (step.dependsOnStepIds || []).find((depId) => skippedOrFailedIds.has(depId));
+    if (brokenDep) {
+      skippedOrFailedIds.add(step.stepId);
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'SKIPPED',
+        summary: `Skipped automatically because dependent step (${brokenDep}) was skipped or failed.`,
+        undoSupported: false,
+        deepLinkTab: step.deepLinkTab
+      });
+      continue;
+    }
+
+    const tool = getBrokerTool(step.toolName);
+    if (!tool) {
+      skippedOrFailedIds.add(step.stepId);
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'FAILED',
+        summary: `Tool "${step.toolName}" is not registered.`,
+        undoSupported: false,
+        error: 'UNKNOWN_TOOL'
+      });
+      continue;
+    }
+
+    // Re-verify RBAC & kill-switch at execution time (zero-trust!)
+    const killReason = isToolBlockedByKillSwitch(tool);
+    if (killReason || !roleSatisfiesMinRole(currentRole, tool.minRole)) {
+      skippedOrFailedIds.add(step.stepId);
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'FAILED',
+        summary: killReason || `Permission denied: requires ${tool.minRole} role.`,
+        undoSupported: false,
+        error: 'FORBIDDEN'
+      });
+      continue;
+    }
+
+    // Merge sanitized inline overrides & resolve {{step_N.key}} references
+    const rawOverrides = params.inlineOverrides?.[step.stepId]
+      ? sanitizeInput(params.inlineOverrides[step.stepId])
+      : {};
+    const mergedArgs = { ...step.validatedArgs, ...rawOverrides };
+    const refResolved = resolveStepReferences(mergedArgs, stepOutputs);
+    if (refResolved.missingRef) {
+      skippedOrFailedIds.add(step.stepId);
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'FAILED',
+        summary: `Missing chained reference {{${refResolved.missingRef}}} from prior step.`,
+        undoSupported: false,
+        error: 'MISSING_STEP_REF'
+      });
+      continue;
+    }
+
+    // Re-validate final arguments through Zod schema
+    const validated = tool.inputSchema.safeParse(refResolved.resolved);
+    if (!validated.success) {
+      skippedOrFailedIds.add(step.stepId);
+      const errMsg = validated.error.issues.map((i) => `${i.path.join('.') || 'field'}: ${i.message}`).join('; ');
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'FAILED',
+        summary: `Validation failed: ${errMsg}`,
+        undoSupported: false,
+        error: errMsg
+      });
+      continue;
+    }
+
+    try {
+      const execCtx: BrokerToolContext = {
+        tenantId: params.tenantId,
+        userId: params.userId,
+        userRole: currentRole,
+        rawJwtRole: params.rawJwtRole,
+        branchId: staged.branchId || 'main',
+        sessionId: staged.sessionId,
+        stepOutputs
+      };
+
+      const execRes = await tool.execute(validated.data, execCtx);
+      if (!execRes.success) {
+        skippedOrFailedIds.add(step.stepId);
+        results.push({
+          stepId: step.stepId,
+          toolName: step.toolName,
+          title: step.title,
+          status: 'FAILED',
+          summary: execRes.summary || execRes.error || 'Step failed.',
+          undoSupported: false,
+          error: execRes.error || execRes.summary
+        });
+        continue;
+      }
+
+      if (execRes.outputs) {
+        stepOutputs[step.stepId] = execRes.outputs;
+        if (execRes.outputs.clientId) {
+          contextUpdates['activeContext.lastClientId'] = String(execRes.outputs.clientId);
+          if (execRes.outputs.clientName) contextUpdates['activeContext.lastClientName'] = String(execRes.outputs.clientName);
+        }
+        if (execRes.outputs.propertyId) {
+          contextUpdates['activeContext.lastPropertyId'] = String(execRes.outputs.propertyId);
+          if (execRes.outputs.propertyTitle) contextUpdates['activeContext.lastPropertyTitle'] = String(execRes.outputs.propertyTitle);
+        }
+        if (execRes.outputs.dealId) contextUpdates['activeContext.lastDealId'] = String(execRes.outputs.dealId);
+        if (execRes.outputs.visitId) contextUpdates['activeContext.lastVisitId'] = String(execRes.outputs.visitId);
+        if (execRes.outputs.assetId) contextUpdates['activeContext.lastAssetId'] = String(execRes.outputs.assetId);
+      }
+
+      // Generate independent persistent per-step Undo token if reversible
+      let undoToken: string | undefined;
+      const canUndo = Boolean(
+        tool.undoSupported &&
+          execRes.undo &&
+          execRes.undo.operation !== 'NONE' &&
+          execRes.undo.modelName &&
+          execRes.undo.documentId
+      );
+      if (canUndo) {
+        undoToken = `undo_v2_${crypto.randomBytes(10).toString('hex')}`;
+      }
+
+      // Persist per-step PipoAuditLog with snapshot for independent Undo!
+      await PipoAuditLog.create({
+        tenantId: params.tenantId,
+        userId: params.userId,
+        rawTranscript: staged.rawTranscript,
+        action: tool.name,
+        stagedActionId: staged.stagedActionId,
+        stepId: step.stepId,
+        toolName: tool.name,
+        domain: tool.domain,
+        entities: validated.data,
+        confidence: 1.0,
+        requiresConfirmation: true,
+        affectedModel: execRes.affectedModel || execRes.undo?.modelName,
+        affectedId: execRes.affectedId || execRes.undo?.documentId,
+        undoToken,
+        undoOperation: canUndo ? execRes.undo!.operation : 'NONE',
+        undoModelName: canUndo ? execRes.undo!.modelName : undefined,
+        undoDocumentId: canUndo ? execRes.undo!.documentId : undefined,
+        beforeSnapshot: canUndo ? execRes.undo!.beforeSnapshot || null : null,
+        undoExpiresAt: canUndo ? new Date(Date.now() + 30 * 60 * 1000) : undefined,
+        latencyMs: 0
+      });
+
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'EXECUTED',
+        summary: execRes.summary,
+        affectedModel: execRes.affectedModel,
+        affectedId: execRes.affectedId,
+        undoToken,
+        undoSupported: canUndo,
+        outputs: execRes.outputs,
+        deepLinkTab: execRes.deepLinkTab || step.deepLinkTab
+      });
+    } catch (err: any) {
+      skippedOrFailedIds.add(step.stepId);
+      results.push({
+        stepId: step.stepId,
+        toolName: step.toolName,
+        title: step.title,
+        status: 'FAILED',
+        summary: `Failed: ${err.message || 'Unexpected error'}`,
+        undoSupported: false,
+        error: err.message
+      });
+    }
+  }
+
+  const executedCount = results.filter((r) => r.status === 'EXECUTED').length;
+  const skippedCount = results.filter((r) => r.status === 'SKIPPED').length;
+  const failedCount = results.filter((r) => r.status === 'FAILED').length;
+  const finalStatus = executedCount === 0 && failedCount > 0 ? 'CANCELLED' : skippedCount > 0 || failedCount > 0 ? 'PARTIAL' : 'EXECUTED';
+
+  await PipoStagedAction.updateOne(
+    { _id: staged._id },
+    {
+      $set: {
+        status: finalStatus,
+        executionResults: results,
+        executedAt: new Date()
+      }
+    }
+  );
+
+  if (staged.sessionId) {
+    const receiptSummary = results.map((r) => `[${r.status}] ${r.title}: ${r.summary}`).join(' | ');
+    await PipoSession.updateOne(
+      { tenantId: params.tenantId, sessionId: staged.sessionId },
+      {
+        $set: { pendingStagedActionId: null, ...contextUpdates },
+        $push: {
+          turns: {
+            $each: [
+              { role: 'user', text: staged.rawTranscript, timestamp: new Date(), stagedActionId: staged.stagedActionId },
+              { role: 'assistant', text: receiptSummary.slice(0, 600), timestamp: new Date(), stagedActionId: staged.stagedActionId }
+            ],
+            $slice: -12
+          }
+        }
+      }
+    );
+  }
+
+  const message =
+    executedCount > 0
+      ? `Completed ${executedCount} task${executedCount > 1 ? 's' : ''}${skippedCount ? `, skipped ${skippedCount}` : ''}${failedCount ? `, ${failedCount} failed` : ''}.`
+      : skippedCount > 0 && failedCount === 0
+      ? `Skipped all ${skippedCount} task(s). Nothing was modified.`
+      : 'No tasks succeeded. Review step errors below.';
+
+  return {
+    success: executedCount > 0 || (skippedCount > 0 && failedCount === 0),
+    statusCode: 200,
+    message,
+    stagedActionId: staged.stagedActionId,
+    isVoice: staged.isVoice,
+    rawTranscript: staged.rawTranscript,
+    executedCount,
+    skippedCount,
+    failedCount,
+    executionResults: results
+  };
+}
+
+/**
+ * Cancels a pending PipoStagedAction cleanly with 0 credits charged.
+ */
+export async function cancelBrokerStagedAction(params: {
+  stagedActionId: string;
+  tenantId: string;
+  userId: string;
+}): Promise<{ success: boolean; message: string }> {
+  const updated = await PipoStagedAction.findOneAndUpdate(
+    { stagedActionId: params.stagedActionId, tenantId: params.tenantId, status: 'PENDING' },
+    { $set: { status: 'CANCELLED', cancelledAt: new Date() } },
+    { new: true }
+  );
+  if (!updated) {
+    return { success: false, message: 'Staged action is no longer pending or was not found.' };
+  }
+  return { success: true, message: 'Preview cancelled. No changes were made and 0 credits were charged.' };
+}
+
+/**
+ * Granular Independent Per-Step Undo using MongoDB-persisted snapshots in PipoAuditLog.
+ * Allows undoing 1 or 2 individual tasks out of a multi-task execution while keeping the rest!
+ */
+export async function undoBrokerPipoV2Step(params: {
+  undoToken: string;
+  tenantId: string;
+}): Promise<{
+  handled: boolean;
+  success: boolean;
+  message: string;
+  stagedActionId?: string;
+  stepId?: string;
+}> {
+  if (!params.undoToken.startsWith('undo_v2_')) {
+    return { handled: false, success: false, message: '' };
+  }
+
+  const log = await PipoAuditLog.findOne({ undoToken: params.undoToken });
+  if (!log) {
+    return { handled: true, success: false, message: 'Undo token is invalid or not found.' };
+  }
+  if (String(log.tenantId) !== String(params.tenantId)) {
+    return { handled: true, success: false, message: 'Forbidden: undo token does not belong to this workspace.' };
+  }
+  if (log.revertedAt) {
+    return { handled: true, success: false, message: 'This task was already undone.' };
+  }
+  if (log.undoExpiresAt && new Date() > new Date(log.undoExpiresAt)) {
+    return { handled: true, success: false, message: 'Undo window expired (30 minutes).' };
+  }
+
+  const Model = log.undoModelName ? PIPO_UNDO_MODELS[log.undoModelName] : undefined;
+  if (!Model || !log.undoDocumentId || log.undoOperation === 'NONE') {
+    return { handled: true, success: false, message: 'This action cannot be reversed automatically.' };
+  }
+
+  try {
+    if (log.undoOperation === 'DELETE') {
+      await Model.deleteOne({ _id: log.undoDocumentId, tenantId: params.tenantId });
+    } else if (log.undoOperation === 'RESTORE' && log.beforeSnapshot) {
+      const restoreFields = { ...log.beforeSnapshot };
+      delete restoreFields._id;
+      delete restoreFields.__v;
+      delete restoreFields.createdAt;
+      await Model.updateOne(
+        { _id: log.undoDocumentId, tenantId: params.tenantId },
+        { $set: restoreFields }
+      );
+    } else {
+      return { handled: true, success: false, message: 'Missing restore snapshot for this step.' };
+    }
+
+    log.revertedAt = new Date();
+    await log.save();
+
+    // Update the matching step inside PipoStagedAction.executionResults to status = 'UNDONE'
+    if (log.stagedActionId && log.stepId) {
+      await PipoStagedAction.updateOne(
+        {
+          stagedActionId: log.stagedActionId,
+          tenantId: params.tenantId,
+          'executionResults.stepId': log.stepId
+        },
+        {
+          $set: {
+            'executionResults.$.status': 'UNDONE',
+            'executionResults.$.undoneAt': new Date()
+          }
+        }
+      );
+    }
+
+    return {
+      handled: true,
+      success: true,
+      message: `Undid "${log.toolName || log.action}" cleanly.`,
+      stagedActionId: log.stagedActionId,
+      stepId: log.stepId
+    };
+  } catch (err: any) {
+    return {
+      handled: true,
+      success: false,
+      message: `Failed to undo step: ${err.message}`
+    };
+  }
+}
+
+async function appendSessionTurns(
+  sessionObjectId: any,
+  userText: string,
+  assistantText: string,
+  domains: string[]
+) {
+  await PipoSession.updateOne(
+    { _id: sessionObjectId },
+    {
+      $push: {
+        turns: {
+          $each: [
+            { role: 'user', text: userText.slice(0, 600), timestamp: new Date(), domains },
+            { role: 'assistant', text: assistantText.slice(0, 600), timestamp: new Date(), domains }
+          ],
+          $slice: -12
+        }
+      }
+    }
+  );
+}

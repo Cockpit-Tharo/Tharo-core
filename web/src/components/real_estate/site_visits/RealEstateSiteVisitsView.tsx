@@ -138,6 +138,11 @@ const DeveloperSiteVisitsInner: React.FC<{ vertical: 'developer_os' | 'broker_os
 
   useEffect(() => {
     void Promise.resolve().then(() => fetchData(false));
+    const onBrokerUpdated = () => {
+      void fetchData(false);
+    };
+    window.addEventListener('tharo:broker_data_updated', onBrokerUpdated);
+    return () => window.removeEventListener('tharo:broker_data_updated', onBrokerUpdated);
   }, [fetchData]);
 
   const filteredVisits = useMemo(() => {
@@ -402,8 +407,10 @@ const DeveloperSiteVisitsInner: React.FC<{ vertical: 'developer_os' | 'broker_os
         </div>
       </div>
 
-      {/* Pipo Dedicated Voice & Conversational Assistant */}
-      <SiteVisitPipoAssistant onVisitCreated={() => fetchData(false)} />
+      {/* Legacy SiteVisit test box hidden in broker_os (unified global Pipo AI Drawer handles all visits & tasks) */}
+      {vertical !== 'broker_os' && (
+        <SiteVisitPipoAssistant onVisitCreated={() => fetchData(false)} />
+      )}
 
       {/* Filters */}
       <div className={`${RE_SURFACE} p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-3`}>

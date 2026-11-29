@@ -20,12 +20,14 @@ export interface GeminiJsonParams<T> {
   userPrompt: string;
   temperature?: number;
   maxOutputTokens?: number;
+  responseSchema?: Record<string, any>;
+  history?: Array<{ role: 'user' | 'assistant'; content: string }>;
   fallbackFn: () => T;
 }
 
 /**
  * Deterministic structured JSON completion pinned to Gemini 2.5 Flash-Lite
- * (temperature: 0.0, thinkingBudget: 0) with Groq/OpenAI fallback.
+ * (temperature: 0.0, thinkingBudget: 0) with optional native responseSchema and Groq/OpenAI fallback.
  */
 export async function runGeminiJson<T>(params: GeminiJsonParams<T>): Promise<{
   data: T;
@@ -33,21 +35,32 @@ export async function runGeminiJson<T>(params: GeminiJsonParams<T>): Promise<{
   provider: 'gemini' | 'groq' | 'openai' | 'fallback';
 }> {
   const temperature = params.temperature ?? 0.0;
-  const maxOutputTokens = params.maxOutputTokens ?? 700;
+  const maxOutputTokens = params.maxOutputTokens ?? 1200;
 
   if (isGeminiConfigured()) {
     try {
       const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY! });
+      const contents = [
+        ...(params.history || []).map((m) => ({
+          role: m.role === 'assistant' ? 'model' : 'user',
+          parts: [{ text: m.content }]
+        })),
+        { role: 'user', parts: [{ text: params.userPrompt }] }
+      ];
+      const config: Record<string, any> = {
+        systemInstruction: params.systemInstruction,
+        temperature,
+        maxOutputTokens,
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingBudget: 0 }
+      };
+      if (params.responseSchema) {
+        config.responseSchema = params.responseSchema;
+      }
       const res = await ai.models.generateContent({
         model: GEMINI_DEFAULT_MODEL,
-        contents: [{ role: 'user', parts: [{ text: params.userPrompt }] }],
-        config: {
-          systemInstruction: params.systemInstruction,
-          temperature,
-          maxOutputTokens,
-          responseMimeType: 'application/json',
-          thinkingConfig: { thinkingBudget: 0 }
-        } as any
+        contents,
+        config
       });
       const rawText = stripJsonCodeFences(res.text || '');
       if (rawText) {

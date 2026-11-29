@@ -56,7 +56,6 @@ import { BrokerDealsView } from './BrokerDealsView';
 import { BrokerCommissionsView } from './BrokerCommissionsView';
 import { BrokerRentalsView } from './BrokerRentalsView';
 import { BrokerMarketingView } from './BrokerMarketingView';
-import { BrokerLegalRoomView } from './BrokerLegalRoomView';
 
 // Reusable Shared Modules
 import { RealEstateSiteVisitsView } from '../site_visits/RealEstateSiteVisitsView';
@@ -213,9 +212,7 @@ export const BrokerOSHubView: React.FC<BrokerOSHubViewProps> = ({
           {currentSubTab === 'marketing' && (
             <BrokerMarketingView showKpiWidgets={showKpiWidgets} />
           )}
-          {currentSubTab === 'deal_room' && (
-            <BrokerLegalRoomView onOpenSettings={() => setComplianceDrawerOpen(true)} />
-          )}
+          {currentSubTab === 'deal_room' && <BrokerDealsView initialTab="legal" />}
         </main>
         {/* Tahoe macOS 26 Non-Blocking Right Split Inspector */}
         <BrokerInspectorContainer />

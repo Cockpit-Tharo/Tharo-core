@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { MotionConfig } from 'framer-motion';
 import {
   Building2,
+  CalendarPlus,
   CheckCircle2,
   Compass,
   Copy,
@@ -227,6 +228,7 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
   const [impMasked, setImpMasked] = useState(true);
   const [savingImport, setSavingImport] = useState(false);
   const [busyImportId, setBusyImportId] = useState<string | null>(null);
+  const [bookingMatchId, setBookingMatchId] = useState<string | null>(null);
   const [deleteImportAnchor, setDeleteImportAnchor] = useState<HTMLElement | null>(null);
 
   const handleModeSwitch = useCallback(
@@ -564,6 +566,32 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
     void navigator.clipboard?.writeText(text);
     onNotify('Formatted shortlist copied to clipboard.');
   };
+
+  const handleBookVisitFromMatch = useCallback(async (row: MatchmakerRow, match: MatchListingItem) => {
+    setBookingMatchId(match.id);
+    try {
+      const tomorrow = new Date();
+      tomorrow.setDate(tomorrow.getDate() + 1);
+      tomorrow.setHours(11, 0, 0, 0);
+      await apiClient('/api/real-estate/broker/operations/visits', {
+        method: 'POST',
+        body: JSON.stringify({
+          leadId: row.requirement.leadId,
+          clientName: row.requirement.contactName,
+          clientPhone: row.requirement.contactPhone,
+          projectNameOrProperty: match.title,
+          agentName: row.requirement.assignedAgentName || 'Channel Partner Desk',
+          scheduledAt: tomorrow.toISOString(),
+          notes: `Booked from Matchmaker (${match.score}% fit for "${row.requirement.title}")`,
+        }),
+      });
+      onNotify(`Site visit scheduled for ${row.requirement.contactName} at ${match.title}.`);
+    } catch (err: unknown) {
+      onNotify(extractErrorMessage(err, 'Could not schedule site visit.'), 'error');
+    } finally {
+      setBookingMatchId(null);
+    }
+  }, [onNotify]);
 
   const inspectorKey = rightPanel
     ? rightPanel.kind === 'match-detail'
@@ -1314,21 +1342,36 @@ export const BrokerPropertiesIntelligenceWorkspace: React.FC<
                           <span className="font-bold text-slate-900 dark:text-white tabular-nums">
                             {formatInrCompact(m.price)}
                           </span>
-                          <a
-                            href={`/broker/vastu?mode=analysis&${
-                              m.kind === 'unit' ? 'unitId' : 'propertyId'
-                            }=${encodeURIComponent(m.id)}&autoload=1&returnTo=${encodeURIComponent(
-                              '/?vertical=broker_os&tab=broker_os&subtab=properties'
-                            )}`}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
-                          >
-                            <Compass className="w-3.5 h-3.5" />
-                            <span>
-                              {typeof m.vastuScore === 'number'
-                                ? `Vastu ${m.vastuScore}%`
-                                : 'Vastu Studio'}
-                            </span>
-                          </a>
+                          <div className="flex items-center gap-2.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={bookingMatchId === m.id}
+                              onClick={() => void handleBookVisitFromMatch(rightPanel.row, m)}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/12 hover:bg-emerald-500/20 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 transition cursor-pointer disabled:opacity-50"
+                            >
+                              {bookingMatchId === m.id ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <CalendarPlus className="w-3 h-3" />
+                              )}
+                              <span>Book Visit</span>
+                            </button>
+                            <a
+                              href={`/broker/vastu?mode=analysis&${
+                                m.kind === 'unit' ? 'unitId' : 'propertyId'
+                              }=${encodeURIComponent(m.id)}&autoload=1&returnTo=${encodeURIComponent(
+                                '/?vertical=broker_os&tab=broker_os&subtab=properties'
+                              )}`}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 dark:text-zinc-300 hover:text-emerald-700 dark:hover:text-emerald-400"
+                            >
+                              <Compass className="w-3.5 h-3.5" />
+                              <span>
+                                {typeof m.vastuScore === 'number'
+                                  ? `Vastu ${m.vastuScore}%`
+                                  : 'Vastu'}
+                              </span>
+                            </a>
+                          </div>
                         </div>
                       </div>
                     ))

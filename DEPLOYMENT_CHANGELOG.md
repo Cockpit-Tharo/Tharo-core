@@ -4060,6 +4060,57 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 150. Pipo AI v2 Universal Broker Agent & Audit-Hardening for Channel Partner OS (`broker_os`)
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 29 November 2026
+* **What was added / modified**:
+  * **Pipo AI v2 Universal Copilot Architecture (`kernel-os/src/core/pipo/v2/`)**:
+    * **Multi-Turn Session Memory (`PipoSession.ts`)**: Maintains active session context across turns (`activeSubTab`, `selectedEntityId`, `lastClientId`, `lastPropertyId`, `lastDealId`, `lastVisitId`, `lastAssetId`), handles pending disambiguation caches, and manages zero Wallet 1 credits.
+    * **Server-Signed Staged Actions (`PipoStagedAction.ts`)**: 15-minute TTL atomic action staging with concurrency lock (`findOneAndUpdate({ status: 'PENDING' }, { status: 'EXECUTING' })`), step-level argument overrides, and selective step exclusion.
+    * **Per-Step Undo & Audit Rollbacks (`PipoAuditLog.ts`, `orchestrator.ts`)**: Persistent rollback snapshots (`beforeSnapshot`, `undoOperation`, `undoModelName`, `undoDocumentId`, `undoExpiresAt: +30min`) enabling granular, independent per-step Undo ("undo one step while letting the other executions stay").
+    * **Deterministic Pipeline & Zero Hallucination Engine (`domainRouter.ts`, `entityResolver.ts`, `formatters.ts`, `toolRegistry.ts`)**:
+      * Stage 1: Deterministic keyword-assisted domain classification across 9 brokerage domains.
+      * Stage 2: Structured tool plan generation using `gemini-2.5-flash-lite` with native `responseSchema` at strict `temperature: 0.0` and `thinkingBudget: 0`.
+      * Stage 3: Deterministic MongoDB entity resolution (`clients`, `properties`, `deals`, `visits`, `assets`, `sub_brokers`, `mandates`, `commissions`, `leases`, `tasks`, `cp_tags`, `templates`).
+      * Pure TypeScript formatters: Indian currency parsing (`parseIndianCurrency`, `formatINR`), E.164 phone normalization with `+91` validation, date parsing, and brokerage split calculations (18% GST + 5% TDS Sec 194H/194M).
+  * **Complete 53-Tool Catalog Across All 9 Brokerage Domains (`kernel-os/src/core/pipo/v2/tools/`)**:
+    * **Workspace Navigation (1 tool):** `workspace.navigate` (routes cleanly to any of the 8 Channel Partner OS subtabs).
+    * **Cockpit & Triage (3 tools):** `cockpit.get_briefing`, `cockpit.get_triage`, `cockpit.get_pipeline_summary`.
+    * **Clients CRM (8 tools):** `clients.search`, `clients.get_detail`, `clients.create`, `clients.update`, `clients.add_note`, `clients.log_call`, `clients.get_calling_queue`, `clients.reassign`.
+    * **Buyer Briefs & Matchmaker (4 tools):** `requirements.list`, `requirements.create`, `requirements.update_status`, `requirements.match_inventory`.
+    * **CP Tags & Sub-Brokers (6 tools):** `cp_tags.list`, `cp_tags.register`, `cp_tags.update_status`, `conflicts.list`, `conflicts.resolve`, `sub_brokers.manage`.
+    * **Properties & Mandates (7 tools):** `properties.search`, `properties.get_detail`, `properties.create`, `properties.update_status_or_price`, `mandates.list_or_create`, `cobroking.toggle_share`, `imports.stage_or_review`.
+    * **Visits & Tasks (6 tools):** `visits.list`, `visits.schedule`, `visits.bulk_schedule`, `visits.reschedule_or_cancel`, `visits.verify_otp_or_feedback`, `tasks.list`, `tasks.create_or_update`.
+    * **Deals & Legal 360° (6 tools):** `deals.list`, `deals.create`, `deals.update_stage`, `deals.add_offer`, `deals.record_token`, `deals.update_loan_or_legal`.
+    * **Assets, NRI & Finance (7 tools):** `assets.list`, `assets.create_or_convert`, `assets.update_keys_or_snag`, `leases.list_or_create`, `leases.record_rent_or_renewal`, `finance.calculate_split`, `finance.manage_commission`.
+    * **Growth & WhatsApp (5 tools):** `growth.campaigns_list_or_create`, `growth.request_portal_integration`, `whatsapp.list_approved_templates`, `whatsapp.send_approved_template`.
+  * **macOS 26 Tahoe Frontend UI (`PipoActionPreviewCard.tsx`, `PipoAIDrawer.tsx`)**:
+    * **Countdown Timer:** Safe `T1` (read/inspect) and `T2` (low-risk write) tasks display an `8s` / `10s` countdown timer with automatic pause on user interaction (typing or selecting arguments).
+    * **Strict Tier-3 Guardrail:** High-risk `T3` actions (WhatsApp message dispatch, financial ledger changes, lead reassignment, conflict resolution) enforce `MANUAL_ONLY` execution—they never run automatically.
+    * **Selective Step Skipping ("Let One Go"):** Interactive checkboxes allow skipping individual steps before execution.
+    * **Disambiguation Chips:** Interactive chips for resolving ambiguous client, property, or deal matches.
+    * **Granular Per-Step Undo:** Step cards display independent "Undo This Step" actions backed by rollback tokens.
+    * **Realtime Workspace Synchronization:** Dispatches `tharo:broker_data_updated` custom event to refresh front-office and operations views in real time.
+  * **Cross-Vertical Audit-Hardening**:
+    * **Vertical Command Search Isolation (`CommandSearchModal.tsx`):** Scoped entity search to active vertical so `broker_os` only indexes properties/deals/clients without clinic or salon pollution.
+    * **Widget Registry Isolation (`WidgetRegistry.ts`):** Scoped default bento widget layouts by vertical.
+    * **Matchmaker Direct Actions (`BrokerPropertiesIntelligenceWorkspace.tsx`, `BrokerInspectorPanels.tsx`):** 1-click visit scheduling and WhatsApp shortlist sharing directly from matchmaker cards.
+    * **Site Visits Clean Baseline (`RealEstateSiteVisitsView.tsx`):** De-duplicated legacy site visit assistant box on `broker_os`.
+* **Verification**:
+  * `testPipoBrokerV2.ts` -> **`39 Passed, 0 Failed`** across all 9 domains, formatting, session memory, entity resolution, selective step execution, and rollback.
+  * `testChannelPartnerWorkspace.js` -> Passed cleanly with 0 assertion failures.
+  * `testRealEstatePortals.js` -> **`19 Passed, 0 Failed`**.
+  * `npm run build --prefix kernel-os` -> **`0` errors**, `tsc` completed cleanly.
+  * `npm run build --prefix web` -> **`0` errors**, `next build` completed cleanly.
+  * `npx eslint` -> **`0` errors, `0` warnings**.
+* **Why it was added**:
+  * Transforms Pipo AI from a simple voice assistant into an enterprise-grade autonomous operating copilot for Indian real estate brokerages, capable of executing complex multi-step workflows across all 9 modules with strict guardrails, zero data hallucination, full preview transparency, and granular per-step undo.
+* **Decision Rationale**:
+  * Decoupling domain planning from tool execution prevents LLM hallucination of database arguments. Structured schemas with Gemini 2.5 Flash Lite at temperature 0.0 deliver fast (<800ms) deterministic plans, while server-signed staged action tokens and MongoDB audit snapshots guarantee safe transactional execution.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

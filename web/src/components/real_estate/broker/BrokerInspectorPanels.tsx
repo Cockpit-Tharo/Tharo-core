@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { RealEstateDeal, RealEstateProperty } from '@/types/realEstate';
+import { ReSelect } from '../shared/ReSelect';
 import styles from './BrokerOS.module.css';
 import {
   useBrokerInspector,
@@ -605,11 +606,11 @@ export const DealExpensePanel: React.FC<DealExpensePanelProps> = ({
           <label className="text-xs font-medium text-slate-600 dark:text-zinc-400 block mb-1">
             Category
           </label>
-          <select
+          <ReSelect
             value={category}
-            onChange={(e) =>
+            onChange={(val) =>
               setCategory(
-                e.target.value as
+                val as
                   | 'Fuel/Travel'
                   | 'Client Dining'
                   | 'Site Branding'
@@ -617,14 +618,15 @@ export const DealExpensePanel: React.FC<DealExpensePanelProps> = ({
                   | 'Other'
               )
             }
-            className="w-full p-2.5 text-xs bg-black/5 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 rounded-lg text-slate-900 dark:text-zinc-100 focus:outline-none focus:ring-1 focus:ring-emerald-500"
-          >
-            <option value="Fuel/Travel">Fuel / Travel (Client Escort)</option>
-            <option value="Client Dining">Client Dining / Hospitality</option>
-            <option value="Site Branding">Site Branding / Standee</option>
-            <option value="Legal/Documentation">Legal / Title Search / Notary</option>
-            <option value="Other">Other Ancillary Expense</option>
-          </select>
+            options={[
+              { value: 'Fuel/Travel', label: 'Fuel / Travel (Client Escort)' },
+              { value: 'Client Dining', label: 'Client Dining / Hospitality' },
+              { value: 'Site Branding', label: 'Site Branding / Standee' },
+              { value: 'Legal/Documentation', label: 'Legal / Title Search / Notary' },
+              { value: 'Other', label: 'Other Ancillary Expense' },
+            ]}
+            ariaLabel="Expense category"
+          />
         </div>
 
         <div>

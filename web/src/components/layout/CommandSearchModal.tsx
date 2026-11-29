@@ -191,6 +191,98 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   };
 
   const isDental = activeVertical === 'dental';
+  const isBroker = activeVertical === 'broker_os';
+
+  const brokerFeatures: SearchItem[] = useMemo(() => [
+    {
+      id: 'broker-dashboard',
+      category: 'Navigation & Tools',
+      title: 'Dashboard',
+      badge: 'Channel Partner OS',
+      subtitle: 'Role-aware cockpit, Pipo AI triage & advisor pulse',
+      icon: <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['dashboard', 'cockpit', 'triage', 'pipo', 'pulse', 'overview'],
+      action: () => navigateToView('broker_os', 'dashboard')
+    },
+    {
+      id: 'broker-clients',
+      category: 'Navigation & Tools',
+      title: 'Clients',
+      badge: 'CRM & Tags',
+      subtitle: 'Leads, buyer requirements, calling queue, CP tags & sub-brokers',
+      icon: <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+      iconContainerClass: 'bg-teal-500/10',
+      tags: ['clients', 'leads', 'requirements', 'cp tags', 'conflicts', 'sub-brokers', 'calls'],
+      action: () => navigateToView('broker_os', 'leads')
+    },
+    {
+      id: 'broker-properties',
+      category: 'Navigation & Tools',
+      title: 'Properties',
+      badge: 'Inventory & Vastu',
+      subtitle: 'Projects, mandates, matchmaker, co-broking pool & import queue',
+      icon: <Building2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['properties', 'mandates', 'matchmaker', 'cobroking', 'import', 'vastu', 'stock'],
+      action: () => navigateToView('broker_os', 'properties')
+    },
+    {
+      id: 'broker-visits',
+      category: 'Navigation & Tools',
+      title: 'Visits & Tasks',
+      badge: 'Field Ops',
+      subtitle: 'Unified calendar, site visits, gate OTP, visit proof & callbacks',
+      icon: <Calendar className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />,
+      iconContainerClass: 'bg-cyan-500/10',
+      tags: ['visits', 'tasks', 'calendar', 'callbacks', 'otp', 'check-in', 'site visits'],
+      action: () => navigateToView('broker_os', 'site_visits')
+    },
+    {
+      id: 'broker-deals',
+      category: 'Navigation & Tools',
+      title: 'Deals',
+      badge: 'Deals & Legal 360°',
+      subtitle: 'Pipeline, offers, tokens, home loan, BBA & legal KYC vault',
+      icon: <FileText className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />,
+      iconContainerClass: 'bg-indigo-500/10',
+      tags: ['deals', 'pipeline', 'offers', 'token', 'loan', 'bba', 'legal', 'kyc', 'registration'],
+      action: () => navigateToView('broker_os', 'deals')
+    },
+    {
+      id: 'broker-finance',
+      category: 'Navigation & Tools',
+      title: 'Finance',
+      badge: 'Brokerage',
+      subtitle: 'Brokerage ledger, split calculator, sub-broker payouts & CSV export',
+      icon: <Wallet className="w-4 h-4 text-amber-600 dark:text-amber-400" />,
+      iconContainerClass: 'bg-amber-500/10',
+      tags: ['finance', 'brokerage', 'commissions', 'payouts', 'tds', 'gst', 'ledger'],
+      action: () => navigateToView('broker_os', 'commissions')
+    },
+    {
+      id: 'broker-growth',
+      category: 'Navigation & Tools',
+      title: 'Growth & Portals',
+      badge: 'Acquisition',
+      subtitle: 'Source attribution, India campaigns, portal onboarding & CSV feed',
+      icon: <Sparkles className="w-4 h-4 text-sky-600 dark:text-sky-400" />,
+      iconContainerClass: 'bg-sky-500/10',
+      tags: ['growth', 'portals', '99acres', 'magicbricks', 'housing', 'campaigns', 'attribution'],
+      action: () => navigateToView('broker_os', 'marketing')
+    },
+    {
+      id: 'broker-assets',
+      category: 'Navigation & Tools',
+      title: 'Assets & Leases',
+      badge: 'Post-Handover',
+      subtitle: 'Managed assets, NRI owners, key custody, snagging & lease renewals',
+      icon: <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+      iconContainerClass: 'bg-emerald-500/10',
+      tags: ['assets', 'leases', 'rentals', 'nri', 'keys', 'snags', 'handover', 'renewals'],
+      action: () => navigateToView('broker_os', 'rental_mgmt')
+    }
+  ], [onClose, onTabChange, onNavigateSubTab]);
 
   const dentalFeatures: SearchItem[] = useMemo(() => [
     {
@@ -358,8 +450,9 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
   // 1. ALL SYSTEM FEATURES & NAVIGATION MODULES
   const systemFeatures: SearchItem[] = useMemo(() => [
     ...(isDental ? dentalFeatures : []),
-    // ── Developer OS Features (shown when not in Dental OS) ──
-    ...(!isDental ? [
+    ...(isBroker ? brokerFeatures : []),
+    // ── Developer OS Features (shown only in Developer OS) ──
+    ...(!isDental && !isBroker ? [
     {
       id: 'feat-dev-cockpit',
       category: 'Navigation & Tools',
@@ -687,10 +780,10 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         onClose();
       }
     }
-  ], [isDental, dentalFeatures, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
+  ], [isDental, isBroker, dentalFeatures, brokerFeatures, onClose, onTabChange, onNavigateSubTab, onOpenProfile, onOpenSettings, onOpenBilling, onSeedDemo, onToggleWorkspace, onToggleDarkMode, isDarkMode]);
 
-  // 2. REAL ESTATE DATA RECORDS (omitted in Dental OS)
-  const realEstateDataRecords: SearchItem[] = useMemo(() => (isDental ? [] : [
+  // 2. REAL ESTATE DATA RECORDS (omitted in Dental OS & Channel Partner OS)
+  const realEstateDataRecords: SearchItem[] = useMemo(() => (isDental || isBroker ? [] : [
     {
       id: 'data-proj-skyline',
       category: 'Projects & Inventory',

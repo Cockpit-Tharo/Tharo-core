@@ -13,6 +13,14 @@ import { estimateAudioDurationSeconds, issueSonioxTemporaryKey } from '../voice/
 import { parsePipoVoiceIntent } from './pipoParser';
 import { executePipoCommand, revertPipoAction } from './pipoExecutor';
 import {
+  ensureBrokerPipoV2Initialized,
+  handleBrokerPipoV2Command,
+  confirmBrokerStagedAction,
+  cancelBrokerStagedAction,
+  undoBrokerPipoV2Step,
+  listBrokerTools
+} from './v2';
+import {
   CALLING_TOPUP_PACKS,
   CreditExhaustedError,
   PIPO_CREDIT_COSTS,
@@ -191,12 +199,81 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
       transcript = String(req.body.transcript).trim();
     }
 
-    if (!transcript) {
+    if (!transcript && !req.body?.disambiguationPick) {
       res.status(400).json({ error: 'No audio or transcript provided.' });
       return;
     }
 
-    // 4. Parse Intent via Gemini 2.5 Flash-Lite
+    // 3b. Channel Partner OS (`broker_os`) -> Pipo AI v2 Universal Deterministic Orchestrator
+    if (vertical === 'broker_os' || vertical === 'channel_partner') {
+      ensureBrokerPipoV2Initialized();
+      let disambiguationPick = req.body?.disambiguationPick;
+      if (typeof disambiguationPick === 'string') {
+        try {
+          disambiguationPick = JSON.parse(disambiguationPick);
+        } catch {
+          disambiguationPick = undefined;
+        }
+      }
+
+      const v2 = await handleBrokerPipoV2Command({
+        tenantId,
+        userId: String((req as any).user?.userId || 'local-user'),
+        userName: (req as any).user?.name,
+        rawJwtRole: (req as any).user?.role,
+        branchId,
+        sessionId: req.body?.sessionId ? String(req.body.sessionId) : undefined,
+        transcript: transcript || String(disambiguationPick?.label || ''),
+        isVoice,
+        activeSubTab: req.body?.activeSubTab ? String(req.body.activeSubTab) : undefined,
+        selectedEntityType: req.body?.selectedEntityType ? String(req.body.selectedEntityType) : undefined,
+        selectedEntityId: req.body?.selectedEntityId ? String(req.body.selectedEntityId) : undefined,
+        disambiguationPick
+      });
+
+      let debitResult: Awaited<ReturnType<typeof debitPipoCredits>> | null = null;
+      if (v2.shouldChargeCredits) {
+        debitResult = await debitPipoCredits({
+          tenantId: tenant._id,
+          credits: creditsRequired,
+          category: isVoice ? 'pipo_voice_cmd' : 'pipo_qa',
+          description: `Pipo v2 (${v2.payload.action}): ${(transcript || '').slice(0, 60)}`,
+          performedBy: (req as any).user?.userId
+        });
+      }
+
+      const latencyMs = Date.now() - startTime;
+      if (v2.payload.responseType === 'READ_RESULT') {
+        try {
+          await PipoAuditLog.create({
+            tenantId,
+            userId: (req as any).user?.userId,
+            audioLengthSeconds: req.file ? estimateAudioDurationSeconds(req.file.buffer, req.file.originalname) : undefined,
+            rawTranscript: v2.payload.transcript,
+            action: v2.payload.action,
+            domain: (v2.payload.domains || []).join(','),
+            entities: {},
+            confidence: v2.payload.confidence,
+            requiresConfirmation: false,
+            latencyMs
+          });
+        } catch (auditErr: any) {
+          console.warn('[Pipo v2 Audit Non-blocking]', auditErr.message);
+        }
+      }
+
+      res.json({
+        ...v2.payload,
+        creditsCharged: debitResult ? Math.abs(debitResult.creditsChanged) : 0,
+        walletBalanceAfter: debitResult?.balanceAfter ?? w1Avail,
+        monthlyRemaining: debitResult?.monthlyRemaining ?? tenant.pipoCredits?.monthlyRemaining ?? 0,
+        topUpBalance: debitResult?.topUpBalance ?? tenant.pipoCredits?.topUpBalance ?? 0,
+        latencyMs
+      });
+      return;
+    }
+
+    // 4. Parse Intent via Gemini 2.5 Flash-Lite (Legacy Salon & Clinic OS)
     const parsedCommand = await parsePipoVoiceIntent(transcript, vertical, mode);
 
     // 5. Execute Workspace Action / Q&A / Advice / Approved-Template Check
@@ -388,7 +465,120 @@ router.post('/confirm-staged', async (req: Request, res: Response): Promise<void
 });
 
 /**
+ * POST /api/pipo/confirm-action
+ * Atomically executes a server-signed PipoStagedAction (supports selective step skipping & inline edits).
+ */
+router.post('/confirm-action', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const tenant = await resolveAuthorizedTenant(req, res);
+    if (!tenant) return;
+    ensureBrokerPipoV2Initialized();
+
+    const { stagedActionId, enabledStepIds, inlineOverrides } = req.body || {};
+    if (!stagedActionId || typeof stagedActionId !== 'string') {
+      res.status(400).json({ success: false, message: 'stagedActionId is required.' });
+      return;
+    }
+
+    const result = await confirmBrokerStagedAction({
+      stagedActionId: stagedActionId.trim(),
+      tenantId: tenant._id.toString(),
+      userId: String((req as any).user?.userId || 'local-user'),
+      rawJwtRole: (req as any).user?.role,
+      enabledStepIds: Array.isArray(enabledStepIds) ? enabledStepIds.map(String) : undefined,
+      inlineOverrides: inlineOverrides && typeof inlineOverrides === 'object' ? inlineOverrides : undefined
+    });
+
+    if (!result.success && result.statusCode !== 200) {
+      res.status(result.statusCode).json(result);
+      return;
+    }
+
+    // Debit Wallet 1 once only when >= 1 step actually executed
+    let debitResult: Awaited<ReturnType<typeof debitPipoCredits>> | null = null;
+    if (result.executedCount > 0) {
+      const creditsCost = result.isVoice
+        ? PIPO_CREDIT_COSTS.VOICE_CMD_OR_VOICE_QA
+        : PIPO_CREDIT_COSTS.TEXT_PARSE_OR_CMD;
+      try {
+        debitResult = await debitPipoCredits({
+          tenantId: tenant._id,
+          credits: creditsCost,
+          category: result.isVoice ? 'pipo_voice_cmd' : 'pipo_text_cmd',
+          description: `Pipo v2 Execute (${result.executedCount} task(s)): ${(result.rawTranscript || '').slice(0, 50)}`,
+          performedBy: (req as any).user?.userId
+        });
+      } catch (debitErr: any) {
+        console.warn('[Pipo v2 Confirm Debit Non-blocking]', debitErr.message);
+      }
+    }
+
+    const w1Avail =
+      Math.max(0, Number(tenant.pipoCredits?.monthlyRemaining || 0)) +
+      Math.max(0, Number(tenant.pipoCredits?.topUpBalance || 0));
+
+    res.json({
+      ...result,
+      v2: true,
+      responseType: 'EXECUTED_RECEIPT',
+      creditsCharged: debitResult ? Math.abs(debitResult.creditsChanged) : 0,
+      walletBalanceAfter: debitResult?.balanceAfter ?? w1Avail,
+      monthlyRemaining: debitResult?.monthlyRemaining ?? tenant.pipoCredits?.monthlyRemaining ?? 0,
+      topUpBalance: debitResult?.topUpBalance ?? tenant.pipoCredits?.topUpBalance ?? 0
+    });
+  } catch (err: any) {
+    console.error('[Pipo Confirm Action Error]', err);
+    res.status(500).json({ success: false, message: err.message || 'Failed to confirm staged action.' });
+  }
+});
+
+/**
+ * POST /api/pipo/cancel-action
+ * Cancels a pending PipoStagedAction cleanly (0 credits charged).
+ */
+router.post('/cancel-action', async (req: Request, res: Response): Promise<void> => {
+  try {
+    const tenant = await resolveAuthorizedTenant(req, res);
+    if (!tenant) return;
+    const { stagedActionId } = req.body || {};
+    if (!stagedActionId) {
+      res.status(400).json({ success: false, message: 'stagedActionId is required.' });
+      return;
+    }
+    const result = await cancelBrokerStagedAction({
+      stagedActionId: String(stagedActionId).trim(),
+      tenantId: tenant._id.toString(),
+      userId: String((req as any).user?.userId || 'local-user')
+    });
+    res.json(result);
+  } catch (err: any) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+/**
+ * GET /api/pipo/tools
+ * Returns the catalog of registered Channel Partner OS Pipo v2 tools (for diagnostics / help UI).
+ */
+router.get('/tools', async (req: Request, res: Response): Promise<void> => {
+  const tenant = await resolveAuthorizedTenant(req, res);
+  if (!tenant) return;
+  ensureBrokerPipoV2Initialized();
+  const tools = listBrokerTools().map((t) => ({
+    name: t.name,
+    domain: t.domain,
+    title: t.title,
+    description: t.description,
+    riskTier: t.riskTier,
+    minRole: t.minRole,
+    undoSupported: t.undoSupported
+  }));
+  res.json({ success: true, count: tools.length, tools });
+});
+
+/**
  * POST /api/pipo/undo
+ * Supports both Pipo v2 persistent granular per-step undo (`undo_v2_*`) and legacy Salon/Clinic in-memory undo.
  */
 router.post('/undo', async (req: Request, res: Response): Promise<void> => {
   const tenant = await resolveAuthorizedTenant(req, res);
@@ -397,6 +587,19 @@ router.post('/undo', async (req: Request, res: Response): Promise<void> => {
   const { undoToken } = req.body;
   if (!undoToken) {
     res.status(400).json({ error: 'undoToken is required.' });
+    return;
+  }
+
+  const v2Undo = await undoBrokerPipoV2Step({
+    undoToken: String(undoToken).trim(),
+    tenantId: tenant._id.toString()
+  });
+  if (v2Undo.handled) {
+    if (!v2Undo.success) {
+      res.status(v2Undo.message.startsWith('Forbidden:') ? 403 : 400).json(v2Undo);
+      return;
+    }
+    res.json(v2Undo);
     return;
   }
 

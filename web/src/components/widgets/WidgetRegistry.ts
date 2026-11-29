@@ -1415,8 +1415,8 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     defaultSize: 'sm',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    targetSubTab: 'deal_room',
-    description: 'Track buyer KYC attestations, society NOCs, and RERA/DLD Form F clearances in review.',
+    targetSubTab: 'deals',
+    description: 'Track buyer KYC attestations, society NOCs, and RERA & title clearances in review.',
     sizeSummaries: {
       sm: 'Documents pending verification vs cleared deal count',
       md: 'Pending KYC tally alongside latest property agreement checks',
