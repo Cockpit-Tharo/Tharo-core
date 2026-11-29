@@ -47,8 +47,38 @@ export function registerBrokerTools(tools: BrokerToolDefinition[]): void {
   }
 }
 
+const TOOL_ALIASES: Record<string, string> = {
+  'tasks.create': 'tasks.create_or_update',
+  'tasks.update': 'tasks.create_or_update',
+  'mandates.list': 'mandates.list_or_create',
+  'mandates.create': 'mandates.list_or_create',
+  'cobroking.share': 'cobroking.toggle_share',
+  'cobroking.toggle': 'cobroking.toggle_share',
+  'imports.stage': 'imports.stage_or_review',
+  'imports.review': 'imports.stage_or_review',
+  'visits.reschedule': 'visits.reschedule_or_cancel',
+  'visits.cancel': 'visits.reschedule_or_cancel',
+  'visits.verify_otp': 'visits.verify_otp_or_feedback',
+  'visits.feedback': 'visits.verify_otp_or_feedback',
+  'assets.create': 'assets.create_or_convert',
+  'assets.convert': 'assets.create_or_convert',
+  'assets.update_keys': 'assets.update_keys_or_snag',
+  'assets.add_snag': 'assets.update_keys_or_snag',
+  'leases.list': 'leases.list_or_create',
+  'leases.create': 'leases.list_or_create',
+  'leases.record_rent': 'leases.record_rent_or_renewal',
+  'leases.renewal': 'leases.record_rent_or_renewal',
+  'finance.split': 'finance.calculate_split',
+  'finance.commission': 'finance.manage_commission',
+  'growth.campaigns': 'growth.campaigns_list_or_create',
+  'growth.create_campaign': 'growth.campaigns_list_or_create',
+  'sub_brokers.create': 'sub_brokers.manage',
+  'sub_brokers.list': 'sub_brokers.manage'
+};
+
 export function getBrokerTool(name: string): BrokerToolDefinition | undefined {
-  return registry.get(name);
+  const resolved = TOOL_ALIASES[name] || name;
+  return registry.get(resolved);
 }
 
 export function listBrokerTools(): BrokerToolDefinition[] {

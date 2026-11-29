@@ -264,7 +264,9 @@ OUTPUT CONTRACT:
   const parsedSteps: PlannedRawStep[] = [];
   for (let i = 0; i < Math.min(12, (data.steps || []).length); i++) {
     const raw = data.steps[i];
-    if (!raw?.toolName || !getBrokerTool(raw.toolName)) continue;
+    if (!raw?.toolName) continue;
+    const toolDef = getBrokerTool(raw.toolName);
+    if (!toolDef) continue;
     let args: Record<string, any> = {};
     try {
       const parsed = typeof raw.argsJson === 'string' ? JSON.parse(raw.argsJson) : raw.argsJson;
@@ -276,7 +278,7 @@ OUTPUT CONTRACT:
     }
     parsedSteps.push({
       stepId: raw.stepId || `step_${i + 1}`,
-      toolName: raw.toolName,
+      toolName: toolDef.name,
       args,
       dependsOnStepIds: Array.isArray(raw.dependsOnStepIds) ? raw.dependsOnStepIds : [],
       rationale: raw.rationale

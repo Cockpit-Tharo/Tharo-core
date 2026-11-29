@@ -84,7 +84,7 @@ export async function runGeminiJson<T>(params: GeminiJsonParams<T>): Promise<{
       const endpoint = useOpenAi
         ? 'https://api.openai.com/v1/chat/completions'
         : 'https://api.groq.com/openai/v1/chat/completions';
-      const model = useOpenAi ? 'gpt-4o-mini' : 'llama-3.3-70b-versatile';
+      const model = useOpenAi ? 'gpt-4o-mini' : 'qwen/qwen3.8-27b';
       const authKey = useOpenAi ? openAiKey : groqKey;
 
       const response = await axios.post(
