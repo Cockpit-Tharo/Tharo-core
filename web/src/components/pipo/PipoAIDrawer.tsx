@@ -194,6 +194,12 @@ const PIPO_WORKING_VERBS = [
   'Verifying guardrails…'
 ];
 
+let msgSeqCounter = 0;
+function generateMessageId(prefix: string): string {
+  msgSeqCounter += 1;
+  return `${prefix}_${Date.now()}_${msgSeqCounter}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
 function formatRecordingTimer(totalSeconds: number): string {
   const mins = Math.floor(Math.max(0, totalSeconds) / 60);
   const secs = Math.floor(Math.max(0, totalSeconds) % 60);
@@ -230,7 +236,6 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
   const feedEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const seqRef = useRef(0);
 
   const refreshQuota = React.useCallback(async () => {
     try {
@@ -276,12 +281,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
     return response;
   };
 
-  const nextMsgId = (prefix: string) => {
-    seqRef.current += 1;
-    return `${prefix}_${seqRef.current}`;
-  };
+  const nextMsgId = generateMessageId;
 
-  // Hydrate conversation threads post-mount (zero SSR mismatch)
+  // Hydrate conversation threads post-mount (zero SSR mismatch) and repair any legacy duplicate keys
   useEffect(() => {
     queueMicrotask(() => {
       try {
@@ -289,8 +291,22 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         if (raw) {
           const parsed = JSON.parse(raw) as PipoThread[];
           if (Array.isArray(parsed) && parsed.length > 0) {
-            setThreads(parsed);
-            setActiveThreadId(parsed[0].id);
+            const seenIds = new Set<string>();
+            const sanitized = parsed.map((t) => ({
+              ...t,
+              messages: Array.isArray(t.messages)
+                ? t.messages.map((m, idx) => {
+                    let id = m.id;
+                    if (!id || seenIds.has(id)) {
+                      id = `${m.role === 'user' ? 'usr' : 'ast'}_${idx}_${Math.random().toString(36).slice(2, 7)}`;
+                    }
+                    seenIds.add(id);
+                    return id === m.id ? m : { ...m, id };
+                  })
+                : []
+            }));
+            setThreads(sanitized);
+            setActiveThreadId(sanitized[0].id);
           }
         }
       } catch {}
