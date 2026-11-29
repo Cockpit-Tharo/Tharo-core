@@ -56,6 +56,10 @@ import {
   CP_SECONDARY_BTN,
 } from '../broker/BrokerTahoePrimitives';
 import {
+  BrokerClientsWorkspace,
+  type BrokerClientsSectionKey,
+} from '../broker/BrokerClientsWorkspace';
+import {
   ReConfirmDialog,
   ReEmptyState,
   ReToastBanner,
@@ -97,7 +101,7 @@ const SESSION_STATE_KEY = 'tharo_dev_clients_state_v1';
 const PAGE_LIMIT = 15;
 
 function readInitialSessionState(vertical: 'developer_os' | 'broker_os'): {
-  section: 'database' | 'lead' | 'pulse';
+  section: BrokerClientsSectionKey;
   viewMode: 'table' | 'pipeline';
   deskScope: 'my' | 'team' | null;
   segmentFilter: string;
@@ -108,7 +112,7 @@ function readInitialSessionState(vertical: 'developer_os' | 'broker_os'): {
   ratingFilter: string;
 } {
   const defaults = {
-    section: 'lead' as const,
+    section: 'lead' as BrokerClientsSectionKey,
     viewMode: 'table' as const,
     deskScope: null as 'my' | 'team' | null,
     segmentFilter: 'all',
@@ -123,13 +127,18 @@ function readInitialSessionState(vertical: 'developer_os' | 'broker_os'): {
     const raw = sessionStorage.getItem(`${SESSION_STATE_KEY}_${vertical}`);
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const rawSec = parsed.section;
+    const resolvedSection: BrokerClientsSectionKey =
+      rawSec === 'database'
+        ? 'database'
+        : rawSec === 'pulse'
+        ? 'pulse'
+        : vertical === 'broker_os' &&
+          (rawSec === 'requirements' || rawSec === 'cp_tags' || rawSec === 'partners')
+        ? rawSec
+        : 'lead';
     return {
-      section:
-        parsed.section === 'database'
-          ? 'database'
-          : parsed.section === 'pulse'
-          ? 'pulse'
-          : 'lead',
+      section: resolvedSection,
       viewMode: parsed.viewMode === 'pipeline' ? 'pipeline' : 'table',
       deskScope:
         parsed.deskScope === 'my' ? 'my' : parsed.deskScope === 'team' ? 'team' : null,
@@ -160,8 +169,8 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
 
   const initialState = useMemo(() => readInitialSessionState(vertical), [vertical]);
 
-  // Workspace Section: Database vs Leads vs Sales Pulse
-  const [section, setSection] = useState<'database' | 'lead' | 'pulse'>(initialState.section);
+  // Workspace Section: Database vs Leads vs Channel Partner 2.0 tabs vs Sales Pulse
+  const [section, setSection] = useState<BrokerClientsSectionKey>(initialState.section);
   const [viewMode, setViewMode] = useState<'table' | 'pipeline'>(initialState.viewMode);
   const [deskScope, setDeskScope] = useState<'my' | 'team'>(initialState.deskScope || 'team');
   const [pulseRange, setPulseRange] = useState<SalesPulseRange>('30d');
@@ -369,7 +378,7 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
   }, [vertical]);
 
   const loadClients = useCallback(async () => {
-    if (section === 'pulse') return;
+    if (section !== 'database' && section !== 'lead') return;
     setIsRefreshing(true);
     try {
       const params = new URLSearchParams({
@@ -448,11 +457,11 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
     return () => window.removeEventListener('tharo:metadata_updated', onUpdated);
   }, [loadClients]);
 
-  const handleSwitchSection = (nextSection: 'database' | 'lead' | 'pulse') => {
+  const handleSwitchSection = (nextSection: BrokerClientsSectionKey) => {
     setSection(nextSection);
     setSelectedIds([]);
     setPage(1);
-    if (nextSection === 'pulse') {
+    if (nextSection !== 'database' && nextSection !== 'lead') {
       setRightMode(null);
       setDossierLead(null);
     }
@@ -815,13 +824,25 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
     }
   };
 
-  const sectionOptions = useMemo(
-    () => [
-      { value: 'database' as const, label: 'Database' },
-      { value: 'lead' as const, label: 'Leads' },
-      { value: 'pulse' as const, label: 'Sales Pulse' },
-    ],
-    []
+  const sectionOptions = useMemo<
+    Array<{ value: BrokerClientsSectionKey; label: string }>
+  >(
+    () =>
+      isCpOs
+        ? [
+            { value: 'database', label: 'Database' },
+            { value: 'lead', label: 'Leads' },
+            { value: 'requirements', label: 'Requirements' },
+            { value: 'cp_tags', label: 'CP Tags' },
+            { value: 'partners', label: 'Partners' },
+            { value: 'pulse', label: 'Pulse' },
+          ]
+        : [
+            { value: 'database', label: 'Database' },
+            { value: 'lead', label: 'Leads' },
+            { value: 'pulse', label: 'Sales Pulse' },
+          ],
+    [isCpOs]
   );
 
   const pulseRangeOptions = useMemo(
@@ -911,6 +932,25 @@ export const DeveloperClientsView: React.FC<DeveloperClientsViewProps> = ({
         : undefined,
     [section, viewMode]
   );
+
+  if (
+    isCpOs &&
+    (section === 'requirements' || section === 'cp_tags' || section === 'partners')
+  ) {
+    return (
+      <>
+        <ReToastBanner toast={toast} onClose={clearToast} />
+        <BrokerClientsWorkspace
+          section={section}
+          sectionOptions={sectionOptions}
+          onChangeSection={handleSwitchSection}
+          showKpiWidgets={showKpiWidgets}
+          staffList={staffList}
+          onNotify={showToast}
+        />
+      </>
+    );
+  }
 
   return (
     <MotionConfig reducedMotion="user">

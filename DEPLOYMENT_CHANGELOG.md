@@ -3977,6 +3977,31 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 149. Channel Partner OS (`broker_os`) Plan A (Phases A1–A4): Clients 2.0, Properties Matchmaker, Growth & Portals, and Role-Aware Cockpit
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 29 November 2026
+* **What was added / modified**:
+  * **Phase A1 — Clients 2.0 (`RealEstateBuyerRequirement.ts`, `RealEstateCpTag.ts`, `BrokerClientsWorkspace.tsx`, `BrokerFrontOfficeInspectors.tsx`, `DeveloperClientsView.tsx`, `ClientLeadDossierDrawer.tsx`)**:
+    * Added multi-requirement buyer/tenant briefs (`Buy | Invest | Rent`, BHK, `₹` budget range, micro-markets, possession, funding mode, urgency) plus an inline `Briefs (N)` tab inside the Contact 360° dossier.
+    * Added Developer CP Tagging & Lead Conflict Centre with automatic normalized 10-digit Indian phone collision detection, `+30d` validity extension, and resolution audit logs, plus Sub-Brokers (`194H`/`194M`, RERA/PAN/GSTIN) and aggregated Developers directory.
+  * **Phase A2 — Properties Intelligence (`RealEstateListingImport.ts`, `BrokerPropertiesIntelligenceWorkspace.tsx`, `DesktopFolderExplorer.tsx`)**:
+    * Added deterministic 100-point Inventory Matchmaker (`GET /matchmaker`) with ranked `surface="slate"` shortlist inspection, WhatsApp shortlist sharing, and Vastu Studio links.
+    * Added Co-Broking Pool & Mandate EOI Launches (`PATCH /properties/:id/cobroking`), WhatsApp-parsing Listing Import Review Queue (`/import-queue`), and embedded Floor Plan & Vastu Studio launcher.
+  * **Phase A3 — Growth & Portals (`RealEstatePortalRequest.ts`, `BrokerMarketingView.tsx`)**:
+    * Added real CRM funnel attribution (`GET /growth/attribution`), India-only `₹` campaigns CRUD, and a truthful discovery-ready Portal Integrations Hub (`CSV / Webhook Ready · Direct API via Onboarding`) with onboarding request intake.
+  * **Phase A4 — Role-Aware Cockpit & Pipo AI Triage (`BrokerCockpitView.tsx`, `brokerDashboardGreeting.ts`, `brokerFrontOfficeRouter.ts`)**:
+    * Added `My Day | Manager | Principal` perspective switcher, deterministic **Pipo AI Triage** action deck (`GET /cockpit`, `GET /cockpit/triage`), **Advisor Desk Pulse**, and India-only (`INR`) cleanup.
+* **Verification**:
+  * `npx eslint` on all Plan A frontend files -> **`0` errors, `0` warnings**.
+  * `npm run build --prefix web && npm run build --prefix kernel-os` -> **`0` errors**.
+* **Why it was added**:
+  * Delivers the complete Front Office & Acquisition lifecycle for Indian Channel Partners while keeping Plan B's (`Visits & Tasks`, `Deals`, `Finance`, `Assets & Leases`) files untouched.
+* **Decision Rationale**:
+  * All new endpoints live in `brokerFrontOfficeRouter.ts` and all new UI modules reuse `BrokerTahoePrimitives` and `BrokerFilterPrimitives` with `surface="slate"` inspectors.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

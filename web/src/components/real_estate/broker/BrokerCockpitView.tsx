@@ -3,7 +3,17 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
-import { CalendarDays, ChevronLeft, ChevronRight } from 'lucide-react';
+import {
+  ArrowUpRight,
+  CalendarDays,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Sparkles,
+  Users,
+} from 'lucide-react';
 import { apiClient } from '@/lib/api';
 import { Tenant } from '@/types';
 import { useBranch } from '@/context/BranchContext';
@@ -11,6 +21,8 @@ import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
 import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
 import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { BrokerSegmentedControl } from './BrokerTahoePrimitives';
+import { formatInrCompact } from './BrokerFrontOfficeInspectors';
 import {
   AuthBrokerOperatorProfile,
   BrokerGreetingBenchmarksPayload,
@@ -24,6 +36,41 @@ import {
 import { useBrokerInspector } from './BrokerInspectorContext';
 
 type BrokerTimeScope = 'day' | 'week' | 'month' | 'quarter' | 'year';
+type CockpitPerspective = 'my_day' | 'manager' | 'principal';
+
+interface CockpitPulseData {
+  todaysVisits: number;
+  activeLeads: number;
+  untouchedHotLeads: number;
+  activeRequirements: number;
+  hotRequirements: number;
+  activeCpTags: number;
+  expiringCpTags7d: number;
+  openConflicts: number;
+  pendingImports: number;
+  activeDealsCount: number;
+  negotiationDealsCount: number;
+  pipelineValueInr: number;
+  expectedBrokerageInr: number;
+}
+
+interface CockpitTriageItem {
+  id: string;
+  severity: 'urgent' | 'attention' | 'opportunity';
+  category: string;
+  title: string;
+  detail: string;
+  metric: string;
+  actionLabel: string;
+  targetTab: string;
+}
+
+interface CockpitAdvisorPulseRow {
+  advisorName: string;
+  activeLeads: number;
+  hotLeads: number;
+  activeTags: number;
+}
 
 const brokerGreetingDisplayFont = DM_Sans({
   subsets: ['latin'],
@@ -106,6 +153,11 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({
     step: 0,
   });
   const [statusFeedback, setStatusFeedback] = useState<string | null>(null);
+  const [perspective, setPerspective] = useState<CockpitPerspective>('principal');
+  const [triageExpanded, setTriageExpanded] = useState(true);
+  const [cockpitPulse, setCockpitPulse] = useState<CockpitPulseData | null>(null);
+  const [triageItems, setTriageItems] = useState<CockpitTriageItem[]>([]);
+  const [advisorPulse, setAdvisorPulse] = useState<CockpitAdvisorPulseRow[]>([]);
   const toastTimerRef = useRef<number | null>(null);
 
   const showActionFeedback = useCallback((msg: string) => {
@@ -210,14 +262,7 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({
     params.set('vertical', 'broker_os');
     params.set('timeScope', timeScope);
     params.set('selectedDate', selectedDate);
-    params.set(
-      'country',
-      branchId === 'branch_brk_dubai'
-        ? 'AE'
-        : branchId === 'branch_brk_mumbai'
-        ? 'IN'
-        : 'GLOBAL'
-    );
+    params.set('country', 'IN');
     if (branchId) params.set('branchId', branchId);
     if (branchName) params.set('branchName', branchName);
     if (resolvedIdentity.roleId) params.set('roleId', resolvedIdentity.roleId);
@@ -239,9 +284,27 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({
       apiClient<{ summary?: BrokerCockpitSummaryFallback }>(
         '/api/real-estate/broker/cockpit-summary'
       ).catch(() => null),
-    ]).then(([telemetryRes, summaryRes]) => {
+      apiClient<{
+        pulse?: CockpitPulseData;
+        triageItems?: CockpitTriageItem[];
+        advisorPulse?: CockpitAdvisorPulseRow[];
+      }>(
+        `/api/real-estate/broker/front-office/cockpit?perspective=${encodeURIComponent(
+          perspective
+        )}${resolvedIdentity.fullName ? `&staffName=${encodeURIComponent(resolvedIdentity.fullName)}` : ''}`
+      ).catch(() => null),
+    ]).then(([telemetryRes, summaryRes, frontOfficeRes]) => {
       if (summaryRes?.summary) {
         setCockpitFallback(summaryRes.summary);
+      }
+      if (frontOfficeRes?.pulse) {
+        setCockpitPulse(frontOfficeRes.pulse);
+      }
+      if (Array.isArray(frontOfficeRes?.triageItems)) {
+        setTriageItems(frontOfficeRes.triageItems);
+      }
+      if (Array.isArray(frontOfficeRes?.advisorPulse)) {
+        setAdvisorPulse(frontOfficeRes.advisorPulse);
       }
 
       if (telemetryRes?.success && telemetryRes.telemetry) {
@@ -256,7 +319,7 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({
         }
       }
     });
-  }, [buildTelemetryQuery]);
+  }, [buildTelemetryQuery, perspective, resolvedIdentity.fullName]);
 
   useEffect(() => {
     let active = true;
@@ -672,8 +735,180 @@ export const BrokerCockpitView: React.FC<BrokerCockpitViewProps> = ({
         )}
       </AnimatePresence>
 
-      {/* ── PURE MODULAR APPLE-GRADE BENTO WIDGET GRID ── */}
-      <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-5 space-y-3 scrollbar-none">
+      {/* ── ROLE-AWARE ACTION QUEUE, PIPO AI TRIAGE & BENTO WIDGET GRID ── */}
+      <div className="flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-5 space-y-3 scrollbar-none @container">
+        {/* Role-Aware Command & Pipo AI Triage Bar */}
+        <section
+          aria-label="Daily Action Queue and Pipo AI Triage"
+          className="rounded-2xl bg-white/92 dark:bg-[#14151a]/92 border border-slate-200/80 dark:border-white/[0.08] shadow-2xs overflow-hidden"
+        >
+          <div className="px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+              <div className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white shrink-0">
+                <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Pipo AI Triage</span>
+              </div>
+              <BrokerSegmentedControl<CockpitPerspective>
+                layoutId="broker-cockpit-perspective"
+                ariaLabel="Cockpit role perspective"
+                value={perspective}
+                onChange={setPerspective}
+                equalWidth={false}
+                options={[
+                  { value: 'my_day', label: 'My Day' },
+                  { value: 'manager', label: 'Manager' },
+                  { value: 'principal', label: 'Principal' },
+                ]}
+              />
+            </div>
+
+            <div className="flex items-center gap-3 flex-wrap text-[11.5px] tabular-nums">
+              {cockpitPulse && (
+                <div className="hidden @[740px]:flex items-center gap-3 text-slate-600 dark:text-zinc-300">
+                  <span>
+                    Visits Today:{' '}
+                    <strong className="text-slate-900 dark:text-white">
+                      {cockpitPulse.todaysVisits}
+                    </strong>
+                  </span>
+                  <span>
+                    Expiring Tags:{' '}
+                    <strong
+                      className={
+                        cockpitPulse.expiringCpTags7d > 0
+                          ? 'text-amber-700 dark:text-amber-300'
+                          : 'text-slate-900 dark:text-white'
+                      }
+                    >
+                      {cockpitPulse.expiringCpTags7d}
+                    </strong>
+                  </span>
+                  <span>
+                    Conflicts:{' '}
+                    <strong
+                      className={
+                        cockpitPulse.openConflicts > 0
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-slate-900 dark:text-white'
+                      }
+                    >
+                      {cockpitPulse.openConflicts}
+                    </strong>
+                  </span>
+                  <span>
+                    Pipeline:{' '}
+                    <strong className="text-emerald-700 dark:text-emerald-400">
+                      {formatInrCompact(cockpitPulse.pipelineValueInr)}
+                    </strong>
+                  </span>
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setTriageExpanded((prev) => !prev)}
+                aria-expanded={triageExpanded}
+                data-tahoe-tooltip={triageExpanded ? 'Collapse Triage' : 'Expand Triage'}
+                className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 bg-white dark:bg-white/[0.04] hover:bg-slate-50 dark:hover:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer shrink-0"
+              >
+                <span>{triageExpanded ? 'Hide' : `Show (${triageItems.length})`}</span>
+                {triageExpanded ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <AnimatePresence initial={false}>
+            {triageExpanded && (
+              <motion.div
+                initial={{ height: 0, opacity: 0 }}
+                animate={{ height: 'auto', opacity: 1 }}
+                exit={{ height: 0, opacity: 0 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="overflow-hidden border-t border-slate-200/70 dark:border-white/[0.07]"
+              >
+                <div className="p-3.5 space-y-3">
+                  {triageItems.length === 0 ? (
+                    <div className="flex items-center gap-2 text-xs text-slate-600 dark:text-zinc-300 py-1">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                      <span>
+                        All clear — no expiring CP tags, conflicts, or overdue hot leads right now.
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 @[560px]:grid-cols-2 @[960px]:grid-cols-3 gap-2.5">
+                      {triageItems.slice(0, 6).map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleWidgetSubTabNavigate(item.targetTab)}
+                          className="group text-left p-3 rounded-xl bg-slate-50/85 dark:bg-white/[0.03] hover:bg-white dark:hover:bg-white/[0.06] border border-slate-200/75 dark:border-white/[0.08] transition-colors flex flex-col justify-between gap-2 cursor-pointer"
+                        >
+                          <div className="space-y-1 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10.5px] font-semibold ${
+                                  item.severity === 'urgent'
+                                    ? 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+                                    : item.severity === 'attention'
+                                    ? 'bg-amber-500/12 text-amber-800 dark:text-amber-300'
+                                    : 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
+                                }`}
+                              >
+                                {item.category}
+                              </span>
+                              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 tabular-nums">
+                                {item.metric}
+                              </span>
+                            </div>
+                            <div className="text-xs font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
+                              {item.title}
+                            </div>
+                            <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
+                              {item.detail}
+                            </p>
+                          </div>
+                          <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/60 dark:border-white/[0.06] text-[11px] font-semibold text-emerald-700 dark:text-emerald-400">
+                            <span>{item.actionLabel}</span>
+                            <ArrowUpRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Team Pulse Strip in Manager & Principal Views */}
+                  {perspective !== 'my_day' && advisorPulse.length > 0 && (
+                    <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.07] space-y-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                        <Users className="w-3.5 h-3.5" />
+                        <span>Advisor Desk Pulse</span>
+                      </div>
+                      <div className="grid grid-cols-1 @[540px]:grid-cols-2 @[880px]:grid-cols-3 gap-2">
+                        {advisorPulse.map((adv) => (
+                          <div
+                            key={adv.advisorName}
+                            className="px-3 py-2 rounded-xl bg-slate-50/80 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07] flex items-center justify-between gap-2 text-xs"
+                          >
+                            <span className="font-semibold text-slate-800 dark:text-zinc-100 whitespace-normal break-words">
+                              {adv.advisorName}
+                            </span>
+                            <span className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
+                              {adv.activeLeads} leads · {adv.hotLeads} hot · {adv.activeTags} tags
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </section>
+
         <div className="flex items-start min-w-0">
           <div className="flex-1 min-w-0 space-y-3 animate-in fade-in duration-200">
             <DashboardWidgetGrid
