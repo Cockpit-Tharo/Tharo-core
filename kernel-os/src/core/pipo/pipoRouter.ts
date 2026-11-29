@@ -68,15 +68,15 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
       ? await Tenant.findOne({ slug: String(tenantId).toLowerCase() })
       : null;
 
-  if (!tenant && !tenantId && process.env.NODE_ENV !== 'production') {
+  if (!tenant && process.env.NODE_ENV !== 'production') {
     tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne());
   }
 
-  if (!tenant && (!tenantId || String(tenantId) === 'tharo-demo') && process.env.NODE_ENV !== 'production') {
+  if (!tenant && process.env.NODE_ENV !== 'production') {
     tenant = await Tenant.create({
-      name: 'Tharo Flagship Clinic & Salon',
+      name: 'Tharo Flagship Brokerage & Workspace',
       slug: 'tharo-demo',
-      vertical: 'clinic',
+      vertical: 'real_estate',
       planTier: 'enterprise',
       billingStatus: 'active',
       pipoUsage: { tasksUsed: 0, quota: 1000 },
