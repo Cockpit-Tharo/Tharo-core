@@ -34,6 +34,10 @@ import {
   CP_SECONDARY_BTN,
 } from '../broker/BrokerTahoePrimitives';
 import { ReSelect } from '../shared/ReSelect';
+import {
+  type BrokerBuyerRequirement,
+  formatInrRange,
+} from '../broker/BrokerFrontOfficeInspectors';
 import { extractErrorMessage, formatCompactMoney } from '../shared/realEstateUtils';
 import {
   CLIENT_STAGES,
@@ -84,9 +88,17 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
   onOpenDeveloperRegister,
   onNotify,
 }) => {
-  const [activeTab, setActiveTab] = useState<'calls' | 'registrations' | 'overview' | 'timeline'>(
-    'calls'
-  );
+  const [activeTab, setActiveTab] = useState<
+    'calls' | 'requirements' | 'registrations' | 'overview' | 'timeline'
+  >('calls');
+  const [buyerRequirements, setBuyerRequirements] = useState<BrokerBuyerRequirement[]>([]);
+  const [quickReqOpen, setQuickReqOpen] = useState(false);
+  const [quickReqIntent, setQuickReqIntent] = useState<'Buy' | 'Rent' | 'Invest'>('Buy');
+  const [quickReqBhk, setQuickReqBhk] = useState('3 BHK');
+  const [quickReqLocations, setQuickReqLocations] = useState('');
+  const [quickReqBudgetMax, setQuickReqBudgetMax] = useState('25000000');
+  const [quickReqUrgency, setQuickReqUrgency] = useState<'Hot' | 'Warm' | 'Exploratory'>('Warm');
+  const [savingQuickReq, setSavingQuickReq] = useState(false);
   const [calls, setCalls] = useState<CallRecord[]>([]);
   const [recentMessages, setRecentMessages] = useState<Message[]>([]);
   const [linkedCustomer, setLinkedCustomer] = useState<Customer | null>(null);
@@ -145,6 +157,14 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
       setLinkedCustomer(res?.customer || null);
       setCalls(Array.isArray(res?.calls) ? res.calls : []);
       setRecentMessages(Array.isArray(res?.recentMessages) ? res.recentMessages : []);
+      if (vertical === 'broker_os') {
+        const reqRes = await apiClient<{ requirements?: BrokerBuyerRequirement[] }>(
+          `/api/real-estate/broker/front-office/requirements?leadId=${encodeURIComponent(leadId)}`
+        ).catch(() => null);
+        if (reqRes?.requirements) {
+          setBuyerRequirements(reqRes.requirements);
+        }
+      }
     } catch {
       // Preserve loaded lead snapshot if refresh fails
     } finally {
@@ -174,6 +194,14 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
   const tabOptions = useMemo(() => {
     const base = [
       { value: 'calls' as const, label: `Calls (${calls.length})` },
+      ...(isCpOs
+        ? [
+            {
+              value: 'requirements' as const,
+              label: `Briefs (${buyerRequirements.length})`,
+            },
+          ]
+        : []),
       ...(isCpOs || (lead?.developerRegistrations?.length || 0) > 0
         ? [
             {
@@ -186,7 +214,7 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
       { value: 'timeline' as const, label: 'Timeline' },
     ];
     return base;
-  }, [calls.length, isCpOs, lead?.developerRegistrations?.length]);
+  }, [buyerRequirements.length, calls.length, isCpOs, lead?.developerRegistrations?.length]);
 
   const staffOptions = useMemo(
     () => [
@@ -693,6 +721,196 @@ export const ClientLeadDossierPanel: React.FC<ClientLeadDossierPanelProps> = ({
                   </div>
                 );
               })
+            )}
+          </div>
+        )}
+
+        {activeTab === 'requirements' && isCpOs && (
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-semibold text-slate-900 dark:text-zinc-100">
+                  Buyer Requirements
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Multiple active buy, invest, or rental briefs for this contact
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuickReqOpen((prev) => !prev)}
+                className={CP_PRIMARY_BTN}
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{quickReqOpen ? 'Close' : 'Add Brief'}</span>
+              </button>
+            </div>
+
+            {quickReqOpen && (
+              <div className="p-3 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-slate-200/85 dark:border-white/10 space-y-2.5">
+                <div className="grid grid-cols-2 gap-2">
+                  <div className={CP_FIELD_CELL}>
+                    <label className={CP_LABEL}>Intent</label>
+                    <ReSelect
+                      value={quickReqIntent}
+                      onChange={(v) => setQuickReqIntent(v as 'Buy' | 'Rent' | 'Invest')}
+                      options={[
+                        { value: 'Buy', label: 'Buy' },
+                        { value: 'Invest', label: 'Invest' },
+                        { value: 'Rent', label: 'Rent' },
+                      ]}
+                      ariaLabel="Quick requirement intent"
+                    />
+                  </div>
+                  <div className={CP_FIELD_CELL}>
+                    <label className={CP_LABEL}>Configuration</label>
+                    <ReSelect
+                      value={quickReqBhk}
+                      onChange={setQuickReqBhk}
+                      options={[
+                        { value: '2 BHK', label: '2 BHK' },
+                        { value: '3 BHK', label: '3 BHK' },
+                        { value: '4 BHK', label: '4 BHK' },
+                        { value: '4+ BHK', label: '4+ BHK' },
+                        { value: 'Office / Retail', label: 'Office / Retail' },
+                        { value: 'Plot / Land', label: 'Plot / Land' },
+                      ]}
+                      ariaLabel="Quick requirement BHK"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className={CP_FIELD_CELL}>
+                    <label className={CP_LABEL}>Max Budget (₹)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      step={500000}
+                      value={quickReqBudgetMax}
+                      onChange={(e) => setQuickReqBudgetMax(e.target.value)}
+                      className={`${CP_INPUT} tabular-nums`}
+                    />
+                  </div>
+                  <div className={CP_FIELD_CELL}>
+                    <label className={CP_LABEL}>Urgency</label>
+                    <ReSelect
+                      value={quickReqUrgency}
+                      onChange={(v) =>
+                        setQuickReqUrgency(v as 'Hot' | 'Warm' | 'Exploratory')
+                      }
+                      options={[
+                        { value: 'Hot', label: 'Hot' },
+                        { value: 'Warm', label: 'Warm' },
+                        { value: 'Exploratory', label: 'Exploratory' },
+                      ]}
+                      ariaLabel="Quick requirement urgency"
+                    />
+                  </div>
+                </div>
+                <div className={CP_FIELD_CELL}>
+                  <label className={CP_LABEL}>Preferred Micro-Markets</label>
+                  <input
+                    type="text"
+                    value={quickReqLocations}
+                    onChange={(e) => setQuickReqLocations(e.target.value)}
+                    placeholder="Worli, Bandra West, Lower Parel"
+                    className={CP_INPUT}
+                  />
+                </div>
+                <div className="flex items-center justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setQuickReqOpen(false)}
+                    className={CP_SECONDARY_BTN}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingQuickReq}
+                    onClick={async () => {
+                      setSavingQuickReq(true);
+                      try {
+                        const maxVal = Number(quickReqBudgetMax || 0);
+                        const res = await apiClient<{ requirement?: BrokerBuyerRequirement }>(
+                          '/api/real-estate/broker/front-office/requirements',
+                          {
+                            method: 'POST',
+                            body: JSON.stringify({
+                              leadId: lead._id,
+                              intent: quickReqIntent,
+                              bhkConfig: quickReqBhk,
+                              budgetMin: Math.round(maxVal * 0.75),
+                              budgetMax: maxVal,
+                              preferredLocations: quickReqLocations
+                                .split(',')
+                                .map((s) => s.trim())
+                                .filter(Boolean),
+                              urgency: quickReqUrgency,
+                            }),
+                          }
+                        );
+                        if (res?.requirement) {
+                          setBuyerRequirements((prev) => [res.requirement!, ...prev]);
+                          setQuickReqOpen(false);
+                          setQuickReqLocations('');
+                          onNotify('Buyer requirement added to contact.');
+                        }
+                      } catch (err: unknown) {
+                        onNotify(extractErrorMessage(err, 'Could not add requirement.'), 'error');
+                      } finally {
+                        setSavingQuickReq(false);
+                      }
+                    }}
+                    className={CP_PRIMARY_BTN}
+                  >
+                    {savingQuickReq ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Plus className="w-3.5 h-3.5" />
+                    )}
+                    <span>Save Brief</span>
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {buyerRequirements.length === 0 ? (
+              <div className="p-4 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-center space-y-1.5">
+                <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                  No structured briefs yet
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                  Add one or more buy, invest, or rental requirements to power inventory matching.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {buyerRequirements.map((req) => (
+                  <div
+                    key={req._id}
+                    className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="font-semibold text-slate-900 dark:text-zinc-100 whitespace-normal break-words">
+                        {req.title}
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 shrink-0">
+                        {req.status}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                      {formatInrRange(req.budgetMin, req.budgetMax)} · {req.intent} ·{' '}
+                      {req.bhkConfig || 'Any'} · {req.urgency}
+                    </div>
+                    {req.preferredLocations?.length > 0 && (
+                      <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
+                        Locations: {req.preferredLocations.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
             )}
           </div>
         )}

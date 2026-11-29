@@ -81,6 +81,10 @@ import {
   BrokerKpiStrip,
   BrokerSplitInspector,
 } from '../broker/BrokerTahoePrimitives';
+import {
+  BrokerPropertiesIntelligenceWorkspace,
+  type BrokerPropertiesMode,
+} from '../broker/BrokerPropertiesIntelligenceWorkspace';
 import { DirectoryShareModal } from './DirectoryShareModal';
 import { DirectoryBreakdown, ExplorerInspectorPane } from './ExplorerInspectorPane';
 import { ReSelect } from './ReSelect';
@@ -287,6 +291,9 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
   const canGoBack = navHistory.idx > 0;
   const canGoForward = navHistory.idx < navHistory.items.length - 1;
   const [flatMode, setFlatMode] = useState(Boolean(initialFlatMode));
+  const [brokerExtraMode, setBrokerExtraMode] = useState<
+    'matchmaker' | 'cobroking' | 'import_queue' | null
+  >(null);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>('icons');
   const [listSortKey, setListSortKey] = useState<ListSortKey>('default');
   const [listSortDir, setListSortDir] = useState<'asc' | 'desc'>('asc');
@@ -3001,6 +3008,48 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
     );
   };
 
+  const brokerModeOptions = useMemo<Array<{ value: BrokerPropertiesMode; label: string }>>(
+    () => [
+      { value: 'folders', label: 'Folders' },
+      { value: 'all', label: 'All Stock' },
+      { value: 'matchmaker', label: 'Matchmaker' },
+      { value: 'cobroking', label: 'Co-Broking' },
+      { value: 'import_queue', label: 'Import Queue' },
+    ],
+    []
+  );
+
+  const handleBrokerModeChange = (next: BrokerPropertiesMode) => {
+    if (next === 'matchmaker' || next === 'cobroking' || next === 'import_queue') {
+      setBrokerExtraMode(next);
+      return;
+    }
+    setBrokerExtraMode(null);
+    if (next === 'folders') {
+      setFlatMode(false);
+      handleResetAllFilters();
+      if (layoutMode === 'stacking') setLayoutMode('icons');
+    } else {
+      setFlatMode(true);
+    }
+  };
+
+  if (scope === 'broker' && brokerExtraMode !== null) {
+    return (
+      <>
+        <ReToastBanner toast={toast} onClose={clearToast} />
+        <BrokerPropertiesIntelligenceWorkspace
+          mode={brokerExtraMode}
+          modeOptions={brokerModeOptions}
+          onChangeMode={handleBrokerModeChange}
+          showKpiWidgets={Boolean(showKpiWidgets)}
+          onInventoryMutated={() => void fetchExplorerData()}
+          onNotify={showToast}
+        />
+      </>
+    );
+  }
+
   return (
     <MotionConfig reducedMotion="user">
       <div
@@ -3128,26 +3177,15 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                     />
                   )}
 
-                  <BrokerSegmentedControl<'folders' | 'all'>
+                  <BrokerSegmentedControl<BrokerPropertiesMode>
                     layoutId="broker-properties-browse-mode"
                     ariaLabel="Browse mode"
                     compact={isModeControlCompact}
                     equalWidth={false}
                     className="w-fit self-start shrink-0"
                     value={flatMode || isCrossFolderItemFilter ? 'all' : 'folders'}
-                    onChange={(next) => {
-                      if (next === 'folders') {
-                        setFlatMode(false);
-                        handleResetAllFilters();
-                        if (layoutMode === 'stacking') setLayoutMode('icons');
-                      } else {
-                        setFlatMode(true);
-                      }
-                    }}
-                    options={[
-                      { value: 'folders', label: 'Folders' },
-                      { value: 'all', label: 'All Inventory' },
-                    ]}
+                    onChange={handleBrokerModeChange}
+                    options={brokerModeOptions}
                   />
 
                   <BrokerToolbarSearch
@@ -3225,6 +3263,15 @@ export const DesktopFolderExplorer: React.FC<DesktopFolderExplorerProps> = ({
                         hidden: Boolean(activeMandate),
                         isActive: activeBrokerDrawerMode === 'mandate',
                         onClick: () => toggleBrokerRightPanel('mandate'),
+                      },
+                      {
+                        id: 'vastu-studio',
+                        label: 'Floor Plan & Vastu Studio',
+                        icon: <Compass className="w-4 h-4 shrink-0 text-emerald-600" />,
+                        onClick: () => {
+                          window.location.href =
+                            '/broker/vastu?returnTo=%2F%3Fvertical%3Dbroker_os%26tab%3Dbroker_os%26subtab%3Dproperties';
+                        },
                       },
                     ]}
                   />

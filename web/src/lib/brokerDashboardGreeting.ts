@@ -279,15 +279,7 @@ export function resolveBrokerActorIdentity(params: {
 }): ResolvedBrokerIdentity {
   const { tenantId = 'tharo-demo', branch, selectedPersona, staffList, authUser } = params;
   const branchId = branch?.id || branch?.branchId || 'branch_brk_mumbai';
-  const branchNameLower = String(branch?.name || '').toLowerCase();
-  const branchCountry = String(branch?.country || '').toUpperCase();
-  const currency: 'INR' | 'AED' =
-    branchId === 'branch_brk_dubai' ||
-    branchCountry === 'AE' ||
-    branchCountry === 'UAE' ||
-    branchNameLower.includes('dubai')
-      ? 'AED'
-      : 'INR';
+  const currency: 'INR' | 'AED' = 'INR';
 
   const jwtRoleUpper = String(authUser?.role || '').toUpperCase();
   const isRestrictedJwt = jwtRoleUpper === 'AGENT' || jwtRoleUpper === 'VIEWER';
@@ -855,10 +847,7 @@ export function buildFallbackBrokerGreetingBenchmarks(params: {
     personContext: {
       staffId: identity.staffId,
       staffName: identity.fullName,
-      deskLabel:
-        identity.branchId === 'branch_brk_dubai'
-          ? 'Dubai DIFC Desk'
-          : 'Channel Partner Desk',
+      deskLabel: 'Channel Partner Desk',
       specialtyFocus:
         identity.roleScope === 'advisor' ? 'buyer tours & closings' : 'mandates & brokerage payouts',
       shiftStart: '09:30',
