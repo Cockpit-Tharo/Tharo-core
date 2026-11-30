@@ -1001,8 +1001,8 @@ function HomeContent() {
           onOpen={() => setIsPipoOpen(true)}
           tenantId={tenant?.id}
           vertical={activeVertical}
-          activeSubTab={realEstateSubTab}
-          onNavigateSubTab={handleNavigateRealEstateSubTab}
+          activeSubTab={currentSubTab}
+          onNavigateSubTab={(newSubTab) => navigateVerticalSubTab(activeVertical, newSubTab)}
           onActionComplete={fetchTenantData}
           isDarkMode={isDarkMode}
         />
