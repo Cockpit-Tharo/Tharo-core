@@ -730,6 +730,15 @@ export const BrokerManagedAssetsView: React.FC<BrokerManagedAssetsViewProps> = (
     if (!embedded) void loadLocalAssets();
   }, [embedded, loadLocalAssets]);
 
+  useEffect(() => {
+    if (embedded) return;
+    const handleSync = () => {
+      void loadLocalAssets();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    return () => window.removeEventListener('tharo:broker_data_updated', handleSync);
+  }, [embedded, loadLocalAssets]);
+
   const activeAssets = useMemo(() => {
     const base = embedded ? externalAssets || [] : localAssets;
     if (embedded || !searchQuery.trim()) return base;

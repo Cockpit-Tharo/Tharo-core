@@ -586,6 +586,15 @@ export const BrokerSnaggingView: React.FC<BrokerSnaggingViewProps> = ({
     if (!embedded) void loadLocalSnags();
   }, [embedded, loadLocalSnags]);
 
+  useEffect(() => {
+    if (embedded) return;
+    const handleSync = () => {
+      void loadLocalSnags();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    return () => window.removeEventListener('tharo:broker_data_updated', handleSync);
+  }, [embedded, loadLocalSnags]);
+
   const activeSnags = useMemo(() => {
     const base = embedded ? externalSnags || [] : localSnags;
     if (embedded || !searchQuery.trim()) return base;

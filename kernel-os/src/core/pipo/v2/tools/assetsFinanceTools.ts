@@ -3,6 +3,7 @@ import RealEstateManagedAsset from '../../../../models/real_estate/RealEstateMan
 import RealEstateSnag from '../../../../models/real_estate/RealEstateSnag';
 import RealEstateLease from '../../../../models/real_estate/RealEstateLease';
 import RealEstateCommission from '../../../../models/real_estate/RealEstateCommission';
+import RealEstateDeal from '../../../../models/real_estate/RealEstateDeal';
 import { BrokerToolDefinition } from '../types';
 import {
   calculateBrokerageBreakdown,
@@ -754,6 +755,144 @@ export const assetsFinanceTools: BrokerToolDefinition[] = [
             payoutRefNote: before.payoutRefNote
           }
         }
+      };
+    }
+  },
+
+  {
+    name: 'leases.convert_to_resale',
+    domain: 'FINANCE_POST_HANDOVER',
+    title: 'Convert Lease / Asset to Resale Deal',
+    description: 'Converts an expiring lease or managed portfolio asset into an active Secondary Resale Deal.',
+    riskTier: 'T2',
+    minRole: 'advisor',
+    undoSupported: true,
+    deepLinkTab: 'deals',
+    handbookHint:
+      '{ leaseOrAssetQuery: string (lease code, tenant/owner name, or property title), targetPrice?: number|string ("3.2 Cr"), notes?: string }',
+    inputSchema: z.object({
+      leaseOrAssetQuery: z.string().min(1),
+      targetPrice: z.union([z.number(), z.string()]).optional(),
+      notes: z.string().max(400).optional()
+    }),
+    prepare: async (args, ctx) => {
+      const leaseRes = await resolveLease(ctx.tenantId, args.leaseOrAssetQuery);
+      const assetRes = leaseRes.status === 'FOUND' ? null : await resolveManagedAsset(ctx.tenantId, args.leaseOrAssetQuery);
+
+      if (leaseRes.status === 'AMBIGUOUS') {
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          disambiguation: {
+            fieldKey: 'leaseOrAssetQuery',
+            entityType: 'lease',
+            prompt: `Multiple leases match "${args.leaseOrAssetQuery}". Which one should be converted to resale?`,
+            candidates: leaseRes.candidates || []
+          }
+        };
+      }
+      if (assetRes?.status === 'AMBIGUOUS') {
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          disambiguation: {
+            fieldKey: 'leaseOrAssetQuery',
+            entityType: 'asset',
+            prompt: `Multiple managed assets match "${args.leaseOrAssetQuery}". Which one should be converted to resale?`,
+            candidates: assetRes.candidates || []
+          }
+        };
+      }
+
+      const sourceDoc = leaseRes.status === 'FOUND' ? leaseRes.doc : assetRes?.status === 'FOUND' ? assetRes.doc : null;
+      const sourceType = leaseRes.status === 'FOUND' ? 'lease' : assetRes?.status === 'FOUND' ? 'asset' : null;
+      if (!sourceDoc || !sourceType) {
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          missingInfoPrompt: `No lease or managed asset matched "${args.leaseOrAssetQuery}". Which property should I convert to resale?`,
+          quickReplies: ['List managed assets', 'List active leases', 'No, cancel']
+        };
+      }
+
+      const propertyTitle = sourceDoc.propertyTitle || sourceDoc.unitTitle || 'Managed Portfolio Unit';
+      const ownerName = sourceDoc.landlordName || sourceDoc.ownerName || sourceDoc.tenantName || 'Property Owner';
+      const ownerPhone = sourceDoc.landlordPhone || sourceDoc.ownerPhone || sourceDoc.tenantPhone || '+91 98200 00000';
+      const targetPrice =
+        parseIndianCurrency(args.targetPrice) ||
+        Number(sourceDoc.resaleWatch?.targetExitPrice || 0) ||
+        28000000;
+
+      return {
+        resolvedArgs: {
+          ...args,
+          sourceType,
+          sourceId: String(sourceDoc._id),
+          propertyTitle,
+          ownerName,
+          ownerPhone,
+          targetPriceNum: targetPrice
+        },
+        title: `Convert to Resale: ${propertyTitle}`,
+        subtitle: `Owner: ${ownerName}`,
+        previewFields: [
+          { key: 'propertyTitle', label: 'Property', value: propertyTitle },
+          { key: 'ownerName', label: 'Owner', value: ownerName },
+          { key: 'targetPrice', label: 'Target Resale Price', value: formatINR(targetPrice), editable: true, inputType: 'text' },
+          { key: 'dealCategory', label: 'Category', value: 'Resale (2% Brokerage)' }
+        ],
+        preFlightWarnings: [],
+        deepLinkTab: 'deals'
+      };
+    },
+    execute: async (args, ctx) => {
+      const targetPrice = parseIndianCurrency(args.targetPrice) || Number(args.targetPriceNum) || 28000000;
+      const dealNumber = `CP-RSL-${new Date().getFullYear()}-${Math.floor(100 + Math.random() * 899)}`;
+      const created = await RealEstateDeal.create({
+        tenantId: ctx.tenantId,
+        vertical: 'broker_os',
+        dealNumber,
+        clientName: args.ownerName || 'Property Owner',
+        clientPhone: normalizeIndianPhone(args.ownerPhone) || '+91 98200 00000',
+        agentName: ctx.userName || 'Advisor',
+        propertyOrUnitTitle: args.propertyTitle || 'Managed Portfolio Unit',
+        dealType: 'Sale',
+        dealCategory: 'Resale',
+        dealValue: targetPrice,
+        commissionPercentage: 2,
+        grossCommission: Math.round(targetPrice * 0.02),
+        currency: 'INR',
+        stage: 'Offer',
+        country: 'IN',
+        expectedCloseDate: new Date(Date.now() + 45 * 86400000),
+        notes: args.notes || 'Secondary resale mandate initiated from Post-Handover radar via Pipo AI.'
+      });
+
+      if (args.sourceType === 'asset' && args.sourceId) {
+        await RealEstateManagedAsset.updateOne(
+          { _id: args.sourceId, tenantId: ctx.tenantId },
+          {
+            $set: {
+              mandateStatus: 'Resale Watch',
+              resaleOpportunityFlag: true,
+              'resaleWatch.targetExitPrice': targetPrice,
+              'resaleWatch.resaleMandateSigned': true
+            }
+          }
+        );
+      }
+
+      return {
+        success: true,
+        summary: `Created Resale Deal ${dealNumber} for "${created.propertyOrUnitTitle}" at ${formatINR(targetPrice)}.`,
+        affectedModel: 'RealEstateDeal',
+        affectedId: String(created._id),
+        deepLinkTab: 'deals',
+        outputs: { dealId: String(created._id), dealNumber },
+        undo: { operation: 'DELETE', modelName: 'RealEstateDeal', documentId: String(created._id) }
       };
     }
   }

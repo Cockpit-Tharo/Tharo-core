@@ -213,7 +213,7 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
       transcript = String(req.body.transcript).trim();
     }
 
-    if (!transcript && !req.body?.disambiguationPick) {
+    if (!transcript && !req.body?.disambiguationPick && !req.body?.clarificationReply) {
       res.status(400).json({ error: 'No audio or transcript provided.' });
       return;
     }
@@ -229,6 +229,14 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
           disambiguationPick = undefined;
         }
       }
+      let clarificationReply = req.body?.clarificationReply;
+      if (typeof clarificationReply === 'string') {
+        try {
+          clarificationReply = JSON.parse(clarificationReply);
+        } catch {
+          clarificationReply = undefined;
+        }
+      }
 
       const v2 = await handleBrokerPipoV2Command({
         tenantId,
@@ -237,12 +245,15 @@ router.post('/command', upload.single('audio'), async (req: Request, res: Respon
         rawJwtRole: (req as any).user?.role,
         branchId,
         sessionId: req.body?.sessionId ? String(req.body.sessionId) : undefined,
-        transcript: transcript || String(disambiguationPick?.label || ''),
+        transcript:
+          transcript ||
+          String(clarificationReply?.value || clarificationReply?.label || disambiguationPick?.label || ''),
         isVoice,
         activeSubTab: req.body?.activeSubTab ? String(req.body.activeSubTab) : undefined,
         selectedEntityType: req.body?.selectedEntityType ? String(req.body.selectedEntityType) : undefined,
         selectedEntityId: req.body?.selectedEntityId ? String(req.body.selectedEntityId) : undefined,
-        disambiguationPick
+        disambiguationPick,
+        clarificationReply
       });
 
       let debitResult: Awaited<ReturnType<typeof debitPipoCredits>> | null = null;

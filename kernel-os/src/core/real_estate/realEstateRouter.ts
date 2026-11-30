@@ -65,7 +65,7 @@ import User from '../auth/User';
 import { ensureDeveloperModulesSeeded } from './developerDefaults';
 import { isSmallSeedMode, normalizeDemoSize } from '../tenant/Tenant';
 import { seedDeveloperDataset } from '../seed/developerSeed';
-import { seedBrokerDataset } from '../seed/brokerSeed';
+import { ensureBrokerModulesSeeded, seedBrokerDataset } from '../seed/brokerSeed';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
 import Tenant from '../tenant/Tenant';
@@ -1953,6 +1953,8 @@ const ensureSeeded = async (tenantId: string) => {
     }
     if (propCount === 0 && !smallBrk) {
       await seedBrokerDataset(tenantId, 'medium', false);
+    } else if (!smallBrk) {
+      await ensureBrokerModulesSeeded(tenantId);
     }
     if (!smallDev) {
       await ensureDeveloperModulesSeeded(tenantId);

@@ -35,6 +35,18 @@ export interface IPipoSession extends Document {
     candidates: Array<{ id: string; label: string; subtitle?: string }>;
     rawPlannedSteps: any[];
   } | null;
+  pendingClarification?: {
+    originalTranscript: string;
+    question: string;
+    kind: 'yes_no' | 'choice' | 'missing_fields';
+    toolName?: string;
+    stepId?: string;
+    missingFields?: string[];
+    domains?: string[];
+    rawPlannedSteps?: any[];
+    options?: Array<{ label: string; value: string; tone?: 'primary' | 'danger' | 'neutral' }>;
+    createdAt?: Date;
+  } | null;
   pendingStagedActionId?: string | null;
   expiresAt: Date;
   updatedAt: Date;
@@ -70,6 +82,7 @@ const PipoSessionSchema = new Schema<IPipoSession>(
       lastAssetId: { type: String }
     },
     pendingDisambiguation: { type: Schema.Types.Mixed, default: null },
+    pendingClarification: { type: Schema.Types.Mixed, default: null },
     pendingStagedActionId: { type: String, default: null },
     expiresAt: { type: Date, default: () => new Date(Date.now() + 24 * 60 * 60 * 1000) }
   },

@@ -28,6 +28,8 @@ import RealEstateCpTag, {
   CpTagStatus,
 } from '../../models/real_estate/RealEstateCpTag';
 import systemLogService from '../logging/systemLogService';
+import { isSmallSeedMode } from '../tenant/Tenant';
+import { ensureBrokerModulesSeeded } from '../seed/brokerSeed';
 import {
   clampNumber,
   escapeRegex,
@@ -2580,6 +2582,11 @@ router.get('/cockpit', async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req, res);
     if (!tenantId) return;
+
+    const smallBrk = await isSmallSeedMode(tenantId, 'broker_os');
+    if (!smallBrk) {
+      await ensureBrokerModulesSeeded(tenantId);
+    }
 
     const rawPerspective = String(req.query.perspective || 'principal');
     const perspective: 'my_day' | 'manager' | 'principal' =

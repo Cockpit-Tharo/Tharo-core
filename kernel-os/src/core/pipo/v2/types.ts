@@ -31,6 +31,21 @@ export interface BrokerToolContext {
   stepOutputs?: Record<string, Record<string, any>>;
 }
 
+export interface PipoClarificationOption {
+  label: string;
+  value: string;
+  tone?: 'primary' | 'danger' | 'neutral';
+  patchStepId?: string;
+  patchField?: string;
+}
+
+export interface PipoClarificationPayload {
+  question: string;
+  kind: 'yes_no' | 'choice' | 'missing_fields';
+  missingFields?: string[];
+  options: PipoClarificationOption[];
+}
+
 export interface ToolPrepareResult {
   /** Validated & entity-resolved arguments ready for deterministic execution */
   resolvedArgs: Record<string, any>;
@@ -55,6 +70,8 @@ export interface ToolPrepareResult {
   missingFields?: string[];
   /** Suggested quick-reply chips for missing info */
   quickReplies?: string[];
+  /** Optional rich interactive Yes/No or choice clarification tiles */
+  clarification?: PipoClarificationPayload;
 }
 
 export interface ToolUndoDescriptor {
@@ -157,6 +174,8 @@ export interface PipoV2ResponsePayload {
     prompt: string;
     candidates: Array<{ id: string; label: string; subtitle?: string }>;
   };
+  /** Populated when responseType === 'NEED_INFO' so the UI can show clickable Yes/No or choice tiles */
+  clarification?: PipoClarificationPayload;
   /** Populated when responseType === 'READ_RESULT' */
   cards?: ToolExecuteResult['cards'];
   data?: any;

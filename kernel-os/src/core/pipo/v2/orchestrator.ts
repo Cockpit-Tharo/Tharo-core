@@ -10,6 +10,8 @@ import { sanitizeInput } from '../../real_estate/realEstateSecurity';
 import {
   BrokerRole,
   BrokerToolContext,
+  PipoClarificationOption,
+  PipoClarificationPayload,
   PipoV2ResponsePayload,
   PlannedRawStep,
   RiskTier
@@ -339,6 +341,185 @@ export async function autoResolveOrCreateMissingClientSteps(
   return plannedSteps;
 }
 
+const GENERIC_FALLBACK_REPLIES = new Set([
+  'show my day briefing',
+  'list active leads',
+  'list hot leads',
+  'show today’s site visits',
+  "show today's site visits"
+]);
+
+function isCancelReply(text: string): boolean {
+  const cleaned = String(text || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?]+$/g, '');
+  return (
+    cleaned === '__cancel__' ||
+    /^(no|nope|nah|cancel|nahi|nahin|na|rehne do|mat karo|skip|stop|never mind|nevermind|no,?\s*cancel)$/i.test(
+      cleaned
+    )
+  );
+}
+
+function isUnrelatedTopLevelCommand(text: string): boolean {
+  const cleaned = String(text || '').trim().toLowerCase();
+  return /^(show my day briefing|my day briefing|open\s+|go to\s+|navigate to\s+|list all\s+|show triage|show ai triage)/i.test(
+    cleaned
+  );
+}
+
+function classifyOptionTone(label: string): 'primary' | 'danger' | 'neutral' {
+  const l = label.trim().toLowerCase();
+  if (/^(no\b|cancel\b|skip\b|nahi\b|rehne do\b)/.test(l)) return 'danger';
+  if (/^(yes\b|create\b|confirm\b|proceed\b|haan\b|ha\b|approve\b)/.test(l)) return 'primary';
+  return 'neutral';
+}
+
+function buildClarificationPayload(params: {
+  question: string;
+  toolName?: string;
+  stepId?: string;
+  missingFields?: string[];
+  quickReplies?: string[];
+  explicit?: PipoClarificationPayload;
+}): PipoClarificationPayload {
+  if (params.explicit && params.explicit.options.length > 0) {
+    return params.explicit;
+  }
+
+  const q = params.question || 'Please share a bit more detail so I can complete this.';
+  const qLower = q.toLowerCase();
+  const missingJoined = (params.missingFields || []).join(' ').toLowerCase();
+  const rawReplies = (params.quickReplies || []).map((r) => String(r).trim()).filter(Boolean);
+  const nonGenericReplies = rawReplies.filter((r) => !GENERIC_FALLBACK_REPLIES.has(r.toLowerCase()));
+
+  if (nonGenericReplies.length > 0) {
+    const options: PipoClarificationOption[] = nonGenericReplies.slice(0, 4).map((label) => ({
+      label,
+      value: classifyOptionTone(label) === 'danger' ? '__CANCEL__' : label,
+      tone: classifyOptionTone(label)
+    }));
+    if (!options.some((o) => o.tone === 'danger')) {
+      options.push({ label: 'No, cancel', value: '__CANCEL__', tone: 'danger' });
+    }
+    const isYesNo =
+      options.some((o) => o.tone === 'primary') &&
+      options.some((o) => o.tone === 'danger') &&
+      options.length <= 3;
+    return {
+      question: q,
+      kind: isYesNo ? 'yes_no' : 'choice',
+      missingFields: params.missingFields,
+      options
+    };
+  }
+
+  // Contextual tile inference based on missing field / prompt intent
+  if (/not found|create the client|doesn't exist|does not exist/i.test(qLower) && /client|lead|buyer/i.test(qLower)) {
+    return {
+      question: q,
+      kind: 'yes_no',
+      missingFields: params.missingFields,
+      options: [
+        { label: 'Yes, create client & continue', value: 'Yes, create this new client and continue with the request', tone: 'primary' },
+        { label: 'List existing clients', value: 'List active clients', tone: 'neutral' },
+        { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+      ]
+    };
+  }
+
+  if (/date|time|when|slot|tomorrow|schedule|due/i.test(qLower) || /date|time/i.test(missingJoined)) {
+    return {
+      question: q,
+      kind: 'choice',
+      missingFields: params.missingFields,
+      options: [
+        { label: 'Today 4:00 PM', value: 'Today at 4:00 PM', tone: 'primary' },
+        { label: 'Tomorrow 11:00 AM', value: 'Tomorrow at 11:00 AM', tone: 'neutral' },
+        { label: 'Tomorrow 4:00 PM', value: 'Tomorrow at 4:00 PM', tone: 'neutral' },
+        { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+      ]
+    };
+  }
+
+  if (/bhk|configuration|config|unit type/i.test(qLower) || /bhk|config/i.test(missingJoined)) {
+    return {
+      question: q,
+      kind: 'choice',
+      missingFields: params.missingFields,
+      options: [
+        { label: '2 BHK', value: '2 BHK', tone: 'neutral' },
+        { label: '3 BHK', value: '3 BHK', tone: 'primary' },
+        { label: '4 BHK', value: '4 BHK', tone: 'neutral' },
+        { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+      ]
+    };
+  }
+
+  if (/stage|pipeline/i.test(qLower) || /stage/i.test(missingJoined) || params.toolName === 'deals.update_stage') {
+    return {
+      question: q,
+      kind: 'choice',
+      missingFields: params.missingFields,
+      options: [
+        { label: 'Negotiation', value: 'Negotiation', tone: 'primary' },
+        { label: 'Token Paid', value: 'Token Paid', tone: 'neutral' },
+        { label: 'Agreement Signed', value: 'Agreement Signed', tone: 'neutral' },
+        { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+      ]
+    };
+  }
+
+  if (/priority|urgency/i.test(qLower) || /priority|urgency/i.test(missingJoined)) {
+    return {
+      question: q,
+      kind: 'choice',
+      missingFields: params.missingFields,
+      options: [
+        { label: 'Urgent', value: 'Urgent', tone: 'primary' },
+        { label: 'High', value: 'High', tone: 'neutral' },
+        { label: 'Normal', value: 'Normal', tone: 'neutral' },
+        { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+      ]
+    };
+  }
+
+  if (/should i|would you like|want me to|do you want|confirm|proceed/i.test(qLower)) {
+    return {
+      question: q,
+      kind: 'yes_no',
+      missingFields: params.missingFields,
+      options: [
+        { label: 'Yes, proceed', value: 'Yes, proceed', tone: 'primary' },
+        { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+      ]
+    };
+  }
+
+  if (/property|project|listing|flat|tower/i.test(qLower) || /property|project/i.test(missingJoined)) {
+    return {
+      question: q,
+      kind: 'missing_fields',
+      missingFields: params.missingFields,
+      options: [
+        { label: 'Show available properties', value: 'Search available properties', tone: 'neutral' },
+        { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+      ]
+    };
+  }
+
+  return {
+    question: q,
+    kind: 'missing_fields',
+    missingFields: params.missingFields,
+    options: [
+      { label: 'Yes, proceed', value: 'Yes, proceed with best match', tone: 'primary' },
+      { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+    ]
+  };
+}
+
 export interface HandleBrokerCommandInput {
   tenantId: string;
   userId: string;
@@ -356,6 +537,12 @@ export interface HandleBrokerCommandInput {
     fieldKey: string;
     entityId: string;
     label?: string;
+  };
+  clarificationReply?: {
+    label?: string;
+    value: string;
+    patchStepId?: string;
+    patchField?: string;
   };
 }
 
@@ -400,7 +587,7 @@ export async function handleBrokerPipoV2Command(
   let confidence = 0.95;
   let effectiveTranscript = input.transcript;
 
-  // Fast Path: Resuming after user clicked a Disambiguation chip (0 extra LLM calls!)
+  // Fast Path 1: Resuming after user clicked a Disambiguation chip (0 extra LLM calls!)
   if (input.disambiguationPick && session.pendingDisambiguation?.rawPlannedSteps?.length) {
     const pending = session.pendingDisambiguation;
     effectiveTranscript = pending.originalTranscript || input.transcript;
@@ -418,98 +605,190 @@ export async function handleBrokerPipoV2Command(
     });
     planTitle = 'Resolved Action Plan';
     planSummary = `Selected ${input.disambiguationPick.label || input.disambiguationPick.entityId}.`;
-    await PipoSession.updateOne({ _id: session._id }, { $set: { pendingDisambiguation: null } });
+    await PipoSession.updateOne(
+      { _id: session._id },
+      { $set: { pendingDisambiguation: null, pendingClarification: null } }
+    );
   } else {
-    const contextSummary = buildContextSummary(session, {
-      activeSubTab: input.activeSubTab,
-      selectedEntityType: input.selectedEntityType,
-      selectedEntityId: input.selectedEntityId,
-      branchId: input.branchId
-    });
-    const recentHistory = (session.turns || []).slice(-6).map((t) => ({
-      role: t.role,
-      content: t.text
-    }));
+    // Fast Path 2: Handle active pendingClarification (Yes/No tile, Choice tile, or follow-up voice/text reply!)
+    const pendingClar = session.pendingClarification;
+    const isFreshClar =
+      pendingClar &&
+      (!pendingClar.createdAt || Date.now() - new Date(pendingClar.createdAt).getTime() < 15 * 60 * 1000);
 
-    // STAGE 1: Domain Classification
-    const classification = await classifyBrokerDomains(input.transcript, contextSummary, recentHistory);
-    if (classification.isOffTopic) {
-      return {
-        shouldChargeCredits: false,
-        payload: {
-          success: false,
-          v2: true,
-          responseType: 'OFF_TOPIC',
-          transcript: input.transcript,
-          sessionId,
-          action: 'REJECT_OFF_TOPIC',
-          summary: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
-          message: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
-          confidence: classification.confidence,
-          requiresConfirmation: false,
-          suggestedActions: ['Show my day briefing', 'Search 3 BHK properties', 'Show today’s site visits'],
-          creditsCharged: 0,
-          latencyMs: Date.now() - startTime
-        }
-      };
-    }
-
-    domains = classification.domains;
-
-    // STAGE 2: Domain-Scoped Structured Step Planner (1..12 steps)
-    const plan = await planBrokerSteps({
-      transcript: input.transcript,
-      domains,
-      contextSummary,
-      history: recentHistory
-    });
-
-    if (plan.intentType === 'OFF_TOPIC') {
-      return {
-        shouldChargeCredits: false,
-        payload: {
-          success: false,
-          v2: true,
-          responseType: 'OFF_TOPIC',
-          transcript: input.transcript,
-          sessionId,
-          action: 'REJECT_OFF_TOPIC',
-          summary: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
-          message: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
-          confidence: plan.confidence,
-          requiresConfirmation: false,
-          creditsCharged: 0,
-          latencyMs: Date.now() - startTime
-        }
-      };
-    }
-
-    if (plan.intentType === 'NEED_INFO' || plan.steps.length === 0) {
+    const rawReplyValue = input.clarificationReply?.value || input.transcript;
+    if (isFreshClar && isCancelReply(rawReplyValue)) {
+      await PipoSession.updateOne({ _id: session._id }, { $set: { pendingClarification: null } });
+      const cancelSummary = 'Got it — cancelled that request. What would you like to do next?';
+      await appendSessionTurns(session._id, input.transcript || 'No, cancel', cancelSummary, []);
       return {
         shouldChargeCredits: false,
         payload: {
           success: true,
           v2: true,
-          responseType: 'NEED_INFO',
-          transcript: input.transcript,
+          responseType: 'READ_RESULT',
+          transcript: input.transcript || 'No, cancel',
           sessionId,
-          action: 'NEED_INFO',
-          summary: plan.missingInfoPrompt || 'Please share a bit more detail so I can prepare the exact action.',
-          message: plan.missingInfoPrompt || 'Please share a bit more detail so I can prepare the exact action.',
-          domains,
-          confidence: plan.confidence,
+          action: 'CANCEL_CLARIFICATION',
+          summary: cancelSummary,
+          message: cancelSummary,
+          confidence: 1,
           requiresConfirmation: false,
-          suggestedActions: plan.quickReplies || ['Show my day briefing', 'List active leads'],
+          suggestedActions: ['Show my day briefing', 'List active leads', 'Show today’s site visits'],
           creditsCharged: 0,
           latencyMs: Date.now() - startTime
         }
       };
     }
 
-    plannedSteps = plan.steps;
-    planTitle = plan.planTitle;
-    planSummary = plan.planSummary;
-    confidence = plan.confidence;
+    if (
+      isFreshClar &&
+      input.clarificationReply?.patchStepId &&
+      input.clarificationReply?.patchField &&
+      Array.isArray(pendingClar?.rawPlannedSteps) &&
+      pendingClar.rawPlannedSteps.length > 0
+    ) {
+      effectiveTranscript = `${pendingClar.originalTranscript}. ${input.clarificationReply.label || input.clarificationReply.value}`;
+      plannedSteps = (pendingClar.rawPlannedSteps as PlannedRawStep[]).map((s) => {
+        if (s.stepId === input.clarificationReply!.patchStepId) {
+          return {
+            ...s,
+            args: {
+              ...s.args,
+              [input.clarificationReply!.patchField!]: input.clarificationReply!.value
+            }
+          };
+        }
+        return s;
+      });
+      domains = (pendingClar.domains || []) as any[];
+      planTitle = 'Completed Action Plan';
+      planSummary = `Applied ${input.clarificationReply.label || input.clarificationReply.value}.`;
+      await PipoSession.updateOne({ _id: session._id }, { $set: { pendingClarification: null } });
+    } else {
+      let plannerTranscript = input.transcript;
+      if (isFreshClar) {
+        await PipoSession.updateOne({ _id: session._id }, { $set: { pendingClarification: null } });
+        if (input.clarificationReply || !isUnrelatedTopLevelCommand(input.transcript)) {
+          const answerText = input.clarificationReply?.value || input.transcript;
+          plannerTranscript = `Original request: ${pendingClar.originalTranscript}. Follow-up answer to "${pendingClar.question}": ${answerText}`;
+          effectiveTranscript = plannerTranscript;
+        }
+      }
+
+      const contextSummary = buildContextSummary(session, {
+        activeSubTab: input.activeSubTab,
+        selectedEntityType: input.selectedEntityType,
+        selectedEntityId: input.selectedEntityId,
+        branchId: input.branchId
+      });
+      const recentHistory = (session.turns || []).slice(-6).map((t) => ({
+        role: t.role,
+        content: t.text
+      }));
+
+      // STAGE 1: Domain Classification
+      const classification = await classifyBrokerDomains(plannerTranscript, contextSummary, recentHistory);
+      if (classification.isOffTopic) {
+        return {
+          shouldChargeCredits: false,
+          payload: {
+            success: false,
+            v2: true,
+            responseType: 'OFF_TOPIC',
+            transcript: input.transcript,
+            sessionId,
+            action: 'REJECT_OFF_TOPIC',
+            summary: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
+            message: classification.offTopicReply || 'I can only help with Channel Partner OS real estate brokerage tasks.',
+            confidence: classification.confidence,
+            requiresConfirmation: false,
+            suggestedActions: ['Show my day briefing', 'Search 3 BHK properties', 'Show today’s site visits'],
+            creditsCharged: 0,
+            latencyMs: Date.now() - startTime
+          }
+        };
+      }
+
+      domains = classification.domains;
+
+      // STAGE 2: Domain-Scoped Structured Step Planner (1..12 steps)
+      const plan = await planBrokerSteps({
+        transcript: plannerTranscript,
+        domains,
+        contextSummary,
+        history: recentHistory
+      });
+
+      if (plan.intentType === 'OFF_TOPIC') {
+        return {
+          shouldChargeCredits: false,
+          payload: {
+            success: false,
+            v2: true,
+            responseType: 'OFF_TOPIC',
+            transcript: input.transcript,
+            sessionId,
+            action: 'REJECT_OFF_TOPIC',
+            summary: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
+            message: 'I can only help with Tharo Channel Partner OS real estate brokerage tasks.',
+            confidence: plan.confidence,
+            requiresConfirmation: false,
+            creditsCharged: 0,
+            latencyMs: Date.now() - startTime
+          }
+        };
+      }
+
+      if (plan.intentType === 'NEED_INFO' || plan.steps.length === 0) {
+        const question = plan.missingInfoPrompt || 'Please share a bit more detail so I can prepare the exact action.';
+        const clarification = buildClarificationPayload({
+          question,
+          quickReplies: plan.quickReplies
+        });
+        await PipoSession.updateOne(
+          { _id: session._id },
+          {
+            $set: {
+              pendingClarification: {
+                originalTranscript: effectiveTranscript,
+                question: clarification.question,
+                kind: clarification.kind,
+                domains,
+                options: clarification.options,
+                createdAt: new Date()
+              }
+            }
+          }
+        );
+        await appendSessionTurns(session._id, input.transcript, clarification.question, domains);
+        return {
+          shouldChargeCredits: false,
+          payload: {
+            success: true,
+            v2: true,
+            responseType: 'NEED_INFO',
+            transcript: input.transcript,
+            sessionId,
+            action: 'NEED_INFO',
+            summary: clarification.question,
+            message: clarification.question,
+            domains,
+            confidence: plan.confidence,
+            requiresConfirmation: false,
+            clarification,
+            suggestedActions: clarification.options.map((o) => o.label),
+            creditsCharged: 0,
+            latencyMs: Date.now() - startTime
+          }
+        };
+      }
+
+      plannedSteps = plan.steps;
+      planTitle = plan.planTitle;
+      planSummary = plan.planSummary;
+      confidence = plan.confidence;
+    }
   }
 
   // STAGE 3: Deterministic RBAC, Kill-Switch, Sanitization, Validation & Entity Resolution
@@ -670,6 +949,34 @@ export async function handleBrokerPipoV2Command(
           };
         }
         if (prep.missingInfoPrompt) {
+          const clarification = buildClarificationPayload({
+            question: prep.missingInfoPrompt,
+            toolName: tool.name,
+            stepId: step.stepId,
+            missingFields: prep.missingFields,
+            quickReplies: prep.quickReplies,
+            explicit: prep.clarification
+          });
+          await PipoSession.updateOne(
+            { _id: session._id },
+            {
+              $set: {
+                pendingClarification: {
+                  originalTranscript: effectiveTranscript,
+                  question: clarification.question,
+                  kind: clarification.kind,
+                  toolName: tool.name,
+                  stepId: step.stepId,
+                  missingFields: prep.missingFields,
+                  domains,
+                  rawPlannedSteps: plannedSteps,
+                  options: clarification.options,
+                  createdAt: new Date()
+                }
+              }
+            }
+          );
+          await appendSessionTurns(session._id, input.transcript, clarification.question, domains);
           return {
             shouldChargeCredits: false,
             payload: {
@@ -679,12 +986,13 @@ export async function handleBrokerPipoV2Command(
               transcript: effectiveTranscript,
               sessionId,
               action: tool.name,
-              summary: prep.missingInfoPrompt,
-              message: prep.missingInfoPrompt,
+              summary: clarification.question,
+              message: clarification.question,
               domains,
               confidence,
               requiresConfirmation: false,
-              suggestedActions: prep.quickReplies,
+              clarification,
+              suggestedActions: clarification.options.map((o) => o.label),
               creditsCharged: 0,
               latencyMs: Date.now() - startTime
             }
@@ -747,7 +1055,35 @@ export async function handleBrokerPipoV2Command(
     // Validate schema (allow {{step_N.key}} placeholder strings temporarily for string fields)
     const parsed = tool.inputSchema.safeParse(sanitized);
     if (!parsed.success) {
+      const missingFields = parsed.error.issues.map((iss) => iss.path.join('.') || 'field');
       const issueMsg = parsed.error.issues.map((iss) => `${iss.path.join('.') || 'field'}: ${iss.message}`).join('; ');
+      const question = `Before I prepare "${tool.title}", please share: ${issueMsg}`;
+      const clarification = buildClarificationPayload({
+        question,
+        toolName: tool.name,
+        stepId: step.stepId,
+        missingFields
+      });
+      await PipoSession.updateOne(
+        { _id: session._id },
+        {
+          $set: {
+            pendingClarification: {
+              originalTranscript: effectiveTranscript,
+              question: clarification.question,
+              kind: clarification.kind,
+              toolName: tool.name,
+              stepId: step.stepId,
+              missingFields,
+              domains,
+              rawPlannedSteps: plannedSteps,
+              options: clarification.options,
+              createdAt: new Date()
+            }
+          }
+        }
+      );
+      await appendSessionTurns(session._id, input.transcript, clarification.question, domains);
       return {
         shouldChargeCredits: false,
         payload: {
@@ -757,11 +1093,13 @@ export async function handleBrokerPipoV2Command(
           transcript: effectiveTranscript,
           sessionId,
           action: tool.name,
-          summary: `Before I prepare "${tool.title}", please provide: ${issueMsg}`,
-          message: `Before I prepare "${tool.title}", please provide: ${issueMsg}`,
+          summary: clarification.question,
+          message: clarification.question,
           domains,
           confidence,
           requiresConfirmation: false,
+          clarification,
+          suggestedActions: clarification.options.map((o) => o.label),
           creditsCharged: 0,
           latencyMs: Date.now() - startTime
         }
@@ -817,6 +1155,34 @@ export async function handleBrokerPipoV2Command(
         };
       }
       if (prep.missingInfoPrompt) {
+        const clarification = buildClarificationPayload({
+          question: prep.missingInfoPrompt,
+          toolName: tool.name,
+          stepId: step.stepId,
+          missingFields: prep.missingFields,
+          quickReplies: prep.quickReplies,
+          explicit: prep.clarification
+        });
+        await PipoSession.updateOne(
+          { _id: session._id },
+          {
+            $set: {
+              pendingClarification: {
+                originalTranscript: effectiveTranscript,
+                question: clarification.question,
+                kind: clarification.kind,
+                toolName: tool.name,
+                stepId: step.stepId,
+                missingFields: prep.missingFields,
+                domains,
+                rawPlannedSteps: plannedSteps,
+                options: clarification.options,
+                createdAt: new Date()
+              }
+            }
+          }
+        );
+        await appendSessionTurns(session._id, input.transcript, clarification.question, domains);
         return {
           shouldChargeCredits: false,
           payload: {
@@ -826,12 +1192,13 @@ export async function handleBrokerPipoV2Command(
             transcript: effectiveTranscript,
             sessionId,
             action: tool.name,
-            summary: prep.missingInfoPrompt,
-            message: prep.missingInfoPrompt,
+            summary: clarification.question,
+            message: clarification.question,
             domains,
             confidence,
             requiresConfirmation: false,
-            suggestedActions: prep.quickReplies,
+            clarification,
+            suggestedActions: clarification.options.map((o) => o.label),
             creditsCharged: 0,
             latencyMs: Date.now() - startTime
           }

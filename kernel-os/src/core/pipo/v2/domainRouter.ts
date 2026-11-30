@@ -245,7 +245,8 @@ OUTPUT CONTRACT:
   - rationale: concise 4-8 word label of what this step does.
 - If the request is a simple single query (read-only), emit 1 read tool step.
 - If the request has multiple actions ("create client, add requirement, match properties, book visit, create task"), emit ALL of them in logical execution order with {{step_N.key}} references!
-- If the request cannot be mapped without a critical missing fact AND cannot even be partially staged, return intentType="NEED_INFO" with missingInfoPrompt and 2-3 short quickReplies.`;
+- If the request cannot be mapped without a critical missing fact AND cannot even be partially staged (for example, missing client name/phone for a new client, missing property/time for a site visit, or unclear whether to create a new record vs update an existing one), return intentType="NEED_INFO" with a clear, friendly one-sentence missingInfoPrompt AND 2-4 crisp clickable quickReplies that answer the question directly (e.g., ["Yes, proceed", "No, cancel"] for yes/no confirmations, ["Today 4:00 PM", "Tomorrow 11:00 AM", "Tomorrow 4:00 PM"] for missing times, or ["2 BHK", "3 BHK", "4 BHK"] for missing configurations).
+- If the user prompt starts with "Original request: ... Follow-up answer to ...", merge BOTH the original request and the follow-up answer into the complete TOOL_PLAN!`;
 
   const { data } = await runGeminiJson<{
     intentType: 'TOOL_PLAN' | 'NEED_INFO' | 'OFF_TOPIC';

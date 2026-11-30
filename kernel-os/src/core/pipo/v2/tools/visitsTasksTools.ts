@@ -2,8 +2,16 @@ import crypto from 'node:crypto';
 import { z } from 'zod';
 import RealEstateSiteVisit from '../../../../models/real_estate/RealEstateSiteVisit';
 import RealEstateActivityTask from '../../../../models/real_estate/RealEstateActivityTask';
+import RealEstateDeal from '../../../../models/real_estate/RealEstateDeal';
 import { BrokerToolDefinition } from '../types';
-import { formatIndianDate, formatIndianDateTime, normalizeIndianPhone, parseIndianDateTime } from '../formatters';
+import {
+  formatINR,
+  formatIndianDate,
+  formatIndianDateTime,
+  normalizeIndianPhone,
+  parseIndianCurrency,
+  parseIndianDateTime
+} from '../formatters';
 import { isStepRef, resolveClient, resolveProperty, resolveTask, resolveVisit } from '../entityResolver';
 
 export const visitsTasksTools: BrokerToolDefinition[] = [
@@ -681,6 +689,138 @@ export const visitsTasksTools: BrokerToolDefinition[] = [
           documentId: String(before._id),
           beforeSnapshot: { status: before.status, completedAt: before.completedAt, dueAt: before.dueAt, snoozedUntil: before.snoozedUntil }
         }
+      };
+    }
+  },
+
+  {
+    name: 'visits.convert_to_deal',
+    domain: 'VISITS_TASKS',
+    title: 'Convert Site Visit to Deal',
+    description: 'Converts a scheduled or completed site visit directly into an active Deal 360° record.',
+    riskTier: 'T2',
+    minRole: 'advisor',
+    undoSupported: true,
+    deepLinkTab: 'deals',
+    handbookHint:
+      '{ visitQuery: string (visit ID, client name, or project), dealValue?: number|string ("4.5 Cr"), commissionPercentage?: number (default 2), dealCategory?: "Primary Developer"|"Resale"|"Rental", notes?: string }',
+    inputSchema: z.object({
+      visitQuery: z.string().min(1),
+      dealValue: z.union([z.number(), z.string()]).optional(),
+      commissionPercentage: z.number().min(0).max(25).optional(),
+      dealCategory: z.enum(['Primary Developer', 'Resale', 'Rental']).optional(),
+      notes: z.string().max(400).optional()
+    }),
+    prepare: async (args, ctx) => {
+      const visitRes = await resolveVisit(ctx.tenantId, args.visitQuery);
+      if (visitRes.status === 'AMBIGUOUS') {
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          disambiguation: {
+            fieldKey: 'visitQuery',
+            entityType: 'visit',
+            prompt: `Multiple site visits match "${args.visitQuery}". Which visit should be converted to a deal?`,
+            candidates: visitRes.candidates || []
+          }
+        };
+      }
+      if (visitRes.status !== 'FOUND' || !visitRes.doc) {
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          missingInfoPrompt: `Site visit "${args.visitQuery}" was not found. Which client or project visit should I convert to a deal?`,
+          quickReplies: ['Show today’s site visits', 'No, cancel']
+        };
+      }
+      const v = visitRes.doc;
+      const parsedVal = parseIndianCurrency(args.dealValue) || 22500000;
+      const pct = args.commissionPercentage ?? 2;
+      const warnings: string[] = [];
+      if (v.dealId) {
+        warnings.push('This visit is already linked to an existing deal; executing will return the existing deal.');
+      }
+      return {
+        resolvedArgs: {
+          ...args,
+          visitId: String(v._id),
+          dealValueNum: parsedVal,
+          commissionPercentage: pct
+        },
+        title: `Convert Visit → Deal: ${v.clientName}`,
+        subtitle: v.projectNameOrProperty,
+        previewFields: [
+          { key: 'clientName', label: 'Client', value: v.clientName },
+          { key: 'property', label: 'Property / Project', value: v.projectNameOrProperty },
+          { key: 'dealValue', label: 'Deal Value', value: formatINR(parsedVal), editable: true, inputType: 'text' },
+          { key: 'commissionPercentage', label: 'Brokerage %', value: `${pct}%`, editable: true, inputType: 'number' }
+        ],
+        preFlightWarnings: warnings,
+        deepLinkTab: 'deals'
+      };
+    },
+    execute: async (args, ctx) => {
+      const visit = await RealEstateSiteVisit.findOne({ _id: args.visitId, tenantId: ctx.tenantId });
+      if (!visit) return { success: false, summary: 'Site visit not found.' };
+
+      if (visit.dealId) {
+        const existing = await RealEstateDeal.findOne({ _id: visit.dealId, tenantId: ctx.tenantId }).lean() as any;
+        if (existing) {
+          return {
+            success: true,
+            summary: `Visit already linked to deal ${existing.dealNumber} (${existing.clientName}).`,
+            affectedModel: 'RealEstateDeal',
+            affectedId: String(existing._id),
+            deepLinkTab: 'deals',
+            outputs: { dealId: String(existing._id), dealNumber: existing.dealNumber },
+            undo: { operation: 'NONE' }
+          };
+        }
+      }
+
+      const dealValue = parseIndianCurrency(args.dealValue) || Number(args.dealValueNum) || 22500000;
+      const commissionPercentage = Number(args.commissionPercentage ?? 2);
+      const grossCommission = Math.round(dealValue * (commissionPercentage / 100));
+      const dealNumber = `CP-DL-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 8999)}`;
+
+      const created = await RealEstateDeal.create({
+        tenantId: ctx.tenantId,
+        vertical: 'broker_os',
+        dealNumber,
+        visitId: String(visit._id),
+        leadId: visit.leadId,
+        propertyId: visit.propertyId,
+        clientName: visit.clientName,
+        clientPhone: visit.clientPhone,
+        agentName: visit.agentName || ctx.userName || 'Advisor',
+        propertyOrUnitTitle: visit.projectNameOrProperty,
+        dealType: 'Sale',
+        dealCategory: args.dealCategory || 'Primary Developer',
+        dealValue,
+        commissionPercentage,
+        grossCommission,
+        currency: 'INR',
+        stage: 'Offer',
+        country: 'IN',
+        expectedCloseDate: new Date(Date.now() + 30 * 86400000),
+        notes: args.notes || `Converted from site visit (${visit.projectNameOrProperty}) via Pipo AI.`
+      });
+
+      visit.dealId = String(created._id);
+      visit.status = 'Completed';
+      visit.completedAt = visit.completedAt || new Date();
+      await visit.save();
+
+      return {
+        success: true,
+        summary: `Converted ${visit.clientName}'s visit (${visit.projectNameOrProperty}) into Deal ${dealNumber} worth ${formatINR(dealValue)}.`,
+        affectedModel: 'RealEstateDeal',
+        affectedId: String(created._id),
+        deepLinkTab: 'deals',
+        outputs: { dealId: String(created._id), dealNumber },
+        undo: { operation: 'DELETE', modelName: 'RealEstateDeal', documentId: String(created._id) }
       };
     }
   }

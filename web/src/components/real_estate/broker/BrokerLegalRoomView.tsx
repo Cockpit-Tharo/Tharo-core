@@ -163,6 +163,14 @@ export const BrokerLegalRoomView: React.FC<BrokerLegalRoomViewProps> = ({
   }, [fetchAll]);
 
   useEffect(() => {
+    const handleSync = () => {
+      void fetchAll();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    return () => window.removeEventListener('tharo:broker_data_updated', handleSync);
+  }, [fetchAll]);
+
+  useEffect(() => {
     const onSettingsUpdated = (e: Event) => {
       const detail = (e as CustomEvent<RealEstateSettings>).detail;
       if (detail) {

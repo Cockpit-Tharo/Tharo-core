@@ -496,6 +496,15 @@ export const BrokerSubBrokersView: React.FC<BrokerSubBrokersViewProps> = ({
     if (!embedded) void loadLocal();
   }, [embedded, loadLocal]);
 
+  useEffect(() => {
+    if (embedded) return;
+    const handleSync = () => {
+      void loadLocal();
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    return () => window.removeEventListener('tharo:broker_data_updated', handleSync);
+  }, [embedded, loadLocal]);
+
   const list = useMemo(() => {
     const base = embedded ? externalSubBrokers || [] : localList;
     if (embedded || !searchQuery.trim()) return base;

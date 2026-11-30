@@ -57,6 +57,21 @@ type PipoAvailableTemplate =
       language?: string;
     };
 
+interface PipoClarificationOption {
+  label: string;
+  value: string;
+  tone?: 'primary' | 'danger' | 'neutral';
+  patchStepId?: string;
+  patchField?: string;
+}
+
+interface PipoClarificationData {
+  question: string;
+  kind: 'yes_no' | 'choice' | 'missing_fields';
+  missingFields?: string[];
+  options: PipoClarificationOption[];
+}
+
 interface PipoMessage {
   id: string;
   role: 'user' | 'assistant';
@@ -83,6 +98,8 @@ interface PipoMessage {
   v2ExecutionResults?: PipoExecutedStepResult[];
   v2Disambiguation?: PipoDisambiguationData;
   v2DisambiguationResolved?: boolean;
+  v2Clarification?: PipoClarificationData;
+  v2ClarificationResolved?: boolean;
   v2Cards?: PipoFactualCard[];
   createdAt: string;
 }
@@ -434,6 +451,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
             v2StagedAction: data.stagedAction,
             v2StagedStatus: data.stagedAction ? 'PENDING' : undefined,
             v2Disambiguation: data.disambiguation,
+            v2Clarification: data.clarification,
             v2Cards: data.cards,
             createdAt: new Date().toISOString()
           }
@@ -569,6 +587,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           v2StagedAction: data.stagedAction,
           v2StagedStatus: data.stagedAction ? 'PENDING' : undefined,
           v2Disambiguation: data.disambiguation,
+          v2Clarification: data.clarification,
           v2Cards: data.cards,
           createdAt: new Date().toISOString()
         });
@@ -879,6 +898,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         v2StagedAction: data.stagedAction,
         v2StagedStatus: data.stagedAction ? 'PENDING' : undefined,
         v2Disambiguation: data.disambiguation,
+        v2Clarification: data.clarification,
         v2Cards: data.cards,
         isError: !data.success,
         createdAt: new Date().toISOString()
@@ -900,6 +920,73 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
       );
       persistThreads(nextThreads);
       void refreshQuota();
+    } catch {
+      // Non-blocking
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleClarificationSelect = async (msg: PipoMessage, option: PipoClarificationOption) => {
+    if (!msg.v2Clarification || isSubmitting) return;
+    setIsSubmitting(true);
+    try {
+      const response = await pipoAuthedFetch('/api/pipo/command', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          transcript: option.label,
+          sessionId: activeThread.id,
+          ...(vertical ? { vertical } : {}),
+          ...(activeSubTab ? { activeSubTab } : {}),
+          clarificationReply: option
+        })
+      });
+      const data = await response.json();
+      if (data.navigateTo?.subTab && onNavigateSubTab) {
+        onNavigateSubTab(data.navigateTo.subTab);
+      }
+      const userPickMsg: PipoMessage = {
+        id: nextMsgId('usr'),
+        role: 'user',
+        text: option.label,
+        createdAt: new Date().toISOString()
+      };
+      const astMsg: PipoMessage = {
+        id: nextMsgId('ast'),
+        role: 'assistant',
+        text: data.summary || data.message || 'Updated.',
+        action: data.action,
+        latencyMs: data.latencyMs,
+        suggestedActions: data.suggestedActions,
+        creditsCharged: data.creditsCharged,
+        v2StagedAction: data.stagedAction,
+        v2StagedStatus: data.stagedAction ? 'PENDING' : undefined,
+        v2Disambiguation: data.disambiguation,
+        v2Clarification: data.clarification,
+        v2Cards: data.cards,
+        isError: !data.success,
+        createdAt: new Date().toISOString()
+      };
+      const nextThreads = threads.map((t) =>
+        t.id !== activeThread.id
+          ? t
+          : {
+              ...t,
+              messages: [
+                ...t.messages.map((m) =>
+                  m.id === msg.id ? { ...m, v2ClarificationResolved: true } : m
+                ),
+                userPickMsg,
+                astMsg
+              ],
+              updatedAt: new Date().toISOString()
+            }
+      );
+      persistThreads(nextThreads);
+      void refreshQuota();
+      window.dispatchEvent(new CustomEvent('tharo:broker_data_updated'));
+      onActionComplete?.();
     } catch {
       // Non-blocking
     } finally {
@@ -1288,6 +1375,39 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                           />
                         )}
 
+                        {msg.v2Clarification && !msg.v2ClarificationResolved && (
+                          <div className="rounded-2xl border border-slate-200/80 dark:border-white/[0.10] bg-white/80 dark:bg-white/[0.04] p-2.5 space-y-2">
+                            <div className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                              {msg.v2Clarification.kind === 'yes_no'
+                                ? 'Quick Confirmation'
+                                : 'Choose an option or reply below'}
+                            </div>
+                            <div className="grid grid-cols-2 gap-1.5">
+                              {msg.v2Clarification.options.map((opt, optIdx) => {
+                                const isPrimary = opt.tone === 'primary';
+                                const isDanger = opt.tone === 'danger';
+                                return (
+                                  <button
+                                    key={`${msg.id}_clar_${optIdx}`}
+                                    type="button"
+                                    disabled={isSubmitting}
+                                    onClick={() => void handleClarificationSelect(msg, opt)}
+                                    className={`px-2.5 py-2 rounded-xl text-[11.5px] font-semibold text-left transition-colors cursor-pointer disabled:opacity-50 whitespace-normal break-words ${
+                                      isPrimary
+                                        ? 'bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white'
+                                        : isDanger
+                                        ? 'bg-rose-50/90 hover:bg-rose-100/90 dark:bg-rose-500/12 dark:hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-200/80 dark:border-rose-500/25'
+                                        : 'bg-slate-900/[0.04] hover:bg-slate-900/[0.08] dark:bg-white/[0.07] dark:hover:bg-white/[0.12] text-slate-800 dark:text-zinc-100 border border-slate-200/80 dark:border-white/[0.10]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         {msg.v2StagedAction && (
                           <PipoActionPreviewCard
                             stagedAction={msg.v2StagedAction}
@@ -1304,7 +1424,9 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
                           />
                         )}
 
-                        {msg.suggestedActions && msg.suggestedActions.length > 0 && (
+                        {msg.suggestedActions &&
+                          msg.suggestedActions.length > 0 &&
+                          !(msg.v2Clarification && !msg.v2ClarificationResolved) && (
                           <div className="flex flex-wrap gap-1.5 pt-0.5">
                             {msg.suggestedActions.map((act, actIdx) => {
                               const label = typeof act === 'string' ? act : act.label;

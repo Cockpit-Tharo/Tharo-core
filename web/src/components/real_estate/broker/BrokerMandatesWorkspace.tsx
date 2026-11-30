@@ -182,6 +182,15 @@ export const BrokerMandatesWorkspace: React.FC<BrokerMandatesWorkspaceProps> = (
   }, [fetchMandates]);
 
   useEffect(() => {
+    const handleSync = () => {
+      void fetchMandates(selectedMandateId || undefined);
+      if (selectedMandateId) void fetchUnits(selectedMandateId);
+    };
+    window.addEventListener('tharo:broker_data_updated', handleSync);
+    return () => window.removeEventListener('tharo:broker_data_updated', handleSync);
+  }, [fetchMandates, fetchUnits, selectedMandateId]);
+
+  useEffect(() => {
     if (selectedMandateId) {
       void Promise.resolve().then(() => fetchUnits(selectedMandateId));
     } else {

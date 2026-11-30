@@ -11,6 +11,12 @@ import RealEstateCpTag from '../models/real_estate/RealEstateCpTag';
 import RealEstateSiteVisit from '../models/real_estate/RealEstateSiteVisit';
 import RealEstateActivityTask from '../models/real_estate/RealEstateActivityTask';
 import RealEstateProperty from '../models/real_estate/RealEstateProperty';
+import RealEstateDeal from '../models/real_estate/RealEstateDeal';
+import RealEstateListingImport from '../models/real_estate/RealEstateListingImport';
+import RealEstateCampaign from '../models/real_estate/RealEstateCampaign';
+import RealEstatePortalRequest from '../models/real_estate/RealEstatePortalRequest';
+import RealEstateLease from '../models/real_estate/RealEstateLease';
+import { seedBrokerDataset } from '../core/seed/brokerSeed';
 import PipoStagedAction from '../core/pipo/PipoStagedAction';
 import PipoAuditLog from '../core/pipo/PipoAuditLog';
 import PipoSession from '../core/pipo/PipoSession';
@@ -398,6 +404,141 @@ async function run() {
     assert(Boolean(createdReqDoc && createdReqDoc.bhkConfig === '3 BHK' && createdReqDoc.preferredLocations?.includes('Thane West') && createdReqDoc.budgetMax === 30000000), 'Persisted RealEstateBuyerRequirement populated cleanly for Briefs tab');
     const createdTaskDoc = await RealEstateActivityTask.findOne({ tenantId, leadId: String(createdLeadDoc?._id || '') }).lean() as any;
     assert(Boolean(createdTaskDoc && createdTaskDoc.status === 'Open' && createdTaskDoc.dueAt && createdTaskDoc.clientName === 'हिमांग लालानी'), 'Persisted RealEstateActivityTask populated cleanly for Visits & Tasks tab');
+
+    // 9c. Full Channel Partner OS Demo Seed Coverage (zero empty tabs)
+    const demoTenantId = new mongoose.Types.ObjectId().toString();
+    await seedBrokerDataset(demoTenantId, 'medium', true);
+    const [
+      demoProps,
+      demoLeads,
+      demoReqs,
+      demoTags,
+      demoConflicts,
+      demoTasks,
+      demoImports,
+      demoCampaigns,
+      demoPortals,
+      demoVisits,
+      demoLeases
+    ] = await Promise.all([
+      RealEstateProperty.countDocuments({ tenantId: demoTenantId }),
+      RealEstateLead.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os' }),
+      RealEstateBuyerRequirement.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os' }),
+      RealEstateCpTag.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os' }),
+      RealEstateCpTag.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os', hasConflict: true }),
+      RealEstateActivityTask.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os' }),
+      RealEstateListingImport.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os' }),
+      RealEstateCampaign.countDocuments({ tenantId: demoTenantId }),
+      RealEstatePortalRequest.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os' }),
+      RealEstateSiteVisit.countDocuments({ tenantId: demoTenantId, vertical: 'broker_os' }),
+      RealEstateLease.countDocuments({ tenantId: demoTenantId })
+    ]);
+    assert(
+      demoProps > 0 && demoLeads > 0 && demoReqs >= 5 && demoTags >= 5 && demoConflicts >= 2 && demoTasks >= 5 && demoImports >= 3 && demoCampaigns >= 3 && demoPortals >= 3 && demoVisits > 0 && demoLeases > 0,
+      `All Broker OS collections seeded cleanly (props=${demoProps}, leads=${demoLeads}, reqs=${demoReqs}, tags=${demoTags}, conflicts=${demoConflicts}, tasks=${demoTasks}, imports=${demoImports}, campaigns=${demoCampaigns}, portals=${demoPortals})`
+    );
+
+    // 9d. New Tools: visits.convert_to_deal & leases.convert_to_resale
+    const visitConvertTool = getBrokerTool('visits.convert_to_deal');
+    const leaseResaleTool = getBrokerTool('leases.convert_to_resale');
+    assert(Boolean(visitConvertTool && leaseResaleTool), 'Registered visits.convert_to_deal and leases.convert_to_resale tools');
+    const demoVisit = await RealEstateSiteVisit.findOne({ tenantId: demoTenantId, vertical: 'broker_os' }).lean() as any;
+    const visitConvPrep = await visitConvertTool!.prepare!(
+      { visitQuery: String(demoVisit._id), dealValue: '5.2 Cr', commissionPercentage: 2 },
+      { tenantId: demoTenantId, userId, userRole: 'principal', branchId: 'main' }
+    );
+    const visitConvExec = await visitConvertTool!.execute(visitConvPrep.resolvedArgs, {
+      tenantId: demoTenantId,
+      userId,
+      userRole: 'principal',
+      branchId: 'main'
+    });
+    assert(visitConvExec.success && Boolean(visitConvExec.outputs?.dealId), `visits.convert_to_deal executed (${visitConvExec.summary})`);
+    const demoLease = await RealEstateLease.findOne({ tenantId: demoTenantId }).lean() as any;
+    const leaseConvPrep = await leaseResaleTool!.prepare!(
+      { leaseOrAssetQuery: String(demoLease._id), targetPrice: '3.6 Cr' },
+      { tenantId: demoTenantId, userId, userRole: 'principal', branchId: 'main' }
+    );
+    const leaseConvExec = await leaseResaleTool!.execute(leaseConvPrep.resolvedArgs, {
+      tenantId: demoTenantId,
+      userId,
+      userRole: 'principal',
+      branchId: 'main'
+    });
+    assert(leaseConvExec.success && Boolean(leaseConvExec.outputs?.dealId), `leases.convert_to_resale executed (${leaseConvExec.summary})`);
+    const convertedDealCount = await RealEstateDeal.countDocuments({
+      tenantId: demoTenantId,
+      _id: { $in: [visitConvExec.outputs?.dealId, leaseConvExec.outputs?.dealId] }
+    });
+    assert(convertedDealCount === 2, 'Both converted deals persisted in RealEstateDeal');
+
+    // 9e. Stateful Clarification: Yes/No Cancel & Choice Tile Patch (0 LLM calls)
+    const clarSessionId = `pipo_clar_${crypto.randomBytes(4).toString('hex')}`;
+    await PipoSession.create({
+      tenantId: demoTenantId,
+      userId,
+      sessionId: clarSessionId,
+      vertical: 'broker_os',
+      branchId: 'main',
+      turns: [],
+      pendingClarification: {
+        originalTranscript: 'Schedule a site visit for Karanvir',
+        question: 'Which time slot works for Karanvir?',
+        kind: 'choice',
+        domains: ['VISITS_TASKS'],
+        createdAt: new Date()
+      }
+    });
+    const cancelClar = await handleBrokerPipoV2Command({
+      tenantId: demoTenantId,
+      userId,
+      rawJwtRole: 'TENANT_ADMIN',
+      branchId: 'main',
+      sessionId: clarSessionId,
+      transcript: 'No, cancel',
+      isVoice: false,
+      clarificationReply: { label: 'No, cancel', value: '__CANCEL__' }
+    });
+    assert(cancelClar.payload.action === 'CANCEL_CLARIFICATION', 'Yes/No cancel tile clears pendingClarification cleanly');
+    const sessAfterCancel = await PipoSession.findOne({ tenantId: demoTenantId, sessionId: clarSessionId }).lean() as any;
+    assert(sessAfterCancel?.pendingClarification === null, 'pendingClarification cleared in PipoSession after cancel');
+
+    // Choice tile patch directly onto rawPlannedSteps (0 LLM calls)
+    await PipoSession.updateOne(
+      { tenantId: demoTenantId, sessionId: clarSessionId },
+      {
+        $set: {
+          pendingClarification: {
+            originalTranscript: 'Add callback task for Karanvir',
+            question: 'What time should I schedule the callback?',
+            kind: 'choice',
+            domains: ['VISITS_TASKS'],
+            rawPlannedSteps: [
+              {
+                stepId: 'step_1',
+                toolName: 'tasks.create_or_update',
+                args: { mode: 'create', clientQuery: 'Karanvir Malhotra', title: 'Callback Karanvir', dueDate: 'tomorrow' }
+              }
+            ],
+            createdAt: new Date()
+          }
+        }
+      }
+    );
+    const patchedClar = await handleBrokerPipoV2Command({
+      tenantId: demoTenantId,
+      userId,
+      rawJwtRole: 'TENANT_ADMIN',
+      branchId: 'main',
+      sessionId: clarSessionId,
+      transcript: 'Tomorrow 11:00 AM',
+      isVoice: false,
+      clarificationReply: { label: 'Tomorrow 11:00 AM', value: '11:00 AM', patchStepId: 'step_1', patchField: 'dueTime' }
+    });
+    assert(
+      patchedClar.payload.responseType === 'STAGED_PREVIEW' && Boolean(patchedClar.payload.stagedAction?.stagedActionId),
+      `Choice tile patch resumed staged preview cleanly (${patchedClar.payload.responseType})`
+    );
 
     // 10. Live LLM (Gemini 3.1 Flash-Lite or Groq fallback) end-to-end eval
     if (

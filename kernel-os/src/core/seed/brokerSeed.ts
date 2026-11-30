@@ -14,6 +14,12 @@ import RealEstateDemand from '../../models/real_estate/RealEstateDemand';
 import RealEstateSnag from '../../models/real_estate/RealEstateSnag';
 import RealEstateManagedAsset from '../../models/real_estate/RealEstateManagedAsset';
 import RealEstateDirectory from '../../models/real_estate/RealEstateDirectory';
+import RealEstateBuyerRequirement from '../../models/real_estate/RealEstateBuyerRequirement';
+import RealEstateCpTag from '../../models/real_estate/RealEstateCpTag';
+import RealEstateActivityTask from '../../models/real_estate/RealEstateActivityTask';
+import RealEstateListingImport from '../../models/real_estate/RealEstateListingImport';
+import RealEstateCampaign from '../../models/real_estate/RealEstateCampaign';
+import RealEstatePortalRequest from '../../models/real_estate/RealEstatePortalRequest';
 import {
   ensureDirectoriesSynced,
   generateUniqueShareSlug,
@@ -75,7 +81,13 @@ export async function seedBrokerDataset(
       RealEstateUnit.deleteMany({ tenantId, vertical: 'broker_os' }),
       RealEstateDemand.deleteMany({ tenantId, vertical: 'broker_os' }),
       RealEstateSnag.deleteMany({ tenantId, vertical: 'broker_os' }),
-      RealEstateDirectory.deleteMany({ tenantId, scope: 'broker' })
+      RealEstateDirectory.deleteMany({ tenantId, scope: 'broker' }),
+      RealEstateBuyerRequirement.deleteMany({ tenantId, vertical: 'broker_os' }),
+      RealEstateCpTag.deleteMany({ tenantId, vertical: 'broker_os' }),
+      RealEstateActivityTask.deleteMany({ tenantId, vertical: 'broker_os' }),
+      RealEstateListingImport.deleteMany({ tenantId, vertical: 'broker_os' }),
+      RealEstateCampaign.deleteMany({ tenantId }),
+      RealEstatePortalRequest.deleteMany({ tenantId, vertical: 'broker_os' })
     ]);
   }
 
@@ -257,10 +269,23 @@ export async function seedBrokerDataset(
     'Visited', 'Negotiation', 'Site Visit Scheduled', 'Booked', 'Contacted', 'New', 'Lost'
   ];
 
+  const demoBuyerNames = [
+    'Karanvir Malhotra',
+    'Elena Rostova',
+    'Siddharth Kulkarni',
+    'Meera Nair',
+    'Ananya Deshpande',
+    'Rajeshwar Singhania',
+    'Priya Kapoor',
+    'Vikramaditya Rao',
+    'Nikhil Chawla',
+    'Neha Joshi'
+  ];
+
   const brkLeadDocs = Array.from({ length: buyerCount }, (_, i) => {
     const prop = propDocs[i % propDocs.length];
     const isAed = prop.country === 'AE';
-    const fullName = i === 0 ? 'Karanvir Malhotra' : i === 1 ? 'Elena Rostova' : `Broker Buyer #${i + 1}`;
+    const fullName = i < demoBuyerNames.length ? demoBuyerNames[i] : `HNI Buyer #${i + 1}`;
     return {
       tenantId,
       vertical: 'broker_os' as const,
@@ -969,6 +994,9 @@ export async function seedBrokerDataset(
 
   await ensureDirectoriesSynced(tenantId, 'broker');
 
+  // Seed all front-office & growth collections so zero Channel Partner OS tabs are empty
+  await ensureBrokerModulesSeeded(tenantId);
+
   return {
     size,
     propertiesCount: propDocs.length,
@@ -978,4 +1006,684 @@ export async function seedBrokerDataset(
     commissionsCount: commDocs.length,
     leasesCount: leaseDocs.length
   };
+}
+
+/**
+ * Idempotently backfills front-office & growth Channel Partner OS collections
+ * (Requirements, CP Tags & Conflicts, Follow-Up Tasks, Listing Import Queue,
+ * Marketing Campaigns, and Portal Requests) without wiping existing tenant data.
+ */
+export async function ensureBrokerModulesSeeded(tenantId: string): Promise<void> {
+  const [reqCount, tagCount, taskCount, importCount, campCount, portalCount] = await Promise.all([
+    RealEstateBuyerRequirement.countDocuments({ tenantId, vertical: 'broker_os' }),
+    RealEstateCpTag.countDocuments({ tenantId, vertical: 'broker_os' }),
+    RealEstateActivityTask.countDocuments({ tenantId, vertical: 'broker_os' }),
+    RealEstateListingImport.countDocuments({ tenantId, vertical: 'broker_os' }),
+    RealEstateCampaign.countDocuments({ tenantId }),
+    RealEstatePortalRequest.countDocuments({ tenantId, vertical: 'broker_os' })
+  ]);
+
+  if (
+    reqCount > 0 &&
+    tagCount > 0 &&
+    taskCount > 0 &&
+    importCount > 0 &&
+    campCount > 0 &&
+    portalCount > 0
+  ) {
+    return;
+  }
+
+  const now = new Date();
+  const hour = 3600 * 1000;
+  const day = 24 * hour;
+
+  const [leads, deals, subBrokers, projects] = await Promise.all([
+    RealEstateLead.find({ tenantId, vertical: 'broker_os' }).sort({ createdAt: 1 }).limit(10).lean() as Promise<any[]>,
+    RealEstateDeal.find({ tenantId, vertical: 'broker_os' }).sort({ createdAt: 1 }).limit(6).lean() as Promise<any[]>,
+    RealEstateSubBroker.find({ tenantId, vertical: 'broker_os' }).sort({ createdAt: 1 }).limit(4).lean() as Promise<any[]>,
+    RealEstateProject.find({ tenantId, vertical: 'broker_os' }).sort({ createdAt: 1 }).limit(4).lean() as Promise<any[]>
+  ]);
+
+  const leadAt = (idx: number, fallbackName: string, fallbackPhone: string) => {
+    const l = leads[idx];
+    return {
+      id: l?._id ? String(l._id) : `seed-lead-${idx + 1}`,
+      name: l?.name || l?.fullName || fallbackName,
+      phone: l?.phone || fallbackPhone,
+      agent: l?.assignedAgentName || (idx % 2 === 0 ? 'Vikram Roy' : 'Rohan Mehta')
+    };
+  };
+
+  const l0 = leadAt(0, 'Karanvir Malhotra', '+919840004001');
+  const l1 = leadAt(1, 'Elena Rostova', '+919840004002');
+  const l2 = leadAt(2, 'Siddharth Kulkarni', '+919840004003');
+  const l3 = leadAt(3, 'Meera Nair', '+919840004004');
+  const l4 = leadAt(4, 'Ananya Deshpande', '+919840004005');
+  const l5 = leadAt(5, 'Rajeshwar Singhania', '+919840004006');
+
+  const normPhone = (p: string) => String(p || '').replace(/\D/g, '').slice(-10);
+
+  if (reqCount === 0) {
+    await RealEstateBuyerRequirement.insertMany([
+      {
+        tenantId,
+        vertical: 'broker_os',
+        leadId: l0.id,
+        contactName: l0.name,
+        contactPhone: l0.phone,
+        title: '3 BHK Sea-Facing High Floor in Worli / Lower Parel',
+        intent: 'Buy',
+        propertyTypes: ['Apartment', 'Penthouse'],
+        bhkConfig: '3 BHK',
+        budgetMin: 55000000,
+        budgetMax: 75000000,
+        currency: 'INR',
+        preferredLocations: ['Worli', 'Lower Parel', 'Prabhadevi'],
+        preferredCity: 'Mumbai',
+        possessionTimeline: 'Immediate',
+        fundingMode: 'Loan + Self',
+        urgency: 'Hot',
+        status: 'Active',
+        assignedAgentName: l0.agent,
+        notes: 'Prefers Vaastu-compliant North-East entry, 2 covered parking slots, higher than 25th floor.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        leadId: l1.id,
+        contactName: l1.name,
+        contactPhone: l1.phone,
+        title: 'Waterfront 2 BHK Investment Flat in Dubai Marina / Bandra West',
+        intent: 'Invest',
+        propertyTypes: ['Apartment'],
+        bhkConfig: '2 BHK',
+        budgetMin: 32000000,
+        budgetMax: 48000000,
+        currency: 'INR',
+        preferredLocations: ['Bandra West', 'Pali Hill', 'Dubai Marina'],
+        preferredCity: 'Mumbai',
+        possessionTimeline: 'Within 6 Months',
+        fundingMode: 'Self Funded',
+        urgency: 'Hot',
+        status: 'Matched',
+        assignedAgentName: l1.agent,
+        notes: 'NRI investor targeting 6%+ gross rental yield and turnkey furnishing.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        leadId: l2.id,
+        contactName: l2.name,
+        contactPhone: l2.phone,
+        title: '4 BHK Luxury Family Residence in Pali Hill / Bandra West',
+        intent: 'Buy',
+        propertyTypes: ['Apartment', 'Villa'],
+        bhkConfig: '4 BHK',
+        budgetMin: 85000000,
+        budgetMax: 120000000,
+        currency: 'INR',
+        preferredLocations: ['Bandra West', 'Pali Hill', 'Khar West'],
+        preferredCity: 'Mumbai',
+        possessionTimeline: 'Within 1 Year',
+        fundingMode: 'Loan + Self',
+        urgency: 'Hot',
+        status: 'Visited',
+        assignedAgentName: l2.agent,
+        notes: 'Family upgrade from 3 BHK; private lift lobby and quiet tree-lined lane preferred.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        leadId: l3.id,
+        contactName: l3.name,
+        contactPhone: l3.phone,
+        title: 'Grade-A Boutique Office Suite in BKC / Worli',
+        intent: 'Rent',
+        propertyTypes: ['Office', 'Commercial'],
+        bhkConfig: 'Commercial',
+        budgetMin: 400000,
+        budgetMax: 850000,
+        currency: 'INR',
+        preferredLocations: ['BKC', 'Worli', 'Lower Parel'],
+        preferredCity: 'Mumbai',
+        possessionTimeline: 'Immediate',
+        fundingMode: 'Self Funded',
+        urgency: 'Warm',
+        status: 'Active',
+        assignedAgentName: l3.agent,
+        notes: 'Needs 2,200–3,000 sq.ft warm-shell with 35+ workstations and visitor parking.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        leadId: l4.id,
+        contactName: l4.name,
+        contactPhone: l4.phone,
+        title: '3 BHK Ready-to-Move Apartment in Worli Sea Face',
+        intent: 'Buy',
+        propertyTypes: ['Apartment'],
+        bhkConfig: '3 BHK',
+        budgetMin: 45000000,
+        budgetMax: 65000000,
+        currency: 'INR',
+        preferredLocations: ['Worli', 'Prabhadevi'],
+        preferredCity: 'Mumbai',
+        possessionTimeline: 'Immediate',
+        fundingMode: 'Home Loan',
+        urgency: 'Warm',
+        status: 'Active',
+        assignedAgentName: l4.agent,
+        notes: 'HDFC pre-approved loan for ₹4.5 Cr; ready to visit this weekend.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        leadId: l5.id,
+        contactName: l5.name,
+        contactPhone: l5.phone,
+        title: '4 BHK Trophy Penthouse for Portfolio Diversification',
+        intent: 'Invest',
+        propertyTypes: ['Penthouse', 'Apartment'],
+        bhkConfig: '4 BHK',
+        budgetMin: 95000000,
+        budgetMax: 150000000,
+        currency: 'INR',
+        preferredLocations: ['Worli', 'Bandra West'],
+        preferredCity: 'Mumbai',
+        possessionTimeline: '1-3 Years',
+        fundingMode: 'Investor / Syndicate',
+        urgency: 'Exploratory',
+        status: 'Matched',
+        assignedAgentName: l5.agent,
+        notes: 'Evaluating Lodha Seaface & Oberoi Sky City top-floor inventory.'
+      }
+    ]);
+  }
+
+  if (tagCount === 0) {
+    const primaryTag = await RealEstateCpTag.create({
+      tenantId,
+      vertical: 'broker_os',
+      tagCode: 'TAG-2026-101',
+      leadId: l0.id,
+      leadName: l0.name,
+      leadPhone: l0.phone,
+      normalizedPhone: normPhone(l0.phone),
+      developerName: 'Lodha Group',
+      projectId: projects[0]?._id ? String(projects[0]._id) : undefined,
+      projectName: projects[0]?.name || 'Lodha World Towers — Worli',
+      assignedAgentName: l0.agent,
+      taggedAt: new Date(now.getTime() - 10 * day),
+      validityDays: 45,
+      expiresAt: new Date(now.getTime() + 35 * day),
+      status: 'Active',
+      proofChannel: 'Developer Portal',
+      acknowledgementRef: 'LDH-CP-88412',
+      proofNote: 'OTP verified at Worli Experience Centre; 45-day CP protection active.',
+      hasConflict: false,
+      resolutionLog: [
+        {
+          action: 'Registered',
+          actor: l0.agent,
+          note: 'Initial CP tag submitted on Lodha Partner Portal.',
+          createdAt: new Date(now.getTime() - 10 * day)
+        }
+      ]
+    });
+
+    const disputedPrimary = await RealEstateCpTag.create({
+      tenantId,
+      vertical: 'broker_os',
+      tagCode: 'TAG-2026-102',
+      leadId: l2.id,
+      leadName: l2.name,
+      leadPhone: l2.phone,
+      normalizedPhone: normPhone(l2.phone),
+      developerName: 'Oberoi Realty',
+      projectId: projects[1]?._id ? String(projects[1]._id) : undefined,
+      projectName: projects[1]?.name || 'Oberoi Three Sixty West',
+      subBrokerId: subBrokers[0]?._id ? String(subBrokers[0]._id) : undefined,
+      subBrokerName: subBrokers[0]?.agencyName || 'Skyline Realty Partners',
+      assignedAgentName: l2.agent,
+      taggedAt: new Date(now.getTime() - 6 * day),
+      validityDays: 30,
+      expiresAt: new Date(now.getTime() + 24 * day),
+      status: 'Disputed',
+      proofChannel: 'WhatsApp',
+      acknowledgementRef: 'OBR-WA-44109',
+      proofNote: 'Timestamped WhatsApp lead registration sent to Sourcing Manager.',
+      hasConflict: true,
+      conflictReason: 'Duplicate phone tagged by sub-broker desk within 30-day lock window.',
+      resolutionLog: [
+        {
+          action: 'Conflict Flagged',
+          actor: 'CP Compliance Desk',
+          note: 'Overlap detected with TAG-2026-103 for Oberoi Three Sixty West.',
+          createdAt: new Date(now.getTime() - 1 * day)
+        }
+      ]
+    });
+
+    const disputedSecondary = await RealEstateCpTag.create({
+      tenantId,
+      vertical: 'broker_os',
+      tagCode: 'TAG-2026-103',
+      leadId: l2.id,
+      leadName: l2.name,
+      leadPhone: l2.phone,
+      normalizedPhone: normPhone(l2.phone),
+      developerName: 'Oberoi Realty',
+      projectId: projects[1]?._id ? String(projects[1]._id) : undefined,
+      projectName: projects[1]?.name || 'Oberoi Three Sixty West',
+      subBrokerId: subBrokers[1]?._id ? String(subBrokers[1]._id) : undefined,
+      subBrokerName: subBrokers[1]?.agencyName || 'PropCraft Advisory',
+      assignedAgentName: 'Rohan Mehta',
+      taggedAt: new Date(now.getTime() - 2 * day),
+      validityDays: 30,
+      expiresAt: new Date(now.getTime() + 28 * day),
+      status: 'Disputed',
+      proofChannel: 'Walk-in Slip',
+      acknowledgementRef: 'OBR-WLK-9921',
+      proofNote: 'Walk-in gate slip uploaded 4 days after initial WhatsApp registration.',
+      hasConflict: true,
+      conflictReason: 'Overlaps with earlier active CP tag TAG-2026-102.',
+      conflictWithTagId: String(disputedPrimary._id),
+      resolutionLog: [
+        {
+          action: 'Conflict Flagged',
+          actor: 'CP Compliance Desk',
+          note: 'Escalated to Principal Broker for split or priority decision.',
+          createdAt: new Date(now.getTime() - 1 * day)
+        }
+      ]
+    });
+
+    await RealEstateCpTag.updateOne(
+      { _id: disputedPrimary._id },
+      { $set: { conflictWithTagId: String(disputedSecondary._id) } }
+    );
+
+    await RealEstateCpTag.insertMany([
+      {
+        tenantId,
+        vertical: 'broker_os',
+        tagCode: 'TAG-2026-104',
+        leadId: l3.id,
+        leadName: l3.name,
+        leadPhone: l3.phone,
+        normalizedPhone: normPhone(l3.phone),
+        developerName: 'Rustomjee Group',
+        projectName: 'Rustomjee Crown — Prabhadevi',
+        assignedAgentName: l3.agent,
+        taggedAt: new Date(now.getTime() - 28 * day),
+        validityDays: 30,
+        expiresAt: new Date(now.getTime() + 36 * hour),
+        status: 'Expiring Soon',
+        proofChannel: 'Email',
+        acknowledgementRef: 'RST-2026-552',
+        proofNote: 'Renewal email needed before 48h expiry to retain 2.5% slab protection.',
+        hasConflict: false,
+        resolutionLog: [
+          {
+            action: 'Expiry Alert',
+            actor: 'Pipo Triage Engine',
+            note: 'Tag expires in 36 hours — schedule follow-up revisit or extension.',
+            createdAt: now
+          }
+        ]
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        tagCode: 'TAG-2026-105',
+        leadId: l4.id,
+        leadName: l4.name,
+        leadPhone: l4.phone,
+        normalizedPhone: normPhone(l4.phone),
+        developerName: 'Godrej Properties',
+        projectName: 'Godrej Horizon — Wadala',
+        assignedAgentName: l4.agent,
+        taggedAt: new Date(now.getTime() - 5 * day),
+        validityDays: 60,
+        expiresAt: new Date(now.getTime() + 55 * day),
+        status: 'Active',
+        proofChannel: 'Developer Portal',
+        acknowledgementRef: 'GPL-CP-71023',
+        proofNote: 'Confirmed on Godrej Partner Connect.',
+        hasConflict: false,
+        resolutionLog: []
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        tagCode: 'TAG-2026-106',
+        leadId: l1.id,
+        leadName: l1.name,
+        leadPhone: l1.phone,
+        normalizedPhone: normPhone(l1.phone),
+        developerName: 'Emaar / Prestige Mandate',
+        projectName: 'Prestige Ocean Towers — Marine Lines',
+        assignedAgentName: l1.agent,
+        taggedAt: new Date(now.getTime() - 18 * day),
+        validityDays: 45,
+        expiresAt: new Date(now.getTime() + 27 * day),
+        status: 'Converted',
+        proofChannel: 'Developer Portal',
+        acknowledgementRef: 'PRS-TOK-3091',
+        proofNote: `Converted to booking alongside ${primaryTag.tagCode} luxury mandate pipeline.`,
+        hasConflict: false,
+        resolutionLog: []
+      }
+    ]);
+  }
+
+  if (taskCount === 0) {
+    await RealEstateActivityTask.insertMany([
+      {
+        tenantId,
+        vertical: 'broker_os',
+        taskCode: 'TSK-2026-01',
+        title: `Callback ${l0.name} — share Worli sea-facing floor plans`,
+        type: 'Callback',
+        leadId: l0.id,
+        dealId: deals[0]?._id ? String(deals[0]._id) : undefined,
+        clientName: l0.name,
+        clientPhone: l0.phone,
+        propertyTitle: 'Lodha Parkside 3BHK Sea View Higher Floor',
+        dueAt: new Date(now.getTime() + 3 * hour),
+        priority: 'High',
+        assignedTo: l0.agent,
+        status: 'Open',
+        notes: 'Send revised payment schedule + 34th floor sea-view video walkthrough.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        taskCode: 'TSK-2026-02',
+        title: `Renew expiring CP Tag for ${l3.name} (Rustomjee Crown)`,
+        type: 'Builder Meeting',
+        leadId: l3.id,
+        clientName: l3.name,
+        clientPhone: l3.phone,
+        propertyTitle: 'Rustomjee Crown — Prabhadevi',
+        dueAt: new Date(now.getTime() - 4 * hour),
+        priority: 'High',
+        assignedTo: l3.agent,
+        status: 'Open',
+        notes: 'Protection expires in 36 hours; coordinate with Sourcing Head for 30-day extension.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        taskCode: 'TSK-2026-03',
+        title: `Collect PAN & Aadhaar KYC from ${l2.name} for Token Receipt`,
+        type: 'Document Pickup',
+        leadId: l2.id,
+        dealId: deals[1]?._id ? String(deals[1]._id) : undefined,
+        clientName: l2.name,
+        clientPhone: l2.phone,
+        propertyTitle: 'Oberoi Three Sixty West',
+        dueAt: new Date(now.getTime() + 6 * hour),
+        priority: 'High',
+        assignedTo: l2.agent,
+        status: 'Open',
+        notes: 'Courier pickup scheduled from Bandra West office.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        taskCode: 'TSK-2026-04',
+        title: `Site Visit Prep — ${l4.name} weekend Worli tour`,
+        type: 'Site Visit Prep',
+        leadId: l4.id,
+        clientName: l4.name,
+        clientPhone: l4.phone,
+        propertyTitle: 'Worli Sea Face Apartment #3',
+        dueAt: new Date(now.getTime() + 1 * day),
+        priority: 'Medium',
+        assignedTo: l4.agent,
+        status: 'Open',
+        notes: 'Confirm valet slot and builder RM availability for 11:30 AM.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        taskCode: 'TSK-2026-05',
+        title: `Follow-up with ${l1.name} on Dubai Marina rental yield sheet`,
+        type: 'Follow-up',
+        leadId: l1.id,
+        clientName: l1.name,
+        clientPhone: l1.phone,
+        propertyTitle: 'Dubai Marina Waterfront Sky-Villa 2BHK',
+        dueAt: new Date(now.getTime() + 2 * day),
+        priority: 'Medium',
+        assignedTo: l1.agent,
+        status: 'Open',
+        notes: 'Share net post-service-charge ROI comparison vs Bandra West resale.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        taskCode: 'TSK-2026-06',
+        title: `Confirm HDFC sanction letter with ${l5.name}`,
+        type: 'Follow-up',
+        leadId: l5.id,
+        clientName: l5.name,
+        clientPhone: l5.phone,
+        dueAt: new Date(now.getTime() - 2 * day),
+        completedAt: new Date(now.getTime() - 1 * day),
+        priority: 'Low',
+        assignedTo: l5.agent,
+        status: 'Completed',
+        outcomeNote: 'Sanction letter received and attached to Deal Room.'
+      }
+    ]);
+  }
+
+  if (importCount === 0) {
+    await RealEstateListingImport.insertMany([
+      {
+        tenantId,
+        vertical: 'broker_os',
+        sourceChannel: 'WhatsApp Group',
+        rawSnippet: 'DIRECT OWNER: 3 BHK 1,680 sq.ft carpet @ Lodha Allura Worli, 42nd floor, 2 parks, Ask 6.40 Cr neg. Side-by-side 50/50.',
+        title: 'Lodha Allura 3 BHK High Floor — 1,680 Sq.Ft Carpet',
+        city: 'Mumbai',
+        community: 'Worli',
+        propertyType: 'Apartment',
+        listingType: 'Sale',
+        inventoryCategory: 'Co-Broking Network',
+        bedrooms: 3,
+        carpetAreaSqFt: 1680,
+        price: 64000000,
+        currency: 'INR',
+        ownerMasked: true,
+        partnerBrokerName: 'South Mumbai Luxury Desk',
+        splitTerms: '50/50',
+        status: 'Pending Review',
+        notes: 'Keys with partner desk; inspection with 4h notice.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        sourceChannel: 'Portal Export',
+        rawSnippet: '99acres verified resale: 4 BHK Pali Hill Bandra West, 2,450 sq.ft, private deck, Ask 11.25 Cr.',
+        title: 'Pali Hill Boutique 4 BHK with Private Deck',
+        city: 'Mumbai',
+        community: 'Bandra West',
+        propertyType: 'Apartment',
+        listingType: 'Sale',
+        inventoryCategory: 'Resale Direct',
+        bedrooms: 4,
+        carpetAreaSqFt: 2450,
+        price: 112500000,
+        currency: 'INR',
+        ownerMasked: true,
+        splitTerms: '100% Direct',
+        status: 'Pending Review',
+        notes: 'Awaiting RERA / OC copy verification before publishing to live stock.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        sourceChannel: 'Partner Forward',
+        rawSnippet: 'Rustomjee Seasons BKC Annex — 3 BHK Furnished Lease, ₹2.65L/mo, corporate tenant preferred.',
+        title: 'Rustomjee Seasons BKC 3 BHK Furnished Lease',
+        city: 'Mumbai',
+        community: 'BKC',
+        propertyType: 'Apartment',
+        listingType: 'Rent',
+        inventoryCategory: 'Rental',
+        bedrooms: 3,
+        carpetAreaSqFt: 1320,
+        price: 265000,
+        currency: 'INR',
+        ownerMasked: true,
+        partnerBrokerName: 'BKC Corporate Relocations',
+        splitTerms: '50/50',
+        status: 'Pending Review',
+        notes: 'Available from 1st of next month.'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        sourceChannel: 'CSV Upload',
+        rawSnippet: 'Developer Mandate Q2 Batch — Oberoi Elysian Goregaon 3 BHK, 1,810 sq.ft, 4.35 Cr.',
+        title: 'Oberoi Elysian 3 BHK Garden View — Primary Mandate',
+        city: 'Mumbai',
+        community: 'Goregaon East',
+        propertyType: 'Apartment',
+        listingType: 'Sale',
+        inventoryCategory: 'Primary Developer',
+        bedrooms: 3,
+        carpetAreaSqFt: 1810,
+        price: 43500000,
+        currency: 'INR',
+        ownerMasked: false,
+        splitTerms: '2.5% Developer Slab',
+        status: 'Published',
+        reviewedBy: 'Vikram Roy',
+        reviewedAt: new Date(now.getTime() - 2 * day),
+        notes: 'Published directly to Primary Developer mandate catalog.'
+      }
+    ]);
+  }
+
+  if (campCount === 0) {
+    await RealEstateCampaign.insertMany([
+      {
+        tenantId,
+        name: 'Worli Sea-Face 3 & 4 BHK Ultra-Luxury Meta Funnel',
+        channel: 'Meta Ads (Instagram / FB)',
+        linkedProject: projects[0]?.name || 'Lodha World Towers — Worli',
+        country: 'IN',
+        currency: 'INR',
+        budget: 450000,
+        spent: 312000,
+        leadsCount: 128,
+        siteVisitsCount: 29,
+        bookingsCount: 4,
+        status: 'Active',
+        reraDisclaimerText: 'MahaRERA Reg: P51900008345 · Channel Partner A51900018401',
+        adCopyHeadline: 'Private Sea-Facing 3 & 4 BHK Residences Above the 30th Floor',
+        utmSource: 'meta_worli_luxury'
+      },
+      {
+        tenantId,
+        name: 'Bandra West & Pali Hill High-Intent Search',
+        channel: 'Google Search & YouTube',
+        linkedProject: projects[1]?.name || 'Oberoi Three Sixty West',
+        country: 'IN',
+        currency: 'INR',
+        budget: 350000,
+        spent: 268000,
+        leadsCount: 84,
+        siteVisitsCount: 22,
+        bookingsCount: 3,
+        status: 'Active',
+        reraDisclaimerText: 'MahaRERA Reg: P51900012904 · Authorized Channel Partner',
+        adCopyHeadline: 'Ready-to-Move 4 BHK Luxury Homes in Bandra West',
+        utmSource: 'google_bandra_4bhk'
+      },
+      {
+        tenantId,
+        name: '99acres & MagicBricks Platinum Featured Boost',
+        channel: '99acres & MagicBricks',
+        linkedProject: 'South Mumbai Verified Resale Catalog',
+        country: 'IN',
+        currency: 'INR',
+        budget: 220000,
+        spent: 195000,
+        leadsCount: 162,
+        siteVisitsCount: 34,
+        bookingsCount: 5,
+        status: 'Active',
+        reraDisclaimerText: 'Verified Direct-Owner & Co-Broking Listings',
+        adCopyHeadline: 'Verified High-Floor Resale Flats in Worli, Prabhadevi & BKC',
+        utmSource: 'portals_platinum_mum'
+      },
+      {
+        tenantId,
+        name: 'Dubai NRI Investor Weekend Roadshow — Taj Lands End',
+        channel: 'CP Roadshow & Events',
+        linkedProject: 'Dubai Marina & South Mumbai Dual Portfolio',
+        country: 'IN',
+        currency: 'INR',
+        budget: 600000,
+        spent: 585000,
+        leadsCount: 76,
+        siteVisitsCount: 41,
+        bookingsCount: 6,
+        status: 'Completed',
+        reraDisclaimerText: 'DLD & MahaRERA Compliant Showcase',
+        adCopyHeadline: 'Private HNI Showcase: 7% Yield Dubai Marina + Trophy Mumbai Assets',
+        utmSource: 'roadshow_taj_nri'
+      }
+    ]);
+  }
+
+  if (portalCount === 0) {
+    await RealEstatePortalRequest.insertMany([
+      {
+        tenantId,
+        vertical: 'broker_os',
+        portalName: '99acres',
+        city: 'Mumbai',
+        monthlyLeadVolume: '500+ / month',
+        contactPerson: 'Vikram Roy',
+        contactPhone: '+91 98201 44510',
+        accountEmail: 'leads@tharorealty.in',
+        notes: 'Auto-sync webhook active; instant CP tag check enabled.',
+        status: 'Active',
+        requestedBy: 'Principal Desk'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        portalName: 'MagicBricks',
+        city: 'Mumbai',
+        monthlyLeadVolume: '250-500 / month',
+        contactPerson: 'Rohan Mehta',
+        contactPhone: '+91 98201 44511',
+        accountEmail: 'desk@tharorealty.in',
+        notes: 'API token mapping scheduled with MagicBricks account manager.',
+        status: 'Discovery Scheduled',
+        requestedBy: 'Principal Desk'
+      },
+      {
+        tenantId,
+        vertical: 'broker_os',
+        portalName: 'Housing.com',
+        city: 'Mumbai',
+        monthlyLeadVolume: '100-500 / month',
+        contactPerson: 'Vikram Roy',
+        contactPhone: '+91 98201 44510',
+        accountEmail: 'leads@tharorealty.in',
+        notes: 'Requested Edge Verified lead feed for Worli & Bandra West.',
+        status: 'Requested',
+        requestedBy: 'Principal Desk'
+      }
+    ]);
+  }
 }
