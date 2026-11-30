@@ -3,7 +3,7 @@ import RealEstateLead from '../../../../models/real_estate/RealEstateLead';
 import { escapeRegex } from '../../../real_estate/realEstateSecurity';
 import { syncDeveloperLeadToCustomer } from '../../../real_estate/developerClientSyncService';
 import { BrokerToolDefinition } from '../types';
-import { formatINR, formatIndianDate, normalizeIndianPhone, parseIndianCurrency, parseIndianDateTime } from '../formatters';
+import { formatINR, formatIndianDate, isValidIndianPhoneInput, normalizeIndianPhone, parseIndianCurrency, parseIndianDateTime } from '../formatters';
 import { isStepRef, resolveClient } from '../entityResolver';
 
 const LEAD_STAGES = [
@@ -161,7 +161,7 @@ export const clientsTools: BrokerToolDefinition[] = [
     handbookHint: '{ name: string, phone: string, email?: string, budgetMin?: number, budgetMax?: number, preferredLocations?: string[], preferredCity?: string, bedroomPreference?: string, preferredType?: "Apartment"|"Villa"|"Penthouse"|"Commercial Office"|"Retail Shop"|"Plot", rating?: "Hot"|"Warm"|"Cold", source?: string, notes?: string }',
     inputSchema: z.object({
       name: z.string().min(1),
-      phone: z.string().min(6),
+      phone: z.string().optional(),
       email: z.string().optional(),
       budgetMin: z.union([z.number(), z.string()]).optional(),
       budgetMax: z.union([z.number(), z.string()]).optional(),
@@ -174,6 +174,48 @@ export const clientsTools: BrokerToolDefinition[] = [
       notes: z.string().optional()
     }),
     prepare: async (args, ctx) => {
+      if (!isValidIndianPhoneInput(args.phone)) {
+        const existingRes = await resolveClient(ctx.tenantId, args.name);
+        if (existingRes.status === 'FOUND' && existingRes.doc) {
+          return {
+            resolvedArgs: args,
+            previewFields: [],
+            preFlightWarnings: [],
+            missingInfoPrompt: `"${existingRes.doc.name}" (${existingRes.doc.phone}) already exists in your CRM. Should I use the existing client or do you want to share a new 10-digit phone number?`,
+            quickReplies: [`Use existing client ${existingRes.doc.name}`, 'No, cancel'],
+            clarification: {
+              question: `"${existingRes.doc.name}" (${existingRes.doc.phone}) already exists in your CRM. What would you like to do?`,
+              kind: 'yes_no',
+              missingFields: ['phone'],
+              options: [
+                {
+                  label: `Use ${existingRes.doc.name} (${existingRes.doc.phone})`,
+                  value: `Use existing client ${existingRes.doc.name} (${existingRes.doc.phone})`,
+                  tone: 'primary'
+                },
+                { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+              ]
+            }
+          };
+        }
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          missingInfoPrompt: `I don't have a valid 10-digit phone number for "${args.name}". Please type or speak their +91 mobile number (I will never guess numbers like 98XXXXXXXX).`,
+          missingFields: ['phone'],
+          clarification: {
+            question: `No phone number was provided for "${args.name}". Reply with their 10-digit mobile number or cancel:`,
+            kind: 'missing_fields',
+            missingFields: ['phone'],
+            options: [
+              { label: 'Search existing CRM clients', value: `Search clients matching ${args.name}`, tone: 'neutral' },
+              { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' }
+            ]
+          }
+        };
+      }
+
       const normalizedPhone = normalizeIndianPhone(args.phone);
       const budgetMin = parseIndianCurrency(args.budgetMin) ?? 0;
       const budgetMax = parseIndianCurrency(args.budgetMax) ?? budgetMin;
@@ -218,6 +260,12 @@ export const clientsTools: BrokerToolDefinition[] = [
       };
     },
     execute: async (args, ctx) => {
+      if (!isValidIndianPhoneInput(args.phone)) {
+        return {
+          success: false,
+          summary: `Refused to create client "${args.name}" without a valid 10-digit phone number.`
+        };
+      }
       const normalizedPhone = normalizeIndianPhone(args.phone);
       const budgetMin = parseIndianCurrency(args.budgetMin) ?? 0;
       const budgetMax = parseIndianCurrency(args.budgetMax) ?? budgetMin;

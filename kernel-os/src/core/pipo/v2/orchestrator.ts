@@ -23,8 +23,8 @@ import {
   roleSatisfiesMinRole
 } from './toolRegistry';
 import { classifyBrokerDomains, planBrokerSteps } from './domainRouter';
-import { PIPO_UNDO_MODELS, isStepRef, resolveClient } from './entityResolver';
-import { normalizeIndianPhone } from './formatters';
+import { PIPO_UNDO_MODELS, isStepRef, resolveClient, resolveProperty } from './entityResolver';
+import { isValidIndianPhoneInput, normalizeIndianPhone } from './formatters';
 
 const RISK_ORDER: Record<RiskTier, number> = { T0: 0, T1: 1, T2: 2, T3: 3 };
 
@@ -593,11 +593,36 @@ export async function handleBrokerPipoV2Command(
     effectiveTranscript = pending.originalTranscript || input.transcript;
     plannedSteps = (pending.rawPlannedSteps as PlannedRawStep[]).map((s) => {
       if (s.stepId === input.disambiguationPick!.stepId) {
+        const fk = input.disambiguationPick!.fieldKey;
+        const val = input.disambiguationPick!.entityId;
+        if (s.toolName === 'visits.bulk_schedule' && Array.isArray(s.args?.items)) {
+          const itemMatch = fk.match(/^items\.(\d+)\.([a-zA-Z0-9_]+)$/);
+          if (itemMatch) {
+            const targetIdx = Number(itemMatch[1]);
+            const subKey = itemMatch[2];
+            return {
+              ...s,
+              args: {
+                ...s.args,
+                items: s.args.items.map((it: any, idx: number) =>
+                  idx === targetIdx ? { ...it, [subKey]: val } : it
+                )
+              }
+            };
+          }
+          return {
+            ...s,
+            args: {
+              ...s.args,
+              items: s.args.items.map((it: any) => ({ ...it, [fk]: val }))
+            }
+          };
+        }
         return {
           ...s,
           args: {
             ...s.args,
-            [input.disambiguationPick!.fieldKey]: input.disambiguationPick!.entityId
+            [fk]: val
           }
         };
       }
@@ -1044,6 +1069,99 @@ export async function handleBrokerPipoV2Command(
   }
 
   // CASE B: Write Plan (1..12 steps, T1/T2/T3) -> Prepare EVERY step, check disambiguation/missing info, stage server-signed Preview Card!
+  // Pre-check: Catch multi-client creates lacking genuine 10-digit phones (never invent 98XXXXXXXX) + surface DB properties together!
+  const missingPhoneClientNames: string[] = [];
+  for (const s of plannedSteps) {
+    if (s.toolName === 'clients.create' && !isValidIndianPhoneInput(s.args?.phone)) {
+      const cName = String(s.args?.name || '').trim();
+      if (cName) {
+        const existing = await resolveClient(input.tenantId, cName);
+        if (existing.status !== 'FOUND') {
+          missingPhoneClientNames.push(cName);
+        }
+      }
+    }
+  }
+  if (missingPhoneClientNames.length > 0) {
+    // Also inspect any visit steps for DB property matches so the user gets all DB property options + phone prompt in ONE turn
+    let propHintNote = '';
+    const clarOptions: PipoClarificationOption[] = [];
+    for (const s of plannedSteps) {
+      const pq =
+        s.toolName === 'visits.schedule'
+          ? s.args?.propertyQuery
+          : s.toolName === 'visits.bulk_schedule' && Array.isArray(s.args?.items)
+          ? s.args.items[0]?.propertyQuery
+          : undefined;
+      if (pq && !isStepRef(pq)) {
+        const pr = await resolveProperty(input.tenantId, String(pq));
+        if (pr.status === 'AMBIGUOUS' && pr.candidates?.length) {
+          propHintNote = `\nMatching properties in your database for "${pq}":\n${pr.candidates
+            .map((c, idx) => `${idx + 1}. ${c.label}${c.subtitle ? ` (${c.subtitle})` : ''}`)
+            .join('\n')}`;
+          pr.candidates.slice(0, 3).forEach((c) => {
+            clarOptions.push({
+              label: c.label,
+              value: `Property: ${c.label}`,
+              tone: 'neutral'
+            });
+          });
+        } else if (pr.status === 'NOT_FOUND') {
+          propHintNote = `\nNo property matching "${pq}" was found in your database yet.`;
+        }
+        break;
+      }
+    }
+    clarOptions.push({ label: 'No, cancel', value: '__CANCEL__', tone: 'danger' });
+
+    const uniqueNames = Array.from(new Set(missingPhoneClientNames));
+    const question =
+      `I checked your CRM — ${uniqueNames.join(', ')} ${uniqueNames.length > 1 ? 'are not saved yet' : 'is not saved yet'} and no valid +91 phone number was mentioned (I never invent placeholder numbers like 98XXXXXXXX). Please share ${uniqueNames.length > 1 ? 'their 10-digit phone numbers' : 'their 10-digit phone number'}${propHintNote ? ' and confirm which property to book:' : '.'}${propHintNote}`;
+    const clarification: PipoClarificationPayload = {
+      question,
+      kind: 'missing_fields',
+      missingFields: ['phone', ...(propHintNote ? ['propertyQuery'] : [])],
+      options: clarOptions
+    };
+    await PipoSession.updateOne(
+      { _id: session._id },
+      {
+        $set: {
+          pendingClarification: {
+            originalTranscript: effectiveTranscript,
+            question: clarification.question,
+            kind: clarification.kind,
+            missingFields: clarification.missingFields,
+            domains,
+            options: clarification.options,
+            createdAt: new Date()
+          }
+        }
+      }
+    );
+    await appendSessionTurns(session._id, input.transcript, clarification.question, domains);
+    return {
+      shouldChargeCredits: false,
+      payload: {
+        success: true,
+        v2: true,
+        responseType: 'NEED_INFO',
+        transcript: effectiveTranscript,
+        sessionId,
+        action: 'NEED_INFO',
+        summary: clarification.question,
+        message: clarification.question,
+        domains,
+        confidence,
+        requiresConfirmation: false,
+        clarification,
+        suggestedActions: clarification.options.map((o) => o.label),
+        creditsCharged: 0,
+        latencyMs: Date.now() - startTime
+      }
+    };
+  }
+
   const stagedSteps: IStagedActionStep[] = [];
   let highestRisk: 'T1' | 'T2' | 'T3' = 'T1';
 

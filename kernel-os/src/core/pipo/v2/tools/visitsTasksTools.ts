@@ -8,11 +8,20 @@ import {
   formatINR,
   formatIndianDate,
   formatIndianDateTime,
+  isValidIndianPhoneInput,
   normalizeIndianPhone,
   parseIndianCurrency,
   parseIndianDateTime
 } from '../formatters';
-import { isStepRef, resolveClient, resolveProperty, resolveTask, resolveVisit } from '../entityResolver';
+import {
+  isStepRef,
+  listAvailablePropertyCandidates,
+  listRecentClientCandidates,
+  resolveClient,
+  resolveProperty,
+  resolveTask,
+  resolveVisit
+} from '../entityResolver';
 
 export const visitsTasksTools: BrokerToolDefinition[] = [
   {
@@ -133,8 +142,57 @@ export const visitsTasksTools: BrokerToolDefinition[] = [
           disambiguation: {
             fieldKey: 'propertyQuery',
             entityType: 'property',
-            prompt: `Multiple properties matched "${args.propertyQuery}". Pick the property to visit:`,
+            prompt: `Found ${propRes.candidates?.length || 'multiple'} properties matching "${args.propertyQuery}" in your database. Which one should I book?`,
             candidates: propRes.candidates!
+          }
+        };
+      }
+      if (propRes.status === 'NOT_FOUND') {
+        const availableProps = await listAvailablePropertyCandidates(ctx.tenantId, args.propertyQuery, 5);
+        if (availableProps.length > 0) {
+          return {
+            resolvedArgs: args,
+            previewFields: [],
+            preFlightWarnings: [],
+            disambiguation: {
+              fieldKey: 'propertyQuery',
+              entityType: 'property',
+              prompt: `I couldn't find an exact match for "${args.propertyQuery}". Pick a property from your database:`,
+              candidates: availableProps
+            }
+          };
+        }
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          missingInfoPrompt: `No property matching "${args.propertyQuery}" exists in your inventory yet. Please share the exact property name or add the listing first.`,
+          missingFields: ['propertyQuery'],
+          quickReplies: ['No, cancel']
+        };
+      }
+
+      if (clientRes.status === 'NOT_FOUND' && !isStepRef(args.clientQuery) && !isValidIndianPhoneInput(args.clientPhone)) {
+        const recentClients = await listRecentClientCandidates(ctx.tenantId, 3);
+        const options = [
+          ...recentClients.map((c) => ({
+            label: `${c.label} (${c.subtitle?.split('·')[0]?.trim() || 'CRM'})`,
+            value: `Book visit for existing client ${c.label}`,
+            tone: 'neutral' as const
+          })),
+          { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' as const }
+        ];
+        return {
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          missingInfoPrompt: `Client "${args.clientQuery}" is not in your CRM yet and no phone number was provided. Please share their 10-digit +91 mobile number to add them, or pick an existing client.`,
+          missingFields: ['clientPhone'],
+          clarification: {
+            question: `"${args.clientQuery}" wasn't found in your CRM. Share their 10-digit +91 mobile number below or pick an existing client:`,
+            kind: 'missing_fields',
+            missingFields: ['clientPhone'],
+            options
           }
         };
       }
@@ -195,11 +253,18 @@ export const visitsTasksTools: BrokerToolDefinition[] = [
       const clientRes = await resolveClient(ctx.tenantId, args.clientQuery);
       const propRes = await resolveProperty(ctx.tenantId, args.propertyQuery);
 
+      if (clientRes.status !== 'FOUND' && !isValidIndianPhoneInput(args.clientPhone)) {
+        return {
+          success: false,
+          summary: `Client "${args.clientQuery}" must exist in your CRM (with a valid 10-digit phone number) before booking a visit.`
+        };
+      }
+
       const clientName = clientRes.status === 'FOUND' ? clientRes.doc.name : args.clientQuery;
       const clientPhone =
         clientRes.status === 'FOUND'
           ? clientRes.doc.phone
-          : normalizeIndianPhone(args.clientPhone || '') || '+91 0000000000';
+          : normalizeIndianPhone(args.clientPhone || '');
       const propTitle =
         propRes.status === 'FOUND'
           ? propRes.doc.title || propRes.doc.name
@@ -263,20 +328,137 @@ export const visitsTasksTools: BrokerToolDefinition[] = [
         .min(1)
         .max(8)
     }),
-    prepare: async (args) => {
-      const previewFields = args.items.map((it: any, idx: number) => {
+    prepare: async (args, ctx) => {
+      // 1. Validate & resolve property queries against MongoDB first so DB matches/choices are surfaced!
+      const resolvedItems: any[] = [];
+      const missingClients: string[] = [];
+
+      for (let idx = 0; idx < args.items.length; idx++) {
+        const it = args.items[idx];
         const dt = parseIndianDateTime(it.dateText, it.timeText || '11:00 AM');
+        if (!dt) {
+          return {
+            resolvedArgs: args,
+            previewFields: [],
+            preFlightWarnings: [],
+            missingInfoPrompt: `Please share a clear date and time for ${it.clientQuery}'s site visit (for example: "Today 4:00 PM" or "Tomorrow 11:00 AM").`,
+            missingFields: ['dateText', 'timeText']
+          };
+        }
+
+        const propRes = await resolveProperty(ctx.tenantId, it.propertyQuery);
+        if (propRes.status === 'AMBIGUOUS') {
+          return {
+            resolvedArgs: args,
+            previewFields: [],
+            preFlightWarnings: [],
+            disambiguation: {
+              fieldKey: 'propertyQuery',
+              entityType: 'property',
+              prompt: `Found ${propRes.candidates?.length || 'multiple'} properties matching "${it.propertyQuery}" in your database. Which property should I book for these site visits?`,
+              candidates: propRes.candidates!
+            }
+          };
+        }
+        if (propRes.status === 'NOT_FOUND') {
+          const availableProps = await listAvailablePropertyCandidates(ctx.tenantId, it.propertyQuery, 5);
+          if (availableProps.length > 0) {
+            return {
+              resolvedArgs: args,
+              previewFields: [],
+              preFlightWarnings: [],
+              disambiguation: {
+                fieldKey: 'propertyQuery',
+                entityType: 'property',
+                prompt: `I couldn't find an exact property matching "${it.propertyQuery}". Pick one from your database:`,
+                candidates: availableProps
+              }
+            };
+          }
+          return {
+            resolvedArgs: args,
+            previewFields: [],
+            preFlightWarnings: [],
+            missingInfoPrompt: `No property matching "${it.propertyQuery}" was found in your database. Please add a property or share an exact project name.`,
+            missingFields: ['propertyQuery'],
+            quickReplies: ['No, cancel']
+          };
+        }
+
+        const clientRes = await resolveClient(ctx.tenantId, it.clientQuery);
+        if (clientRes.status === 'AMBIGUOUS') {
+          return {
+            resolvedArgs: args,
+            previewFields: [],
+            preFlightWarnings: [],
+            disambiguation: {
+              fieldKey: `items.${idx}.clientQuery`,
+              entityType: 'client',
+              prompt: `Multiple clients matched "${it.clientQuery}". Pick which client to book:`,
+              candidates: clientRes.candidates!
+            }
+          };
+        }
+        if (clientRes.status === 'NOT_FOUND' && !isStepRef(it.clientQuery)) {
+          missingClients.push(it.clientQuery);
+        }
+
+        const resolvedPropTitle =
+          propRes.status === 'FOUND' ? propRes.doc.title || propRes.doc.name : it.propertyQuery;
+        const resolvedPropId = propRes.status === 'FOUND' ? String(propRes.doc._id) : it.propertyQuery;
+        const resolvedClientLabel =
+          clientRes.status === 'FOUND'
+            ? `${clientRes.doc.name} (${clientRes.doc.phone})`
+            : isStepRef(it.clientQuery)
+            ? 'New client (from earlier step)'
+            : it.clientQuery;
+
+        resolvedItems.push({
+          ...it,
+          propertyQuery: resolvedPropId,
+          resolvedPropTitle,
+          clientQuery: clientRes.status === 'FOUND' ? String(clientRes.doc._id) : it.clientQuery,
+          resolvedClientLabel,
+          scheduledAtIso: dt.toISOString()
+        });
+      }
+
+      if (missingClients.length > 0) {
+        const recentClients = await listRecentClientCandidates(ctx.tenantId, 3);
+        const options = [
+          ...recentClients.map((c) => ({
+            label: `Use ${c.label}`,
+            value: `Use existing client ${c.label}`,
+            tone: 'neutral' as const
+          })),
+          { label: 'No, cancel', value: '__CANCEL__', tone: 'danger' as const }
+        ];
+        const uniqueMissing = Array.from(new Set(missingClients));
         return {
-          key: `visit_${idx + 1}`,
-          label: `Visit #${idx + 1}`,
-          value: `${isStepRef(it.clientQuery) ? 'New client' : it.clientQuery} @ ${it.propertyQuery} · ${dt ? formatIndianDateTime(dt) : `${it.dateText} ${it.timeText || ''}`}`
+          resolvedArgs: args,
+          previewFields: [],
+          preFlightWarnings: [],
+          missingInfoPrompt: `These client(s) are not in your CRM yet and no phone numbers were provided: ${uniqueMissing.join(', ')}. Please share their 10-digit +91 mobile numbers (or clarify which existing CRM clients to book).`,
+          missingFields: ['clientPhone'],
+          clarification: {
+            question: `I couldn't find ${uniqueMissing.join(', ')} in your CRM and no phone numbers were mentioned. Please share their 10-digit +91 numbers below, or pick existing clients:`,
+            kind: 'missing_fields',
+            missingFields: ['clientPhone'],
+            options
+          }
         };
-      });
+      }
+
+      const previewFields = resolvedItems.map((it: any, idx: number) => ({
+        key: `visit_${idx + 1}`,
+        label: `Visit #${idx + 1}`,
+        value: `${it.resolvedClientLabel} @ ${it.resolvedPropTitle} · ${formatIndianDateTime(new Date(it.scheduledAtIso))}`
+      }));
       return {
-        resolvedArgs: args,
+        resolvedArgs: { items: resolvedItems },
         previewFields,
         preFlightWarnings: [],
-        title: `Schedule ${args.items.length} Site Visits`,
+        title: `Schedule ${resolvedItems.length} Site Visits`,
         deepLinkTab: 'site_visits'
       };
     },
@@ -284,17 +466,28 @@ export const visitsTasksTools: BrokerToolDefinition[] = [
       const createdIds: string[] = [];
       for (const item of args.items) {
         const clientRes = await resolveClient(ctx.tenantId, item.clientQuery);
+        if (clientRes.status !== 'FOUND' || !clientRes.doc) {
+          return {
+            success: false,
+            summary: `Client "${item.clientQuery}" must exist in CRM (with a valid phone number) before booking a visit.`
+          };
+        }
         const propRes = await resolveProperty(ctx.tenantId, item.propertyQuery);
-        const scheduledAt = parseIndianDateTime(item.dateText, item.timeText || '11:00 AM') || new Date(Date.now() + 86400000);
+        const scheduledAt = item.scheduledAtIso
+          ? new Date(item.scheduledAtIso)
+          : parseIndianDateTime(item.dateText, item.timeText || '11:00 AM') || new Date(Date.now() + 86400000);
         const doc = await RealEstateSiteVisit.create({
           tenantId: ctx.tenantId,
           vertical: 'broker_os',
-          leadId: clientRes.status === 'FOUND' ? String(clientRes.doc._id) : undefined,
+          leadId: String(clientRes.doc._id),
           propertyId: propRes.status === 'FOUND' ? String(propRes.doc._id) : undefined,
-          clientName: clientRes.status === 'FOUND' ? clientRes.doc.name : item.clientQuery,
-          clientPhone: clientRes.status === 'FOUND' ? clientRes.doc.phone : '+91 0000000000',
+          clientName: clientRes.doc.name,
+          clientPhone: clientRes.doc.phone,
           agentName: item.agentName || ctx.userName || 'Sales Desk',
-          projectNameOrProperty: propRes.status === 'FOUND' ? propRes.doc.title || propRes.doc.name : item.propertyQuery,
+          projectNameOrProperty:
+            propRes.status === 'FOUND'
+              ? propRes.doc.title || propRes.doc.name
+              : item.resolvedPropTitle || item.propertyQuery,
           scheduledAt,
           status: 'Booked',
           visitProofOtp: String(crypto.randomInt(1000, 9999)),

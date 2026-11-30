@@ -187,13 +187,25 @@ export async function seedBrokerDataset(
   const targetCount = size === 'medium' ? 10 : 100;
   const propCount = targetCount;
   const invCats: Array<'Primary Developer' | 'Resale Direct' | 'Rental' | 'Co-Broking Network'> = ['Resale Direct', 'Primary Developer', 'Co-Broking Network', 'Rental'];
-  const propTypes: Array<'Apartment' | 'Villa' | 'Townhouse' | 'Penthouse' | 'Office' | 'Retail' | 'Plot'> = ['Apartment', 'Penthouse', 'Villa', 'Townhouse', 'Office', 'Retail', 'Plot'];
+  const propTypes: Array<'Apartment' | 'Villa' | 'Townhouse' | 'Penthouse' | 'Office' | 'Retail' | 'Plot'> = ['Apartment', 'Apartment', 'Apartment', 'Penthouse', 'Apartment', 'Villa', 'Office', 'Apartment', 'Retail', 'Plot'];
   const propStatuses: Array<'Active' | 'Under Offer' | 'Sold' | 'Rented' | 'Draft'> = ['Active', 'Under Offer', 'Active', 'Rented', 'Sold', 'Draft'];
   const furnishings: Array<'Furnished' | 'Semi-Furnished' | 'Unfurnished'> = ['Furnished', 'Semi-Furnished', 'Unfurnished'];
+  const mumbaiDemoTitles = [
+    'Lodha Parkside 3BHK Sea View Higher Floor',
+    'Dubai Marina Waterfront Sky-Villa 2BHK',
+    'Oberoi Three Sixty West 3BHK Worli',
+    'Rustomjee Crown 3BHK Prabhadevi',
+    'Pali Hill 3BHK Residence — Bandra West',
+    'Juhu Tara Road Seafront Villa',
+    'Maker Maxity Grade-A Office Suite — BKC',
+    'Lodha World View 2BHK — Lower Parel',
+    'Linking Road Flagship Retail High-Street',
+    'Alibaug Coastal Estate Plot'
+  ];
 
   const propDocs = Array.from({ length: propCount }, (_, i) => {
     const isDxb001 = i === 1;
-    const isAed = isDxb001 || i % 4 === 3;
+    const isAed = isDxb001 || (size === 'large' && i % 10 === 9);
     const cat = isDxb001 ? ('Primary Developer' as const) : invCats[i % invCats.length];
     const listingType = cat === 'Rental' ? ('Rent' as const) : cat === 'Primary Developer' && i % 2 === 1 ? ('Off-Plan' as const) : ('Sale' as const);
     const builtUp = isDxb001 ? 1640 : 1200 + (i % 8) * 350;
@@ -213,15 +225,17 @@ export async function seedBrokerDataset(
       tenantId,
       vertical: 'broker_os' as const,
       folderId: assignedFolderId,
-      title: isDxb001
-        ? 'Dubai Marina Waterfront Sky-Villa 2BHK'
-        : i === 0
-          ? 'Lodha Parkside 3BHK Sea View Higher Floor'
-          : `${isAed ? 'Dubai Marina' : i % 2 === 0 ? 'Worli Sea Face' : 'Pali Hill Bandra'} ${propType} #${i + 1}`,
+      title: isAed
+        ? isDxb001
+          ? 'Dubai Marina Waterfront Sky-Villa 2BHK'
+          : `Dubai Marina Residence #${i + 1}`
+        : i < mumbaiDemoTitles.length
+          ? mumbaiDemoTitles[i]
+          : `${i % 2 === 0 ? 'Worli Sea Face' : 'Pali Hill Bandra'} ${propType} #${i + 1}`,
       propertyCode: isDxb001 ? 'PROP-DXB-001' : `${isAed ? 'PROP-DXB' : 'PROP-MUM'}-${String(101 + i).padStart(3, '0')}`,
       country: isAed ? ('AE' as const) : ('IN' as const),
       city: isAed ? 'Dubai' : 'Mumbai',
-      community: isDxb001 ? 'Dubai Marina' : isAed ? 'Downtown Dubai' : i % 2 === 0 ? 'Worli' : 'Bandra West',
+      community: isDxb001 ? 'Dubai Marina' : isAed ? 'Downtown Dubai' : i === 3 ? 'Prabhadevi' : i === 6 ? 'BKC' : i === 7 ? 'Lower Parel' : i % 2 === 0 ? 'Worli' : 'Bandra West',
       address: isDxb001 ? 'Marina Crown Promenade, Plot 14, Dubai' : isAed ? 'Boulevard Plaza, Dubai' : 'Worli Sea Face, Mumbai 400018',
       propertyType: propType,
       listingType,

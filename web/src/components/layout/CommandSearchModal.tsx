@@ -839,7 +839,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       tags: ['booking', 'bk-9021', 'bba', 'allotment', 'vikram', 'slab 4'],
       action: () => navigateToView('developer_os', 'deals')
     }
-  ]), [isDental, onClose, onTabChange, onNavigateSubTab]);
+  ]), [isDental, isBroker, onClose, onTabChange, onNavigateSubTab]);
 
   // 3. CUSTOMER / PATIENT CONTACTS
   const customerItems: SearchItem[] = useMemo(() => {
@@ -921,6 +921,56 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
       ];
     }
 
+    if (isBroker) {
+      return [
+        {
+          id: 'rec-broker-cockpit',
+          category: 'Recommended Features',
+          title: 'Channel Partner Cockpit',
+          subtitle: 'AI triage, daily briefing & advisor pulse',
+          icon: <TrendingUp className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconContainerClass: 'bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60',
+          action: () => navigateToView('broker_os', 'dashboard')
+        },
+        {
+          id: 'rec-broker-clients',
+          category: 'Recommended Features',
+          title: 'Clients, Briefs & CP Tags',
+          subtitle: 'Buyers, requirements, calling queue & CP tag conflicts',
+          icon: <Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />,
+          iconContainerClass: 'bg-teal-50/80 dark:bg-teal-950/50 border border-teal-200/60 dark:border-teal-800/60',
+          action: () => navigateToView('broker_os', 'leads')
+        },
+        {
+          id: 'rec-broker-properties',
+          category: 'Recommended Features',
+          title: 'Properties, Mandates & Co-Broking',
+          subtitle: 'Primary mandates, resale stock, co-broking pool & imports',
+          icon: <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />,
+          iconContainerClass: 'bg-blue-50/80 dark:bg-blue-950/50 border border-blue-200/60 dark:border-blue-800/60',
+          action: () => navigateToView('broker_os', 'properties')
+        },
+        {
+          id: 'rec-broker-visits',
+          category: 'Recommended Features',
+          title: 'Visits & Follow-Up Tasks',
+          subtitle: 'Calendar, OTP site visits & advisor callbacks',
+          icon: <Calendar className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconContainerClass: 'bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60',
+          action: () => navigateToView('broker_os', 'site_visits')
+        },
+        {
+          id: 'rec-chats',
+          category: 'Recommended Features',
+          title: 'Chats & Unified Inbox',
+          subtitle: 'Real-time WhatsApp conversations and customer responses',
+          icon: <MessageSquare className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />,
+          iconContainerClass: 'bg-emerald-50/80 dark:bg-emerald-950/50 border border-emerald-200/60 dark:border-emerald-800/60',
+          action: () => navigateToView('chats')
+        }
+      ];
+    }
+
     return [
       {
         id: 'rec-cockpit',
@@ -959,7 +1009,7 @@ export const CommandSearchModal: React.FC<CommandSearchModalProps> = ({
         action: () => navigateToView('chats')
       }
     ];
-  }, [isDental, onClose, onTabChange, onNavigateSubTab]);
+  }, [isDental, isBroker, onClose, onTabChange, onNavigateSubTab]);
 
   // Deep Search Query Filtering
   const filteredItems = useMemo(() => {

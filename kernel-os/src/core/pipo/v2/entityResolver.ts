@@ -99,6 +99,99 @@ export async function resolveClient(
   };
 }
 
+const PROPERTY_STOP_WORDS = new Set([
+  'a', 'an', 'the', 'any', 'some', 'our', 'my', 'your', 'in', 'at', 'of', 'for', 'to', 'with',
+  'property', 'properties', 'project', 'projects', 'listing', 'listings', 'unit', 'units', 'wala',
+  'wali', 'wale', 'apna', 'apni', 'apne', 'hamara', 'humara', 'koi', 'bhi', 'jo', 'ka', 'ki', 'ke',
+  'mein', 'me', 'hai', 'uska', 'uski', 'uske', 'one', 'first', 'that', 'this',
+  'वाला', 'वाली', 'वाले', 'कोई', 'भी', 'अपना', 'अपनी', 'अपने', 'हमारा', 'जो', 'का', 'की', 'के', 'में', 'है', 'उसका', 'उसकी', 'एक'
+]);
+
+const HINDI_PROP_TERM_MAP: Array<[RegExp, string]> = [
+  [/मुंबई|बंबई|मुम्बई/g, 'mumbai'],
+  [/अपार्टमेंट|फ्लैट|फ़्लैट/g, 'apartment'],
+  [/विला|बंगला/g, 'villa'],
+  [/पेंटहाउस/g, 'penthouse'],
+  [/ऑफिस|दफ्तर/g, 'office'],
+  [/दुकान|रिटेल/g, 'retail'],
+  [/बांद्रा|बान्द्रा/g, 'bandra'],
+  [/वरली|वर्ली/g, 'worli'],
+  [/लोअर\s*परेल/g, 'lower parel'],
+  [/प्रभादेवी/g, 'prabhadevi'],
+  [/ठाणे/g, 'thane'],
+  [/बीएचके|bhk/gi, 'bhk']
+];
+
+function extractPropertySearchTokens(rawQuery: string): string[] {
+  let normalized = rawQuery.toLowerCase();
+  for (const [rx, repl] of HINDI_PROP_TERM_MAP) {
+    normalized = normalized.replace(rx, ` ${repl} `);
+  }
+  return normalized
+    .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !PROPERTY_STOP_WORDS.has(t));
+}
+
+function mapPropertyCandidates(docs: any[]): Array<{ id: string; label: string; subtitle?: string }> {
+  return docs.map((p: any) => ({
+    id: String(p._id),
+    label: p.title || p.name || p.propertyCode || 'Property',
+    subtitle: `${p.community || p.city || p.location || ''}${p.propertyType ? ` · ${p.propertyType}` : ''}${p.price ? ` · ${formatINR(p.price)}` : ''}${p.bedrooms ? ` · ${p.bedrooms} BHK` : ''}`
+  }));
+}
+
+export async function listAvailablePropertyCandidates(
+  tenantId: string,
+  hintQuery?: string,
+  limit = 5
+): Promise<Array<{ id: string; label: string; subtitle?: string }>> {
+  const tokens = hintQuery ? extractPropertySearchTokens(hintQuery) : [];
+  if (tokens.length > 0) {
+    const tokenClauses = tokens.map((tok) => {
+      const rx = new RegExp(escapeRegex(tok), 'i');
+      const bhkMatch = tok.match(/^(\d)$/);
+      return {
+        $or: [
+          { title: rx },
+          { community: rx },
+          { city: rx },
+          { propertyType: rx },
+          { address: rx },
+          ...(bhkMatch ? [{ bedrooms: Number(bhkMatch[1]) }] : [])
+        ]
+      };
+    });
+    const narrowed = await RealEstateProperty.find({ tenantId, $or: tokenClauses })
+      .sort({ featured: -1, updatedAt: -1 })
+      .limit(limit)
+      .lean();
+    if (narrowed.length > 0) return mapPropertyCandidates(narrowed);
+  }
+
+  const allProps = await RealEstateProperty.find({ tenantId })
+    .sort({ featured: -1, updatedAt: -1 })
+    .limit(limit)
+    .lean();
+  return mapPropertyCandidates(allProps);
+}
+
+export async function listRecentClientCandidates(
+  tenantId: string,
+  limit = 5
+): Promise<Array<{ id: string; label: string; subtitle?: string }>> {
+  const leads = await RealEstateLead.find({ tenantId })
+    .sort({ updatedAt: -1 })
+    .limit(limit)
+    .lean();
+  return leads.map((c: any) => ({
+    id: String(c._id),
+    label: c.name || c.phone || 'Client',
+    subtitle: `${c.phone || 'No phone'} · ${c.stage || c.status || 'New'}`
+  }));
+}
+
 export async function resolveProperty(
   tenantId: string,
   query: string | undefined | null
@@ -119,7 +212,7 @@ export async function resolveProperty(
   const rx = new RegExp(escapeRegex(raw), 'i');
   const matches = await RealEstateProperty.find({
     tenantId,
-    $or: [{ title: rx }, { community: rx }, { city: rx }, { propertyCode: rx }, { address: rx }, { 'developerDetails.builderName': rx }, { 'developerDetails.projectReraId': rx }]
+    $or: [{ title: rx }, { community: rx }, { city: rx }, { propertyType: rx }, { propertyCode: rx }, { address: rx }, { 'developerDetails.builderName': rx }, { 'developerDetails.projectReraId': rx }]
   })
     .sort({ updatedAt: -1 })
     .limit(6)
@@ -135,15 +228,11 @@ export async function resolveProperty(
     if (exact.length === 1) return { status: 'FOUND', doc: exact[0] };
     return {
       status: 'AMBIGUOUS',
-      candidates: matches.map((p: any) => ({
-        id: String(p._id),
-        label: p.title || p.propertyCode || 'Property',
-        subtitle: `${p.community || p.city || ''}${p.price ? ` · ${formatINR(p.price)}` : ''}${p.bedrooms ? ` · ${p.bedrooms} BHK` : ''}`
-      }))
+      candidates: mapPropertyCandidates(matches)
     };
   }
 
-  // Fallback to RealEstateProject if not in resale/primary properties
+  // Fallback to RealEstateProject if direct regex hits a project
   const projMatches = await RealEstateProject.find({
     tenantId,
     $or: [{ name: rx }, { developerName: rx }, { location: rx }, { reraNumber: rx }]
@@ -160,6 +249,55 @@ export async function resolveProperty(
         subtitle: `${p.developerName || ''} · ${p.location || ''}`
       }))
     };
+  }
+
+  // Tokenized multi-field match (handles "any Mumbai apartment", "Mumbai flat", "Worli 3 BHK", "मुंबई वाला अपार्टमेंट")
+  const tokens = extractPropertySearchTokens(raw).filter((t) => t !== 'bhk');
+  if (tokens.length > 0) {
+    const andClauses = tokens.map((tok) => {
+      const tokRx = new RegExp(escapeRegex(tok), 'i');
+      const numMatch = tok.match(/^(\d)$/);
+      return {
+        $or: [
+          { title: tokRx },
+          { community: tokRx },
+          { city: tokRx },
+          { propertyType: tokRx },
+          { listingType: tokRx },
+          { address: tokRx },
+          { 'developerDetails.builderName': tokRx },
+          ...(numMatch ? [{ bedrooms: Number(numMatch[1]) }] : [])
+        ]
+      };
+    });
+
+    const tokenMatches = await RealEstateProperty.find({ tenantId, $and: andClauses })
+      .sort({ featured: -1, updatedAt: -1 })
+      .limit(6)
+      .lean();
+    if (tokenMatches.length === 1) return { status: 'FOUND', doc: tokenMatches[0] };
+    if (tokenMatches.length > 1) {
+      return {
+        status: 'AMBIGUOUS',
+        candidates: mapPropertyCandidates(tokenMatches)
+      };
+    }
+
+    // Relax from $and to any primary location/type token (e.g., if user said "Mumbai flat" and DB has city="Mumbai" + title="Studio")
+    if (tokens.length > 1) {
+      const relaxedMatches = await RealEstateProperty.find({ tenantId, $or: andClauses })
+        .sort({ featured: -1, updatedAt: -1 })
+        .limit(6)
+        .lean();
+      if (relaxedMatches.length > 0) {
+        return {
+          status: relaxedMatches.length === 1 ? 'FOUND' : 'AMBIGUOUS',
+          ...(relaxedMatches.length === 1
+            ? { doc: relaxedMatches[0] }
+            : { candidates: mapPropertyCandidates(relaxedMatches) })
+        };
+      }
+    }
   }
 
   return { status: 'NOT_FOUND' };

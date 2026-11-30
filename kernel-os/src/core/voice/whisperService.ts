@@ -47,7 +47,7 @@ export async function transcribeWithGroqWhisperBackup(
   formData.append('temperature', '0.0');
   formData.append(
     'prompt',
-    'Hinglish Roman script real estate CRM command: Add client Himank Lalani 9167672850, 2BHK, 3BHK, 4BHK, Thane West, Worli, Bandra, Whitefield, budget 3 Cr, 85 Lakhs, schedule site visit, follow-up callback task, CP tag, brokerage GST TDS.'
+    'Indian English and Hinglish real estate brokerage voice command (Roman Latin or Devanagari Hindi script ONLY — never Arabic or Urdu script). Examples: Add client Himank Lalani 9167672850, book site visit at Mumbai apartment in Worli or Bandra, 2BHK, 3BHK, 4BHK, budget 3 Cr, 85 Lakhs, aaj shaam 4 baje, kal subah 11 baje, CP tag, follow-up callback task.'
   );
 
   const response = await axios.post('https://api.groq.com/openai/v1/audio/transcriptions', formData, {

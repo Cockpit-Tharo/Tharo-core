@@ -50,22 +50,65 @@ export function parseIndianCurrency(input: unknown): number | null {
   return null;
 }
 
+const PLACEHOLDER_PHONE_PATTERNS = [
+  /x{3,}/i,
+  /\*{3,}/,
+  /not[_\s-]?provided/i,
+  /unknown/i,
+  /dummy/i,
+  /placeholder/i,
+  /tbd/i,
+  /n\/?a/i
+];
+
 /**
- * Normalizes Indian phone numbers to +91XXXXXXXXXX when 10 digits are present.
+ * Checks whether raw input contains a genuine, non-placeholder 10-digit phone number.
+ * Strictly rejects masked placeholders like "98XXXXXXXX", "0000000000", "9999999999", "1234567890".
+ */
+export function isValidIndianPhoneInput(raw: unknown): boolean {
+  if (!raw) return false;
+  const s = String(raw).trim();
+  if (!s) return false;
+  if (PLACEHOLDER_PHONE_PATTERNS.some((rx) => rx.test(s))) return false;
+  if (/[a-zA-Z]/.test(s.replace(/^tel:/i, ''))) return false;
+  const digits = s.replace(/\D/g, '');
+  let local10 = '';
+  if (digits.length === 10) {
+    local10 = digits;
+  } else if (digits.length === 12 && digits.startsWith('91')) {
+    local10 = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith('0')) {
+    local10 = digits.slice(1);
+  } else {
+    return false;
+  }
+  if (!/^[6-9]\d{9}$/.test(local10)) return false;
+  // Reject repeated single digits (e.g. 9999999999, 8888888888) and trivial sequences
+  if (/^(\d)\1{9}$/.test(local10)) return false;
+  if (local10 === '9876543210' || local10 === '1234567890' || local10 === '9800000000') return false;
+  return true;
+}
+
+/**
+ * Normalizes Indian phone numbers to +91XXXXXXXXXX when 10 valid digits are present.
+ * Returns empty string for masked/placeholder inputs like "98XXXXXXXX" or "NOT_PROVIDED".
  */
 export function normalizeIndianPhone(raw: unknown): string {
   if (!raw) return '';
-  const digits = String(raw).replace(/\D/g, '');
+  const s = String(raw).trim();
+  if (PLACEHOLDER_PHONE_PATTERNS.some((rx) => rx.test(s))) return '';
+  const digits = s.replace(/\D/g, '');
   if (digits.length === 10 && /^[6-9]/.test(digits)) {
-    return `+91${digits}`;
+    return isValidIndianPhoneInput(digits) ? `+91${digits}` : '';
   }
   if (digits.length === 12 && digits.startsWith('91') && /^[6-9]/.test(digits.slice(2))) {
-    return `+${digits}`;
+    return isValidIndianPhoneInput(digits) ? `+${digits}` : '';
   }
   if (digits.length === 11 && digits.startsWith('0') && /^[6-9]/.test(digits.slice(1))) {
-    return `+91${digits.slice(1)}`;
+    return isValidIndianPhoneInput(digits) ? `+91${digits.slice(1)}` : '';
   }
-  return String(raw).trim();
+  if (/^0{6,}$/.test(digits)) return '';
+  return digits.length >= 10 && !/[a-zA-Z]/.test(s) ? s : '';
 }
 
 export function maskPhone(phone: string | undefined | null): string {

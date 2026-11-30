@@ -31,9 +31,11 @@ import {
 import { autoResolveOrCreateMissingClientSteps } from '../core/pipo/v2/orchestrator';
 import {
   calculateBrokerageBreakdown,
+  isValidIndianPhoneInput,
   normalizeIndianPhone,
   parseIndianCurrency
 } from '../core/pipo/v2/formatters';
+import { resolveProperty } from '../core/pipo/v2/entityResolver';
 import { getBrokerTool, roleSatisfiesMinRole } from '../core/pipo/v2/toolRegistry';
 import { isGeminiConfigured } from '../core/ai/geminiService';
 
@@ -538,6 +540,78 @@ async function run() {
     assert(
       patchedClar.payload.responseType === 'STAGED_PREVIEW' && Boolean(patchedClar.payload.stagedAction?.stagedActionId),
       `Choice tile patch resumed staged preview cleanly (${patchedClar.payload.responseType})`
+    );
+
+    // 9f. Placeholder phone rejection + DB-first Mumbai apartment lookup (0 LLM calls)
+    assert(
+      !isValidIndianPhoneInput('98XXXXXXXX') &&
+        !isValidIndianPhoneInput('NOT_PROVIDED') &&
+        normalizeIndianPhone('98XXXXXXXX') === '' &&
+        isValidIndianPhoneInput('+91 9167672850'),
+      'Placeholder phones (98XXXXXXXX, NOT_PROVIDED) strictly rejected while valid +91 numbers pass'
+    );
+
+    const createFakePhoneTool = getBrokerTool('clients.create')!;
+    const fakePhonePrep = await createFakePhoneTool.prepare!(
+      { name: 'Ronak', phone: '98XXXXXXXX' },
+      { tenantId: demoTenantId, userId, userRole: 'principal', branchId: 'main' }
+    );
+    assert(
+      Boolean(fakePhonePrep.missingInfoPrompt && fakePhonePrep.clarification?.options.length),
+      'clients.create refuses 98XXXXXXXX placeholder and requests real phone with clickable tiles'
+    );
+    const fakePhoneExec = await createFakePhoneTool.execute(
+      { name: 'Ronak', phone: '98XXXXXXXX' },
+      { tenantId: demoTenantId, userId, userRole: 'principal', branchId: 'main' }
+    );
+    assert(!fakePhoneExec.success, 'clients.create.execute hard-blocks creation with placeholder phone');
+
+    const mumbaiPropRes = await resolveProperty(demoTenantId, 'koi bhi Mumbai wala apartment');
+    const hindiMumbaiPropRes = await resolveProperty(demoTenantId, 'मुंबई वाला अपार्टमेंट');
+    assert(
+      mumbaiPropRes.status === 'AMBIGUOUS' &&
+        (mumbaiPropRes.candidates?.length || 0) >= 2 &&
+        hindiMumbaiPropRes.status === 'AMBIGUOUS' &&
+        (hindiMumbaiPropRes.candidates?.length || 0) >= 2,
+      `resolveProperty found real Mumbai apartments in DB (hinglish=${mumbaiPropRes.candidates?.length}, devanagari=${hindiMumbaiPropRes.candidates?.length})`
+    );
+
+    const bulkVisitTool = getBrokerTool('visits.bulk_schedule')!;
+    const bulkMumbaiPrep = await bulkVisitTool.prepare!(
+      {
+        items: [
+          { clientQuery: 'Ronak', propertyQuery: 'Mumbai apartment', dateText: 'today', timeText: '4:00 PM' },
+          { clientQuery: 'Khush', propertyQuery: 'Mumbai apartment', dateText: 'today', timeText: '4:00 PM' },
+          { clientQuery: 'Vikran', propertyQuery: 'Mumbai apartment', dateText: 'today', timeText: '4:00 PM' }
+        ]
+      },
+      { tenantId: demoTenantId, userId, userRole: 'principal', branchId: 'main' }
+    );
+    assert(
+      bulkMumbaiPrep.disambiguation?.entityType === 'property' &&
+        (bulkMumbaiPrep.disambiguation?.candidates.length || 0) >= 2,
+      `visits.bulk_schedule checks DB first & returns Mumbai apartment list (${bulkMumbaiPrep.disambiguation?.candidates.length} candidates)`
+    );
+
+    const pickedPropId = bulkMumbaiPrep.disambiguation!.candidates[0].id;
+    const bulkMissingPhonesPrep = await bulkVisitTool.prepare!(
+      {
+        items: [
+          { clientQuery: 'Ronak', propertyQuery: pickedPropId, dateText: 'today', timeText: '4:00 PM' },
+          { clientQuery: 'Khush', propertyQuery: pickedPropId, dateText: 'today', timeText: '4:00 PM' },
+          { clientQuery: 'Vikran', propertyQuery: pickedPropId, dateText: 'today', timeText: '4:00 PM' }
+        ]
+      },
+      { tenantId: demoTenantId, userId, userRole: 'principal', branchId: 'main' }
+    );
+    assert(
+      Boolean(
+        bulkMissingPhonesPrep.missingInfoPrompt &&
+          bulkMissingPhonesPrep.missingInfoPrompt.includes('Ronak') &&
+          bulkMissingPhonesPrep.missingInfoPrompt.includes('Khush') &&
+          bulkMissingPhonesPrep.missingInfoPrompt.includes('Vikran')
+      ),
+      'After picking DB property, visits.bulk_schedule asks cleanly for Ronak, Khush, Vikran phone numbers instead of faking'
     );
 
     // 10. Live LLM (Gemini 3.1 Flash-Lite or Groq fallback) end-to-end eval
