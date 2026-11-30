@@ -4111,6 +4111,42 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 152. Channel Partner OS (`broker_os`) & Pipo AI v2 Demo Readiness, Anti-Hallucination Engine, Stateful Clarification Tiles, Rajeshiv Realty Branding & Tenant Sync
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 30 November 2026
+* **What was added / modified**:
+  * **Pipo AI v2 Model Migration, Voice UX & Key Stability (`kernel-os/src/core/ai/`, `web/src/components/pipo/`)**:
+    * Updated all Gemini references across backend services and frontend components to `gemini-3.1-flash-lite` with automatic Groq failover (`geminiService.ts`, `aiReplyEngine.ts`, `callProcessor.ts`, `telephonyRouter.ts`, `pipoParser.ts`, `siteVisitAgent.ts`, `ConnectorsView.tsx`, `UserProfileModal.tsx`, `SiteVisitPipoAssistant.tsx`).
+    * Added real-time 20-bar live audio waveform visualizer and `MM:SS` recording timer (`usePipoVoiceRecorder.ts`, `PipoAIDrawer.tsx`), Claude-style cycling working verbs (`PIPO_WORKING_VERBS`), deduplicated module-scoped `generateMessageId` + `localStorage` message ID repair (`usr_*`/`ast_*`), relaxed dev voice duration cap to `120s` (keeping `30s` strict in prod) using real recorded duration & `16000 B/s` WebM bitrate fallback (`pipoRouter.ts`, `sonioxService.ts`), and strengthened Groq Whisper prompt (`whisperService.ts`) to prevent Urdu/Arabic script drift while preserving Hindi/English/Hinglish code-switching.
+    * Added canonical tool name mapping via `TOOL_ALIASES` (`toolRegistry.ts`).
+  * **Stateful Multi-Turn Clarification, Clickable Yes/No Tiles & Anti-Hallucination Guardrails (`PipoSession.ts`, `orchestrator.ts`, `domainRouter.ts`, `formatters.ts`, `entityResolver.ts`)**:
+    * Added persistent `pendingClarification` state to `PipoSession.ts` so incomplete commands (`NEED_INFO`, Zod validation gaps, or missing-entity prompts) retain the original prompt, selected disambiguation labels, and partial plan across turns, with instant `"No, cancel"` reset support.
+    * Added structured `PipoClarificationPayload` (`types.ts`) and rendered interactive Yes/No, slot, BHK, deal-stage, and DB property/client choice tiles directly in `PipoAIDrawer.tsx`.
+    * Added `isValidIndianPhoneInput()` and hardened `normalizeIndianPhone()` (`formatters.ts`) + `clients.create` (`clientsTools.ts`) + `visits.schedule`/`visits.bulk_schedule` (`visitsTasksTools.ts`) to hard-block masked/dummy phones (`98XXXXXXXX`, `XXXX`, `NOT_PROVIDED`, `0000000000`) while accepting valid `+91` and demo test numbers (`9876543210`).
+    * Upgraded `autoResolveOrCreateMissingClientSteps` (`orchestrator.ts`) to support multi-client `clients.create` chains, inline `"name phone"` follow-up extraction, and `visits.bulk_schedule.args.items` `{{step_N.clientId}}` auto-wiring + indexed `disambiguationPick` resolution.
+    * Upgraded `resolveProperty` & `listAvailablePropertyCandidates` (`entityResolver.ts`) with Devanagari (`\p{M}`-safe) + Hinglish tokenization for descriptive queries (e.g., `"koi bhi Mumbai wala apartment"`) and scoped queries strictly to `broker_os` properties and mandates so `developer_os` projects (`Skyline Elysium Towers`) never leak into Channel Partner OS.
+  * **New Pipo Conversion Workflows (`visitsTasksTools.ts`, `assetsFinanceTools.ts`, `toolRegistry.ts`)**:
+    * Added `visits.convert_to_deal` and `leases.convert_to_resale` (`T2`, reversible Undo), expanding the Broker OS registry from `53` to **`55` tools**.
+  * **Full Channel Partner OS Demo Seeding (`brokerSeed.ts`, `realEstateRouter.ts`, `brokerFrontOfficeRouter.ts`)**:
+    * Added `ensureBrokerModulesSeeded(tenantId)` and expanded `seedBrokerDataset` so all previously unseeded tabs are populated with Mumbai luxury brokerage data (`RealEstateBuyerRequirement`, `RealEstateCpTag` + live conflict pair, `RealEstateActivityTask`, `RealEstateListingImport`, `RealEstateCampaign`, `RealEstatePortalRequest`, plus multiple Mumbai apartments and Co-Broking listings).
+  * **Tahoe Layout, Dynamic Pagination, Live Refresh & Vertical/Brand Isolation (`web/src/`)**:
+    * Fixed toolbar overlaps, enforced desktop `lg:overflow-hidden` scroll isolation, and unified dynamic pagination (`useSalonDynamicPageSize`, `SalonListPagination`) across Broker OS modules (`BrokerOSHubView.tsx`, `BrokerFilterPrimitives.tsx`, `BrokerTahoePrimitives.tsx`, `BrokerClientsWorkspace.tsx`, `DeveloperClientsView.tsx`, `BrokerPropertiesIntelligenceWorkspace.tsx`, `DesktopFolderExplorer.tsx`, `BrokerMarketingView.tsx`, `BrokerVisitsWorkspace.tsx`, `BrokerDealsView.tsx`, `BrokerRentalsView.tsx`, `BrokerCommissionsView.tsx`, `BrokerCockpitView.tsx`).
+    * Wired `tharo:broker_data_updated` real-time refresh listeners into the 5 remaining embedded sub-views (`BrokerLegalRoomView.tsx`, `BrokerManagedAssetsView.tsx`, `BrokerMandatesWorkspace.tsx`, `BrokerSnaggingView.tsx`, `BrokerSubBrokersView.tsx`), and removed the redundant inline `<SiteVisitPipoAssistant />` card from `RealEstateSiteVisitsView.tsx`.
+    * Fixed `PipoAIDrawer` sub-tab navigation hijacking `broker_os` into `real_estate` (`Developer Menu`) in `web/src/app/page.tsx` and updated `CommandSearchModal.tsx` `recommendedItems` for `broker_os`.
+    * Prevented post-restart orphan tenant split-brain by aligning `resolveAuthorizedTenant` (`pipoRouter.ts`) with `tharo-demo` / `SUPER_ADMIN` `x-tenant-id` headers and updating `pipoAuthedFetch` (`PipoAIDrawer.tsx`) to use `getStoredTenantId()` + refresh on `401`/`404`.
+    * Switched Channel Partner OS workspace default brand to **`Rajeshiv Realty`** (`brokerConfig.tsx`) and eliminated the async `/api/dental/branches` hydration race (`BranchContext.tsx`) that surfaced `ABC Clinic Calicut` in Broker OS.
+* **Verification**:
+  * `cd kernel-os && npm run build` (`tsc`) -> **`0` errors**.
+  * `SKIP_LIVE_LLM=1 node kernel-os/dist/scripts/testPipoBrokerV2.js` -> **`61 Passed, 0 Failed`** (live Gemini network eval skipped via `SKIP_LIVE_LLM=1`).
+  * `cd web && npm run build` (`next build` Next.js 16.4.6 Turbopack + TypeScript) -> **`0` errors**.
+* **Why it was added**:
+  * Ensures Channel Partner OS (`broker_os`) has zero empty tabs, rock-solid multi-turn Hinglish/Hindi Pipo execution without fake phone hallucinations or stale-tenant split-brain, strict workspace/brand isolation under **Rajeshiv Realty**, and live UI synchronization for client demonstrations.
+* **Decision Rationale**:
+  * Keeping guardrails deterministic in TypeScript (`formatters.ts`, `entityResolver.ts`, `orchestrator.ts`) rather than relying on prompt rules alone ensures dummy values and cross-vertical data cannot enter MongoDB, while idempotent module backfilling and stale-tenant dev fallback keep live demonstrations resilient across in-memory server restarts.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.
