@@ -60,7 +60,13 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
     }
   }
 
-  let tenantId = (req as any).user?.tenantId || req.headers['x-tenant-id'];
+  const headerTenantId = req.headers['x-tenant-id'];
+  const jwtRole = (req as any).user?.role;
+  // Mirror realEstateSecurity.resolveTenantId: SUPER_ADMIN uses explicit x-tenant-id header first; others use JWT tenantId
+  let tenantId =
+    jwtRole === 'SUPER_ADMIN' && headerTenantId
+      ? headerTenantId
+      : (req as any).user?.tenantId || headerTenantId;
   let tenant =
     tenantId && /^[0-9a-fA-F]{24}$/.test(String(tenantId))
       ? await Tenant.findById(tenantId)
@@ -69,20 +75,21 @@ async function resolveAuthorizedTenant(req: Request, res: Response): Promise<ITe
       : null;
 
   if (!tenant && process.env.NODE_ENV !== 'production') {
-    if (tenantId && /^[0-9a-fA-F]{24}$/.test(String(tenantId))) {
-      tenant = await Tenant.create({
-        _id: tenantId,
-        name: 'Tharo Flagship Brokerage & Workspace',
-        slug: `tharo-dev-${String(tenantId).slice(-8)}`,
-        vertical: 'real_estate',
-        planTier: 'enterprise',
-        billingStatus: 'active',
-        pipoUsage: { tasksUsed: 0, quota: 1000 },
-        wallet: { balance: 1450.5, currency: 'INR', autoRechargeEnabled: true, thresholdAlertPaise: 5000 }
-      });
-    } else {
-      tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne());
-      if (!tenant) {
+    // Prefer the active dev workspace (tharo-demo) over creating a phantom orphan tenant when stale IDs arrive after server restarts
+    tenant = (await Tenant.findOne({ slug: 'tharo-demo' })) || (await Tenant.findOne());
+    if (!tenant) {
+      if (tenantId && /^[0-9a-fA-F]{24}$/.test(String(tenantId))) {
+        tenant = await Tenant.create({
+          _id: tenantId,
+          name: 'Tharo Flagship Brokerage & Workspace',
+          slug: `tharo-dev-${String(tenantId).slice(-8)}`,
+          vertical: 'real_estate',
+          planTier: 'enterprise',
+          billingStatus: 'active',
+          pipoUsage: { tasksUsed: 0, quota: 1000 },
+          wallet: { balance: 1450.5, currency: 'INR', autoRechargeEnabled: true, thresholdAlertPaise: 5000 }
+        });
+      } else {
         tenant = await Tenant.create({
           name: 'Tharo Flagship Brokerage & Workspace',
           slug: 'tharo-demo',

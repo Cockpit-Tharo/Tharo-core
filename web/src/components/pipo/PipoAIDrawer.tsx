@@ -22,7 +22,7 @@ import {
   Send,
   FileCheck2
 } from 'lucide-react';
-import { apiClient, getAuthToken } from '@/lib/api';
+import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
 import { usePipoVoiceRecorder } from './usePipoVoiceRecorder';
 import styles from '../layout/TahoeShell.module.css';
 import {
@@ -283,17 +283,19 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
   const pipoAuthedFetch = async (url: string, init: RequestInit): Promise<Response> => {
     const token = await getAuthToken();
-    const buildHeaders = (bearer: string): Record<string, string> => ({
+    const buildHeaders = (bearer: string, tid: string | undefined | null): Record<string, string> => ({
       ...(init.headers as Record<string, string>),
       ...(bearer ? { Authorization: `Bearer ${bearer}` } : {}),
-      ...(tenantId ? { 'x-tenant-id': tenantId } : {}),
+      ...(tid ? { 'x-tenant-id': tid } : {}),
       ...(vertical ? { 'x-vertical': vertical } : {})
     });
 
-    let response = await fetch(url, { ...init, headers: buildHeaders(token) });
-    if (response.status === 401) {
+    const activeTenantId = getStoredTenantId() || tenantId;
+    let response = await fetch(url, { ...init, headers: buildHeaders(token, activeTenantId) });
+    if (response.status === 401 || response.status === 404) {
       const fresh = await getAuthToken(true);
-      response = await fetch(url, { ...init, headers: buildHeaders(fresh) });
+      const refreshedTid = getStoredTenantId() || tenantId;
+      response = await fetch(url, { ...init, headers: buildHeaders(fresh, refreshedTid) });
     }
     return response;
   };

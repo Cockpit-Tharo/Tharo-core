@@ -142,6 +142,10 @@ function mapPropertyCandidates(docs: any[]): Array<{ id: string; label: string; 
   }));
 }
 
+const BROKER_PROP_VERTICAL_FILTER = {
+  $or: [{ vertical: 'broker_os' }, { vertical: { $exists: false } }]
+};
+
 export async function listAvailablePropertyCandidates(
   tenantId: string,
   hintQuery?: string,
@@ -163,14 +167,18 @@ export async function listAvailablePropertyCandidates(
         ]
       };
     });
-    const narrowed = await RealEstateProperty.find({ tenantId, $or: tokenClauses })
+    const narrowed = await RealEstateProperty.find({
+      tenantId,
+      ...BROKER_PROP_VERTICAL_FILTER,
+      $or: tokenClauses
+    })
       .sort({ featured: -1, updatedAt: -1 })
       .limit(limit)
       .lean();
     if (narrowed.length > 0) return mapPropertyCandidates(narrowed);
   }
 
-  const allProps = await RealEstateProperty.find({ tenantId })
+  const allProps = await RealEstateProperty.find({ tenantId, ...BROKER_PROP_VERTICAL_FILTER })
     .sort({ featured: -1, updatedAt: -1 })
     .limit(limit)
     .lean();
@@ -212,6 +220,7 @@ export async function resolveProperty(
   const rx = new RegExp(escapeRegex(raw), 'i');
   const matches = await RealEstateProperty.find({
     tenantId,
+    ...BROKER_PROP_VERTICAL_FILTER,
     $or: [{ title: rx }, { community: rx }, { city: rx }, { propertyType: rx }, { propertyCode: rx }, { address: rx }, { 'developerDetails.builderName': rx }, { 'developerDetails.projectReraId': rx }]
   })
     .sort({ updatedAt: -1 })
@@ -232,9 +241,10 @@ export async function resolveProperty(
     };
   }
 
-  // Fallback to RealEstateProject if direct regex hits a project
+  // Fallback to Broker OS mandate RealEstateProject only (never leak developer_os projects)
   const projMatches = await RealEstateProject.find({
     tenantId,
+    vertical: 'broker_os',
     $or: [{ name: rx }, { developerName: rx }, { location: rx }, { reraNumber: rx }]
   })
     .limit(5)
@@ -271,7 +281,11 @@ export async function resolveProperty(
       };
     });
 
-    const tokenMatches = await RealEstateProperty.find({ tenantId, $and: andClauses })
+    const tokenMatches = await RealEstateProperty.find({
+      tenantId,
+      ...BROKER_PROP_VERTICAL_FILTER,
+      $and: andClauses
+    })
       .sort({ featured: -1, updatedAt: -1 })
       .limit(6)
       .lean();
@@ -285,7 +299,11 @@ export async function resolveProperty(
 
     // Relax from $and to any primary location/type token (e.g., if user said "Mumbai flat" and DB has city="Mumbai" + title="Studio")
     if (tokens.length > 1) {
-      const relaxedMatches = await RealEstateProperty.find({ tenantId, $or: andClauses })
+      const relaxedMatches = await RealEstateProperty.find({
+        tenantId,
+        ...BROKER_PROP_VERTICAL_FILTER,
+        $or: andClauses
+      })
         .sort({ featured: -1, updatedAt: -1 })
         .limit(6)
         .lean();
