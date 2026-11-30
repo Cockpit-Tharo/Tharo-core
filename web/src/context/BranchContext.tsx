@@ -230,11 +230,13 @@ function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBra
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && (parsed.length > 0 || isStoredNoDataTier(verticalId))) {
-          // Guard against stale cross-vertical cache pollution (e.g. dental branch_calicut/branch_kochi saved inside tharo_branches_salon)
+          // Guard against stale cross-vertical cache pollution (e.g. dental branch_calicut/branch_kochi saved inside another vertical)
           if (
-            verticalId === 'salon' &&
-            parsed.some((b: any) =>
-              ['branch_calicut', 'branch_kochi', 'branch_bangalore'].includes(String(b?.id || b?.branchId || ''))
+            verticalId !== 'dental' &&
+            parsed.some(
+              (b: any) =>
+                ['branch_calicut', 'branch_kochi', 'branch_bangalore'].includes(String(b?.id || b?.branchId || '')) ||
+                /abc clinic/i.test(String(b?.name || ''))
             )
           ) {
             localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(defaults));
@@ -242,17 +244,20 @@ function getStoredBranchesForVertical(verticalId: IndustryVerticalId): DentalBra
           }
           if (
             verticalId === 'broker_os' &&
-            parsed.some(
-              (b: { name?: string }) =>
-                b?.name === 'Apex Realty Advisory Worli (Mumbai)' ||
-                b?.name === 'Apex Real Estate Marina Plaza (Dubai)'
+            parsed.some((b: { name?: string }) =>
+              [
+                'Apex Realty Advisory Worli (Mumbai)',
+                'Apex Real Estate Marina Plaza (Dubai)',
+                'Channel Partner OS',
+                'Channel Partner OS (Bengaluru)'
+              ].includes(String(b?.name || ''))
             )
           ) {
             const migrated = parsed.map((b: DentalBranch) =>
-              b.name === 'Apex Realty Advisory Worli (Mumbai)'
-                ? { ...b, name: 'Channel Partner OS', code: 'CP-BOM' }
-                : b.name === 'Apex Real Estate Marina Plaza (Dubai)'
-                  ? { ...b, name: 'Channel Partner OS (Dubai)', code: 'CP-DXB' }
+              b.name === 'Apex Realty Advisory Worli (Mumbai)' || b.name === 'Channel Partner OS'
+                ? { ...b, name: 'Rajeshiv Realty', code: 'RR-BOM' }
+                : b.name === 'Apex Real Estate Marina Plaza (Dubai)' || b.name === 'Channel Partner OS (Bengaluru)'
+                  ? { ...b, name: 'Rajeshiv Realty (Bengaluru)', code: 'RR-BLR' }
                   : b
             );
             localStorage.setItem(`tharo_branches_${verticalId}`, JSON.stringify(migrated));
@@ -348,6 +353,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   const [internalVertical, setInternalVertical] = useState<IndustryVerticalId>('dental');
 
   const activeVertical = controlledVertical || internalVertical;
+  const activeVerticalRef = React.useRef<IndustryVerticalId>(activeVertical);
   const verticalConfig = getVerticalConfig(activeVertical);
   const terminology = verticalConfig.terminology;
 
@@ -447,6 +453,7 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   // Switch vertical handler
   const setActiveVertical = useCallback(
     (newVertical: IndustryVerticalId) => {
+      activeVerticalRef.current = newVertical;
       if (newVertical === activeVertical) return;
 
       if (!controlledVertical) {
@@ -527,17 +534,20 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
     [activeVertical]
   );
 
-  // Hydrate presence status, active vertical, branch selection and custom data from localStorage post-mount
+  // Hydrate presence status, active vertical, branch selection and custom data from URL/localStorage post-mount
   useEffect(() => {
     try {
       let currentActive = activeVertical;
 
-      // 1. Check if an active vertical was stored
+      // 1. Check URL ?vertical= first, then localStorage so mount doesn't briefly hydrate dental before switching
       if (!controlledVertical) {
+        const urlVert = new URLSearchParams(window.location.search).get('vertical') as IndustryVerticalId | null;
         const storedVert = localStorage.getItem('tharo_active_vertical') as IndustryVerticalId | null;
-        if (storedVert && ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate'].includes(storedVert)) {
-          currentActive = storedVert;
-          setInternalVertical(storedVert);
+        const resolvedVert = urlVert || storedVert;
+        if (resolvedVert && ['dental', 'salon', 'developer_os', 'broker_os', 'real_estate'].includes(resolvedVert)) {
+          currentActive = resolvedVert;
+          activeVerticalRef.current = resolvedVert;
+          setInternalVertical(resolvedVert);
         }
       }
 
@@ -753,12 +763,17 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   // Fetch branches from backend API if active vertical is dental
   const refreshBranches = useCallback(async () => {
-    if (activeVertical !== 'dental') {
+    const requestedVertical = activeVerticalRef.current;
+    if (requestedVertical !== 'dental') {
       return;
     }
     setIsLoadingBranches(true);
     try {
       const res = await apiClient('/api/dental/branches');
+      // Prevent stale async /api/dental/branches response from overwriting broker_os/salon/developer_os branches after mount switch
+      if (activeVerticalRef.current !== 'dental') {
+        return;
+      }
       if (res && res.branches && Array.isArray(res.branches)) {
         setBranches(res.branches);
         persistBranches(res.branches);
@@ -793,11 +808,14 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
 
   // Fetch staff from backend API if active vertical is dental
   const refreshStaff = useCallback(async () => {
-    if (activeVertical !== 'dental') {
+    if (activeVerticalRef.current !== 'dental') {
       return;
     }
     try {
       const res = await apiClient('/api/dental/staff');
+      if (activeVerticalRef.current !== 'dental') {
+        return;
+      }
       if (res && res.staff && Array.isArray(res.staff)) {
         setStaff(res.staff);
         persistStaff(res.staff);
@@ -821,10 +839,11 @@ export const BranchProvider: React.FC<BranchProviderProps> = ({
   }, [activeVertical, persistRoles]);
 
   useEffect(() => {
+    activeVerticalRef.current = activeVertical;
     refreshBranches();
     refreshStaff();
     refreshRoles();
-  }, [refreshBranches, refreshStaff, refreshRoles]);
+  }, [activeVertical, refreshBranches, refreshStaff, refreshRoles]);
 
   // Synchronize live authenticated operator profile & assigned branch (SUPER_ADMIN / TENANT_ADMIN / AGENT / VIEWER)
   useEffect(() => {
