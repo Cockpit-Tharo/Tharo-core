@@ -240,27 +240,73 @@ export async function autoResolveOrCreateMissingClientSteps(
 ): Promise<PlannedRawStep[]> {
   if (plannedSteps.length === 0 || plannedSteps.length >= 12) return plannedSteps;
 
-  const existingCreateStep = plannedSteps.find((s) => s.toolName === 'clients.create');
-  if (existingCreateStep) {
-    const createPhoneDigits = String(existingCreateStep.args?.phone || '').replace(/\D/g, '').slice(-10);
-    const createNameLower = String(existingCreateStep.args?.name || '').trim().toLowerCase();
+  const createSteps = plannedSteps.filter((s) => s.toolName === 'clients.create');
+  if (createSteps.length > 0) {
+    // Also backfill phone on any clients.create step if user wrote "name <phone>" in transcript and planner omitted/masked it
+    const enrichedCreateSteps = createSteps.map((cs) => {
+      const cName = String(cs.args?.name || '').trim();
+      if (!isValidIndianPhoneInput(cs.args?.phone) && cName) {
+        const escapedName = cName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        const inlineMatch = transcript.match(
+          new RegExp(`${escapedName}[^\\d\\n]{0,16}((?:\\+?91[\\s.-]?)?[6-9](?:[\\d\\s.-]?){9,12})`, 'i')
+        );
+        if (inlineMatch?.[1] && isValidIndianPhoneInput(inlineMatch[1])) {
+          return { ...cs, args: { ...cs.args, phone: normalizeIndianPhone(inlineMatch[1]) } };
+        }
+      }
+      return cs;
+    });
+
+    const findMatchingCreateStep = (queryVal: unknown): PlannedRawStep | undefined => {
+      if (!queryVal || isStepRef(queryVal)) return undefined;
+      const cq = String(queryVal).trim();
+      const cqLower = cq.toLowerCase();
+      const cqDigits = cq.replace(/\D/g, '').slice(-10);
+      return enrichedCreateSteps.find((cs) => {
+        const cPhoneDigits = String(cs.args?.phone || '').replace(/\D/g, '').slice(-10);
+        const cNameLower = String(cs.args?.name || '').trim().toLowerCase();
+        return (
+          (cPhoneDigits.length >= 8 && cqDigits === cPhoneDigits) ||
+          (cNameLower &&
+            (cqLower === cNameLower ||
+              cqLower.startsWith(`${cNameLower} `) ||
+              cNameLower.startsWith(`${cqLower} `)))
+        );
+      });
+    };
 
     return plannedSteps.map((step) => {
-      if (step.stepId === existingCreateStep.stepId || !step.args?.clientQuery || isStepRef(step.args.clientQuery)) {
+      const updatedCreate = enrichedCreateSteps.find((cs) => cs.stepId === step.stepId);
+      if (updatedCreate) return updatedCreate;
+
+      if (step.toolName === 'visits.bulk_schedule' && Array.isArray(step.args?.items)) {
+        const addedDeps = new Set<string>(step.dependsOnStepIds || []);
+        let changed = false;
+        const nextItems = step.args.items.map((item: any) => {
+          const matched = findMatchingCreateStep(item?.clientQuery);
+          if (!matched) return item;
+          addedDeps.add(matched.stepId);
+          changed = true;
+          return { ...item, clientQuery: `{{${matched.stepId}.clientId}}` };
+        });
+        if (!changed) return step;
+        return {
+          ...step,
+          dependsOnStepIds: Array.from(addedDeps),
+          args: { ...step.args, items: nextItems }
+        };
+      }
+
+      if (!step.args?.clientQuery || isStepRef(step.args.clientQuery)) {
         return step;
       }
-      const cq = String(step.args.clientQuery).trim();
-      const cqDigits = cq.replace(/\D/g, '').slice(-10);
-      const matchesNewClient =
-        (createPhoneDigits.length >= 8 && cqDigits === createPhoneDigits) ||
-        (createNameLower && cq.toLowerCase() === createNameLower);
-
-      if (!matchesNewClient) return step;
-      const deps = Array.from(new Set([...(step.dependsOnStepIds || []), existingCreateStep.stepId]));
+      const matched = findMatchingCreateStep(step.args.clientQuery);
+      if (!matched) return step;
+      const deps = Array.from(new Set([...(step.dependsOnStepIds || []), matched.stepId]));
       return {
         ...step,
         dependsOnStepIds: deps,
-        args: { ...step.args, clientQuery: `{{${existingCreateStep.stepId}.clientId}}` }
+        args: { ...step.args, clientQuery: `{{${matched.stepId}.clientId}}` }
       };
     });
   }
@@ -590,7 +636,11 @@ export async function handleBrokerPipoV2Command(
   // Fast Path 1: Resuming after user clicked a Disambiguation chip (0 extra LLM calls!)
   if (input.disambiguationPick && session.pendingDisambiguation?.rawPlannedSteps?.length) {
     const pending = session.pendingDisambiguation;
-    effectiveTranscript = pending.originalTranscript || input.transcript;
+    const pickedLabel = input.disambiguationPick.label || input.disambiguationPick.entityId;
+    const baseOrig = pending.originalTranscript || input.transcript;
+    effectiveTranscript = pickedLabel
+      ? `${baseOrig} [Selected ${input.disambiguationPick.fieldKey}: "${pickedLabel}"]`
+      : baseOrig;
     plannedSteps = (pending.rawPlannedSteps as PlannedRawStep[]).map((s) => {
       if (s.stepId === input.disambiguationPick!.stepId) {
         const fk = input.disambiguationPick!.fieldKey;

@@ -83,9 +83,9 @@ export function isValidIndianPhoneInput(raw: unknown): boolean {
     return false;
   }
   if (!/^[6-9]\d{9}$/.test(local10)) return false;
-  // Reject repeated single digits (e.g. 9999999999, 8888888888) and trivial sequences
+  // Reject repeated single digits (e.g. 9999999999, 8888888888) and all-zero suffix
   if (/^(\d)\1{9}$/.test(local10)) return false;
-  if (local10 === '9876543210' || local10 === '1234567890' || local10 === '9800000000') return false;
+  if (local10 === '9800000000') return false;
   return true;
 }
 

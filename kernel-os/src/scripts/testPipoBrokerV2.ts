@@ -546,9 +546,11 @@ async function run() {
     assert(
       !isValidIndianPhoneInput('98XXXXXXXX') &&
         !isValidIndianPhoneInput('NOT_PROVIDED') &&
+        !isValidIndianPhoneInput('0000000000') &&
         normalizeIndianPhone('98XXXXXXXX') === '' &&
-        isValidIndianPhoneInput('+91 9167672850'),
-      'Placeholder phones (98XXXXXXXX, NOT_PROVIDED) strictly rejected while valid +91 numbers pass'
+        isValidIndianPhoneInput('+91 9167672850') &&
+        isValidIndianPhoneInput('9876543210'),
+      'Placeholder phones (98XXXXXXXX, NOT_PROVIDED, 0000000000) strictly rejected while valid +91 & demo test numbers pass'
     );
 
     const createFakePhoneTool = getBrokerTool('clients.create')!;
@@ -612,6 +614,83 @@ async function run() {
           bulkMissingPhonesPrep.missingInfoPrompt.includes('Vikran')
       ),
       'After picking DB property, visits.bulk_schedule asks cleanly for Ronak, Khush, Vikran phone numbers instead of faking'
+    );
+
+    // Multi-client create (Khush 7208313583, Ronak 9876543210, Vikrant 9323332850) + bulk schedule auto-wiring & execution
+    const multiNewRaw = [
+      { stepId: 'step_1', toolName: 'clients.create', args: { name: 'Khush', phone: '7208313583' }, dependsOnStepIds: [] },
+      { stepId: 'step_2', toolName: 'clients.create', args: { name: 'Ronak', phone: '9876543210' }, dependsOnStepIds: [] },
+      { stepId: 'step_3', toolName: 'clients.create', args: { name: 'Vikrant', phone: '9323332850' }, dependsOnStepIds: [] },
+      {
+        stepId: 'step_4',
+        toolName: 'visits.bulk_schedule',
+        args: {
+          items: [
+            { clientQuery: 'Khush', propertyQuery: pickedPropId, dateText: 'today', timeText: '4:00 PM' },
+            { clientQuery: 'Ronak', propertyQuery: pickedPropId, dateText: 'today', timeText: '4:00 PM' },
+            { clientQuery: 'Vikrant', propertyQuery: pickedPropId, dateText: 'today', timeText: '4:00 PM' }
+          ]
+        },
+        dependsOnStepIds: []
+      }
+    ];
+    const multiWired = await autoResolveOrCreateMissingClientSteps(multiNewRaw, demoTenantId, 'khush 7208313583 ronak 9876543210 vikrant 9323332850', ['CLIENTS_CRM', 'VISITS_TASKS']);
+    const bulkWiredItems = multiWired[3].args.items;
+    assert(
+      bulkWiredItems[0].clientQuery === '{{step_1.clientId}}' &&
+        bulkWiredItems[1].clientQuery === '{{step_2.clientId}}' &&
+        bulkWiredItems[2].clientQuery === '{{step_3.clientId}}',
+      'Multi-client + visits.bulk_schedule auto-wires all 3 {{step_N.clientId}} placeholders deterministically'
+    );
+    const stgMultiVisitId = `stg_multi_v_${crypto.randomBytes(4).toString('hex')}`;
+    await PipoStagedAction.create({
+      stagedActionId: stgMultiVisitId,
+      tenantId: demoTenantId,
+      userId,
+      rawJwtRole: 'TENANT_ADMIN',
+      branchId: 'main',
+      sessionId: clarSessionId,
+      rawTranscript: 'khush 7208313583 ronak 9876543210 vikrant 9323332850',
+      isVoice: false,
+      domains: ['CLIENTS_CRM', 'VISITS_TASKS'],
+      planTitle: 'Add 3 Clients & Book 3 Site Visits',
+      planSummary: 'Create Khush, Ronak, Vikrant and schedule visits.',
+      riskTier: 'T2',
+      timerMode: 'AUTO_COUNTDOWN',
+      countdownSeconds: 10,
+      status: 'PENDING',
+      steps: multiWired.map((s, idx) => ({
+        stepId: s.stepId,
+        order: idx + 1,
+        toolName: s.toolName,
+        domain: s.toolName.startsWith('clients') ? 'CLIENTS_CRM' : 'VISITS_TASKS',
+        title: s.toolName,
+        riskTier: s.toolName.startsWith('clients') ? 'T1' : 'T2',
+        undoSupported: s.toolName.startsWith('clients'),
+        enabledByDefault: true,
+        dependsOnStepIds: s.dependsOnStepIds || [],
+        validatedArgs: s.args,
+        previewFields: [],
+        preFlightWarnings: []
+      }))
+    });
+    const multiExecRes = await confirmBrokerStagedAction({
+      stagedActionId: stgMultiVisitId,
+      tenantId: demoTenantId,
+      userId,
+      rawJwtRole: 'TENANT_ADMIN'
+    });
+    const created3Clients = await RealEstateLead.countDocuments({
+      tenantId: demoTenantId,
+      phone: { $in: ['+917208313583', '+919876543210', '+919323332850'] }
+    });
+    const created3Visits = await RealEstateSiteVisit.countDocuments({
+      tenantId: demoTenantId,
+      clientPhone: { $in: ['+917208313583', '+919876543210', '+919323332850'] }
+    });
+    assert(
+      multiExecRes.success && multiExecRes.executedCount === 4 && created3Clients === 3 && created3Visits === 3,
+      `Executed multi-client creation + bulk visit scheduling cleanly (clients=${created3Clients}, visits=${created3Visits})`
     );
 
     // 10. Live LLM (Gemini 3.1 Flash-Lite or Groq fallback) end-to-end eval
