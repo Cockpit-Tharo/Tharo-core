@@ -720,11 +720,17 @@ router.get('/public/forms/:id', async (req: Request, res: Response) => {
           category: submission.category,
           clientName: submission.clientName,
           clientPhone: submission.clientPhone,
+          clientEmail: submission.clientEmail || '',
           stylistName: submission.stylistName,
           status: submission.status,
+          hasAllergies: Boolean(submission.hasAllergies),
+          allergyDetails: submission.allergyDetails || [],
+          signatureData: submission.signatureData || '',
+          patchTestDate: submission.patchTestDate || '',
           answers: submission.answers || {},
           notes: submission.notes || '',
           submittedAt: submission.submittedAt,
+          expiresAt: submission.expiresAt,
         },
         template: template
           ? {
@@ -733,6 +739,7 @@ router.get('/public/forms/:id', async (req: Request, res: Response) => {
               category: template.category,
               description: template.description,
               estimatedMinutes: template.estimatedMinutes,
+              requiresPatchTest: Boolean(template.requiresPatchTest),
               fields: template.fields || [],
             }
           : null,
@@ -762,6 +769,7 @@ router.get('/public/forms/:id', async (req: Request, res: Response) => {
         category: template.category,
         description: template.description,
         estimatedMinutes: template.estimatedMinutes,
+        requiresPatchTest: Boolean(template.requiresPatchTest),
         fields: template.fields || [],
       },
     });
@@ -782,9 +790,19 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
     }
 
     const { clientName, clientPhone, clientEmail, stylistName, answers = {}, signatureData, notes, patchTestDate, tenantSlug } = req.body;
+    const trimmedSignature = String(signatureData || '').trim();
+    if (!trimmedSignature) {
+      return res.status(400).json({ success: false, error: 'Client digital signature is required.' });
+    }
+
     const existingSub = await SalonFormSubmission.findById(rawId);
 
     if (existingSub) {
+      // Prevent accidental overwrite of an already-signed consultation record
+      if ((existingSub.status === 'signed' || existingSub.status === 'flagged') && existingSub.signatureData) {
+        return res.status(200).json({ success: true, alreadySigned: true, submission: existingSub });
+      }
+
       const template = existingSub.templateId && mongoose.Types.ObjectId.isValid(String(existingSub.templateId))
         ? await SalonFormTemplate.findById(existingSub.templateId)
         : null;
@@ -793,15 +811,20 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
       const allergyDetails: string[] = [];
       if (template?.fields) {
         for (const f of template.fields) {
-          if (f.isAllergyTrigger && answers[f.id] === true) {
+          if (f.isAllergyTrigger && (answers[f.id] === true || answers[f.id] === 'Yes')) {
             hasAllergies = true;
             allergyDetails.push(f.label);
           }
         }
       }
 
+      if (clientName && !existingSub.clientName) existingSub.clientName = String(clientName).trim();
+      if (clientPhone && !existingSub.clientPhone) {
+        existingSub.clientPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
+      }
+      if (clientEmail) existingSub.clientEmail = String(clientEmail).trim();
       existingSub.answers = answers;
-      existingSub.signatureData = String(signatureData || `Signed digitally by ${existingSub.clientName}`).trim();
+      existingSub.signatureData = trimmedSignature;
       existingSub.hasAllergies = hasAllergies;
       existingSub.allergyDetails = allergyDetails;
       existingSub.status = hasAllergies ? 'flagged' : 'signed';
@@ -812,6 +835,11 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
       existingSub.ipAddress = req.ip;
       existingSub.device = req.headers['user-agent'];
       await existingSub.save();
+
+      if (template) {
+        template.activeSubmissionsCount = (template.activeSubmissionsCount || 0) + 1;
+        await template.save();
+      }
 
       return res.status(200).json({ success: true, submission: existingSub });
     }
@@ -838,7 +866,7 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
     const allergyDetails: string[] = [];
     if (template.fields) {
       for (const f of template.fields) {
-        if (f.isAllergyTrigger && answers[f.id] === true) {
+        if (f.isAllergyTrigger && (answers[f.id] === true || answers[f.id] === 'Yes')) {
           hasAllergies = true;
           allergyDetails.push(f.label);
         }
@@ -860,7 +888,7 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
       expiresAt: new Date(Date.now() + 180 * 24 * 3600 * 1000),
       hasAllergies,
       allergyDetails,
-      signatureData: String(signatureData || `Signed digitally by ${clientName}`).trim(),
+      signatureData: trimmedSignature,
       notes: notes ? String(notes).trim() : undefined,
       patchTestDate,
       answers,
@@ -873,6 +901,433 @@ router.post('/public/forms/:id/submit', async (req: Request, res: Response) => {
 
     return res.status(201).json({ success: true, submission });
   } catch (err: any) {
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * Resolve complete Salon letterhead snapshot (name, address, phone, email, optional GSTIN, UPI VPA)
+ * for invoices and public payment portal.
+ */
+async function resolveSalonInvoiceSnapshot(tenantId: string, branchId: string = 'main') {
+  const [settings, tenantMeta] = await Promise.all([
+    getOrCreateSalonSettings(tenantId, branchId).catch(() => null),
+    resolveMongoTenantId(tenantId).catch(() => ({ mongoTenantId: null, tenantName: 'Tharo Salon & Spa', tenantSlug: 'tharo-salon' })),
+  ]);
+  const tenantDoc: any = tenantMeta.mongoTenantId
+    ? await Tenant.findById(tenantMeta.mongoTenantId)
+        .select('name paymentGateways.upiDirect')
+        .lean()
+        .catch(() => null)
+    : null;
+
+  const branchName = String(settings?.branchName || tenantDoc?.name || tenantMeta.tenantName || 'Tharo Salon & Spa').trim();
+  const address = String(settings?.address || '').trim();
+  const phone = String((settings as any)?.phone || '').trim();
+  const email = String((settings as any)?.email || '').trim();
+  const gstin = String(settings?.gstin || '').trim().toUpperCase();
+  const upiVpa = String(settings?.upiVpa || tenantDoc?.paymentGateways?.upiDirect?.vpa || '').trim();
+
+  return { branchName, address, phone, email, gstin, upiVpa };
+}
+
+/**
+ * Build WhatsApp message for either a Pending Online Payment Link Invoice or a Paid Digital Tax Receipt.
+ */
+function buildSalonInvoiceWhatsAppMessage(params: {
+  invoice: any;
+  salonName: string;
+  salonAddress?: string;
+  salonGstin?: string;
+  paymentLinkUrl: string;
+}): string {
+  const { invoice, salonName, salonAddress, salonGstin, paymentLinkUrl } = params;
+  const items = Array.isArray(invoice.lineItems) ? invoice.lineItems : [];
+  const itemLines = items
+    .slice(0, 6)
+    .map((li: any) => {
+      const qty = Math.max(1, Number(li.quantity) || 1);
+      const pkgHint =
+        li.itemType === 'package' && li.sessionsCount
+          ? ` (${li.sessionsCount * qty} sessions, valid ${li.validityDays || 90}d)`
+          : '';
+      return `• ${qty}x ${li.name}${pkgHint} — ₹${Number(li.totalPrice || 0).toLocaleString('en-IN')}`;
+    })
+    .join('\n');
+  const moreLine = items.length > 6 ? `\n• +${items.length - 6} more item(s)` : '';
+  const gstTotal = Math.round((Number(invoice.cgstAmount || 0) + Number(invoice.sgstAmount || 0)) * 100) / 100;
+  const isPending = invoice.status === 'pending';
+  const hasPackages = items.some((li: any) => li.itemType === 'package');
+
+  const headerLines = [
+    `*${salonName}*`,
+    ...(salonAddress ? [salonAddress] : []),
+    ...(salonGstin ? [`GSTIN: ${salonGstin}`] : []),
+  ].join('\n');
+
+  const totalsLines = [
+    `Subtotal: ₹${Number(invoice.subtotal || 0).toLocaleString('en-IN')}`,
+    ...(Number(invoice.discountAmount || 0) > 0
+      ? [`Discount: -₹${Number(invoice.discountAmount || 0).toLocaleString('en-IN')}`]
+      : []),
+    ...(gstTotal > 0 ? [`GST (${invoice.taxPercentage ?? 18}%): ₹${gstTotal.toLocaleString('en-IN')}`] : []),
+    `*Total ${isPending ? 'Payable' : 'Paid'}: ₹${Number(invoice.totalAmount || 0).toLocaleString('en-IN')}*`,
+  ].join('\n');
+
+  if (isPending) {
+    return [
+      `Hi ${invoice.clientName},`,
+      `Your online invoice *${invoice.invoiceId}* from *${salonName}* is ready${hasPackages ? ' — pay online to activate your prepaid package immediately' : ''}.`,
+      '',
+      headerLines,
+      '',
+      itemLines + moreLine,
+      '',
+      totalsLines,
+      '',
+      `View Invoice & Pay Online: ${paymentLinkUrl}`,
+    ].join('\n');
+  }
+
+  return [
+    `Hi ${invoice.clientName}, thank you for visiting *${salonName}*!`,
+    `Here is your invoice *${invoice.invoiceId}* settled via ${String(invoice.paymentMethod || 'upi').replace('_', ' ').toUpperCase()}.`,
+    '',
+    headerLines,
+    '',
+    itemLines + moreLine,
+    '',
+    totalsLines,
+    ...(hasPackages ? ['', 'Your prepaid package pass is now active on your client profile.'] : []),
+    '',
+    `View Digital Tax Invoice: ${paymentLinkUrl}`,
+  ].join('\n');
+}
+
+/**
+ * Execute post-settlement side effects idempotently when an invoice is paid
+ * (at POS counter, via Mark Paid, or via online public payment link):
+ * 1. Deduct retail product inventory
+ * 2. Provision purchased package passes onto SalonClient.packages
+ * 3. Update client CRM visits/spend/loyalty/wallet & treatment history
+ * 4. Complete linked appointment & reconcile payroll
+ */
+async function settleSalonInvoiceSideEffects(params: {
+  invoice: any;
+  tenantId: string;
+  branchId: string;
+  walletDeduction?: number;
+}): Promise<{ updatedAppointment: any; enrolledPackages: any[] }> {
+  const { invoice, tenantId, branchId, walletDeduction = 0 } = params;
+  const tenantScope = await getTenantQueryValue(tenantId);
+  const lineItems = Array.isArray(invoice.lineItems) ? invoice.lineItems : [];
+  const invoiceId = invoice.invoiceId;
+  const normalizedPhone = normalizeIndianPhone(String(invoice.clientPhone || '')) || String(invoice.clientPhone || '').trim();
+  const enrolledPackages: any[] = [];
+  let dirtyInvoice = false;
+
+  // 1. Deduct inventory stock for purchased retail products (idempotent)
+  if (!invoice.inventoryDeducted) {
+    let hasProduct = false;
+    for (const item of lineItems) {
+      if (item.itemType === 'product' && item.itemId && mongoose.Types.ObjectId.isValid(item.itemId)) {
+        hasProduct = true;
+        const prod = await SalonProduct.findOne({
+          _id: item.itemId,
+          tenantId: tenantScope
+        });
+        if (prod) {
+          const prevStock = prod.stockLevel || 0;
+          const deductQty = Math.max(1, Number(item.quantity) || 1);
+          const nextStock = Math.max(0, prevStock - deductQty);
+          const actualDelta = nextStock - prevStock;
+          const hist = Array.isArray(prod.stockHistory) ? prod.stockHistory : [];
+          prod.stockHistory = [
+            ...hist,
+            {
+              date: new Date(),
+              type: 'pos_sale',
+              delta: actualDelta,
+              previousStock: prevStock,
+              newStock: nextStock,
+              reason: `POS Checkout (${invoiceId})`,
+              notes: invoice.clientName ? `Client: ${invoice.clientName}` : undefined
+            }
+          ].slice(-25);
+          prod.stockLevel = nextStock;
+          await prod.save();
+          await applyAutoRestockIfEligible(prod, `POS Checkout (${invoiceId})`);
+        }
+      }
+    }
+    if (hasProduct) {
+      invoice.inventoryDeducted = true;
+      dirtyInvoice = true;
+    }
+  }
+
+  // 2. Update client CRM visits, total spent, wallet, loyalty points, treatment history & provision Packages
+  try {
+    const earnedPoints = Math.floor(Number(invoice.totalAmount || 0) / 100);
+    const hasPackages = lineItems.some((li: any) => li.itemType === 'package');
+
+    const clientQuery =
+      invoice.clientId && mongoose.Types.ObjectId.isValid(String(invoice.clientId))
+        ? { _id: invoice.clientId, tenantId: tenantScope }
+        : { tenantId: tenantScope, phone: { $in: [normalizedPhone, invoice.clientPhone] } };
+
+    let client = await SalonClient.findOne(clientQuery);
+
+    // If a walk-in or advance client purchases a Package, auto-create their CRM profile so the prepaid pass is tracked
+    if (!client && hasPackages && normalizedPhone) {
+      client = await SalonClient.create({
+        tenantId,
+        branchId,
+        name: String(invoice.clientName || 'Salon Client').trim(),
+        phone: normalizedPhone,
+        email: invoice.clientEmail ? String(invoice.clientEmail).trim() : undefined,
+        segment: 'New',
+        membershipTier: 'Silver',
+        loyaltyPoints: 0,
+        walletBalance: 0,
+        totalVisits: 0,
+        totalSpent: 0,
+        tags: ['Package Member'],
+        packages: [],
+        treatmentHistory: [],
+      });
+      if (client?._id) {
+        invoice.clientId = client._id.toString();
+        dirtyInvoice = true;
+      }
+    }
+
+    if (client) {
+      client.totalVisits = (client.totalVisits || 0) + 1;
+      client.totalSpent = (client.totalSpent || 0) + Number(invoice.totalAmount || 0);
+      client.loyaltyPoints = (client.loyaltyPoints || 0) + earnedPoints;
+      client.lastVisit = new Date();
+      if (walletDeduction > 0) {
+        client.walletBalance = Math.max(0, (client.walletBalance || 0) - walletDeduction);
+      }
+
+      // Append service items to treatmentHistory
+      for (const item of lineItems) {
+        if (item.itemType === 'service') {
+          client.treatmentHistory = client.treatmentHistory || [];
+          client.treatmentHistory.unshift({
+            date: new Date(),
+            serviceName: item.name,
+            stylistName: item.staffName || 'Stylist',
+            price: item.totalPrice,
+            notes: `POS Bill #${invoiceId}`
+          });
+        }
+      }
+
+      // Provision purchased package passes idempotently
+      if (hasPackages && !invoice.packagesProvisioned) {
+        client.packages = client.packages || [];
+        const alreadyLinked = client.packages.some((p: any) => p.invoiceId === invoiceId);
+        if (!alreadyLinked) {
+          for (const item of lineItems) {
+            if (item.itemType === 'package') {
+              const qty = Math.max(1, Number(item.quantity) || 1);
+              let baseSessions = Math.max(1, Number(item.sessionsCount) || 0);
+              let validityDays = Math.max(1, Number(item.validityDays) || 0);
+
+              if ((!baseSessions || !validityDays) && item.itemId && mongoose.Types.ObjectId.isValid(String(item.itemId))) {
+                const tpl: any = await SalonPackageTemplate.findById(item.itemId).lean().catch(() => null);
+                if (tpl) {
+                  if (!baseSessions) baseSessions = Math.max(1, Number(tpl.sessionsCount) || 3);
+                  if (!validityDays) validityDays = Math.max(1, Number(tpl.validityDays) || 90);
+                }
+              }
+              if (!baseSessions) baseSessions = 3;
+              if (!validityDays) validityDays = 90;
+
+              const totalSessions = baseSessions * qty;
+              const expiryDate = new Date();
+              expiryDate.setDate(expiryDate.getDate() + validityDays);
+
+              const newPkg: any = {
+                name: item.name,
+                totalSessions,
+                remainingSessions: totalSessions,
+                purchasedAt: new Date(),
+                expiryDate,
+                invoiceId,
+                templateId: item.itemId ? String(item.itemId) : undefined,
+                isActive: true,
+              };
+              client.packages.push(newPkg);
+              enrolledPackages.push(newPkg);
+            }
+          }
+          if (!Array.isArray(client.tags)) client.tags = [];
+          if (!client.tags.includes('Package Member')) client.tags.push('Package Member');
+        }
+        invoice.packagesProvisioned = true;
+        dirtyInvoice = true;
+      }
+
+      await client.save();
+    }
+  } catch (clientErr) {
+    console.warn('[SalonRouter] Could not update client CRM/packages after settlement:', clientErr);
+  }
+
+  // 3. Complete linked appointment if present
+  let updatedAppointment: any = null;
+  if (invoice.appointmentId && mongoose.Types.ObjectId.isValid(String(invoice.appointmentId))) {
+    try {
+      updatedAppointment = await SalonAppointment.findOneAndUpdate(
+        { _id: invoice.appointmentId, tenantId: tenantScope },
+        {
+          $set: {
+            status: 'completed',
+            completedAt: new Date(),
+            crmRecordedByInvoice: true,
+          }
+        },
+        { new: true }
+      );
+    } catch (apptErr) {
+      console.warn('[SalonRouter] Linked appointment completion update warning:', apptErr);
+    }
+  }
+
+  if (dirtyInvoice) {
+    await invoice.save().catch(() => {});
+  }
+
+  // 4. Reconcile payroll for the current month
+  try {
+    const nowMonth = new Date().toISOString().slice(0, 7);
+    await reconcileSalonPayrollForMonth({ tenantId, branchId, month: nowMonth });
+  } catch (payErr) {
+    console.warn('[SalonRouter] Auto payroll reconciliation warning:', payErr);
+  }
+
+  return { updatedAppointment, enrolledPackages };
+}
+
+/**
+ * GET /api/salon/public/invoices/:id
+ * Public client-facing online invoice & advance package payment link portal.
+ */
+router.get('/public/invoices/:id', async (req: Request, res: Response) => {
+  try {
+    const idParam = String(req.params.id || '').trim();
+    const invoice: any = mongoose.Types.ObjectId.isValid(idParam)
+      ? await SalonInvoice.findById(idParam).lean()
+      : await SalonInvoice.findOne({ invoiceId: idParam }).lean();
+
+    if (!invoice) {
+      return res.status(404).json({ success: false, error: 'Salon invoice not found.' });
+    }
+
+    const liveSnapshot = await resolveSalonInvoiceSnapshot(
+      String(invoice.tenantId),
+      String(invoice.branchId || 'main')
+    );
+
+    const salon = {
+      branchName: invoice.salonSnapshot?.branchName || liveSnapshot.branchName,
+      address: invoice.salonSnapshot?.address || liveSnapshot.address,
+      phone: invoice.salonSnapshot?.phone || liveSnapshot.phone,
+      email: invoice.salonSnapshot?.email || liveSnapshot.email,
+      gstin: invoice.salonSnapshot?.gstin !== undefined ? invoice.salonSnapshot.gstin : liveSnapshot.gstin,
+      upiVpa: liveSnapshot.upiVpa || invoice.salonSnapshot?.upiVpa || '',
+    };
+
+    return res.status(200).json({
+      success: true,
+      salon,
+      invoice,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /public/invoices/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/public/invoices/:id/capture
+ * Record online payment for a pending Salon invoice and auto-activate any included packages.
+ */
+router.post('/public/invoices/:id/capture', async (req: Request, res: Response) => {
+  try {
+    const idParam = String(req.params.id || '').trim();
+    const invoice: any = mongoose.Types.ObjectId.isValid(idParam)
+      ? await SalonInvoice.findById(idParam)
+      : await SalonInvoice.findOne({ invoiceId: idParam });
+
+    if (!invoice) {
+      return res.status(404).json({ success: false, error: 'Salon invoice not found.' });
+    }
+
+    if (invoice.status === 'paid') {
+      return res.status(200).json({
+        success: true,
+        alreadyPaid: true,
+        invoice,
+        enrolledPackages: [],
+      });
+    }
+
+    if (invoice.status === 'refunded') {
+      return res.status(400).json({ success: false, error: 'This invoice has been refunded or voided.' });
+    }
+
+    const { mode, transactionRef } = req.body || {};
+    const validModes = ['upi', 'card', 'online_link'];
+    const settledMode = validModes.includes(String(mode || '')) ? String(mode) : 'upi';
+    const txRef =
+      (typeof transactionRef === 'string' && transactionRef.trim()) ||
+      `SLN-PAY-${Date.now().toString(36).toUpperCase()}`;
+
+    invoice.status = 'paid';
+    invoice.paymentMethod = settledMode;
+    invoice.paidAt = new Date();
+    invoice.paymentReference = txRef;
+    invoice.notes = invoice.notes
+      ? `${invoice.notes} · Paid online (${txRef})`
+      : `Paid online via ${settledMode.toUpperCase()} (${txRef})`;
+    await invoice.save();
+
+    const { enrolledPackages } = await settleSalonInvoiceSideEffects({
+      invoice,
+      tenantId: String(invoice.tenantId),
+      branchId: String(invoice.branchId || 'main'),
+    });
+
+    const salon = await resolveSalonInvoiceSnapshot(
+      String(invoice.tenantId),
+      String(invoice.branchId || 'main')
+    );
+
+    systemLogService.logInfo(
+      'SALON',
+      'SALON_ONLINE_INVOICE_PAID',
+      `Online payment captured for ${invoice.invoiceId} (₹${invoice.totalAmount}, Ref: ${txRef}).`,
+      {
+        tenantId: String(invoice.tenantId),
+        req,
+        vertical: 'salon',
+        target: { type: 'salon_invoice', id: invoice._id?.toString(), name: invoice.invoiceId },
+        details: { paymentMethod: settledMode, transactionRef: txRef, enrolledPackagesCount: enrolledPackages.length }
+      }
+    );
+
+    return res.status(200).json({
+      success: true,
+      invoice,
+      salon,
+      enrolledPackages,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /public/invoices/:id/capture error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -3172,6 +3627,8 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
         branchName: settings.branchName,
         gstin: settings.gstin,
         address: settings.address,
+        phone: (settings as any).phone || '',
+        email: (settings as any).email || '',
         upiVpa,
         holidays,
         weeklyOffDays,
@@ -3195,7 +3652,7 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
     const settings = await getOrCreateSalonSettings(tenantId, branchId);
-    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address, upiVpa, reviewUrl, mapsUrl } = req.body;
+    const { holidays, weeklyOffDays, holidayWorkOverrides, branchName, gstin, address, phone, email, upiVpa, reviewUrl, mapsUrl } = req.body;
 
     if (Array.isArray(holidays)) {
       settings.holidays = normalizeHolidaysInput(holidays);
@@ -3211,8 +3668,10 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
       );
     }
     if (branchName !== undefined) settings.branchName = String(branchName).trim();
-    if (gstin !== undefined) settings.gstin = String(gstin).trim();
+    if (gstin !== undefined) settings.gstin = String(gstin).trim().toUpperCase();
     if (address !== undefined) settings.address = String(address).trim();
+    if (phone !== undefined) (settings as any).phone = String(phone).trim();
+    if (email !== undefined) (settings as any).email = String(email).trim();
     if (upiVpa !== undefined) settings.upiVpa = String(upiVpa).trim();
     if (reviewUrl !== undefined || mapsUrl !== undefined) {
       settings.googleProfile = {
@@ -5719,7 +6178,16 @@ router.get('/invoices', async (req: Request, res: Response) => {
     else if (sort === 'client_asc') sortStage = { clientName: 1, createdAt: -1 };
 
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
-    const invoices = await SalonInvoice.find(filter).sort(sortStage);
+    const [rawInvoices, defaultSnapshot] = await Promise.all([
+      SalonInvoice.find(filter).sort(sortStage).lean(),
+      resolveSalonInvoiceSnapshot(tenantId, branchId),
+    ]);
+    const publicBaseUrl = getPublicAppBaseUrl(req);
+    const invoices = rawInvoices.map((inv: any) => ({
+      ...inv,
+      salonSnapshot: inv.salonSnapshot?.branchName ? inv.salonSnapshot : defaultSnapshot,
+      paymentLinkUrl: inv.paymentLinkUrl || `${publicBaseUrl}/pay/salon/${String(inv._id)}`,
+    }));
     return res.status(200).json({ success: true, invoices });
   } catch (err: any) {
     console.error('[SalonRouter] GET /invoices error:', err);
@@ -5785,6 +6253,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
       clientName,
       clientPhone,
       clientEmail,
+      clientGstin,
       lineItems,
       subtotal,
       discountType,
@@ -5797,6 +6266,8 @@ router.post('/invoices', async (req: Request, res: Response) => {
       totalAmount,
       paymentMethod,
       splitDetails,
+      status: requestedStatus,
+      sendWhatsApp,
       notes
     } = req.body;
 
@@ -5807,13 +6278,17 @@ router.post('/invoices', async (req: Request, res: Response) => {
       });
     }
 
+    const effectiveStatus: 'paid' | 'pending' | 'draft' =
+      requestedStatus === 'pending' || requestedStatus === 'draft' ? requestedStatus : 'paid';
+    const isPending = effectiveStatus !== 'paid';
+
     const tenantScope = await getTenantQueryValue(tenantId);
     const normalizedPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
     const numericTotal = Math.max(0, Number(totalAmount) || 0);
     const walletDeduction =
-      paymentMethod === 'wallet'
+      !isPending && paymentMethod === 'wallet'
         ? numericTotal
-        : paymentMethod === 'split' && splitDetails?.wallet
+        : !isPending && paymentMethod === 'split' && splitDetails?.wallet
           ? Math.max(0, Number(splitDetails.wallet) || 0)
           : 0;
 
@@ -5833,8 +6308,8 @@ router.post('/invoices', async (req: Request, res: Response) => {
       }
     }
 
-    // Resolve authoritative Staff & Product commission rates onto invoice line items
-    const [invStaffDocs, invServiceDocs, invProductDocs] = await Promise.all([
+    // Resolve authoritative Staff, Service, Product & Package metadata onto invoice line items
+    const [invStaffDocs, invServiceDocs, invProductDocs, invPackageDocs, salonSnapshot] = await Promise.all([
       SalonStaff.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
         .select('_id name commissionRate commissionRules')
         .lean(),
@@ -5844,6 +6319,10 @@ router.post('/invoices', async (req: Request, res: Response) => {
       SalonProduct.find(await buildSalonFilter(tenantId, { branchId, extra: { isActive: true } }))
         .select('_id name category commissionRate')
         .lean(),
+      SalonPackageTemplate.find(await buildSalonFilter(tenantId, { branchId }))
+        .select('_id name category sessionsCount validityDays description')
+        .lean(),
+      resolveSalonInvoiceSnapshot(tenantId, branchId),
     ]);
     const invStaffById = new Map<string, any>();
     const invStaffByName = new Map<string, any>();
@@ -5863,6 +6342,12 @@ router.post('/invoices', async (req: Request, res: Response) => {
       invProdById.set(String(pr._id), pr);
       if (pr.name) invProdByName.set(String(pr.name).trim().toLowerCase(), pr);
     });
+    const invPkgById = new Map<string, any>();
+    const invPkgByName = new Map<string, any>();
+    invPackageDocs.forEach((pk: any) => {
+      invPkgById.set(String(pk._id), pk);
+      if (pk.name) invPkgByName.set(String(pk.name).trim().toLowerCase(), pk);
+    });
 
     const resolvedLineItems = (Array.isArray(lineItems) ? lineItems : []).map((li: any) => {
       const matchedStaff =
@@ -5875,6 +6360,29 @@ router.post('/invoices', async (req: Request, res: Response) => {
         const effRate = resolveProductRetailCommissionRate(matchedProd, li.commissionRate ?? null);
         return {
           ...li,
+          hsnSac: li.hsnSac || '3305',
+          ...(matchedStaff?._id && !li.staffId ? { staffId: String(matchedStaff._id) } : {}),
+          commissionRate: effRate,
+        };
+      }
+      if (li.itemType === 'package') {
+        const matchedPkg =
+          (li.itemId ? invPkgById.get(String(li.itemId)) : undefined) ||
+          (li.name ? invPkgByName.get(String(li.name).trim().toLowerCase()) : undefined);
+        const effCategory = li.category || matchedPkg?.category || 'Package Pass';
+        const effRate = resolveStaffServiceCommissionRate(matchedStaff, {
+          itemId: li.itemId ? String(li.itemId) : matchedPkg?._id ? String(matchedPkg._id) : undefined,
+          itemName: li.name,
+          category: effCategory,
+        });
+        return {
+          ...li,
+          itemType: 'package',
+          category: effCategory,
+          sessionsCount: Number(li.sessionsCount || matchedPkg?.sessionsCount || 3),
+          validityDays: Number(li.validityDays || matchedPkg?.validityDays || 90),
+          packageDescription: li.packageDescription || matchedPkg?.description || '',
+          hsnSac: li.hsnSac || '999721',
           ...(matchedStaff?._id && !li.staffId ? { staffId: String(matchedStaff._id) } : {}),
           commissionRate: effRate,
         };
@@ -5892,6 +6400,7 @@ router.post('/invoices', async (req: Request, res: Response) => {
       return {
         ...li,
         category: effCategory || 'General',
+        hsnSac: li.hsnSac || '999721',
         ...(matchedStaff?._id && !li.staffId ? { staffId: String(matchedStaff._id) } : {}),
         commissionRate: effRate,
       };
@@ -5911,7 +6420,9 @@ router.post('/invoices', async (req: Request, res: Response) => {
       ...(validAppointmentId ? { appointmentId: validAppointmentId } : {}),
       clientName: String(clientName).trim(),
       clientPhone: normalizedPhone,
-      clientEmail,
+      clientEmail: clientEmail ? String(clientEmail).trim() : undefined,
+      clientGstin: clientGstin ? String(clientGstin).trim().toUpperCase() : undefined,
+      salonSnapshot,
       lineItems: resolvedLineItems,
       subtotal: Number(subtotal) || 0,
       discountType: discountType || 'fixed',
@@ -5922,141 +6433,85 @@ router.post('/invoices', async (req: Request, res: Response) => {
       cgstAmount: Number(cgstAmount) || 0,
       sgstAmount: Number(sgstAmount) || 0,
       totalAmount: numericTotal,
-      paymentMethod: paymentMethod || 'upi',
-      splitDetails,
-      status: 'paid',
-      paidAt: new Date(),
+      paymentMethod: isPending ? (paymentMethod || 'online_link') : (paymentMethod || 'upi'),
+      splitDetails: !isPending ? splitDetails : undefined,
+      status: effectiveStatus,
+      ...(effectiveStatus === 'paid' ? { paidAt: new Date() } : {}),
       notes,
       whatsappReceiptSent: false
     });
 
-    // 1. Deduct inventory stock for purchased retail products (clamped >= 0, logged in stockHistory)
-    for (const item of lineItems) {
-      if (item.itemType === 'product' && item.itemId && mongoose.Types.ObjectId.isValid(item.itemId)) {
-        const prod = await SalonProduct.findOne({
-          _id: item.itemId,
-          tenantId: tenantScope
-        });
-        if (prod) {
-          const prevStock = prod.stockLevel || 0;
-          const deductQty = Math.max(1, Number(item.quantity) || 1);
-          const nextStock = Math.max(0, prevStock - deductQty);
-          const actualDelta = nextStock - prevStock;
-          const hist = Array.isArray(prod.stockHistory) ? prod.stockHistory : [];
-          prod.stockHistory = [
-            ...hist,
-            {
-              date: new Date(),
-              type: 'pos_sale',
-              delta: actualDelta,
-              previousStock: prevStock,
-              newStock: nextStock,
-              reason: `POS Checkout (${invoiceId})`,
-              notes: clientName ? `Client: ${clientName}` : undefined
-            }
-          ].slice(-25);
-          prod.stockLevel = nextStock;
-          await prod.save();
+    // Attach hosted public invoice & payment link URL
+    const publicBaseUrl = getPublicAppBaseUrl(req);
+    const paymentLinkUrl = `${publicBaseUrl}/pay/salon/${newInvoice._id.toString()}`;
+    newInvoice.paymentLinkUrl = paymentLinkUrl;
+    await newInvoice.save();
 
-          // Auto-replenish if stock reached low-stock threshold
-          await applyAutoRestockIfEligible(prod, `POS Checkout (${invoiceId})`);
-        }
-      }
-    }
-
-    // 2. Update client CRM visits, total spent, wallet, and loyalty points
-    try {
-      const earnedPoints = Math.floor(newInvoice.totalAmount / 100);
-      const updateQuery: any = {
-        $inc: { totalVisits: 1, totalSpent: newInvoice.totalAmount, loyaltyPoints: earnedPoints },
-        $set: { lastVisit: new Date() }
-      };
-
-      if (walletDeduction > 0) {
-        updateQuery.$inc.walletBalance = -walletDeduction;
-      }
-
-      const clientQuery = clientId && mongoose.Types.ObjectId.isValid(clientId)
-        ? { _id: clientId, tenantId: tenantScope }
-        : { tenantId: tenantScope, phone: { $in: [normalizedPhone, clientPhone] } };
-
-      const client = await SalonClient.findOneAndUpdate(
-        clientQuery,
-        updateQuery,
-        { new: true }
-      );
-
-      // Append treatment history to client if client exists
-      if (client) {
-        for (const item of lineItems) {
-          if (item.itemType === 'service') {
-            await SalonClient.updateOne(
-              { _id: client._id },
-              {
-                $push: {
-                  treatmentHistory: {
-                    $each: [
-                      {
-                        date: new Date(),
-                        serviceName: item.name,
-                        stylistName: item.staffName || 'Stylist',
-                        price: item.totalPrice,
-                        notes: `POS Bill #${invoiceId}`
-                      }
-                    ],
-                    $position: 0
-                  }
-                }
-              }
-            );
-          }
-        }
-      }
-    } catch (clientErr) {
-      console.warn('[SalonRouter] Could not update client CRM stats after sale:', clientErr);
-    }
-
-    // 3. If linked to an appointment, mark Completed + prevent double CRM sync; then reconcile Payroll
     let updatedAppointment: any = null;
-    if (validAppointmentId) {
-      try {
-        updatedAppointment = await SalonAppointment.findOneAndUpdate(
-          { _id: validAppointmentId, tenantId: tenantScope },
-          {
-            $set: {
-              status: 'completed',
-              completedAt: new Date(),
-              crmRecordedByInvoice: true,
-            }
-          },
-          { new: true }
-        );
-      } catch (apptErr) {
-        console.warn('[SalonRouter] Linked appointment completion update warning:', apptErr);
-      }
+    let enrolledPackages: any[] = [];
+    if (effectiveStatus === 'paid') {
+      const settled = await settleSalonInvoiceSideEffects({
+        invoice: newInvoice,
+        tenantId,
+        branchId,
+        walletDeduction,
+      });
+      updatedAppointment = settled.updatedAppointment;
+      enrolledPackages = settled.enrolledPackages;
     }
 
-    try {
-      const nowMonth = new Date().toISOString().slice(0, 7);
-      await reconcileSalonPayrollForMonth({ tenantId, branchId, month: nowMonth });
-    } catch (payErr) {
-      console.warn('[SalonRouter] Auto payroll reconciliation warning:', payErr);
+    let whatsappDispatched = false;
+    if (sendWhatsApp === true) {
+      try {
+        const waText = buildSalonInvoiceWhatsAppMessage({
+          invoice: newInvoice,
+          salonName: salonSnapshot.branchName,
+          salonAddress: salonSnapshot.address,
+          salonGstin: salonSnapshot.gstin,
+          paymentLinkUrl,
+        });
+        await dispatchSalonWhatsApp({
+          tenantId,
+          clientName: newInvoice.clientName,
+          clientPhone: newInvoice.clientPhone,
+          text: waText,
+          sourceTag: isPending ? 'Online Payment Link' : 'POS Receipt',
+        });
+        newInvoice.whatsappReceiptSent = true;
+        await newInvoice.save();
+        whatsappDispatched = true;
+      } catch (waErr) {
+        console.warn('[SalonRouter] Auto WhatsApp dispatch warning on invoice create:', waErr);
+      }
     }
 
     systemLogService.logInfo(
       'SALON',
-      'SALON_POS_INVOICE_CREATED',
-      `Created POS invoice ${newInvoice.invoiceId} for ${newInvoice.clientName} (${newInvoice.currency || 'INR'} ${newInvoice.totalAmount}).`,
+      isPending ? 'SALON_ONLINE_INVOICE_CREATED' : 'SALON_POS_INVOICE_CREATED',
+      `Created ${isPending ? 'online pending' : 'POS'} invoice ${newInvoice.invoiceId} for ${newInvoice.clientName} (INR ${newInvoice.totalAmount}).`,
       {
         tenantId,
         req,
         vertical: 'salon',
         target: { type: 'salon_invoice', id: newInvoice._id?.toString(), name: newInvoice.invoiceId },
-        details: { paymentMethod, totalAmount: newInvoice.totalAmount, status: newInvoice.status }
+        details: {
+          paymentMethod: newInvoice.paymentMethod,
+          totalAmount: newInvoice.totalAmount,
+          status: newInvoice.status,
+          enrolledPackagesCount: enrolledPackages.length,
+          whatsappDispatched,
+        }
       }
     );
 
-    return res.status(201).json({ success: true, invoice: newInvoice, appointment: updatedAppointment });
+    return res.status(201).json({
+      success: true,
+      invoice: newInvoice,
+      paymentLinkUrl,
+      whatsappDispatched,
+      enrolledPackages,
+      appointment: updatedAppointment
+    });
   } catch (err: any) {
     console.error('[SalonRouter] POST /invoices error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -6065,41 +6520,52 @@ router.post('/invoices', async (req: Request, res: Response) => {
 
 /**
  * POST /api/salon/invoices/:id/send-whatsapp
- * Dispatch WhatsApp receipt confirmation to the client and log in Message inbox.
+ * Dispatch WhatsApp receipt or online payment link to the client and log in Message inbox.
  */
 router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
     }
     const tenantScope = await getTenantQueryValue(tenantId);
-    const invoice = await SalonInvoice.findOneAndUpdate(
-      { _id: req.params.id, tenantId: tenantScope },
-      { $set: { whatsappReceiptSent: true } },
-      { new: true }
-    );
+    const invoice: any = await SalonInvoice.findOne({ _id: req.params.id, tenantId: tenantScope });
 
     if (!invoice) {
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
     }
 
-    const { tenantName } = await resolveMongoTenantId(tenantId);
-    const itemSummary = (invoice.lineItems || []).map((li: any) => li.name).slice(0, 3).join(', ');
-    const receiptMessage = `Hi ${invoice.clientName}, thank you for visiting ${tenantName}. Invoice ${invoice.invoiceId} (${itemSummary || 'Salon Services'}) for ₹${Number(invoice.totalAmount || 0).toLocaleString('en-IN')} is settled via ${String(invoice.paymentMethod || 'upi').toUpperCase()}.`;
+    const publicBaseUrl = getPublicAppBaseUrl(req);
+    const paymentLinkUrl = invoice.paymentLinkUrl || `${publicBaseUrl}/pay/salon/${invoice._id.toString()}`;
+    const salonSnap = invoice.salonSnapshot?.branchName
+      ? invoice.salonSnapshot
+      : await resolveSalonInvoiceSnapshot(tenantId, invoice.branchId || branchId);
+
+    const receiptMessage = buildSalonInvoiceWhatsAppMessage({
+      invoice,
+      salonName: salonSnap.branchName || 'Tharo Salon & Spa',
+      salonAddress: salonSnap.address,
+      salonGstin: salonSnap.gstin,
+      paymentLinkUrl,
+    });
 
     const dispatch = await dispatchSalonWhatsApp({
       tenantId,
       clientName: invoice.clientName,
       clientPhone: invoice.clientPhone,
       text: receiptMessage,
-      sourceTag: 'POS Receipt',
+      sourceTag: invoice.status === 'pending' ? 'Online Payment Link' : 'POS Receipt',
     });
+
+    invoice.whatsappReceiptSent = true;
+    if (!invoice.paymentLinkUrl) invoice.paymentLinkUrl = paymentLinkUrl;
+    await invoice.save();
 
     systemLogService.logInfo(
       'SALON',
       'SALON_INVOICE_WHATSAPP_SENT',
-      `Dispatched WhatsApp receipt to ${invoice.clientPhone} for invoice ${invoice.invoiceId}.`,
+      `Dispatched WhatsApp ${invoice.status === 'pending' ? 'online payment link' : 'tax invoice'} to ${invoice.clientPhone} for invoice ${invoice.invoiceId}.`,
       {
         tenantId,
         req,
@@ -6110,8 +6576,9 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
 
     return res.status(200).json({
       success: true,
-      message: `WhatsApp receipt sent to ${invoice.clientPhone} for ${invoice.invoiceId}.`,
+      message: `WhatsApp ${invoice.status === 'pending' ? 'online payment link' : 'tax invoice'} sent to ${invoice.clientPhone} for ${invoice.invoiceId}.`,
       deliveryMode: dispatch.mode,
+      paymentLinkUrl,
       invoice
     });
   } catch (err: any) {
@@ -6123,24 +6590,43 @@ router.post('/invoices/:id/send-whatsapp', async (req: Request, res: Response) =
 /**
  * PATCH /api/salon/invoices/:id/status
  * Update status of an invoice (e.g. mark paid, refunded, cancelled).
+ * Marking a pending invoice as paid automatically activates any included packages and updates CRM/inventory.
  */
 router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
     }
-    const { status, notes } = req.body;
+    const { status, notes, paymentMethod } = req.body;
     const tenantScope = await getTenantQueryValue(tenantId);
 
-    const invoice = await SalonInvoice.findOneAndUpdate(
-      { _id: req.params.id, tenantId: tenantScope },
-      { $set: { status, ...(notes ? { notes } : {}) } },
-      { new: true }
-    );
+    const invoice: any = await SalonInvoice.findOne({ _id: req.params.id, tenantId: tenantScope });
 
     if (!invoice) {
       return res.status(404).json({ success: false, error: 'Invoice not found.' });
+    }
+
+    const previousStatus = invoice.status;
+    invoice.status = status;
+    if (notes) invoice.notes = notes;
+    if (paymentMethod && ['cash', 'card', 'upi', 'wallet', 'split', 'online_link'].includes(String(paymentMethod))) {
+      invoice.paymentMethod = paymentMethod;
+    }
+    if (status === 'paid' && previousStatus !== 'paid') {
+      invoice.paidAt = new Date();
+    }
+    await invoice.save();
+
+    let enrolledPackages: any[] = [];
+    if (status === 'paid' && previousStatus !== 'paid') {
+      const settled = await settleSalonInvoiceSideEffects({
+        invoice,
+        tenantId,
+        branchId: invoice.branchId || branchId,
+      });
+      enrolledPackages = settled.enrolledPackages;
     }
 
     systemLogService.logInfo(
@@ -6152,11 +6638,11 @@ router.patch('/invoices/:id/status', async (req: Request, res: Response) => {
         req,
         vertical: 'salon',
         target: { type: 'salon_invoice', id: invoice._id?.toString(), name: invoice.invoiceId },
-        details: { status, notes }
+        details: { status, notes, enrolledPackagesCount: enrolledPackages.length }
       }
     );
 
-    return res.status(200).json({ success: true, invoice });
+    return res.status(200).json({ success: true, invoice, enrolledPackages });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -6918,6 +7404,7 @@ router.get('/loyalty/summary', async (req: Request, res: Response) => {
     const tierCounts = { Platinum: 0, Gold: 0, Silver: 0, None: 0 };
     let totalPackagesEnrolled = 0;
     let activePackagesCount = 0;
+    const nowMs = Date.now();
 
     clients.forEach(c => {
       totalPoints += c.loyaltyPoints || 0;
@@ -6930,7 +7417,10 @@ router.get('/loyalty/summary', async (req: Request, res: Response) => {
       }
       if (c.packages && Array.isArray(c.packages)) {
         totalPackagesEnrolled += c.packages.length;
-        activePackagesCount += c.packages.filter((p: any) => p.isActive && p.remainingSessions > 0).length;
+        activePackagesCount += c.packages.filter((p: any) => {
+          const isExpired = Boolean(p.expiryDate && new Date(p.expiryDate).getTime() < nowMs);
+          return p.isActive !== false && p.remainingSessions > 0 && !isExpired;
+        }).length;
       }
     });
 
@@ -6962,7 +7452,7 @@ router.get('/loyalty/members', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { tier, search, limit = 50 } = req.query;
+    const { tier, search, limit = 250 } = req.query;
 
     const extra: Record<string, any> = {};
     if (tier && tier !== 'all') {
@@ -6980,10 +7470,11 @@ router.get('/loyalty/members', async (req: Request, res: Response) => {
       ];
     }
 
+    const safeLimit = Math.min(1000, Math.max(1, Number(limit) || 250));
     const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
     const members = await SalonClient.find(filter)
       .sort({ loyaltyPoints: -1, totalSpent: -1 })
-      .limit(Number(limit));
+      .limit(safeLimit);
 
     return res.status(200).json({ success: true, members });
   } catch (err: any) {
@@ -7000,37 +7491,38 @@ router.post('/loyalty/adjust-points', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { clientId, points, type, reason } = req.body;
+    const numericPoints = Math.round(Number(points));
 
-    if (!clientId || typeof points !== 'number' || !type) {
+    if (!clientId || !mongoose.Types.ObjectId.isValid(String(clientId)) || !Number.isFinite(numericPoints) || numericPoints <= 0 || !['credit', 'debit'].includes(String(type))) {
       return res.status(400).json({
         success: false,
-        error: 'clientId, numeric points amount, and type (credit/debit) are required.'
+        error: 'Valid clientId, positive numeric points amount, and type (credit/debit) are required.'
       });
     }
 
-    const delta = type === 'credit' ? Math.abs(points) : -Math.abs(points);
     const tenantScope = await getTenantQueryValue(tenantId);
+    const existingClient = await SalonClient.findOne({ _id: clientId, tenantId: tenantScope });
 
-    const client = await SalonClient.findOneAndUpdate(
-      { _id: clientId, tenantId: tenantScope },
-      { $inc: { loyaltyPoints: delta } },
-      { new: true }
-    );
-
-    if (!client) {
+    if (!existingClient) {
       return res.status(404).json({ success: false, error: 'Client not found.' });
     }
 
-    // Ensure loyalty points do not drop below zero
-    if (client.loyaltyPoints < 0) {
-      client.loyaltyPoints = 0;
-      await client.save();
+    if (type === 'debit' && (existingClient.loyaltyPoints || 0) < numericPoints) {
+      return res.status(400).json({
+        success: false,
+        error: `Insufficient points balance: ${existingClient.name} has ${existingClient.loyaltyPoints || 0} pts available.`
+      });
     }
+
+    const delta = type === 'credit' ? numericPoints : -numericPoints;
+    existingClient.loyaltyPoints = Math.max(0, (existingClient.loyaltyPoints || 0) + delta);
+    await existingClient.save();
+    const client = existingClient;
 
     systemLogService.logInfo(
       'SALON',
       'LOYALTY_POINTS_ADJUSTED',
-      `${type.toUpperCase()} ${points} points for ${client.name} (${client.phone}). New balance: ${client.loyaltyPoints}. Reason: ${reason || 'Manual adjustment'}.`,
+      `${type.toUpperCase()} ${numericPoints} points for ${client.name} (${client.phone}). New balance: ${client.loyaltyPoints}. Reason: ${reason || 'Manual adjustment'}.`,
       {
         tenantId,
         req,
@@ -7043,7 +7535,7 @@ router.post('/loyalty/adjust-points', async (req: Request, res: Response) => {
     return res.status(200).json({
       success: true,
       client,
-      message: `${points} points ${type === 'credit' ? 'credited to' : 'debited from'} ${client.name}.`
+      message: `${numericPoints} points ${type === 'credit' ? 'credited to' : 'debited from'} ${client.name}.`
     });
   } catch (err: any) {
     console.error('[SalonRouter] POST /loyalty/adjust-points error:', err);
@@ -7060,7 +7552,7 @@ router.post('/loyalty/update-tier', async (req: Request, res: Response) => {
     const tenantId = getTenantId(req);
     const { clientId, membershipTier } = req.body;
 
-    if (!clientId || !['Platinum', 'Gold', 'Silver', 'None'].includes(membershipTier)) {
+    if (!clientId || !mongoose.Types.ObjectId.isValid(String(clientId)) || !['Platinum', 'Gold', 'Silver', 'None'].includes(membershipTier)) {
       return res.status(400).json({ success: false, error: 'Valid clientId and membershipTier are required.' });
     }
 
@@ -7156,18 +7648,25 @@ router.post('/packages/templates', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'Package name and price are required.' });
     }
 
+    const numericPrice = Math.max(0, Number(price) || 0);
+    const numericOriginal = Math.max(numericPrice, Number(originalValue) || numericPrice);
+    const computedSavings = Math.max(
+      0,
+      savingsAmount !== undefined ? Number(savingsAmount) : numericOriginal - numericPrice
+    );
+
     const newTemplate = await SalonPackageTemplate.create({
       tenantId,
       branchId,
       name: String(name).trim(),
       category: category || 'Wellness & Bundles',
       description: description || '',
-      sessionsCount: sessionsCount || 3,
-      validityDays: validityDays || 90,
-      price: Number(price),
-      originalValue: originalValue || Number(price),
-      savingsAmount: savingsAmount || (originalValue ? Number(originalValue) - Number(price) : 0),
-      servicesIncluded: servicesIncluded || [],
+      sessionsCount: Math.max(1, Math.round(Number(sessionsCount) || 3)),
+      validityDays: Math.max(1, Math.round(Number(validityDays) || 90)),
+      price: numericPrice,
+      originalValue: numericOriginal,
+      savingsAmount: computedSavings,
+      servicesIncluded: Array.isArray(servicesIncluded) ? servicesIncluded : [],
       badgeText: badgeText || 'Popular Pass',
       isActive: true
     });
@@ -7204,6 +7703,23 @@ router.put('/packages/templates/:id', async (req: Request, res: Response) => {
       'isActive',
       'branchId'
     ]);
+    if (updateData.sessionsCount !== undefined) {
+      updateData.sessionsCount = Math.max(1, Math.round(Number(updateData.sessionsCount) || 1));
+    }
+    if (updateData.validityDays !== undefined) {
+      updateData.validityDays = Math.max(1, Math.round(Number(updateData.validityDays) || 1));
+    }
+    if (updateData.price !== undefined) {
+      updateData.price = Math.max(0, Number(updateData.price) || 0);
+    }
+    if (updateData.originalValue !== undefined) {
+      updateData.originalValue = Math.max(0, Number(updateData.originalValue) || 0);
+    }
+    if (updateData.savingsAmount !== undefined) {
+      updateData.savingsAmount = Math.max(0, Number(updateData.savingsAmount) || 0);
+    } else if (updateData.price !== undefined && updateData.originalValue !== undefined) {
+      updateData.savingsAmount = Math.max(0, updateData.originalValue - updateData.price);
+    }
     const updated = await SalonPackageTemplate.findOneAndUpdate(
       { _id: req.params.id, tenantId: tenantScope },
       { $set: updateData },
@@ -7261,24 +7777,38 @@ router.get('/packages/active', async (req: Request, res: Response) => {
     const clientsWithPackages = await SalonClient.find(filter);
 
     const activeList: any[] = [];
+    const nowMs = Date.now();
     clientsWithPackages.forEach(client => {
       if (client.packages && Array.isArray(client.packages)) {
         client.packages.forEach((pkg: any) => {
+          const isExpired = Boolean(pkg.expiryDate && new Date(pkg.expiryDate).getTime() < nowMs);
+          const isExhausted = (pkg.remainingSessions || 0) <= 0;
+          const isActive = pkg.isActive !== false && !isExhausted && !isExpired;
           activeList.push({
             clientId: client._id,
             clientName: client.name,
             clientPhone: client.phone,
             membershipTier: client.membershipTier,
             packageId: pkg._id,
+            templateId: pkg.templateId,
+            invoiceId: pkg.invoiceId,
             packageName: pkg.name,
             totalSessions: pkg.totalSessions,
             remainingSessions: pkg.remainingSessions,
             purchasedAt: pkg.purchasedAt,
             expiryDate: pkg.expiryDate,
-            isActive: pkg.isActive && pkg.remainingSessions > 0
+            isExpired,
+            isActive
           });
         });
       }
+    });
+
+    activeList.sort((a, b) => {
+      if (a.isActive !== b.isActive) return a.isActive ? -1 : 1;
+      const expA = a.expiryDate ? new Date(a.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
+      const expB = b.expiryDate ? new Date(b.expiryDate).getTime() : Number.MAX_SAFE_INTEGER;
+      return expA - expB;
     });
 
     const searchQuery = req.query.search ? String(req.query.search).trim().toLowerCase() : '';
@@ -7286,7 +7816,9 @@ router.get('/packages/active', async (req: Request, res: Response) => {
 
     let filteredActiveList = activeList;
     if (statusFilter === 'active') {
-      filteredActiveList = filteredActiveList.filter(p => p.remainingSessions > 0);
+      filteredActiveList = filteredActiveList.filter(p => p.isActive);
+    } else if (statusFilter === 'expired') {
+      filteredActiveList = filteredActiveList.filter(p => p.isExpired && p.remainingSessions > 0);
     } else if (statusFilter === 'exhausted') {
       filteredActiveList = filteredActiveList.filter(p => p.remainingSessions <= 0);
     }
@@ -7313,9 +7845,14 @@ router.get('/packages/active', async (req: Request, res: Response) => {
 router.post('/packages/sell', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
-    const { clientId, templateId, customName, sessionsCount, validityDays } = req.body;
-    const tenantScope = await getTenantQueryValue(tenantId);
+    const branchId = extractBranchId(req);
+    const { clientId, templateId, customName, sessionsCount, validityDays, price, paymentMethod = 'UPI', notes } = req.body;
 
+    if (!clientId || !mongoose.Types.ObjectId.isValid(String(clientId))) {
+      return res.status(400).json({ success: false, error: 'Valid clientId is required.' });
+    }
+
+    const tenantScope = await getTenantQueryValue(tenantId);
     const client = await SalonClient.findOne({
       _id: clientId,
       tenantId: tenantScope
@@ -7325,24 +7862,109 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Client not found.' });
     }
 
-    let packageName = customName;
-    let totalSessions = sessionsCount || 5;
-    let days = validityDays || 90;
+    let packageName = customName ? String(customName).trim() : '';
+    let totalSessions = Math.max(1, Math.round(Number(sessionsCount) || 5));
+    let days = Math.max(1, Math.round(Number(validityDays) || 90));
+    let packagePrice = Math.max(0, Number(price) || 0);
+    let packageDescription = '';
+    let resolvedTemplateId: string | undefined;
 
-    if (templateId && mongoose.Types.ObjectId.isValid(templateId)) {
-      const template = await SalonPackageTemplate.findOne({ _id: templateId, tenantId: tenantScope });
-      if (template) {
-        packageName = template.name;
-        totalSessions = template.sessionsCount;
-        days = template.validityDays;
+    if (templateId) {
+      if (!mongoose.Types.ObjectId.isValid(String(templateId))) {
+        return res.status(400).json({ success: false, error: 'Invalid package template identifier.' });
       }
+      const template = await SalonPackageTemplate.findOne({ _id: templateId, tenantId: tenantScope });
+      if (!template) {
+        return res.status(404).json({ success: false, error: 'Package template not found.' });
+      }
+      packageName = template.name;
+      totalSessions = Math.max(1, Number(template.sessionsCount) || 1);
+      days = Math.max(1, Number(template.validityDays) || 90);
+      packagePrice = Math.max(0, Number(template.price) || 0);
+      packageDescription = template.description || '';
+      resolvedTemplateId = template._id.toString();
+    }
+
+    const normalizedMode = ['UPI', 'Cash', 'Card', 'Wallet', 'Complimentary'].includes(String(paymentMethod))
+      ? String(paymentMethod)
+      : 'UPI';
+
+    if (normalizedMode === 'Wallet' && packagePrice > 0 && (client.walletBalance || 0) < packagePrice) {
+      return res.status(400).json({
+        success: false,
+        error: `Insufficient wallet balance. ${client.name} has ₹${(client.walletBalance || 0).toLocaleString('en-IN')} available, but package fee is ₹${packagePrice.toLocaleString('en-IN')}.`
+      });
     }
 
     const expiryDate = new Date();
     expiryDate.setDate(expiryDate.getDate() + days);
 
+    let createdInvoice: any = null;
+    if (packagePrice > 0 && normalizedMode !== 'Complimentary') {
+      const salonSnapshot = await resolveSalonInvoiceSnapshot(tenantId, branchId);
+      const invoiceId = generateSalonCode('INV-SLN');
+      const invoicePaymentMethod =
+        normalizedMode === 'Cash'
+          ? 'cash'
+          : normalizedMode === 'Card'
+          ? 'card'
+          : normalizedMode === 'Wallet'
+          ? 'wallet'
+          : 'upi';
+
+      createdInvoice = await SalonInvoice.create({
+        tenantId,
+        branchId,
+        invoiceId,
+        clientId: client._id.toString(),
+        clientName: client.name,
+        clientPhone: client.phone,
+        clientEmail: client.email || undefined,
+        salonSnapshot,
+        lineItems: [
+          {
+            itemType: 'package',
+            itemId: resolvedTemplateId,
+            name: packageName || 'Custom Styling Pass',
+            category: 'Packages & Passes',
+            hsnSac: '999729',
+            sessionsCount: totalSessions,
+            validityDays: days,
+            packageDescription,
+            quantity: 1,
+            price: packagePrice,
+            lineTotal: packagePrice,
+          }
+        ],
+        subtotal: packagePrice,
+        discountType: 'fixed',
+        discountValue: 0,
+        discountAmount: 0,
+        taxPercentage: 0,
+        cgstAmount: 0,
+        sgstAmount: 0,
+        totalAmount: packagePrice,
+        paymentMethod: invoicePaymentMethod,
+        status: 'paid',
+        paidAt: new Date(),
+        packagesProvisioned: true,
+        inventoryDeducted: true,
+        notes: notes ? String(notes).trim() : `Prepaid package pass enrolled via Loyalty & Packages (${totalSessions} sessions · ${days} days)`,
+      });
+
+      client.totalSpent = (client.totalSpent || 0) + packagePrice;
+      client.loyaltyPoints = (client.loyaltyPoints || 0) + Math.floor(packagePrice / 100);
+      if (normalizedMode === 'Wallet') {
+        client.walletBalance = Math.max(0, (client.walletBalance || 0) - packagePrice);
+      }
+      client.lastVisit = new Date();
+      if (!client.branchId) client.branchId = branchId;
+    }
+
     const newPkg: any = {
       name: packageName || 'Custom Styling Pass',
+      templateId: resolvedTemplateId,
+      invoiceId: createdInvoice ? createdInvoice.invoiceId : undefined,
       totalSessions,
       remainingSessions: totalSessions,
       purchasedAt: new Date(),
@@ -7357,17 +7979,31 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
     systemLogService.logInfo(
       'SALON',
       'PACKAGE_ENROLLED',
-      `Assigned ${packageName} (${totalSessions} sessions) to ${client.name}.`,
+      `Assigned ${newPkg.name} (${totalSessions} sessions, ${normalizedMode}${packagePrice > 0 ? `, ₹${packagePrice}` : ''}) to ${client.name}.`,
       {
         tenantId,
         req,
         vertical: 'salon',
-        details: { clientId, packageName, totalSessions, expiryDate },
+        details: {
+          clientId,
+          templateId: resolvedTemplateId,
+          invoiceId: createdInvoice?.invoiceId,
+          paymentMethod: normalizedMode,
+          packageName: newPkg.name,
+          totalSessions,
+          packagePrice,
+          expiryDate
+        },
         target: { type: 'salon_client', id: clientId }
       }
     );
 
-    return res.status(200).json({ success: true, client, package: newPkg });
+    return res.status(200).json({
+      success: true,
+      client,
+      package: client.packages[client.packages.length - 1],
+      invoice: createdInvoice
+    });
   } catch (err: any) {
     console.error('[SalonRouter] POST /packages/sell error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -7382,8 +8018,12 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const { clientId, packageId } = req.body;
-    const tenantScope = await getTenantQueryValue(tenantId);
 
+    if (!clientId || !mongoose.Types.ObjectId.isValid(String(clientId)) || !packageId) {
+      return res.status(400).json({ success: false, error: 'Valid clientId and packageId are required.' });
+    }
+
+    const tenantScope = await getTenantQueryValue(tenantId);
     const client = await SalonClient.findOne({
       _id: clientId,
       tenantId: tenantScope
@@ -7393,9 +8033,18 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Client not found.' });
     }
 
-    const pkg = (client.packages || []).find((p: any) => p._id.toString() === packageId);
+    const pkg = (client.packages || []).find((p: any) => p._id.toString() === String(packageId));
     if (!pkg) {
       return res.status(404).json({ success: false, error: 'Package not found on client profile.' });
+    }
+
+    if (pkg.expiryDate && new Date(pkg.expiryDate).getTime() < Date.now()) {
+      pkg.isActive = false;
+      await client.save();
+      return res.status(400).json({
+        success: false,
+        error: `This package expired on ${new Date(pkg.expiryDate).toLocaleDateString('en-IN')}.`
+      });
     }
 
     if (pkg.remainingSessions <= 0) {
@@ -7406,6 +8055,7 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
     if (pkg.remainingSessions === 0) {
       pkg.isActive = false;
     }
+    client.lastVisit = new Date();
 
     await client.save();
 
@@ -7906,11 +8556,41 @@ router.post('/forms/templates', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { title, category, description, estimatedMinutes, fields, isPopular } = req.body;
+    const {
+      title,
+      category,
+      description,
+      estimatedMinutes,
+      requiresPatchTest,
+      requiredForServices,
+      fields,
+      isPopular
+    } = req.body;
 
     if (!title || !category) {
       return res.status(400).json({ success: false, error: 'Title and category are required.' });
     }
+
+    const sanitizedFields = Array.isArray(fields) && fields.length > 0
+      ? fields
+          .filter((f: any) => f && String(f.label || '').trim())
+          .map((f: any, idx: number) => ({
+            id: String(f.id || `field_${idx + 1}`).trim(),
+            label: String(f.label).trim(),
+            type: ['text', 'select', 'checkbox', 'radio', 'textarea', 'boolean', 'date'].includes(String(f.type))
+              ? String(f.type)
+              : 'text',
+            required: Boolean(f.required),
+            isAllergyTrigger: Boolean(f.isAllergyTrigger),
+            helpText: f.helpText ? String(f.helpText).trim() : undefined,
+            options: Array.isArray(f.options)
+              ? f.options.map((o: any) => String(o).trim()).filter(Boolean)
+              : undefined
+          }))
+      : [
+          { id: 'f1', label: 'Any known scalp, skin, or chemical allergies?', type: 'boolean', required: true, isAllergyTrigger: true },
+          { id: 'f2', label: 'Additional medical or service notes', type: 'text', required: false }
+        ];
 
     const template = await SalonFormTemplate.create({
       tenantId,
@@ -7918,20 +8598,110 @@ router.post('/forms/templates', async (req: Request, res: Response) => {
       title: String(title).trim(),
       category: String(category).trim(),
       description: description ? String(description).trim() : '',
-      estimatedMinutes: Number(estimatedMinutes) || 3,
+      estimatedMinutes: Math.max(1, Math.min(60, Number(estimatedMinutes) || 3)),
+      requiresPatchTest: Boolean(requiresPatchTest),
+      requiredForServices: Array.isArray(requiredForServices)
+        ? requiredForServices.map((s: any) => String(s).trim()).filter(Boolean)
+        : [],
       isPopular: Boolean(isPopular),
       activeSubmissionsCount: 0,
-      fields: Array.isArray(fields) && fields.length > 0
-        ? fields
-        : [
-            { id: 'f1', label: 'Any known scalp, skin, or chemical allergies?', type: 'boolean', required: true, isAllergyTrigger: true },
-            { id: 'f2', label: 'Additional medical or service notes', type: 'text', required: false }
-          ]
+      fields: sanitizedFields
     });
 
     return res.status(201).json({ success: true, template });
   } catch (err: any) {
     console.error('[SalonRouter] POST /forms/templates error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/forms/templates/:id
+ * Update an existing consultation/consent form template.
+ */
+router.put('/forms/templates/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Form template not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const {
+      title,
+      category,
+      description,
+      estimatedMinutes,
+      requiresPatchTest,
+      requiredForServices,
+      fields,
+      isPopular
+    } = req.body;
+
+    const update: Record<string, any> = {};
+    if (title !== undefined) update.title = String(title).trim();
+    if (category !== undefined) update.category = String(category).trim();
+    if (description !== undefined) update.description = String(description).trim();
+    if (estimatedMinutes !== undefined) update.estimatedMinutes = Math.max(1, Math.min(60, Number(estimatedMinutes) || 3));
+    if (requiresPatchTest !== undefined) update.requiresPatchTest = Boolean(requiresPatchTest);
+    if (isPopular !== undefined) update.isPopular = Boolean(isPopular);
+    if (Array.isArray(requiredForServices)) {
+      update.requiredForServices = requiredForServices.map((s: any) => String(s).trim()).filter(Boolean);
+    }
+    if (Array.isArray(fields) && fields.length > 0) {
+      update.fields = fields
+        .filter((f: any) => f && String(f.label || '').trim())
+        .map((f: any, idx: number) => ({
+          id: String(f.id || `field_${idx + 1}`).trim(),
+          label: String(f.label).trim(),
+          type: ['text', 'select', 'checkbox', 'radio', 'textarea', 'boolean', 'date'].includes(String(f.type))
+            ? String(f.type)
+            : 'text',
+          required: Boolean(f.required),
+          isAllergyTrigger: Boolean(f.isAllergyTrigger),
+          helpText: f.helpText ? String(f.helpText).trim() : undefined,
+          options: Array.isArray(f.options)
+            ? f.options.map((o: any) => String(o).trim()).filter(Boolean)
+            : undefined
+        }));
+    }
+
+    const template = await SalonFormTemplate.findOneAndUpdate(
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: update },
+      { new: true }
+    );
+    if (!template) {
+      return res.status(404).json({ success: false, error: 'Form template not found.' });
+    }
+
+    return res.status(200).json({ success: true, template });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /forms/templates/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/salon/forms/templates/:id
+ * Delete a consultation/consent form template.
+ */
+router.delete('/forms/templates/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Form template not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const deleted = await SalonFormTemplate.findOneAndDelete({
+      _id: req.params.id,
+      tenantId: tenantScope
+    });
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Form template not found.' });
+    }
+    return res.status(200).json({ success: true, message: 'Form template deleted.' });
+  } catch (err: any) {
+    console.error('[SalonRouter] DELETE /forms/templates/:id error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -8018,6 +8788,11 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, error: 'templateId, clientName, and clientPhone are required' });
     }
 
+    const trimmedSig = String(signatureData || '').trim();
+    if (!trimmedSig) {
+      return res.status(400).json({ success: false, error: 'Client digital signature is required.' });
+    }
+
     const tenantScope = await getTenantQueryValue(tenantId);
     const template = mongoose.Types.ObjectId.isValid(templateId)
       ? await SalonFormTemplate.findOne({ _id: templateId, tenantId: tenantScope })
@@ -8027,14 +8802,14 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
 
     if (template && template.fields) {
       for (const f of template.fields) {
-        if (f.isAllergyTrigger && answers[f.id] === true) {
+        if (f.isAllergyTrigger && (answers[f.id] === true || answers[f.id] === 'Yes')) {
           hasAllergies = true;
           allergyDetails.push(f.label);
         }
       }
     }
 
-    const status = hasAllergies ? 'flagged' : signatureData ? 'signed' : 'pending';
+    const status = hasAllergies ? 'flagged' : 'signed';
     const expiresAt = new Date(Date.now() + 180 * 24 * 3600 * 1000); // 6 months validity
 
     const submission = await SalonFormSubmission.create({
@@ -8043,8 +8818,8 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
       templateId,
       formTitle: formTitle || template?.title || 'Salon Consultation Form',
       category: category || template?.category || 'Hair',
-      clientName: clientName.trim(),
-      clientPhone: normalizeIndianPhone(clientPhone) || clientPhone.trim(),
+      clientName: String(clientName).trim(),
+      clientPhone: normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim(),
       clientEmail: clientEmail?.trim(),
       stylistName: stylistName?.trim() || 'Any Senior Stylist',
       status,
@@ -8052,7 +8827,7 @@ router.post('/forms/submit', async (req: Request, res: Response) => {
       expiresAt,
       hasAllergies,
       allergyDetails,
-      signatureData: signatureData || 'Signed In-Salon via Digital Form Terminal',
+      signatureData: trimmedSig,
       notes,
       patchTestDate,
       answers,
@@ -8102,7 +8877,6 @@ router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
       clientPhone: cleanPhone,
       stylistName: stylistName || 'Senior Stylist',
       status: 'pending',
-      submittedAt: new Date(),
       hasAllergies: false,
       allergyDetails: [],
       answers: {}
@@ -8185,11 +8959,15 @@ router.patch('/forms/submissions/:id/status', async (req: Request, res: Response
       return res.status(404).json({ success: false, error: 'Submission not found' });
     }
     const { status, notes } = req.body;
+    if (!['signed', 'pending', 'flagged'].includes(String(status))) {
+      return res.status(400).json({ success: false, error: 'Status must be signed, pending, or flagged.' });
+    }
     const tenantScope = await getTenantQueryValue(tenantId);
     const update: Record<string, any> = { status };
     if (notes !== undefined) update.notes = notes;
     if (status === 'signed') {
       update.hasAllergies = false;
+      update.submittedAt = new Date();
     }
     const submission = await SalonFormSubmission.findOneAndUpdate(
       { _id: req.params.id, tenantId: tenantScope },
@@ -8233,6 +9011,17 @@ router.delete('/forms/submissions/:id', async (req: Request, res: Response) => {
       tenantId: tenantScope
     });
     if (!submission) return res.status(404).json({ success: false, error: 'Submission not found' });
+
+    if (
+      submission.status !== 'pending' &&
+      submission.templateId &&
+      mongoose.Types.ObjectId.isValid(String(submission.templateId))
+    ) {
+      await SalonFormTemplate.updateOne(
+        { _id: submission.templateId, activeSubmissionsCount: { $gt: 0 } },
+        { $inc: { activeSubmissionsCount: -1 } }
+      );
+    }
 
     systemLogService.logWarn(
       'SALON',

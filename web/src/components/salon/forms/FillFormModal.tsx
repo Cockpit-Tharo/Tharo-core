@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useEffect } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
@@ -8,19 +8,13 @@ import {
   FileCheck2,
   AlertTriangle,
   User,
-  Phone,
-  Mail,
-  Scissors,
   Check,
-  RefreshCw,
-  Eraser,
   ShieldCheck,
-  Clock,
-  Sparkles
 } from 'lucide-react';
 import { SalonFormTemplate, SalonFormSubmission, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { SalonLandscapeSignaturePad } from './SalonLandscapeSignaturePad';
 
 interface FillFormModalProps {
   template: SalonFormTemplate;
@@ -37,19 +31,19 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
   onSuccess,
   tenantId,
   defaultClientName = '',
-  defaultClientPhone = ''
+  defaultClientPhone = '+91 ',
 }) => {
   const [clientName, setClientName] = useState(defaultClientName);
-  const [clientPhone, setClientPhone] = useState(defaultClientPhone);
+  const [clientPhone, setClientPhone] = useState(defaultClientPhone || '+91 ');
   const [clientEmail, setClientEmail] = useState('');
   const [stylists, setStylists] = useState<SalonStaff[]>([]);
   const [stylistName, setStylistName] = useState('Floor Stylist');
 
   useEffect(() => {
     apiClient<{ staff: SalonStaff[] }>('/api/salon/staff')
-      .then(res => {
+      .then((res) => {
         if (res?.staff && res.staff.length > 0) {
-          const active = res.staff.filter(s => s.isActive !== false);
+          const active = res.staff.filter((s) => s.isActive !== false);
           setStylists(active);
           if (active[0]) {
             setStylistName(`${active[0].name}${active[0].chairNumber ? ` (${active[0].chairNumber})` : ''}`);
@@ -58,96 +52,24 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
       })
       .catch(() => {});
   }, []);
-  const [patchTestDate, setPatchTestDate] = useState(new Date().toISOString().split('T')[0]);
+
+  const [patchTestDate, setPatchTestDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [notes, setNotes] = useState('');
-  const [answers, setAnswers] = useState<Record<string, any>>({});
-  const [hasSignature, setHasSignature] = useState(false);
-  const [signatureDataUrl, setSignatureDataUrl] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string | boolean>>(() => {
+    const initAnswers: Record<string, string | boolean> = {};
+    template.fields.forEach((f) => {
+      if (f.type === 'boolean') initAnswers[f.id] = false;
+      else if (f.type === 'checkbox') initAnswers[f.id] = false;
+      else if ((f.type === 'select' || f.type === 'radio') && f.options?.length) initAnswers[f.id] = f.options[0];
+      else initAnswers[f.id] = '';
+    });
+    return initAnswers;
+  });
+  const [signatureDataUrl, setSignatureDataUrl] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  // Digital Signature Canvas
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const restoredCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const isDrawing = useRef(false);
-
-  useEffect(() => {
-    // Initialize default answers
-    const initAnswers: Record<string, any> = {};
-    template.fields.forEach(f => {
-      if (f.type === 'boolean') initAnswers[f.id] = false;
-      else if (f.type === 'select' && f.options?.length) initAnswers[f.id] = f.options[0];
-      else initAnswers[f.id] = '';
-    });
-    setAnswers(initAnswers);
-  }, [template]);
-
-  // Canvas drawing handlers
-  const startDrawing = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    isDrawing.current = true;
-    const rect = canvas.getBoundingClientRect();
-    const x = 'touches' in e ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
-    const y = 'touches' in e ? e.touches[0].clientY - rect.top : e.clientY - rect.top;
-
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.strokeStyle = '#008069';
-  };
-
-  const draw = (e: React.MouseEvent<HTMLCanvasElement> | React.TouchEvent<HTMLCanvasElement>) => {
-    if (!isDrawing.current) return;
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    const rect = canvas.getBoundingClientRect();
-    const x = 'touches' in e ? e.touches[0].clientX - rect.left : e.clientX - rect.left;
-    const y = 'touches' in e ? e.touches[0].clientY - rect.top : e.clientY - rect.top;
-
-    ctx.lineTo(x, y);
-    ctx.stroke();
-    setHasSignature(true);
-  };
-
-  const stopDrawing = () => {
-    if (isDrawing.current && canvasRef.current) {
-      setSignatureDataUrl(canvasRef.current.toDataURL('image/png'));
-    }
-    isDrawing.current = false;
-  };
-
-  const clearSignature = () => {
-    const canvas = canvasRef.current;
-    if (canvas) {
-      const ctx = canvas.getContext('2d');
-      ctx?.clearRect(0, 0, canvas.width, canvas.height);
-    }
-    setSignatureDataUrl(null);
-    setHasSignature(false);
-  };
-
-  const attachCanvasRef = (el: HTMLCanvasElement | null) => {
-    canvasRef.current = el;
-    if (el && signatureDataUrl && restoredCanvasRef.current !== el) {
-      restoredCanvasRef.current = el;
-      const ctx = el.getContext('2d');
-      if (ctx) {
-        const img = new Image();
-        img.onload = () => ctx.drawImage(img, 0, 0);
-        img.src = signatureDataUrl;
-      }
-    } else if (!el) {
-      restoredCanvasRef.current = null;
-    }
-  };
+  const hasSignature = Boolean(signatureDataUrl && signatureDataUrl.startsWith('data:image/'));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -156,16 +78,27 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
       return;
     }
 
-    // Check required fields
+    const digits = clientPhone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setErrorMsg('Please enter a valid 10-digit WhatsApp phone number.');
+      return;
+    }
+
     for (const f of template.fields) {
-      if (f.required && (answers[f.id] === undefined || answers[f.id] === '')) {
+      if (!f.required) continue;
+      const val = answers[f.id];
+      if (f.type === 'boolean' && typeof val !== 'boolean') {
+        setErrorMsg(`Please answer required field: ${f.label}`);
+        return;
+      }
+      if (f.type !== 'boolean' && (val === undefined || val === '' || val === false)) {
         setErrorMsg(`Please complete required field: ${f.label}`);
         return;
       }
     }
 
     if (!hasSignature) {
-      setErrorMsg('Please draw client signature below to verify consent.');
+      setErrorMsg('Please tap the horizontal signature pad to capture client signature.');
       return;
     }
 
@@ -173,7 +106,6 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
     setErrorMsg(null);
 
     try {
-      const signatureData = signatureDataUrl || canvasRef.current?.toDataURL('image/png') || 'Biometric Signature Verified';
       const res = await apiClient<{ success: boolean; submission: SalonFormSubmission }>(
         '/api/salon/forms/submit',
         {
@@ -185,13 +117,13 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
             category: template.category,
             clientName: clientName.trim(),
             clientPhone: clientPhone.trim(),
-            clientEmail: clientEmail.trim(),
+            clientEmail: clientEmail.trim() || undefined,
             stylistName: stylistName.trim(),
             answers,
-            signatureData,
-            notes,
-            patchTestDate: template.requiresPatchTest ? patchTestDate : undefined
-          })
+            signatureData: signatureDataUrl,
+            notes: notes.trim() || undefined,
+            patchTestDate: template.requiresPatchTest ? patchTestDate : undefined,
+          }),
         }
       );
 
@@ -199,8 +131,8 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
         onSuccess(res.submission);
         onClose();
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to submit digital consultation form.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit digital consultation form.');
     } finally {
       setIsSubmitting(false);
     }
@@ -209,14 +141,16 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
             <FileCheck2 className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">{template.title}</h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+              {template.title}
+            </h3>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 whitespace-normal break-words leading-snug">
               {template.category} · In-Salon Consultation &amp; Consent
             </p>
           </div>
@@ -236,7 +170,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
         onSubmit={handleSubmit}
         onCancel={onClose}
         submitLabel="Submit & Save to CRM"
-        submittingLabel="Saving Signed Form..."
+        submittingLabel="Saving Signed Form"
         isSubmitting={isSubmitting}
         submitDisabled={!hasSignature}
         submitIcon={<Check className="w-3.5 h-3.5" />}
@@ -315,7 +249,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                       {stylists.length === 0 ? (
                         <option value="Floor Stylist">Floor Stylist</option>
                       ) : (
-                        stylists.map(st => {
+                        stylists.map((st) => {
                           const label = `${st.name}${st.chairNumber ? ` (${st.chairNumber})` : ''}`;
                           return (
                             <option key={st._id} value={label}>
@@ -332,7 +266,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   <div className="pt-2 border-t border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-semibold text-[11px] min-w-0">
                       <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">Patch Test Verified Date</span>
+                      <span className="break-words">Patch Test Verified Date</span>
                     </div>
                     <SalonDatePicker
                       value={patchTestDate}
@@ -345,89 +279,120 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
               </div>
             ),
           },
-          ...template.fields.map((f): SalonPagedFormBlock => ({
-            id: `fill-field-${f.id}`,
-            content: (
-              <div
-                className={`p-3 rounded-xl border transition ${
-                  f.isAllergyTrigger && answers[f.id] === true
-                    ? 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
-                    : 'bg-white/75 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0 flex-1">
-                    <div className="text-xs font-bold text-slate-900 dark:text-white">
-                      <span>{f.label}</span>
-                      {f.required && <span className="text-rose-500 ml-0.5">*</span>}
+          ...template.fields.map(
+            (f): SalonPagedFormBlock => ({
+              id: `fill-field-${f.id}`,
+              content: (
+                <div
+                  className={`p-3 rounded-xl border transition ${
+                    f.isAllergyTrigger && answers[f.id] === true
+                      ? 'bg-rose-50/70 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800'
+                      : 'bg-white/75 dark:bg-white/[0.05] border-slate-200/80 dark:border-white/10'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-slate-900 dark:text-white break-words leading-snug">
+                        <span>{f.label}</span>
+                        {f.required && <span className="text-rose-500 ml-0.5">*</span>}
+                      </div>
+                      {f.helpText && (
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{f.helpText}</p>
+                      )}
+                      {f.isAllergyTrigger && (
+                        <p className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300 mt-0.5">
+                          Sensitivity check required
+                        </p>
+                      )}
                     </div>
-                    {f.helpText && (
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                        {f.helpText}
-                      </p>
+
+                    {f.type === 'boolean' && (
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setAnswers({ ...answers, [f.id]: true })}
+                          className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                            answers[f.id] === true
+                              ? f.isAllergyTrigger
+                                ? 'bg-rose-600 text-white shadow-2xs'
+                                : 'bg-teal-600 text-white shadow-2xs'
+                              : 'bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white'
+                          }`}
+                        >
+                          Yes
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setAnswers({ ...answers, [f.id]: false })}
+                          className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
+                            answers[f.id] === false
+                              ? 'bg-emerald-600 text-white shadow-2xs'
+                              : 'bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white'
+                          }`}
+                        >
+                          No
+                        </button>
+                      </div>
                     )}
-                    {f.isAllergyTrigger && (
-                      <p className="text-[10.5px] font-medium text-amber-700 dark:text-amber-300 mt-0.5">
-                        Sensitivity check required
-                      </p>
+
+                    {f.type === 'checkbox' && (
+                      <input
+                        type="checkbox"
+                        checked={Boolean(answers[f.id])}
+                        onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.checked })}
+                        className="mt-0.5 rounded border-slate-300 text-teal-600 focus:ring-teal-600 cursor-pointer"
+                      />
+                    )}
+
+                    {(f.type === 'select' || f.type === 'radio') && f.options && (
+                      <SalonSelect
+                        value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
+                        onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
+                        className="px-2.5 py-1 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 cursor-pointer max-w-[160px]"
+                      >
+                        {f.options.map((opt) => (
+                          <option key={opt} value={opt}>
+                            {opt}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    )}
+
+                    {f.type === 'date' && (
+                      <SalonDatePicker
+                        value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
+                        onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
+                        align="right"
+                        className="px-2.5 py-1 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 tabular-nums cursor-pointer"
+                      />
+                    )}
+
+                    {f.type === 'text' && (
+                      <input
+                        type="text"
+                        required={f.required}
+                        value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
+                        onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
+                        placeholder="Type response"
+                        className="px-2.5 py-1 text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white flex-1 max-w-[180px]"
+                      />
                     )}
                   </div>
 
-                  {f.type === 'boolean' && (
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => setAnswers({ ...answers, [f.id]: true })}
-                        className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                          answers[f.id] === true
-                            ? 'bg-rose-600 text-white shadow-2xs'
-                            : 'bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white'
-                        }`}
-                      >
-                        Yes
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAnswers({ ...answers, [f.id]: false })}
-                        className={`px-2.5 py-1 text-xs font-bold rounded-lg transition cursor-pointer ${
-                          answers[f.id] === false
-                            ? 'bg-emerald-600 text-white shadow-2xs'
-                            : 'bg-white/85 dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white'
-                        }`}
-                      >
-                        No
-                      </button>
-                    </div>
-                  )}
-
-                  {f.type === 'select' && f.options && (
-                    <SalonSelect
-                      value={answers[f.id] || ''}
-                      onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
-                      className="px-2.5 py-1 text-xs rounded-lg bg-white/85 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white shrink-0 cursor-pointer max-w-[160px]"
-                    >
-                      {f.options.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </SalonSelect>
-                  )}
-
-                  {f.type === 'text' && (
-                    <input
-                      type="text"
+                  {f.type === 'textarea' && (
+                    <textarea
+                      rows={2}
                       required={f.required}
-                      value={answers[f.id] || ''}
+                      value={typeof answers[f.id] === 'string' ? (answers[f.id] as string) : ''}
                       onChange={(e) => setAnswers({ ...answers, [f.id]: e.target.value })}
-                      placeholder="Type response..."
-                      className="px-2.5 py-1 text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white flex-1 max-w-[180px]"
+                      placeholder="Enter response"
+                      className="mt-2 w-full px-2.5 py-1.5 text-xs rounded-lg bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white resize-none"
                     />
                   )}
                 </div>
-              </div>
-            ),
-          })),
+              ),
+            })
+          ),
           {
             id: 'fill-notes',
             content: (
@@ -439,7 +404,7 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   rows={2}
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
-                  placeholder="e.g. Formula: 30ml 7.1 + 10ml 6.0 with 20 Vol..."
+                  placeholder="e.g. Formula: 30ml 7.1 + 10ml 6.0 with 20 Vol"
                   className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 resize-none"
                 />
               </div>
@@ -448,55 +413,18 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
           {
             id: 'fill-signature',
             content: (
-              <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
-                      <span>Client Digital Signature *</span>
-                    </h4>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Sign with finger or stylus
-                    </p>
-                  </div>
-
-                  {hasSignature && (
-                    <button
-                      type="button"
-                      onClick={clearSignature}
-                      className="text-xs text-slate-500 hover:text-rose-600 flex items-center gap-1 transition cursor-pointer"
-                    >
-                      <Eraser className="w-3.5 h-3.5" />
-                      <span>Clear</span>
-                    </button>
-                  )}
-                </div>
-
-                <div className="border border-slate-300 dark:border-slate-700 rounded-xl overflow-hidden bg-white dark:bg-[#020617] relative">
-                  <canvas
-                    ref={attachCanvasRef}
-                    width={560}
-                    height={120}
-                    onMouseDown={startDrawing}
-                    onMouseMove={draw}
-                    onMouseUp={stopDrawing}
-                    onMouseLeave={stopDrawing}
-                    onTouchStart={startDrawing}
-                    onTouchMove={draw}
-                    onTouchEnd={stopDrawing}
-                    className="w-full h-24 cursor-crosshair touch-none"
-                  />
-                  {!hasSignature && (
-                    <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-300 dark:text-slate-700 text-xs">
-                      Draw client signature here
-                    </div>
-                  )}
-                </div>
-
-                <div className="text-[10px] text-slate-400 flex items-center justify-between pt-0.5">
-                  <span>{new Date().toLocaleDateString()}</span>
-                  <span>Encrypted client consent record</span>
-                </div>
+              <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10">
+                <SalonLandscapeSignaturePad
+                  value={signatureDataUrl}
+                  onChange={(next) => {
+                    setSignatureDataUrl(next);
+                    if (errorMsg) setErrorMsg(null);
+                  }}
+                  signerName={clientName}
+                  formTitle={template.title}
+                  compact
+                  required
+                />
               </div>
             ),
           },
@@ -505,4 +433,3 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
     </div>
   );
 };
-

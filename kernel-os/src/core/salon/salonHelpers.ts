@@ -91,25 +91,33 @@ export function normalizeSalonBranchId(rawBranchId?: string): string {
   return LEGACY_SALON_BRANCH_ID_ALIAS[trimmed] || trimmed;
 }
 
-const SALON_CATALOG_BRANCH_DEFAULTS: Record<string, { branchName: string; address: string; gstin: string }> = {
+const SALON_CATALOG_BRANCH_DEFAULTS: Record<string, { branchName: string; address: string; phone: string; email: string; gstin: string }> = {
   main: {
     branchName: 'Aura Luxury Salon Calicut',
-    address: 'RP Mall, Mavoor Road, Calicut, Kerala',
+    address: 'RP Mall, Mavoor Road, Calicut, Kerala 673004',
+    phone: '+91 495 276 8900',
+    email: 'desk@aurasalon.in',
     gstin: '32AABCA5555F1Z1',
   },
   branch_sal_calicut: {
     branchName: 'Aura Luxury Salon Calicut',
-    address: 'RP Mall, Mavoor Road, Calicut, Kerala',
+    address: 'RP Mall, Mavoor Road, Calicut, Kerala 673004',
+    phone: '+91 495 276 8900',
+    email: 'calicut@aurasalon.in',
     gstin: '32AABCA5555F1Z1',
   },
   branch_sal_kochi: {
     branchName: 'Aura Luxury Spa Kochi',
-    address: 'Lulu Mall Road, Edappally, Kochi, Kerala',
+    address: 'Lulu Mall Road, Edappally, Kochi, Kerala 682024',
+    phone: '+91 484 255 6100',
+    email: 'kochi@aurasalon.in',
     gstin: '32AABCA5555F1Z1',
   },
   branch_sal_bangalore: {
     branchName: 'Aura Studio Bangalore',
-    address: '100ft Road, Koramangala, Bangalore, Karnataka',
+    address: '100ft Road, Koramangala, Bangalore, Karnataka 560034',
+    phone: '+91 80 4123 7800',
+    email: 'bangalore@aurasalon.in',
     gstin: '29AABCA5555F1Z2',
   },
 };
@@ -298,6 +306,8 @@ export async function getOrCreateSalonSettings(tenantId: string, branchId: strin
         (effectiveBranch === 'main' ? tenantName : `${tenantName} (${effectiveBranch})`),
       gstin: catalogDefault?.gstin || '',
       address: catalogDefault?.address || '',
+      phone: catalogDefault?.phone || '',
+      email: catalogDefault?.email || '',
       holidays: normalizeHolidaysInput(tenantDoc?.settings?.holidays || []),
       weeklyOffDays: Array.isArray(tenantDoc?.settings?.weeklyOffDays) ? tenantDoc.settings.weeklyOffDays : [],
       holidayWorkOverrides: [],

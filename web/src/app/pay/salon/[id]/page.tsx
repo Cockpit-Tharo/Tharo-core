@@ -1,0 +1,379 @@
+'use client';
+
+import React, { Suspense, useEffect, useMemo, useState } from 'react';
+import { useParams } from 'next/navigation';
+import {
+  AlertCircle,
+  CheckCircle2,
+  CreditCard,
+  ExternalLink,
+  Gift,
+  Printer,
+  RefreshCw,
+  ShieldCheck,
+  Smartphone,
+} from 'lucide-react';
+import { generateQrMatrix, generateUpiUri } from '@/lib/qrCode';
+import { SalonInvoice, SalonInvoiceSalonSnapshot } from '@/types/salon';
+import {
+  SalonTaxInvoiceDocument,
+  formatInrCurrency,
+  printSalonTaxInvoice,
+} from '@/components/salon/invoices/SalonTaxInvoiceDocument';
+
+interface PublicSalonInvoicePayload {
+  success: boolean;
+  salon: SalonInvoiceSalonSnapshot;
+  invoice: SalonInvoice;
+}
+
+function PublicSalonPayContent() {
+  const params = useParams<{ id: string }>();
+  const invoiceId = params?.id ? String(params.id) : '';
+
+  const [fetchedKey, setFetchedKey] = useState<string | null>(null);
+  const [payload, setPayload] = useState<PublicSalonInvoicePayload | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedMode, setSelectedMode] = useState<'upi' | 'card'>('upi');
+  const [capturing, setCapturing] = useState(false);
+  const [captureError, setCaptureError] = useState<string | null>(null);
+  const [enrolledPackages, setEnrolledPackages] = useState<
+    Array<{ name: string; totalSessions: number; expiryDate?: string }>
+  >([]);
+
+  const loading = Boolean(invoiceId) && fetchedKey !== invoiceId;
+
+  useEffect(() => {
+    if (!invoiceId) return;
+    let active = true;
+    fetch(`/api/salon/public/invoices/${encodeURIComponent(invoiceId)}`)
+      .then(async (res) => {
+        const data = await res.json().catch(() => ({}));
+        if (!active) return;
+        if (!res.ok || !data?.invoice) {
+          setLoadError(data?.error || 'Invoice link could not be loaded.');
+          setPayload(null);
+        } else {
+          setPayload(data as PublicSalonInvoicePayload);
+          setLoadError(null);
+        }
+        setFetchedKey(invoiceId);
+      })
+      .catch(() => {
+        if (!active) return;
+        setLoadError('Unable to reach the payment server. Please retry.');
+        setFetchedKey(invoiceId);
+      });
+    return () => {
+      active = false;
+    };
+  }, [invoiceId]);
+
+  const upiUri = useMemo(() => {
+    if (!payload?.salon?.upiVpa || !payload?.invoice?.totalAmount) return '';
+    return generateUpiUri({
+      pa: payload.salon.upiVpa,
+      pn: payload.salon.branchName || 'Salon',
+      am: payload.invoice.totalAmount,
+      tn: `${payload.invoice.invoiceId} - ${payload.invoice.clientName}`,
+      cu: 'INR',
+    });
+  }, [payload]);
+
+  const qrMatrix = useMemo(() => (upiUri ? generateQrMatrix(upiUri) : []), [upiUri]);
+
+  const handleConfirmOnlinePayment = async () => {
+    if (!payload) return;
+    setCapturing(true);
+    setCaptureError(null);
+    try {
+      const res = await fetch(
+        `/api/salon/public/invoices/${encodeURIComponent(payload.invoice._id)}/capture`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ mode: selectedMode }),
+        }
+      );
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.invoice) {
+        throw new Error(data?.error || 'Unable to confirm payment.');
+      }
+      setPayload((prev) =>
+        prev
+          ? {
+              ...prev,
+              invoice: data.invoice as SalonInvoice,
+              salon: data.salon || prev.salon,
+            }
+          : prev
+      );
+      if (Array.isArray(data.enrolledPackages)) {
+        setEnrolledPackages(data.enrolledPackages);
+      }
+    } catch (err) {
+      setCaptureError(err instanceof Error ? err.message : 'Unable to confirm payment.');
+    } finally {
+      setCapturing(false);
+    }
+  };
+
+  const isPaid = payload?.invoice?.status === 'paid';
+  const isRefunded = payload?.invoice?.status === 'refunded';
+  const hasPackages = Boolean(
+    payload?.invoice?.lineItems?.some((li) => li.itemType === 'package')
+  );
+
+  return (
+    <div className="min-h-screen bg-[#f0f2f5] text-slate-900 py-8 px-4 font-sans">
+      <div className="max-w-4xl mx-auto space-y-5">
+        {/* Top Brand Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-1">
+          <div className="min-w-0">
+            <p className="text-xs font-semibold text-teal-700">
+              {payload?.salon?.branchName || 'Salon Online Billing'}
+            </p>
+            <h1 className="text-lg font-bold tracking-tight text-slate-950">
+              {isPaid ? 'Digital Tax Invoice & Receipt' : 'Online Invoice & Payment'}
+            </h1>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {payload?.invoice && (
+              <button
+                type="button"
+                onClick={() => printSalonTaxInvoice(payload.invoice, payload.salon, 'a4')}
+                className="h-9 px-3.5 rounded-xl bg-white hover:bg-slate-50 border border-slate-200/90 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 shadow-2xs transition cursor-pointer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print / PDF</span>
+              </button>
+            )}
+            <span className="h-9 px-3 rounded-xl bg-white border border-slate-200/90 text-[11.5px] font-semibold text-emerald-700 inline-flex items-center gap-1.5 shadow-2xs">
+              <ShieldCheck className="w-4 h-4 text-emerald-600" />
+              <span>Verified Invoice</span>
+            </span>
+          </div>
+        </div>
+
+        {!invoiceId ? (
+          <div className="p-5 rounded-2xl bg-white border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 shadow-2xs">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>Missing invoice identifier in payment link.</span>
+          </div>
+        ) : loading ? (
+          <div className="py-20 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex flex-col items-center justify-center gap-2.5 text-slate-500 text-sm">
+            <RefreshCw className="w-5 h-5 animate-spin text-teal-600" />
+            <span>Loading invoice details</span>
+          </div>
+        ) : loadError || !payload ? (
+          <div className="p-5 rounded-2xl bg-white border border-rose-200 text-rose-800 text-xs flex items-start gap-2.5 shadow-2xs">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>{loadError || 'Invoice not found.'}</span>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Full Professional Tax Invoice Document */}
+            <div className="lg:col-span-7">
+              <SalonTaxInvoiceDocument invoice={payload.invoice} salonMeta={payload.salon} />
+            </div>
+
+            {/* Online Payment / Confirmation Column */}
+            <div className="lg:col-span-5 space-y-4">
+              {isPaid ? (
+                <div className="p-5 rounded-2xl bg-white border border-emerald-200/90 shadow-2xs space-y-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-600 flex items-center justify-center shrink-0">
+                      <CheckCircle2 className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-sm font-bold text-slate-950">Payment Confirmed</h2>
+                      <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
+                        Invoice <strong className="tabular-nums">{payload.invoice.invoiceId}</strong> for{' '}
+                        <strong className="tabular-nums">
+                          {formatInrCurrency(payload.invoice.totalAmount)}
+                        </strong>{' '}
+                        has been settled in full.
+                      </p>
+                      {payload.invoice.paymentReference && (
+                        <p className="text-[11px] text-slate-500 tabular-nums mt-1">
+                          Reference: {payload.invoice.paymentReference}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {(enrolledPackages.length > 0 || hasPackages) && (
+                    <div className="p-3.5 rounded-xl bg-teal-50/70 border border-teal-200/80 space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-xs font-bold text-teal-800">
+                        <Gift className="w-4 h-4 text-teal-600 shrink-0" />
+                        <span>Prepaid Package Active</span>
+                      </div>
+                      {enrolledPackages.length > 0 ? (
+                        <ul className="space-y-1 text-[11.5px] text-teal-900">
+                          {enrolledPackages.map((pkg, idx) => (
+                            <li key={idx} className="tabular-nums">
+                              {pkg.name} · {pkg.totalSessions} sessions credited
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p className="text-[11.5px] text-teal-800">
+                          Your prepaid package pass is active on your client profile for upcoming salon visits.
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => printSalonTaxInvoice(payload.invoice, payload.salon, 'a4')}
+                    className="w-full py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-2xs transition cursor-pointer"
+                  >
+                    <Printer className="w-4 h-4" />
+                    <span>Download / Print Tax Invoice</span>
+                  </button>
+                </div>
+              ) : isRefunded ? (
+                <div className="p-5 rounded-2xl bg-white border border-rose-200 shadow-2xs text-xs text-rose-800 space-y-1">
+                  <div className="font-bold text-sm">Invoice Refunded / Voided</div>
+                  <p>This invoice has been voided by the salon and requires no further payment.</p>
+                </div>
+              ) : (
+                <div className="p-5 rounded-2xl bg-white border border-slate-200/90 shadow-2xs space-y-4">
+                  <div className="flex items-baseline justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div>
+                      <h2 className="text-sm font-bold text-slate-950">Complete Payment Online</h2>
+                      <p className="text-[11.5px] text-slate-500 mt-0.5">
+                        {hasPackages
+                          ? 'Pay now to activate your prepaid package pass instantly'
+                          : 'Settle your salon invoice securely online'}
+                      </p>
+                    </div>
+                    <span className="text-lg font-extrabold text-teal-700 tabular-nums shrink-0">
+                      {formatInrCurrency(payload.invoice.totalAmount)}
+                    </span>
+                  </div>
+
+                  {/* Mode Selector */}
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMode('upi')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        selectedMode === 'upi'
+                          ? 'bg-teal-50 border-teal-600 text-teal-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <Smartphone className="w-3.5 h-3.5" />
+                      <span>UPI / QR</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedMode('card')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
+                        selectedMode === 'card'
+                          ? 'bg-teal-50 border-teal-600 text-teal-800'
+                          : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>Card / Online</span>
+                    </button>
+                  </div>
+
+                  {selectedMode === 'upi' && qrMatrix.length > 0 && (
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200/80 flex flex-col items-center text-center space-y-2.5">
+                      <div className="p-2.5 bg-white rounded-xl border border-slate-200">
+                        <svg
+                          width="136"
+                          height="136"
+                          viewBox={`0 0 ${qrMatrix.length} ${qrMatrix.length}`}
+                          className="shape-rendering-crispEdges"
+                        >
+                          {qrMatrix.map((row, rIdx) =>
+                            row.map((cell, cIdx) =>
+                              cell ? (
+                                <rect
+                                  key={`${rIdx}-${cIdx}`}
+                                  x={cIdx}
+                                  y={rIdx}
+                                  width="1"
+                                  height="1"
+                                  fill="#0f172a"
+                                />
+                              ) : null
+                            )
+                          )}
+                        </svg>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="text-xs font-semibold text-slate-900">
+                          Scan with GPay, PhonePe, Paytm or BHIM
+                        </div>
+                        <div className="text-[11px] text-slate-500 tabular-nums">
+                          UPI ID: <strong className="text-slate-800">{payload.salon.upiVpa}</strong>
+                        </div>
+                      </div>
+                      {upiUri && (
+                        <a
+                          href={upiUri}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
+                        >
+                          <span>Open UPI App</span>
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      )}
+                    </div>
+                  )}
+
+                  {captureError && (
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs">
+                      {captureError}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    disabled={capturing}
+                    onClick={handleConfirmOnlinePayment}
+                    className="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-60 text-white text-xs font-bold shadow-2xs transition flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    {capturing ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Confirming Payment</span>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>
+                          Confirm &amp; Pay {formatInrCurrency(payload.invoice.totalAmount)}
+                        </span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function PublicSalonPayPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="min-h-screen flex items-center justify-center bg-[#f0f2f5] text-slate-500 text-sm">
+          Loading invoice portal
+        </div>
+      }
+    >
+      <PublicSalonPayContent />
+    </Suspense>
+  );
+}

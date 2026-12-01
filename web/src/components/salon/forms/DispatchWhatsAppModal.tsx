@@ -6,10 +6,6 @@ import {
   Send,
   MessageSquare,
   Check,
-  RefreshCw,
-  Phone,
-  User,
-  Sparkles,
   Link2,
   Copy
 } from 'lucide-react';
@@ -41,7 +37,6 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
   const [clientPhone, setClientPhone] = useState(defaultClientPhone);
   const [stylistName, setStylistName] = useState('Any Senior Stylist');
   const [stylists, setStylists] = useState<SalonStaff[]>([]);
-  const [customNote, setCustomNote] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [dispatchedResult, setDispatchedResult] = useState<{ secureUrl: string; message: string } | null>(null);
@@ -77,6 +72,7 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           tenantId,
           templateId: template._id,
           formTitle: template.title,
+          category: template.category,
           clientName: clientName.trim(),
           clientPhone: clientPhone.trim(),
           stylistName: stylistName.trim()
@@ -92,18 +88,21 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           onSuccess(res.submission);
         }
       }
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to dispatch form link via WhatsApp.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to dispatch form link via WhatsApp.');
     } finally {
       setIsSending(false);
     }
   };
 
-  const handleCopyLink = () => {
-    if (dispatchedResult?.secureUrl) {
-      navigator.clipboard.writeText(dispatchedResult.secureUrl);
+  const handleCopyLink = async () => {
+    if (!dispatchedResult?.secureUrl) return;
+    try {
+      await navigator.clipboard.writeText(dispatchedResult.secureUrl);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 3000);
+    } catch {
+      setErrorMsg('Clipboard access denied. Please copy the link manually.');
     }
   };
 
@@ -160,10 +159,20 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
                 <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
               </button>
             </div>
-            <div className="text-xs tabular-nums text-slate-800 dark:text-slate-200 truncate select-all">
+            <div className="text-xs tabular-nums text-slate-800 dark:text-slate-200 break-all select-all">
               {dispatchedResult.secureUrl}
             </div>
           </div>
+
+          <a
+            href={dispatchedResult.secureUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full py-2 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] text-teal-700 dark:text-teal-400 transition inline-flex items-center justify-center gap-1.5"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+            <span>Open Signing Form Link</span>
+          </a>
 
           <button
             type="button"

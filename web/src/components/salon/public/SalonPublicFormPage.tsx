@@ -2,20 +2,30 @@
 
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { CheckCircle2, ClipboardCheck, Loader2, AlertTriangle, Scissors } from 'lucide-react';
+import {
+  CheckCircle2,
+  ClipboardCheck,
+  Loader2,
+  AlertTriangle,
+  Scissors,
+  ShieldCheck,
+} from 'lucide-react';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonDatePicker } from '../shared/SalonDatePicker';
 import {
   SalonValidationError,
   SalonValidationPopover,
   validateSalonFormContainer,
 } from '../shared/SalonValidationPopover';
+import { SalonLandscapeSignaturePad } from '../forms/SalonLandscapeSignaturePad';
 
 interface FormFieldDef {
   id: string;
   label: string;
-  type: 'boolean' | 'text' | 'select' | 'date';
+  type: 'boolean' | 'text' | 'textarea' | 'select' | 'radio' | 'checkbox' | 'date';
   required?: boolean;
   isAllergyTrigger?: boolean;
+  helpText?: string;
   options?: string[];
 }
 
@@ -25,6 +35,7 @@ interface TemplatePayload {
   category: string;
   description?: string;
   estimatedMinutes?: number;
+  requiresPatchTest?: boolean;
   fields: FormFieldDef[];
 }
 
@@ -34,11 +45,17 @@ interface SubmissionPayload {
   category: string;
   clientName: string;
   clientPhone: string;
+  clientEmail?: string;
   stylistName?: string;
   status: string;
+  hasAllergies?: boolean;
+  allergyDetails?: string[];
+  signatureData?: string;
+  patchTestDate?: string;
   answers?: Record<string, string | boolean>;
   notes?: string;
   submittedAt?: string;
+  expiresAt?: string;
 }
 
 export const SalonPublicFormPage: React.FC = () => {
@@ -60,6 +77,9 @@ export const SalonPublicFormPage: React.FC = () => {
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('+91 ');
   const [clientEmail, setClientEmail] = useState('');
+  const [patchTestDate, setPatchTestDate] = useState(
+    () => new Date().toISOString().split('T')[0]
+  );
   const [answers, setAnswers] = useState<Record<string, string | boolean>>({});
   const [signatureData, setSignatureData] = useState('');
   const [notes, setNotes] = useState('');
@@ -95,9 +115,16 @@ export const SalonPublicFormPage: React.FC = () => {
           setSubmission(data.submission);
           setClientName(data.submission.clientName || '');
           setClientPhone(data.submission.clientPhone || '+91 ');
+          setClientEmail(data.submission.clientEmail || '');
           setAnswers(data.submission.answers || {});
           setNotes(data.submission.notes || '');
-          if (data.submission.status === 'signed') {
+          if (data.submission.patchTestDate) {
+            setPatchTestDate(data.submission.patchTestDate);
+          }
+          if (
+            (data.submission.status === 'signed' || data.submission.status === 'flagged') &&
+            data.submission.signatureData
+          ) {
             setSubmittedRecord(data.submission);
           }
         }
@@ -113,6 +140,26 @@ export const SalonPublicFormPage: React.FC = () => {
     };
   }, [targetId, tenantSlug]);
 
+  const activeTitle = template?.title || submission?.formTitle || 'Salon Consultation & Consent';
+  const fields: FormFieldDef[] = template?.fields?.length
+    ? template.fields
+    : [
+        {
+          id: 'f1',
+          label: 'Any known hair dye, ammonia, or skin sensitivity allergies?',
+          type: 'boolean',
+          required: true,
+          isAllergyTrigger: true,
+        },
+        {
+          id: 'f2',
+          label: 'Any recent chemical, keratin, or retinoid treatment in the last 14 days?',
+          type: 'boolean',
+          required: false,
+          isAllergyTrigger: true,
+        },
+      ];
+
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const err = validateSalonFormContainer(e.currentTarget);
@@ -121,6 +168,33 @@ export const SalonPublicFormPage: React.FC = () => {
       setValidationError(err);
       return;
     }
+
+    // Explicitly validate required boolean/radio/checkbox/date fields that don't use native required inputs
+    for (const field of fields) {
+      if (!field.required) continue;
+      const val = answers[field.id];
+      if (field.type === 'boolean' && typeof val !== 'boolean') {
+        setErrorMsg(`Please select Yes or No for: "${field.label}"`);
+        return;
+      }
+      if (field.type === 'checkbox' && val !== true) {
+        setErrorMsg(`Please confirm: "${field.label}"`);
+        return;
+      }
+      if (
+        (field.type === 'radio' || field.type === 'date' || field.type === 'select') &&
+        (!val || String(val).trim() === '')
+      ) {
+        setErrorMsg(`Please complete required field: "${field.label}"`);
+        return;
+      }
+    }
+
+    if (!signatureData || !signatureData.startsWith('data:image/')) {
+      setErrorMsg('Please tap the horizontal signature box below and sign with your finger before submitting.');
+      return;
+    }
+
     setValidationError(null);
     setSubmitting(true);
     setErrorMsg(null);
@@ -135,7 +209,8 @@ export const SalonPublicFormPage: React.FC = () => {
           clientPhone: clientPhone.trim(),
           clientEmail: clientEmail.trim() || undefined,
           answers,
-          signatureData: signatureData.trim() || `Signed digitally by ${clientName.trim()}`,
+          signatureData,
+          patchTestDate: template?.requiresPatchTest ? patchTestDate : undefined,
           notes: notes.trim() || undefined,
         }),
       });
@@ -157,7 +232,7 @@ export const SalonPublicFormPage: React.FC = () => {
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="rounded-2xl bg-white border border-slate-200/80 px-6 py-5 shadow-sm flex items-center gap-3 text-slate-700 text-sm font-medium">
           <Loader2 className="w-4 h-4 animate-spin text-teal-700" />
-          <span>Loading consultation form...</span>
+          <span>Loading consultation form</span>
         </div>
       </div>
     );
@@ -177,7 +252,7 @@ export const SalonPublicFormPage: React.FC = () => {
 
   if (submittedRecord) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-5">
         <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200/80 p-7 shadow-sm text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-700 flex items-center justify-center mx-auto">
             <CheckCircle2 className="w-6 h-6" />
@@ -185,12 +260,38 @@ export const SalonPublicFormPage: React.FC = () => {
           <div className="space-y-1.5">
             <h1 className="text-lg font-bold text-slate-900">Consultation Form Recorded</h1>
             <p className="text-xs text-slate-500 leading-relaxed">
-              Thank you, {submittedRecord.clientName}. Your digital consent for {submittedRecord.formTitle} is saved with {salonName}.
+              Thank you, {submittedRecord.clientName}. Your digital consent for{' '}
+              <strong className="text-slate-700">{submittedRecord.formTitle}</strong> is safely recorded with {salonName}.
             </p>
           </div>
-          {submittedRecord.status === 'flagged' && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-left text-xs text-amber-800">
-              Sensitivity or allergy note flagged for your stylist to review prior to treatment.
+
+          {submittedRecord.signatureData?.startsWith('data:image/') && (
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-1.5">
+              <div className="text-[10.5px] font-semibold text-slate-500 text-left">
+                Verified Digital Signature
+              </div>
+              <div className="bg-white rounded-lg border border-slate-100 p-2 flex items-center justify-center">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={submittedRecord.signatureData}
+                  alt="Client Signature"
+                  className="max-h-16 max-w-full object-contain"
+                />
+              </div>
+              {submittedRecord.submittedAt && (
+                <div className="text-[10px] text-slate-400 tabular-nums text-right">
+                  Signed on {new Date(submittedRecord.submittedAt).toLocaleString('en-IN')}
+                </div>
+              )}
+            </div>
+          )}
+
+          {(submittedRecord.status === 'flagged' || submittedRecord.hasAllergies) && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-left text-xs text-amber-800 space-y-1">
+              <div className="font-semibold">Allergy / Sensitivity Note Flagged</div>
+              <p className="text-[11px] leading-relaxed">
+                Your stylist has been notified to review your sensitivity declarations before beginning your service.
+              </p>
             </div>
           )}
         </div>
@@ -198,28 +299,20 @@ export const SalonPublicFormPage: React.FC = () => {
     );
   }
 
-  const activeTitle = template?.title || submission?.formTitle || 'Salon Consultation & Consent';
-  const fields: FormFieldDef[] = template?.fields?.length
-    ? template.fields
-    : [
-        { id: 'f1', label: 'Any known hair dye, ammonia, or skin sensitivity allergies?', type: 'boolean', required: true, isAllergyTrigger: true },
-        { id: 'f2', label: 'Any recent chemical, keratin, or retinoid treatment in the last 14 days?', type: 'boolean', required: false, isAllergyTrigger: true },
-      ];
-
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6">
+    <div className="min-h-screen bg-slate-50 py-6 sm:py-8 px-4 sm:px-6">
       <div className="max-w-lg mx-auto rounded-2xl border border-slate-200/85 bg-white shadow-sm overflow-hidden">
-        <div className="px-6 py-5 border-b border-slate-100 flex items-center gap-3">
+        <div className="px-5 sm:px-6 py-5 border-b border-slate-100 flex items-center gap-3">
           <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
             <Scissors className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-xs font-medium text-teal-700 truncate">{salonName}</p>
-            <h1 className="text-base font-bold text-slate-900 leading-snug">{activeTitle}</h1>
+            <p className="text-xs font-medium text-teal-700 break-words">{salonName}</p>
+            <h1 className="text-base font-bold text-slate-900 leading-snug break-words">{activeTitle}</h1>
           </div>
         </div>
 
-        <form noValidate onSubmit={handleSubmit} className="p-6 space-y-5">
+        <form noValidate onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5">
           {template?.description && (
             <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
               {template.description}
@@ -227,8 +320,9 @@ export const SalonPublicFormPage: React.FC = () => {
           )}
 
           {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
-              {errorMsg}
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium flex items-start gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
             </div>
           )}
 
@@ -242,7 +336,7 @@ export const SalonPublicFormPage: React.FC = () => {
                 value={clientName}
                 onChange={(e) => setClientName(e.target.value)}
                 placeholder="Your full name"
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
               />
             </div>
 
@@ -256,7 +350,7 @@ export const SalonPublicFormPage: React.FC = () => {
                 value={clientPhone}
                 onChange={(e) => setClientPhone(e.target.value)}
                 placeholder="+91 98200 11223"
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
               />
             </div>
           </div>
@@ -272,12 +366,40 @@ export const SalonPublicFormPage: React.FC = () => {
             />
           </div>
 
+          {template?.requiresPatchTest && (
+            <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2 text-amber-800 text-xs font-semibold">
+                <ShieldCheck className="w-4 h-4 shrink-0 text-amber-600" />
+                <span>48-Hour Skin Patch Test Date</span>
+              </div>
+              <SalonDatePicker
+                value={patchTestDate}
+                onChange={(e) => setPatchTestDate(e.target.value)}
+                align="right"
+                className="px-3 py-1.5 text-xs rounded-xl border border-amber-300 bg-white text-slate-900 tabular-nums cursor-pointer"
+              />
+            </div>
+          )}
+
           <div className="space-y-3 pt-1">
             {fields.map((field) => (
-              <div key={field.id} className="p-3.5 rounded-xl border border-slate-200/80 bg-slate-50/70 space-y-2">
-                <label className="block text-xs font-semibold text-slate-800">
-                  {field.label}{field.required ? ' *' : ''}
-                </label>
+              <div
+                key={field.id}
+                className={`p-3.5 rounded-xl border space-y-2 transition ${
+                  field.isAllergyTrigger && answers[field.id] === true
+                    ? 'border-rose-200 bg-rose-50/60'
+                    : 'border-slate-200/80 bg-slate-50/70'
+                }`}
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-slate-800 leading-snug">
+                    {field.label}
+                    {field.required ? <span className="text-rose-500 ml-0.5">*</span> : ''}
+                  </label>
+                  {field.helpText && (
+                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{field.helpText}</p>
+                  )}
+                </div>
 
                 {field.type === 'boolean' && (
                   <div className="flex items-center gap-2">
@@ -288,14 +410,50 @@ export const SalonPublicFormPage: React.FC = () => {
                       <button
                         key={opt.label}
                         type="button"
-                        onClick={() => setAnswers((prev) => ({ ...prev, [field.id]: opt.val }))}
+                        onClick={() => {
+                          setAnswers((prev) => ({ ...prev, [field.id]: opt.val }));
+                          if (errorMsg) setErrorMsg(null);
+                        }}
                         className={`px-4 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
                           answers[field.id] === opt.val
-                            ? 'bg-teal-700 border-teal-700 text-white'
+                            ? opt.val && field.isAllergyTrigger
+                              ? 'bg-rose-600 border-rose-600 text-white'
+                              : 'bg-teal-700 border-teal-700 text-white'
                             : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
                         {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {field.type === 'checkbox' && (
+                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(answers[field.id])}
+                      onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.checked }))}
+                      className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                    />
+                    <span>I confirm / Yes</span>
+                  </label>
+                )}
+
+                {field.type === 'radio' && (
+                  <div className="flex flex-wrap gap-2">
+                    {(field.options || []).map((opt) => (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => setAnswers((prev) => ({ ...prev, [field.id]: opt }))}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                          answers[field.id] === opt
+                            ? 'bg-teal-700 border-teal-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        {opt}
                       </button>
                     ))}
                   </div>
@@ -310,14 +468,36 @@ export const SalonPublicFormPage: React.FC = () => {
                   >
                     <option value="">Select an option</option>
                     {(field.options || []).map((opt) => (
-                      <option key={opt} value={opt}>{opt}</option>
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
                     ))}
                   </SalonSelect>
                 )}
 
-                {(field.type === 'text' || field.type === 'date') && (
+                {field.type === 'date' && (
+                  <SalonDatePicker
+                    value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
+                    onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                    placeholder="Select date"
+                    className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 tabular-nums cursor-pointer"
+                  />
+                )}
+
+                {field.type === 'textarea' && (
+                  <textarea
+                    rows={2}
+                    required={field.required}
+                    value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
+                    onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                    placeholder="Enter details"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                  />
+                )}
+
+                {field.type === 'text' && (
                   <input
-                    type={field.type === 'date' ? 'date' : 'text'}
+                    type="text"
                     required={field.required}
                     value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
                     onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
@@ -340,18 +520,18 @@ export const SalonPublicFormPage: React.FC = () => {
             />
           </div>
 
+          {/* Horizontal Phone E-Signature Pad */}
           <div className="space-y-3 pt-1">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Digital Signature (Full Legal Name) *</label>
-              <input
-                type="text"
-                required
-                value={signatureData}
-                onChange={(e) => setSignatureData(e.target.value)}
-                placeholder="Type your full name to sign"
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
-              />
-            </div>
+            <SalonLandscapeSignaturePad
+              value={signatureData}
+              onChange={(next) => {
+                setSignatureData(next);
+                if (errorMsg) setErrorMsg(null);
+              }}
+              signerName={clientName}
+              formTitle={activeTitle}
+              required
+            />
 
             <label className="flex items-start gap-2.5 text-xs text-slate-600 cursor-pointer">
               <input
@@ -362,7 +542,9 @@ export const SalonPublicFormPage: React.FC = () => {
                 data-field-label="Consent Agreement"
                 className="mt-0.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
               />
-              <span>I confirm that the health and allergy information provided above is accurate and consent to my scheduled salon service.</span>
+              <span>
+                I confirm that the health and allergy information provided above is accurate and consent to my scheduled salon service.
+              </span>
             </label>
           </div>
 
@@ -372,7 +554,7 @@ export const SalonPublicFormPage: React.FC = () => {
             className="w-full h-11 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
             {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
-            <span>{submitting ? 'Submitting...' : 'Submit Consultation Form'}</span>
+            <span>{submitting ? 'Submitting' : 'Submit Consultation Form'}</span>
           </button>
         </form>
       </div>

@@ -39,14 +39,9 @@ import {
   CheckCircle2,
   XCircle,
   ShieldCheck,
-  User,
-  Phone,
-  Sparkles,
-  Scissors,
   ArrowRight,
-  ExternalLink,
-  Share2,
   Trash2,
+  Edit2,
   PanelLeftClose,
   X,
   Table as TableIcon,
@@ -102,6 +97,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     id: string;
     anchorEl: HTMLElement | null;
   } | null>(null);
+  const [deleteTargetTpl, setDeleteTargetTpl] = useState<{
+    id: string;
+    title: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
   const [isDeletingSub, setIsDeletingSub] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<'all' | 'signed' | 'pending' | 'flagged'>('all');
@@ -116,11 +116,33 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     templateCategory: true,
   });
 
-  useEffect(() => {
+  const handleStatusFilterChange = (nextStatus: 'all' | 'signed' | 'pending' | 'flagged') => {
+    setSelectedStatus(nextStatus);
     setSubmissionsPage(1);
     setTemplatesPage(1);
     setAllergiesPage(1);
-  }, [activeTab, searchQuery, selectedStatus, selectedCategory]);
+  };
+
+  const handleCategoryFilterChange = (nextCat: string) => {
+    setSelectedCategory(nextCat);
+    setSubmissionsPage(1);
+    setTemplatesPage(1);
+    setAllergiesPage(1);
+  };
+
+  const handleSearchChange = (q: string) => {
+    setSearchQuery(q);
+    setSubmissionsPage(1);
+    setTemplatesPage(1);
+    setAllergiesPage(1);
+  };
+
+  const handleTabChange = (nextTab: 'submissions' | 'templates' | 'allergies') => {
+    setActiveTab(nextTab);
+    setSubmissionsPage(1);
+    setTemplatesPage(1);
+    setAllergiesPage(1);
+  };
 
   const filteredTemplates = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -158,6 +180,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   const [activeQrTemplate, setActiveQrTemplate] = useState<SalonFormTemplate | null>(null);
   const [activeViewSubmission, setActiveViewSubmission] = useState<SalonFormSubmission | null>(null);
   const [isCreateTemplateOpen, setIsCreateTemplateOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<SalonFormTemplate | null>(null);
   const [isCreatingTemplate, setIsCreatingTemplate] = useState(false);
   const [templateDraft, setTemplateDraft] = useState({
     title: '',
@@ -166,8 +189,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     requiresPatchTest: false,
     description: '',
     fields: [
-      { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean' as 'boolean' | 'text' | 'select', required: true, options: '' },
-      { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text' as 'boolean' | 'text' | 'select', required: false, options: '' },
+      { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean' as 'boolean' | 'text' | 'select', required: true, isAllergyTrigger: true, options: '' },
+      { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text' as 'boolean' | 'text' | 'select', required: false, isAllergyTrigger: false, options: '' },
     ],
   });
   const [toastMsg, setToastMsg] = useState<{ message: string; tone: 'info' | 'success' | 'error' } | null>(null);
@@ -178,10 +201,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     setActiveQrTemplate(null);
     setActiveViewSubmission(null);
     setIsCreateTemplateOpen(false);
+    setEditingTemplate(null);
   };
 
   const handleToggleCreateTemplate = () => {
-    const next = !isCreateTemplateOpen;
+    const next = !(isCreateTemplateOpen && !editingTemplate);
     closeAllFormInspectors();
     if (next) {
       setTemplateDraft({
@@ -191,12 +215,42 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         requiresPatchTest: false,
         description: '',
         fields: [
-          { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean', required: true, options: '' },
-          { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text', required: false, options: '' },
+          { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean', required: true, isAllergyTrigger: true, options: '' },
+          { id: 'f_2', label: 'Recent chemical / color treatments in last 6 months', type: 'text', required: false, isAllergyTrigger: false, options: '' },
         ],
       });
     }
     setIsCreateTemplateOpen(next);
+  };
+
+  const handleOpenEditTemplate = (tpl: SalonFormTemplate) => {
+    if (editingTemplate?._id === tpl._id && isCreateTemplateOpen) {
+      closeAllFormInspectors();
+      return;
+    }
+    closeAllFormInspectors();
+    setEditingTemplate(tpl);
+    setTemplateDraft({
+      title: tpl.title,
+      category: tpl.category || 'Chemical & Color',
+      estimatedMinutes: tpl.estimatedMinutes || 3,
+      requiresPatchTest: Boolean(tpl.requiresPatchTest),
+      description: tpl.description || '',
+      fields:
+        tpl.fields && tpl.fields.length > 0
+          ? tpl.fields.map((f) => ({
+              id: f.id,
+              label: f.label,
+              type: (['boolean', 'text', 'select'].includes(f.type) ? f.type : 'text') as 'boolean' | 'text' | 'select',
+              required: Boolean(f.required),
+              isAllergyTrigger: Boolean(f.isAllergyTrigger),
+              options: Array.isArray(f.options) ? f.options.join(', ') : '',
+            }))
+          : [
+              { id: 'f_1', label: 'Any known skin, scalp, or product allergies?', type: 'boolean', required: true, isAllergyTrigger: true, options: '' },
+            ],
+    });
+    setIsCreateTemplateOpen(true);
   };
 
   const handleToggleFillTemplate = (tpl: SalonFormTemplate) => {
@@ -236,7 +290,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   };
 
   const formsPanelKey = isCreateTemplateOpen
-    ? 'form-create-template'
+    ? `form-create-template-${editingTemplate?._id || 'new'}`
     : activeFillTemplate
     ? `form-fill-${activeFillTemplate._id}`
     : activeViewSubmission
@@ -266,6 +320,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           label: f.label.trim(),
           type: f.type,
           required: f.required,
+          isAllergyTrigger: Boolean(f.isAllergyTrigger),
           options:
             f.type === 'select'
               ? f.options
@@ -274,28 +329,46 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   .filter(Boolean)
               : undefined,
         }));
-      const res = await apiClient<{ success: boolean; template: SalonFormTemplate }>(
-        '/api/salon/forms/templates',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            title: templateDraft.title.trim(),
-            category: templateDraft.category,
-            estimatedMinutes: Number(templateDraft.estimatedMinutes) || 3,
-            requiresPatchTest: templateDraft.requiresPatchTest,
-            description: templateDraft.description.trim() || `${templateDraft.category} client consent & intake form`,
-            fields: cleanedFields,
-          }),
+      const payload = {
+        title: templateDraft.title.trim(),
+        category: templateDraft.category,
+        estimatedMinutes: Number(templateDraft.estimatedMinutes) || 3,
+        requiresPatchTest: templateDraft.requiresPatchTest,
+        description: templateDraft.description.trim() || `${templateDraft.category} client consent & intake form`,
+        fields: cleanedFields,
+      };
+      if (editingTemplate) {
+        const res = await apiClient<{ success: boolean; template: SalonFormTemplate }>(
+          `/api/salon/forms/templates/${editingTemplate._id}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          }
+        );
+        if (res?.success && res.template) {
+          setTemplates(prev => prev.map(t => (t._id === res.template._id ? res.template : t)));
+          setIsCreateTemplateOpen(false);
+          setEditingTemplate(null);
+          showToast(`Updated template "${res.template.title}"`, 'success');
+          window.dispatchEvent(new CustomEvent('salon-data-updated'));
         }
-      );
-      if (res?.success && res.template) {
-        setTemplates(prev => [res.template, ...prev]);
-        setIsCreateTemplateOpen(false);
-        showToast(`Created consultation template "${res.template.title}"`, 'success');
-        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+      } else {
+        const res = await apiClient<{ success: boolean; template: SalonFormTemplate }>(
+          '/api/salon/forms/templates',
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          }
+        );
+        if (res?.success && res.template) {
+          setTemplates(prev => [res.template, ...prev]);
+          setIsCreateTemplateOpen(false);
+          showToast(`Created consultation template "${res.template.title}"`, 'success');
+          window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        }
       }
-    } catch (err: any) {
-      showToast(err?.message || 'Failed to create form template', 'error');
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to save form template', 'error');
     } finally {
       setIsCreatingTemplate(false);
     }
@@ -305,7 +378,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     try {
       setLoading(true);
       const queryParams = new URLSearchParams();
-      if (selectedStatus !== 'all') queryParams.append('status', selectedStatus);
+      if (activeTab !== 'allergies' && selectedStatus !== 'all') queryParams.append('status', selectedStatus);
       if (selectedCategory !== 'all') queryParams.append('category', selectedCategory);
       if (searchQuery.trim()) queryParams.append('search', searchQuery.trim());
 
@@ -337,35 +410,37 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     } finally {
       setLoading(false);
     }
-  }, [selectedStatus, selectedCategory, searchQuery]);
+  }, [activeTab, selectedStatus, selectedCategory, searchQuery]);
 
   useEffect(() => {
-    fetchFormsData();
+    const timer = window.setTimeout(() => {
+      void fetchFormsData();
+    }, 0);
+    const onSalonUpdate = () => {
+      void fetchFormsData();
+    };
+    window.addEventListener('salon-data-updated', onSalonUpdate);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('salon-data-updated', onSalonUpdate);
+    };
   }, [fetchFormsData]);
 
   const handleFormSubmitted = (newSub: SalonFormSubmission) => {
     setSubmissions(prev => [newSub, ...prev]);
-    setStats(prev => ({
-      ...prev,
-      totalSubmissions: prev.totalSubmissions + 1,
-      signedToday: newSub.status === 'signed' ? prev.signedToday + 1 : prev.signedToday,
-      flaggedAllergies: newSub.status === 'flagged' ? prev.flaggedAllergies + 1 : prev.flaggedAllergies
-    }));
+    fetchFormsData();
     showToast('Consultation form completed & signed successfully!');
   };
 
   const handleFormDispatched = (newSub: SalonFormSubmission) => {
     setSubmissions(prev => [newSub, ...prev]);
-    setStats(prev => ({
-      ...prev,
-      totalSubmissions: prev.totalSubmissions + 1,
-      pendingSignature: prev.pendingSignature + 1
-    }));
+    fetchFormsData();
     showToast('Direct consultation form link dispatched on WhatsApp!');
   };
 
   const handleDeleteSubmission = (id: string, e: React.MouseEvent<HTMLElement>) => {
     e.stopPropagation();
+    setDeleteTargetTpl(null);
     setDeleteTargetSub({ id, anchorEl: e.currentTarget });
   };
 
@@ -374,11 +449,34 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     setIsDeletingSub(true);
     try {
       await apiClient(`/api/salon/forms/submissions/${deleteTargetSub.id}`, { method: 'DELETE' });
-      setSubmissions(prev => prev.filter(s => s._id !== deleteTargetSub.id));
+      if (activeViewSubmission?._id === deleteTargetSub.id) {
+        setActiveViewSubmission(null);
+      }
       setDeleteTargetSub(null);
       showToast('Submission deleted.');
-    } catch (err: any) {
-      showToast(err.message || 'Failed to delete submission');
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete submission', 'error');
+    } finally {
+      setIsDeletingSub(false);
+    }
+  };
+
+  const confirmDeleteTemplate = async () => {
+    if (!deleteTargetTpl) return;
+    setIsDeletingSub(true);
+    try {
+      await apiClient(`/api/salon/forms/templates/${deleteTargetTpl.id}`, { method: 'DELETE' });
+      if (editingTemplate?._id === deleteTargetTpl.id) {
+        setIsCreateTemplateOpen(false);
+        setEditingTemplate(null);
+      }
+      setDeleteTargetTpl(null);
+      showToast(`Deleted template "${deleteTargetTpl.title}".`);
+      fetchFormsData();
+      window.dispatchEvent(new CustomEvent('salon-data-updated'));
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to delete template', 'error');
     } finally {
       setIsDeletingSub(false);
     }
@@ -463,9 +561,9 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
   };
 
   const handleResetFormsFilters = () => {
-    setSelectedStatus('all');
-    setSelectedCategory('all');
-    setSearchQuery('');
+    handleStatusFilterChange('all');
+    handleCategoryFilterChange('all');
+    handleSearchChange('');
   };
 
   return (
@@ -479,8 +577,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           subtextClassName="text-teal-600 dark:text-teal-400"
           icon={<ClipboardList className="w-4 h-4 text-slate-400" />}
           onClick={() => {
-            setActiveTab('templates');
-            setSelectedStatus('all');
+            handleTabChange('templates');
+            handleStatusFilterChange('all');
           }}
           isActive={activeTab === 'templates'}
         />
@@ -490,9 +588,9 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           subtext="View all client records"
           icon={<FileCheck2 className="w-4 h-4 text-slate-400" />}
           onClick={() => {
-            setActiveTab('submissions');
-            setSelectedStatus('all');
-            setSelectedCategory('all');
+            handleTabChange('submissions');
+            handleStatusFilterChange('all');
+            handleCategoryFilterChange('all');
           }}
         />
         <SalonKpiCard
@@ -502,8 +600,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           subtextClassName="text-emerald-600 dark:text-emerald-400"
           icon={<CheckCircle2 className="w-4 h-4 text-emerald-500" />}
           onClick={() => {
-            setActiveTab('submissions');
-            setSelectedStatus(prev => (prev === 'signed' ? 'all' : 'signed'));
+            handleTabChange('submissions');
+            handleStatusFilterChange(selectedStatus === 'signed' ? 'all' : 'signed');
           }}
           isActive={activeTab === 'submissions' && selectedStatus === 'signed'}
         />
@@ -514,8 +612,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           subtextClassName="text-amber-600 dark:text-amber-400"
           icon={<Clock className="w-4 h-4 text-amber-500" />}
           onClick={() => {
-            setActiveTab('submissions');
-            setSelectedStatus(prev => (prev === 'pending' ? 'all' : 'pending'));
+            handleTabChange('submissions');
+            handleStatusFilterChange(selectedStatus === 'pending' ? 'all' : 'pending');
           }}
           isActive={activeTab === 'submissions' && selectedStatus === 'pending'}
         />
@@ -526,7 +624,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           subtextClassName="text-rose-600 dark:text-rose-400"
           icon={<AlertTriangle className="w-4 h-4 text-rose-500" />}
           onClick={() => {
-            setActiveTab('allergies');
+            handleTabChange('allergies');
           }}
           isActive={activeTab === 'allergies'}
         />
@@ -610,7 +708,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                               <button
                                 key={item.value}
                                 type="button"
-                                onClick={() => setSelectedStatus(item.value)}
+                                onClick={() => handleStatusFilterChange(item.value)}
                                 className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                                   active
                                     ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
@@ -649,7 +747,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             <button
                               key={cat.id}
                               type="button"
-                              onClick={() => setSelectedCategory(cat.id)}
+                              onClick={() => handleCategoryFilterChange(cat.id)}
                               className={`w-full min-h-[30px] px-2.5 py-1.5 rounded-xl flex items-center justify-between text-left text-[12.5px] transition cursor-pointer ${
                                 active
                                   ? 'bg-white/88 dark:bg-white/[0.11] text-[#0f766e] dark:text-teal-300 font-semibold shadow-[0_1px_3px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.14)]'
@@ -686,7 +784,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   className="w-fit self-start max-w-full shrink-0"
                   buttonClassName="whitespace-nowrap px-2.5 sm:px-3"
                   value={activeTab}
-                  onChange={setActiveTab}
+                  onChange={handleTabChange}
                   options={[
                     { value: 'submissions', label: 'Submissions' },
                     { value: 'templates', label: 'Templates' },
@@ -701,7 +799,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchQuery}
-                    onChange={setSearchQuery}
+                    onChange={handleSearchChange}
                     placeholder="Search client or form"
                     compact={filterController.isSearchCompact}
                     className="flex-1 min-w-[135px] @[520px]:min-w-[175px] @[760px]:min-w-[210px] max-w-[320px]"
@@ -762,7 +860,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       : undefined
                   }
                 />
-                {!(activeTab === 'templates' ? isCreateTemplateOpen : Boolean(activeFillTemplate)) && (
+                {!(activeTab === 'templates' ? isCreateTemplateOpen && !editingTemplate : Boolean(activeFillTemplate)) && (
                   <SalonToolbarPrimaryButton
                     icon={<Plus className="w-3.5 h-3.5" />}
                     label={activeTab === 'templates' ? 'New Template' : 'Fill Form'}
@@ -776,14 +874,14 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       }
                     }}
                     disabled={activeTab !== 'templates' && templates.length === 0}
-                    isActive={activeTab === 'templates' ? isCreateTemplateOpen : Boolean(activeFillTemplate)}
+                    isActive={activeTab === 'templates' ? isCreateTemplateOpen && !editingTemplate : Boolean(activeFillTemplate)}
                   />
                 )}
               </div>
             </SalonToolbarBar>
 
       {/* ── MAIN TABBED VIEWS ── */}
-      <div className="h-fit max-h-full lg:min-h-0 flex flex-col p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4 overflow-hidden lg:overflow-y-auto overscroll-contain scrollbar-none">
+      <div className="lg:flex-1 lg:min-h-0 flex flex-col p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs space-y-4 overflow-y-auto overscroll-contain scrollbar-none">
 
         {/* ── TAB 1: SUBMISSIONS FEED (GRID OR STICKY TABLE) ── */}
         {activeTab === 'submissions' && (
@@ -842,10 +940,9 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     if (target) handleToggleViewSubmission(target);
                   }}
                   onFocusGroup={(groupKey) => {
-                    if (groupKey === 'Signed') setSelectedStatus('signed');
-                    else if (groupKey === 'Pending') setSelectedStatus('pending');
-                    else if (groupKey === 'Allergy Flagged') setSelectedStatus('flagged');
-                    setSubmissionsPage(1);
+                    if (groupKey === 'Signed') handleStatusFilterChange('signed');
+                    else if (groupKey === 'Pending') handleStatusFilterChange('pending');
+                    else if (groupKey === 'Allergy Flagged') handleStatusFilterChange('flagged');
                     setViewMode('grid');
                   }}
                   onExitAtlas={() => setViewMode('grid')}
@@ -897,7 +994,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           {sub.stylistName}
                         </td>
                         <td className="hidden @[880px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-500 tabular-nums">
-                          {sub.submittedAt ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Today'}
+                          {sub.submittedAt
+                            ? new Date(sub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                            : sub.status === 'pending'
+                            ? 'Awaiting'
+                            : 'Today'}
                         </td>
                         <td className="hidden @[680px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                           {sub.hasAllergies && sub.allergyDetails && sub.allergyDetails.length > 0 ? (
@@ -1112,8 +1213,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   if (target) handleToggleFillTemplate(target);
                 }}
                 onFocusGroup={(groupKey) => {
-                  setSelectedCategory(groupKey);
-                  setTemplatesPage(1);
+                  handleCategoryFilterChange(groupKey);
                   setViewMode('grid');
                 }}
                 onExitAtlas={() => setViewMode('grid')}
@@ -1198,6 +1298,26 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             <span>Fill</span>
                             <ArrowRight className="w-3 h-3" />
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditTemplate(tpl)}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                            title="Edit template"
+                          >
+                            <Edit2 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeleteTargetSub(null);
+                              setDeleteTargetTpl({ id: tpl._id, title: tpl.title, anchorEl: e.currentTarget });
+                            }}
+                            className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                            title="Delete template"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
                         </div>
                       </td>
                     </tr>
@@ -1219,9 +1339,29 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80">
                       {tpl.category}
                     </span>
-                    <div className="flex items-center gap-2 text-[10.5px] text-slate-500 font-medium">
+                    <div className="flex items-center gap-1.5 text-[10.5px] text-slate-500 font-medium">
                       <Clock className="w-3 h-3 text-slate-400" />
-                      <span>{tpl.estimatedMinutes} mins</span>
+                      <span className="tabular-nums">{tpl.estimatedMinutes} mins</span>
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditTemplate(tpl)}
+                        className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-white dark:hover:bg-slate-800 transition cursor-pointer"
+                        title="Edit template"
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteTargetSub(null);
+                          setDeleteTargetTpl({ id: tpl._id, title: tpl.title, anchorEl: e.currentTarget });
+                        }}
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                        title="Delete template"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
 
@@ -1335,21 +1475,21 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 dark:hover:bg-slate-800/40 cursor-pointer transition text-xs"
                     >
                       <div className="space-y-1">
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-bold text-slate-900 dark:text-white text-sm">
                             {s.clientName}
                           </span>
                           <span className="text-slate-400 tabular-nums text-[11px]">{s.clientPhone}</span>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-100 text-rose-800">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-rose-100 dark:bg-rose-900/60 text-rose-800 dark:text-rose-200">
                             {s.formTitle}
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400">
                           Attending Stylist: <strong className="text-slate-700 dark:text-slate-300">{s.stylistName}</strong>
                         </div>
                         <div className="flex flex-wrap gap-1.5 pt-1">
                           {s.allergyDetails?.map((a, i) => (
-                            <span key={i} className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200">
+                            <span key={i} className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-200 border border-rose-200 dark:border-rose-800">
                               <AlertTriangle className="w-3 h-3 shrink-0" />
                               <span>{a}</span>
                             </span>
@@ -1384,7 +1524,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         size={activeFillTemplate || activeViewSubmission ? 'wide' : 'compact'}
         ariaLabel="Consultation Form Inspector"
       >
-        {/* 0. Create Consultation Template */}
+        {/* 0. Create / Edit Consultation Template */}
         {isCreateTemplateOpen && (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
             <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
@@ -1394,7 +1534,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                    Create Consultation Template
+                    {editingTemplate ? 'Edit Consultation Template' : 'Create Consultation Template'}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
                     Custom digital consent &amp; intake form
@@ -1411,10 +1551,10 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </div>
 
             <SalonPagedForm
-              resetKey={`create-form-tpl-${isCreateTemplateOpen}`}
+              resetKey={`create-form-tpl-${isCreateTemplateOpen}-${editingTemplate?._id || 'new'}`}
               onSubmit={handleCreateTemplate}
               onCancel={closeAllFormInspectors}
-              submitLabel="Create Template"
+              submitLabel={editingTemplate ? 'Save Changes' : 'Create Template'}
               submittingLabel="Saving..."
               isSubmitting={isCreatingTemplate}
               footerClassName="!bg-transparent !border-t-0"
@@ -1518,6 +1658,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                                 label: '',
                                 type: 'text',
                                 required: false,
+                                isAllergyTrigger: false,
                                 options: '',
                               },
                             ],
@@ -1586,22 +1727,42 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                             <option value="text">Text Response</option>
                             <option value="select">Multiple Choice</option>
                           </SalonSelect>
-                          <label className="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={field.required}
-                              onChange={e =>
-                                setTemplateDraft(d => ({
-                                  ...d,
-                                  fields: d.fields.map((item, i) =>
-                                    i === idx ? { ...item, required: e.target.checked } : item
-                                  ),
-                                }))
-                              }
-                              className="rounded border-slate-300 text-teal-600"
-                            />
-                            <span>Required</span>
-                          </label>
+                          <div className="flex items-center gap-3">
+                            {field.type === 'boolean' && (
+                              <label className="flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300 cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(field.isAllergyTrigger)}
+                                  onChange={e =>
+                                    setTemplateDraft(d => ({
+                                      ...d,
+                                      fields: d.fields.map((item, i) =>
+                                        i === idx ? { ...item, isAllergyTrigger: e.target.checked } : item
+                                      ),
+                                    }))
+                                  }
+                                  className="rounded border-amber-300 text-amber-600"
+                                />
+                                <span>Allergy alert</span>
+                              </label>
+                            )}
+                            <label className="flex items-center gap-1 text-[11px] text-slate-500 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={field.required}
+                                onChange={e =>
+                                  setTemplateDraft(d => ({
+                                    ...d,
+                                    fields: d.fields.map((item, i) =>
+                                      i === idx ? { ...item, required: e.target.checked } : item
+                                    ),
+                                  }))
+                                }
+                                className="rounded border-slate-300 text-teal-600"
+                              />
+                              <span>Required</span>
+                            </label>
+                          </div>
                         </div>
                         {field.type === 'select' && (
                           <input
@@ -1658,8 +1819,8 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                   { method: 'POST' }
                 );
                 showToast(`Signed consultation copy sent to ${activeViewSubmission.clientPhone} via WhatsApp`, 'success');
-              } catch (err: any) {
-                showToast(err?.message || 'Failed to dispatch signed copy via WhatsApp', 'error');
+              } catch (err: unknown) {
+                showToast(err instanceof Error ? err.message : 'Failed to dispatch signed copy via WhatsApp', 'error');
               }
             }}
           />
@@ -1689,14 +1850,21 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
       </MotionConfig>
 
       <SalonConfirmDialog
-        open={Boolean(deleteTargetSub)}
-        title="Delete Form Submission"
-        description="Permanently remove this client consultation record?"
-        confirmLabel="Delete Record"
+        open={Boolean(deleteTargetSub || deleteTargetTpl)}
+        title={deleteTargetTpl ? 'Delete Consultation Template' : 'Delete Form Submission'}
+        description={
+          deleteTargetTpl
+            ? `Delete template "${deleteTargetTpl.title}"? Previously signed client records will be preserved.`
+            : 'Permanently remove this client consultation record?'
+        }
+        confirmLabel={deleteTargetTpl ? 'Delete Template' : 'Delete Record'}
         isBusy={isDeletingSub}
-        anchorEl={deleteTargetSub?.anchorEl ?? null}
-        onConfirm={confirmDeleteSubmission}
-        onCancel={() => setDeleteTargetSub(null)}
+        anchorEl={deleteTargetTpl?.anchorEl ?? deleteTargetSub?.anchorEl ?? null}
+        onConfirm={deleteTargetTpl ? confirmDeleteTemplate : confirmDeleteSubmission}
+        onCancel={() => {
+          setDeleteTargetSub(null);
+          setDeleteTargetTpl(null);
+        }}
       />
 
       {/* ── Toast Floating Notice ── */}

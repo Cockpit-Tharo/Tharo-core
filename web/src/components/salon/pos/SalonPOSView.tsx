@@ -57,6 +57,10 @@ import {
   Check,
   Settings2,
   Star,
+  Gift,
+  Globe,
+  ExternalLink,
+  Clock,
 } from 'lucide-react';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonQrSvg } from '../shared/SalonQrSvg';
@@ -72,6 +76,7 @@ import {
   SalonAppointment,
   SalonService,
   SalonProduct,
+  SalonPackageTemplate,
   SalonCartItem,
   SalonClient,
   SalonStaff,
@@ -81,16 +86,22 @@ import {
   resolveStaffServiceCommissionRate,
   resolveProductRetailCommissionRate,
 } from '../staff/salonStaffHelpers';
+import {
+  SalonTaxInvoiceDocument,
+  formatPaymentMethodLabel,
+  printSalonTaxInvoice,
+} from '../invoices/SalonTaxInvoiceDocument';
 
 interface SalonPOSViewProps {
   tenant: Tenant | null;
   isDarkMode: boolean;
   showKpiWidgets?: boolean;
   onNavigateToChats?: () => void;
+  onOpenSettings?: (section?: string) => void;
   onBack?: () => void;
 }
 
-type CatalogTab = 'all' | 'services' | 'products';
+type CatalogTab = 'all' | 'services' | 'products' | 'packages';
 
 const COUPON_CODES: Record<string, { type: 'fixed' | 'percentage'; value: number }> = {
   WELCOME10: { type: 'percentage', value: 10 },
@@ -104,6 +115,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   isDarkMode,
   showKpiWidgets = true,
   onNavigateToChats,
+  onOpenSettings,
   onBack
 }) => {
   // State
@@ -113,6 +125,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [services, setServices] = useState<SalonService[]>([]);
   const [products, setProducts] = useState<SalonProduct[]>([]);
+  const [packages, setPackages] = useState<SalonPackageTemplate[]>([]);
   const [clients, setClients] = useState<SalonClient[]>([]);
   const [staffList, setStaffList] = useState<SalonStaff[]>([]);
   const [todayAppointments, setTodayAppointments] = useState<SalonAppointment[]>([]);
@@ -126,6 +139,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const [isWalkIn, setIsWalkIn] = useState(true);
   const [walkInName, setWalkInName] = useState('Walk-In Client');
   const [walkInPhone, setWalkInPhone] = useState('+91 98000 00000');
+  const [clientGstin, setClientGstin] = useState('');
+  const [applyGst, setApplyGst] = useState(true);
 
   // Pricing & Discounts
   const [couponInput, setCouponInput] = useState('');
@@ -147,6 +162,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     branchName: string;
     gstin: string;
     address: string;
+    phone: string;
+    email: string;
     upiVpa: string;
   }>(() => {
     let cachedUpi = '';
@@ -163,22 +180,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       branchName: tenant?.name || 'Tharo Salon & Spa',
       gstin: '',
       address: '',
+      phone: '',
+      email: '',
       upiVpa: cachedUpi || tenantTyped?.paymentGateways?.upiDirect?.vpa || tenantTyped?.upiVpa || ''
     };
   });
-  const [isConfigOpen, setIsConfigOpen] = useState(false);
-  const [configDraft, setConfigDraft] = useState<{
-    upiVpa: string;
-    branchName: string;
-    gstin: string;
-    address: string;
-  }>({
-    upiVpa: '',
-    branchName: tenant?.name || 'Tharo Salon & Spa',
-    gstin: '',
-    address: '',
-  });
-  const [isSavingConfig, setIsSavingConfig] = useState(false);
   const [upiUriCopied, setUpiUriCopied] = useState(false);
 
   // Payment Method
@@ -189,6 +195,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   // UI Flow & Modals
   const [mobilePosTab, setMobilePosTab] = useState<'catalog' | 'cart'>('catalog');
   const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const [isSendingOnline, setIsSendingOnline] = useState(false);
+  const [copiedPayLink, setCopiedPayLink] = useState(false);
+  const [isMarkingPaid, setIsMarkingPaid] = useState(false);
   const [completedInvoice, setCompletedInvoice] = useState<SalonInvoice | null>(null);
   const [postCheckoutAppointment, setPostCheckoutAppointment] = useState<SalonAppointment | null>(null);
   const [savedReviewUrl, setSavedReviewUrl] = useState('');
@@ -209,19 +218,28 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   };
 
-  // Fetch Services, Products, Clients, Staff & Today's Live Floor Queue
+  // Fetch Services, Products, Packages, Clients, Staff & Today's Live Floor Queue
   const loadPOSData = async () => {
     setIsLoading(true);
     try {
       const todayIso = getTodayIso();
-      const [srvData, prodData, cliData, stData, settingsData, apptData] = await Promise.all([
+      const [srvData, prodData, pkgData, cliData, stData, settingsData, apptData] = await Promise.all([
         apiClient<{ success: boolean; services: SalonService[] }>('/api/salon/services').catch(() => null),
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products').catch(() => null),
+        apiClient<{ success: boolean; templates: SalonPackageTemplate[] }>('/api/salon/packages/templates').catch(() => null),
         apiClient<{ success: boolean; clients: SalonClient[] }>('/api/salon/clients').catch(() => null),
         apiClient<{ success: boolean; staff: SalonStaff[] }>('/api/salon/staff').catch(() => null),
         apiClient<{
           success: boolean;
-          settings?: { branchName?: string; gstin?: string; address?: string; upiVpa?: string; reviewUrl?: string };
+          settings?: {
+            branchName?: string;
+            gstin?: string;
+            address?: string;
+            phone?: string;
+            email?: string;
+            upiVpa?: string;
+            reviewUrl?: string;
+          };
         }>('/api/salon/schedule/settings').catch(() => null),
         apiClient<{ success: boolean; appointments?: SalonAppointment[] }>(
           `/api/salon/appointments?date=${todayIso}`
@@ -229,7 +247,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       ]);
 
       if (settingsData?.settings) {
-        let localFallback: Partial<{ upiVpa: string; branchName: string; gstin: string; address: string }> = {};
+        let localFallback: Partial<{
+          upiVpa: string;
+          branchName: string;
+          gstin: string;
+          address: string;
+          phone: string;
+          email: string;
+        }> = {};
         if (typeof window !== 'undefined') {
           try {
             const raw = window.localStorage.getItem(posConfigStorageKey);
@@ -245,8 +270,10 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               '';
         setSalonMeta({
           branchName: settingsData.settings.branchName || localFallback.branchName || tenant?.name || 'Tharo Salon & Spa',
-          gstin: settingsData.settings.gstin || localFallback.gstin || '',
+          gstin: settingsData.settings.gstin !== undefined ? settingsData.settings.gstin : (localFallback.gstin || ''),
           address: settingsData.settings.address || localFallback.address || '',
+          phone: settingsData.settings.phone || localFallback.phone || '',
+          email: settingsData.settings.email || localFallback.email || '',
           upiVpa: resolvedUpiVpa.trim(),
         });
         const loadedReview = (settingsData.settings.reviewUrl || '').trim();
@@ -271,6 +298,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             }
           }
         } catch {}
+      }
+      if (pkgData && Array.isArray(pkgData.templates)) {
+        setPackages(pkgData.templates.filter(p => p.isActive !== false));
       }
       if (cliData && cliData.clients && cliData.clients.length > 0) {
         setClients(cliData.clients);
@@ -302,10 +332,33 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         apiClient<{ success: boolean; appointments?: SalonAppointment[] }>(`/api/salon/appointments?date=${todayIso}`).catch(() => null),
         apiClient<{ success: boolean; staff?: SalonStaff[] }>('/api/salon/staff').catch(() => null),
         apiClient<{ success: boolean; services?: SalonService[] }>('/api/salon/services').catch(() => null),
-      ]).then(([apptRes, stRes, srvRes]) => {
+        apiClient<{ success: boolean; templates?: SalonPackageTemplate[] }>('/api/salon/packages/templates').catch(() => null),
+        apiClient<{
+          success: boolean;
+          settings?: {
+            branchName?: string;
+            gstin?: string;
+            address?: string;
+            phone?: string;
+            email?: string;
+            upiVpa?: string;
+          };
+        }>('/api/salon/schedule/settings').catch(() => null),
+      ]).then(([apptRes, stRes, srvRes, pkgRes, settingsRes]) => {
         if (apptRes?.success && Array.isArray(apptRes.appointments)) setTodayAppointments(apptRes.appointments);
         if (stRes?.success && Array.isArray(stRes.staff)) setStaffList(stRes.staff);
         if (srvRes?.success && Array.isArray(srvRes.services)) setServices(srvRes.services);
+        if (pkgRes?.success && Array.isArray(pkgRes.templates)) setPackages(pkgRes.templates.filter(p => p.isActive !== false));
+        if (settingsRes?.settings) {
+          setSalonMeta((prev) => ({
+            branchName: settingsRes.settings?.branchName || prev.branchName,
+            gstin: settingsRes.settings?.gstin !== undefined ? settingsRes.settings.gstin : prev.gstin,
+            address: settingsRes.settings?.address !== undefined ? settingsRes.settings.address : prev.address,
+            phone: settingsRes.settings?.phone !== undefined ? settingsRes.settings.phone : prev.phone,
+            email: settingsRes.settings?.email !== undefined ? settingsRes.settings.email : prev.email,
+            upiVpa: settingsRes.settings?.upiVpa !== undefined ? settingsRes.settings.upiVpa.trim() : prev.upiVpa,
+          }));
+        }
         setQueueNowMs(Date.now());
       });
     };
@@ -323,7 +376,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   // Filter Catalog Items
   const filteredServices = useMemo(() => {
-    if (catalogTab === 'products') return [];
+    if (catalogTab === 'products' || catalogTab === 'packages') return [];
     return services.filter(
       s =>
         s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -332,7 +385,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   }, [services, catalogTab, searchQuery]);
 
   const filteredProducts = useMemo(() => {
-    if (catalogTab === 'services') return [];
+    if (catalogTab === 'services' || catalogTab === 'packages') return [];
     return products.filter(
       p =>
         p.category === 'Retail' &&
@@ -343,16 +396,32 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     );
   }, [products, catalogTab, searchQuery]);
 
+  const filteredPackages = useMemo(() => {
+    if (catalogTab === 'services' || catalogTab === 'products') return [];
+    const q = searchQuery.toLowerCase().trim();
+    return packages.filter(
+      pkg =>
+        !q ||
+        pkg.name.toLowerCase().includes(q) ||
+        (pkg.category && pkg.category.toLowerCase().includes(q)) ||
+        (pkg.description && pkg.description.toLowerCase().includes(q)) ||
+        (Array.isArray(pkg.servicesIncluded) &&
+          pkg.servicesIncluded.some(si => si.serviceName.toLowerCase().includes(q)))
+    );
+  }, [packages, catalogTab, searchQuery]);
+
   type PosCatalogEntry =
     | { kind: 'service'; item: SalonService }
-    | { kind: 'product'; item: SalonProduct };
+    | { kind: 'product'; item: SalonProduct }
+    | { kind: 'package'; item: SalonPackageTemplate };
 
   const combinedCatalogItems = useMemo<PosCatalogEntry[]>(
     () => [
       ...filteredServices.map((item) => ({ kind: 'service' as const, item })),
       ...filteredProducts.map((item) => ({ kind: 'product' as const, item })),
+      ...filteredPackages.map((item) => ({ kind: 'package' as const, item })),
     ],
-    [filteredServices, filteredProducts]
+    [filteredServices, filteredProducts, filteredPackages]
   );
 
   const retailProducts = useMemo(
@@ -360,14 +429,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     [products]
   );
 
-  const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen || isConfigOpen;
+  const isPosInspectorOpen = (isReceiptModalOpen && Boolean(completedInvoice)) || isUPIModalOpen;
   const posLayout = useAdaptiveWorkspaceLayout('salon-os-workspace', {
     isRightInspectorOpen: isPosInspectorOpen,
   });
+  const [posToolbarWidth, setPosToolbarWidth] = useState<number>(800);
   const { canvasWidth: posCanvasWidth } = useSalonWorkspaceMode(isPosInspectorOpen);
-  const isPosToolbarCompact = posCanvasWidth < 1100 || isPosInspectorOpen;
+  const isPosToolbarCompact =
+    isPosInspectorOpen || posToolbarWidth < 700 || posCanvasWidth < 1060;
   const isPosSearchCompact = Boolean(
-    (posLayout.isPipoOpen && isPosInspectorOpen) || posLayout.workspaceWidth < 680
+    (posLayout.isPipoOpen && isPosInspectorOpen) || posToolbarWidth < 460 || posLayout.workspaceWidth < 680
   );
   const [highlightedPosId, triggerPosPulse] = useSalonAtlasReturnPulse();
   const posCanvasRef = useRef<HTMLDivElement>(null);
@@ -484,8 +555,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
   // Cart Operations
   const handleAddToCart = (
-    item: SalonService | SalonProduct,
-    itemType: 'service' | 'product',
+    item: SalonService | SalonProduct | SalonPackageTemplate,
+    itemType: 'service' | 'product' | 'package',
     staffOverride?: SalonStaff[]
   ) => {
     if (itemType === 'product') {
@@ -511,7 +582,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         return copy;
       }
 
-      // Default stylist attribution: services use Staff optional/rule-based rate (0% if unset); retail uses Inventory product rate (0% if unset)
+      // Default stylist attribution: services/packages use Staff optional/rule-based rate (0% if unset); retail uses Inventory product rate (0% if unset)
       const defaultStaffObj = activeStaff[0];
       const defaultStylist = defaultStaffObj?.name || 'Unassigned';
       const defaultStylistId = defaultStaffObj?._id;
@@ -524,18 +595,27 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               category: item.category,
             });
 
+      const pkgItem = itemType === 'package' ? (item as SalonPackageTemplate) : null;
       const newItem: SalonCartItem = {
         id: `cart_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
         itemId: item._id,
         itemType,
         name: item.name,
-        category: item.category,
+        category: item.category || (itemType === 'package' ? 'Package Pass' : 'General'),
         quantity: 1,
         unitPrice: item.price,
         totalPrice: item.price,
         staffId: defaultStylistId,
         staffName: defaultStylist,
-        commissionRate: resolvedCommissionRate
+        commissionRate: resolvedCommissionRate,
+        hsnSac: itemType === 'product' ? '3305' : '999721',
+        ...(pkgItem
+          ? {
+              sessionsCount: pkgItem.sessionsCount,
+              validityDays: pkgItem.validityDays,
+              packageDescription: pkgItem.description,
+            }
+          : {}),
       };
 
       return [...prev, newItem];
@@ -633,9 +713,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   }, [subtotal, appliedCoupon, appliedCouponMeta, customDiscountType, customDiscountValue]);
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
-  const taxPercentage = 18;
-  const cgstAmount = Math.round((taxableAmount * 0.09) * 100) / 100;
-  const sgstAmount = Math.round((taxableAmount * 0.09) * 100) / 100;
+  const taxPercentage = applyGst ? 18 : 0;
+  const cgstAmount = applyGst ? Math.round((taxableAmount * 0.09) * 100) / 100 : 0;
+  const sgstAmount = applyGst ? Math.round((taxableAmount * 0.09) * 100) / 100 : 0;
   const totalAmount = Math.round((taxableAmount + cgstAmount + sgstAmount) * 100) / 100;
 
   useEffect(() => {
@@ -690,56 +770,94 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     }
   };
 
-  const handlePrintThermalReceipt = (invoice: SalonInvoice) => {
-    if (typeof window === 'undefined') return;
-    const printWin = window.open('', '_blank', 'width=380,height=640');
-    if (!printWin) {
-      window.print();
-      return;
-    }
-    const itemsHtml = (invoice.lineItems || [])
-      .map(
-        (item) =>
-          `<tr><td style="padding:4px 0;">${item.quantity}x ${item.name}</td><td style="text-align:right;padding:4px 0;">₹${Number(item.totalPrice || 0).toLocaleString('en-IN')}</td></tr>`
-      )
-      .join('');
-    printWin.document.write(`<!doctype html><html><head><title>${invoice.invoiceId}</title></head><body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 18px; color: #0f172a; font-size: 12px;">
-      <div style="text-align:center; border-bottom: 1px dashed #cbd5e1; padding-bottom: 10px; margin-bottom: 10px;">
-        <div style="font-size:15px;font-weight:700;">${salonMeta.branchName || tenant?.name || 'Tharo Salon & Spa'}</div>
-        ${salonMeta.address ? `<div style="font-size:10px;color:#475569;margin-top:2px;">${salonMeta.address}</div>` : ''}
-        ${salonMeta.gstin ? `<div style="font-size:10px;color:#475569;margin-top:2px;">GSTIN: ${salonMeta.gstin}</div>` : ''}
-        <div style="font-size:11px;margin-top:6px;">Invoice: ${invoice.invoiceId} | ${new Date(invoice.paidAt || invoice.createdAt || Date.now()).toLocaleString('en-IN')}</div>
-        <div style="font-size:11px;">Client: ${invoice.clientName} (${invoice.clientPhone})</div>
-      </div>
-      <table style="width:100%; border-collapse: collapse; font-size:12px;">${itemsHtml}</table>
-      <div style="border-top: 1px dashed #cbd5e1; margin-top: 10px; padding-top: 8px;">
-        <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>₹${Number(invoice.subtotal || 0).toLocaleString('en-IN')}</span></div>
-        ${invoice.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-₹${Number(invoice.discountAmount).toLocaleString('en-IN')}</span></div>` : ''}
-        <div style="display:flex;justify-content:space-between;"><span>CGST + SGST (18%)</span><span>₹${(Number(invoice.cgstAmount || 0) + Number(invoice.sgstAmount || 0)).toFixed(2)}</span></div>
-        <div style="display:flex;justify-content:space-between;font-weight:700;font-size:14px;margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px;"><span>Grand Total</span><span>₹${Number(invoice.totalAmount || 0).toLocaleString('en-IN')}</span></div>
-        <div style="font-size:10px;color:#64748b;margin-top:8px;text-align:center;">Settled via ${String(invoice.paymentMethod || 'upi').toUpperCase()}</div>
-      </div>
-      <script>window.onload = function(){ window.print(); };</script>
-    </body></html>`);
-    printWin.document.close();
+  const handlePrintInvoice = (invoice: SalonInvoice, mode: 'a4' | 'thermal' = 'a4') => {
+    printSalonTaxInvoice(
+      invoice,
+      {
+        ...salonMeta,
+        fallbackName: salonMeta.branchName || tenant?.name || 'Tharo Salon & Spa',
+      },
+      mode
+    );
   };
 
-  // Complete Sale
-  const handleCompleteSale = async () => {
+  const resolveCompletedPaymentLink = (invoice: SalonInvoice): string => {
+    if (invoice.paymentLinkUrl) return invoice.paymentLinkUrl;
+    if (typeof window !== 'undefined') {
+      return `${window.location.origin}/pay/salon/${invoice._id}`;
+    }
+    return `/pay/salon/${invoice._id}`;
+  };
+
+  const handleCopyCompletedPayLink = async () => {
+    if (!completedInvoice) return;
+    const link = resolveCompletedPaymentLink(completedInvoice);
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedPayLink(true);
+      showNotification('Online invoice & payment link copied');
+      setTimeout(() => setCopiedPayLink(false), 2200);
+    } catch {
+      showNotification('Unable to copy payment link');
+    }
+  };
+
+  const handleMarkCompletedInvoicePaid = async () => {
+    if (!completedInvoice || completedInvoice.status === 'paid') return;
+    setIsMarkingPaid(true);
+    try {
+      const res = await apiClient<{ success: boolean; invoice: SalonInvoice }>(
+        `/api/salon/invoices/${completedInvoice._id}/status`,
+        {
+          method: 'PATCH',
+          body: JSON.stringify({
+            status: 'paid',
+            paymentMethod: paymentMethod || 'upi',
+            notes: `Settled at POS counter via ${String(paymentMethod || 'upi').toUpperCase()}`,
+          }),
+        }
+      );
+      if (res?.success && res.invoice) {
+        setCompletedInvoice(res.invoice);
+        window.dispatchEvent(new CustomEvent('salon-data-updated'));
+        showNotification(`Invoice #${res.invoice.invoiceId} marked Paid & packages activated`);
+      }
+    } catch (err: unknown) {
+      showNotification(err instanceof Error ? err.message : 'Unable to mark invoice as paid');
+    } finally {
+      setIsMarkingPaid(false);
+    }
+  };
+
+  // Complete Sale (Counter Paid OR Send Online Payment Link for advance packages/services)
+  const handleCompleteSale = async (checkoutMode: 'paid' | 'online_pending' = 'paid') => {
     if (cartItems.length === 0) return;
 
-    const clientName = isWalkIn ? walkInName : selectedClient?.name || 'Walk-In Client';
-    const clientPhone = isWalkIn ? walkInPhone : selectedClient?.phone || '+91 98000 00000';
+    const isOnlinePending = checkoutMode === 'online_pending';
+    const clientName = isWalkIn ? walkInName.trim() : selectedClient?.name || 'Walk-In Client';
+    const clientPhone = isWalkIn ? walkInPhone.trim() : selectedClient?.phone || '';
     const clientEmail = !isWalkIn ? selectedClient?.email : undefined;
 
-    setIsCheckingOut(true);
+    if (isOnlinePending && clientPhone.replace(/\D/g, '').length < 10) {
+      showNotification('Enter a valid 10-digit client phone number to send an online invoice');
+      return;
+    }
+
+    if (isOnlinePending) {
+      setIsSendingOnline(true);
+    } else {
+      setIsCheckingOut(true);
+    }
+
     try {
+      const hasPackages = cartItems.some(ci => ci.itemType === 'package');
       const payload = {
         clientId: !isWalkIn ? selectedClient?._id : undefined,
         appointmentId: linkedAppointment?._id,
-        clientName,
-        clientPhone,
+        clientName: clientName || 'Walk-In Client',
+        clientPhone: clientPhone || '+91 98000 00000',
         clientEmail,
+        ...(clientGstin.trim() ? { clientGstin: clientGstin.trim().toUpperCase() } : {}),
         lineItems: cartItems,
         subtotal,
         discountType: appliedCouponMeta ? appliedCouponMeta.discountType : customDiscountType,
@@ -750,22 +868,33 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         cgstAmount,
         sgstAmount,
         totalAmount,
-        paymentMethod,
+        paymentMethod: isOnlinePending ? 'online_link' : paymentMethod,
         splitDetails:
-          paymentMethod === 'split'
+          !isOnlinePending && paymentMethod === 'split'
             ? { cash: splitCashAmount, upi: splitOnlineAmount }
             : undefined,
-        notes: `POS Checkout completed via ${paymentMethod.toUpperCase()}`
+        status: isOnlinePending ? 'pending' : 'paid',
+        sendWhatsApp: isOnlinePending,
+        notes: isOnlinePending
+          ? hasPackages
+            ? 'Advance package online payment link dispatched via POS'
+            : 'Online payment invoice dispatched via POS'
+          : `POS Checkout completed via ${paymentMethod.toUpperCase()}`
       };
 
-      const data = await apiClient<{ success: boolean; invoice: SalonInvoice }>('/api/salon/invoices', {
+      const data = await apiClient<{
+        success: boolean;
+        invoice: SalonInvoice;
+        whatsappDispatched?: boolean;
+        enrolledPackages?: Array<{ name: string; totalSessions: number }>;
+      }>('/api/salon/invoices', {
         method: 'POST',
         body: JSON.stringify(payload)
       });
 
       if (data.success && data.invoice) {
         setCompletedInvoice(data.invoice);
-        setPostCheckoutAppointment(linkedAppointment || null);
+        setPostCheckoutAppointment(isOnlinePending ? null : linkedAppointment || null);
         setLinkedAppointment(null);
         setReviewSent(false);
         setIsUPIModalOpen(false);
@@ -775,7 +904,14 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         setAppliedCoupon(null);
         setAppliedCouponMeta(null);
         setCustomDiscountValue(0);
-        showNotification(`Bill #${data.invoice.invoiceId} generated`);
+        setClientGstin('');
+        showNotification(
+          isOnlinePending
+            ? `Online invoice #${data.invoice.invoiceId} sent to ${data.invoice.clientPhone}`
+            : hasPackages
+              ? `Bill #${data.invoice.invoiceId} settled & prepaid package activated`
+              : `Bill #${data.invoice.invoiceId} generated`
+        );
         // Refresh products & today's queue so Inventory + Floor Queue reflect updates
         apiClient<{ success: boolean; products: SalonProduct[] }>('/api/salon/products')
           .then(d => d.success && setProducts(d.products))
@@ -787,14 +923,15 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
           .catch(() => {});
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
         window.dispatchEvent(new CustomEvent('salon-staff-updated'));
-        if (payload.lineItems.some((li: any) => li.itemType === 'product')) {
+        if (payload.lineItems.some((li) => li.itemType === 'product')) {
           window.dispatchEvent(new CustomEvent('salon-inventory-updated'));
         }
       }
-    } catch (err: any) {
-      showNotification(err?.message || 'Checkout failed. Verify client & wallet balance.');
+    } catch (err: unknown) {
+      showNotification(err instanceof Error ? err.message : 'Checkout failed. Verify client & wallet balance.');
     } finally {
       setIsCheckingOut(false);
+      setIsSendingOnline(false);
     }
   };
 
@@ -862,8 +999,6 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const posPanelKey =
     isReceiptModalOpen && completedInvoice
       ? `pos-receipt-${completedInvoice._id}`
-      : isConfigOpen
-      ? 'pos-configure'
       : isUPIModalOpen
       ? 'pos-upi'
       : null;
@@ -881,65 +1016,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     });
   }, [activeUpiVpa, activeUpiPayeeName, totalAmount]);
 
-  const handleOpenPosConfigure = () => {
-    setConfigDraft({
-      upiVpa: salonMeta.upiVpa,
-      branchName: salonMeta.branchName,
-      gstin: salonMeta.gstin,
-      address: salonMeta.address,
-    });
-    setIsUPIModalOpen(false);
-    setIsReceiptModalOpen(false);
-    setIsConfigOpen(true);
-  };
-
-  const handleTogglePosConfigure = () => {
-    if (isConfigOpen) {
-      setIsConfigOpen(false);
-      return;
-    }
-    handleOpenPosConfigure();
-  };
-
   const handleOpenUpiQr = () => {
-    setIsConfigOpen(false);
     setIsReceiptModalOpen(false);
     setIsUPIModalOpen(true);
-  };
-
-  const handleSavePosConfig = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const nextMeta = {
-      upiVpa: configDraft.upiVpa.trim(),
-      branchName: configDraft.branchName.trim() || tenant?.name || 'Tharo Salon & Spa',
-      gstin: configDraft.gstin.trim().toUpperCase(),
-      address: configDraft.address.trim(),
-    };
-    setIsSavingConfig(true);
-    try {
-      if (typeof window !== 'undefined') {
-        try {
-          window.localStorage.setItem(posConfigStorageKey, JSON.stringify(nextMeta));
-        } catch {}
-      }
-      await apiClient<{ success: boolean }>('/api/salon/schedule/settings', {
-        method: 'PUT',
-        body: JSON.stringify(nextMeta),
-      });
-      setSalonMeta(nextMeta);
-      setIsConfigOpen(false);
-      showNotification(
-        nextMeta.upiVpa
-          ? `POS configured with UPI ID ${nextMeta.upiVpa}`
-          : 'POS configuration updated'
-      );
-    } catch {
-      setSalonMeta(nextMeta);
-      setIsConfigOpen(false);
-      showNotification('POS configuration saved for this counter');
-    } finally {
-      setIsSavingConfig(false);
-    }
   };
 
   const handleCopyUpiUri = async () => {
@@ -956,7 +1035,6 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
   const handleClosePosInspector = () => {
     setIsReceiptModalOpen(false);
     setIsUPIModalOpen(false);
-    setIsConfigOpen(false);
   };
 
   return (
@@ -973,8 +1051,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
           label="Sellable Catalog"
-          value={services.length + retailProducts.length}
-          subtext={`${services.length} services · ${retailProducts.length} retail`}
+          value={services.length + retailProducts.length + packages.length}
+          subtext={`${services.length} services · ${retailProducts.length} retail · ${packages.length} packages`}
           icon={<Scissors className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
           onClick={() => {
             setCatalogTab('all');
@@ -1026,13 +1104,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       </SalonKpiStrip>
 
       <div className="flex items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden min-w-0">
-      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
+      <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container/pos">
 
       {/* Mobile Tab Switcher (Catalog vs Cart) */}
       <SalonSegmentedControl
         layoutId="salon-pos-mobile-tabs"
         ariaLabel="POS mobile view"
-        className="@[820px]:hidden w-full !h-auto"
+        className="@[820px]/pos:hidden w-full !h-auto shrink-0"
         buttonClassName="h-[34px]"
         value={mobilePosTab}
         onChange={setMobilePosTab}
@@ -1042,7 +1120,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             label: (
               <>
                 <Scissors className="w-3.5 h-3.5 shrink-0" />
-                <span>Catalog ({services.length + products.length})</span>
+                <span>Catalog ({services.length + retailProducts.length + packages.length})</span>
               </>
             ),
           },
@@ -1064,32 +1142,40 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
       />
 
       {/* 2-Panel POS Layout: Left 62% Catalog, Right 38% Cart / Billing */}
-      <div className="grid grid-cols-1 @[820px]:grid-cols-12 gap-4 items-start lg:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-hidden">
+      <div className="grid grid-cols-1 @[820px]/pos:grid-cols-12 lg:@[820px]/pos:grid-rows-[minmax(0,1fr)] gap-4 items-start @[820px]/pos:items-stretch lg:flex-1 lg:min-h-0 lg:overflow-y-auto lg:@[820px]/pos:overflow-hidden overscroll-contain scrollbar-none">
         {/* ── LEFT PANEL: CATALOG SELECTOR (7 Cols) ────────────────────────────────── */}
-        <div className={`${mobilePosTab === 'catalog' ? 'block' : 'hidden'} @[820px]:block @[820px]:flex @[820px]:flex-col @[820px]:min-h-0 @[820px]:overflow-hidden @[820px]:col-span-7 space-y-3 @container`}>
+        <div className={`${mobilePosTab === 'catalog' ? 'flex flex-col' : 'hidden'} @[820px]/pos:flex @[820px]/pos:flex-col lg:@[820px]/pos:h-full lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-hidden @[820px]/pos:col-span-7 gap-3 @container`}>
           {/* Search & Category Filter Bar */}
-          <SalonToolbarBar compact={isPosToolbarCompact ? true : undefined} className="shrink-0">
-            <div className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
+          <SalonToolbarBar
+            compact={isPosToolbarCompact}
+            onWidthChange={setPosToolbarWidth}
+            className="shrink-0"
+          >
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               <SalonSegmentedControl
                 layoutId="salon-pos-catalog-tab"
                 ariaLabel="Filter catalog items"
                 equalWidth={false}
                 className="w-fit self-start max-w-full shrink-0"
                 value={catalogTab}
-                onChange={setCatalogTab}
+                onChange={(next) => {
+                  setCatalogTab(next);
+                  setCatalogPage(1);
+                }}
                 options={[
                   { value: 'all', label: 'All' },
                   { value: 'services', label: 'Services' },
                   { value: 'products', label: 'Retail' },
+                  { value: 'packages', label: 'Packages' },
                 ]}
               />
 
               <SalonToolbarSearch
                 value={searchQuery}
                 onChange={setSearchQuery}
-                placeholder="Search services or retail products"
+                placeholder="Search catalog"
                 compact={isPosSearchCompact}
-                className="flex-1 min-w-[140px] @[520px]:min-w-[180px] max-w-[320px]"
+                className="flex-1 min-w-0 max-w-[320px]"
               />
             </div>
 
@@ -1101,33 +1187,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                 onPageChange={setCatalogPage}
                 onOpenAtlas={() => setCatalogViewMode('atlas')}
               />
-              <button
-                type="button"
-                onClick={handleTogglePosConfigure}
-                aria-label="Configure POS"
-                data-tahoe-tooltip={isPosToolbarCompact ? 'Configure POS' : undefined}
-                className={`h-8 rounded-full border text-xs font-medium transition cursor-pointer inline-flex items-center justify-center gap-1.5 shrink-0 ${
-                  isPosToolbarCompact ? 'w-8 px-0' : 'px-3'
-                } ${
-                  isConfigOpen
-                    ? 'bg-teal-50 dark:bg-teal-950/60 border-teal-500/70 text-teal-700 dark:text-teal-300 shadow-2xs'
-                    : 'bg-white/80 dark:bg-white/[0.06] border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-white/[0.1]'
-                }`}
-              >
-                <Settings2 className="w-3.5 h-3.5 shrink-0" />
-                {!isPosToolbarCompact && <span>Configure</span>}
-              </button>
               <SalonToolbarOverflowMenu
-                compact={isPosToolbarCompact ? true : undefined}
+                compact={isPosToolbarCompact}
                 items={[
-                  {
-                    id: 'configure-pos',
-                    label: 'Configure POS',
-                    title: 'Configure POS',
-                    icon: <Settings2 className="w-4 h-4 shrink-0" />,
-                    isActive: isConfigOpen,
-                    onClick: handleTogglePosConfigure,
-                  },
                   {
                     id: 'refresh-pos-catalog',
                     label: 'Refresh Catalog',
@@ -1180,7 +1242,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               <span className="salon-active-shimmer">Loading salon catalog...</span>
             </div>
           ) : catalogViewMode === 'atlas' ? (
-            <div ref={posCanvasRef} className="@[820px]:flex-1 @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <div ref={posCanvasRef} className="lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2">
               <SalonSemanticAtlas
                 layoutId="salon-pos-atlas"
                 domainLabel="Catalog"
@@ -1199,6 +1261,21 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       secondaryBadge: `${srv.durationMinutes}m`,
                       statusTone: inCart ? 'teal' : 'neutral',
                       domainGroup: srv.category || 'Services',
+                    };
+                  }
+                  if (entry.kind === 'package') {
+                    const pkg = entry.item;
+                    const inCart = cartItems.find((ci) => ci.itemId === pkg._id && ci.itemType === 'package');
+                    return {
+                      id: pkg._id,
+                      index,
+                      title: pkg.name,
+                      subtitle: `${pkg.sessionsCount} sessions · Valid ${pkg.validityDays}d`,
+                      metric: `₹${Math.round(pkg.price || 0).toLocaleString('en-IN')}`,
+                      statusLabel: inCart ? `${inCart.quantity} in cart` : 'Package',
+                      secondaryBadge: `${pkg.sessionsCount} sess`,
+                      statusTone: inCart ? 'teal' : 'amber',
+                      domainGroup: `Packages · ${pkg.category || 'Passes'}`,
                     };
                   }
                   const prod = entry.item;
@@ -1222,12 +1299,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   triggerPosPulse(item.id);
                   if (entry?.kind === 'service') {
                     handleAddToCart(entry.item, 'service');
+                  } else if (entry?.kind === 'package') {
+                    handleAddToCart(entry.item, 'package');
                   } else if (entry?.kind === 'product' && entry.item.stockLevel > 0) {
                     handleAddToCart(entry.item, 'product');
                   }
                 }}
                 onFocusGroup={(groupKey) => {
-                  if (groupKey.startsWith('Retail · ')) {
+                  if (groupKey.startsWith('Packages · ')) {
+                    setCatalogTab('packages');
+                  } else if (groupKey.startsWith('Retail · ')) {
                     setCatalogTab('products');
                   } else {
                     setCatalogTab('services');
@@ -1239,8 +1320,8 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               />
             </div>
           ) : catalogViewMode === 'table' ? (
-            <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
-              <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
+            <div className="h-fit max-h-full lg:@[820px]/pos:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="overflow-x-auto lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1281,6 +1362,49 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                                 </span>
                               ) : (
                                 <span className="text-[11px] font-semibold text-teal-600 dark:text-teal-400">
+                                  + Add
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      }
+                      if (entry.kind === 'package') {
+                        const pkg = entry.item;
+                        const inCart = cartItems.find(ci => ci.itemId === pkg._id && ci.itemType === 'package');
+                        return (
+                          <tr
+                            key={`tbl_pkg_${pkg._id}`}
+                            onClick={() => handleAddToCart(pkg, 'package')}
+                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
+                          >
+                            <td className="py-2.5 px-3 @[700px]:px-3.5 text-left align-middle">
+                              <div className="font-bold text-slate-900 dark:text-white break-words leading-snug">{pkg.name}</div>
+                              <div className="text-[11px] text-amber-700 dark:text-amber-400 break-words leading-snug mt-0.5">
+                                Package · {pkg.category || 'Wellness Pass'}
+                              </div>
+                              <div className="text-[10.5px] text-slate-500 dark:text-slate-400 break-words leading-snug mt-0.5 @[500px]:hidden tabular-nums">
+                                <span className="font-semibold text-slate-600 dark:text-slate-300">Details:</span> {pkg.sessionsCount} sessions · {pkg.validityDays}d
+                              </div>
+                            </td>
+                            <td className="hidden @[500px]:table-cell py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle text-slate-500 dark:text-slate-400 tabular-nums">
+                              {pkg.sessionsCount} sessions · {pkg.validityDays}d
+                            </td>
+                            <td className="py-2.5 px-2.5 @[700px]:px-3.5 text-center align-middle font-bold text-slate-900 dark:text-white tabular-nums">
+                              <div>₹{pkg.price.toLocaleString('en-IN')}</div>
+                              {pkg.savingsAmount > 0 && (
+                                <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                  Save ₹{pkg.savingsAmount.toLocaleString('en-IN')}
+                                </div>
+                              )}
+                            </td>
+                            <td className="py-2.5 pl-2 pr-3 @[700px]:px-3.5 text-center align-middle whitespace-nowrap">
+                              {inCart ? (
+                                <span className="inline-block text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-amber-600 text-white tabular-nums">
+                                  {inCart.quantity} in cart
+                                </span>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-400">
                                   + Add
                                 </span>
                               )}
@@ -1343,7 +1467,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               </div>
             </div>
           ) : (
-            <div ref={posCanvasRef} className="@[820px]:flex-1 @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none pb-2">
+            <div ref={posCanvasRef} className="lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none pb-2">
             <SalonZoomCanvas modeKey="pos-catalog-grid">
             <div className="grid grid-cols-1 @[480px]:grid-cols-2 @[780px]:grid-cols-3 gap-3">
               {paginatedCatalogItems.map(entry => {
@@ -1387,6 +1511,71 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           </span>
                         ) : (
                           <span className="text-[10px] font-semibold text-teal-600 dark:text-teal-400 group-hover:underline">
+                            + Add
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (entry.kind === 'package') {
+                  const pkg = entry.item;
+                  const inCart = cartItems.find(ci => ci.itemId === pkg._id && ci.itemType === 'package');
+                  const includedNames = (pkg.servicesIncluded || [])
+                    .map(si => (si.quantity > 1 ? `${si.quantity}× ${si.serviceName}` : si.serviceName))
+                    .slice(0, 2)
+                    .join(', ');
+                  return (
+                    <div
+                      key={`pkg_${pkg._id}`}
+                      onClick={() => handleAddToCart(pkg, 'package')}
+                      className={`p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:border-amber-500/50 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === pkg._id ? 'salon-atlas-target-ring' : ''}`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-1.5 mb-1.5">
+                          <span
+                            className="text-[9.5px] font-bold px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-800/60 whitespace-normal break-words leading-snug inline-flex items-center gap-1"
+                            title={`Package · ${pkg.category}`}
+                          >
+                            <Gift className="w-2.5 h-2.5 shrink-0" />
+                            <span>Package</span>
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium shrink-0 tabular-nums">
+                            {pkg.sessionsCount} sess · {pkg.validityDays}d
+                          </span>
+                        </div>
+                        <h4
+                          className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug"
+                          title={pkg.name}
+                        >
+                          {pkg.name}
+                        </h4>
+                        {(includedNames || pkg.description) && (
+                          <p className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug mt-1">
+                            {includedNames || pkg.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1.5">
+                        <div className="min-w-0">
+                          <span className="text-xs font-bold tabular-nums text-slate-900 dark:text-white block">
+                            ₹{pkg.price.toLocaleString('en-IN')}
+                          </span>
+                          {pkg.savingsAmount > 0 && (
+                            <span className="text-[9.5px] font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums block">
+                              Save ₹{pkg.savingsAmount.toLocaleString('en-IN')}
+                            </span>
+                          )}
+                        </div>
+
+                        {inCart ? (
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-600 text-white shrink-0">
+                            {inCart.quantity} in cart
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 group-hover:underline shrink-0">
                             + Add
                           </span>
                         )}
@@ -1459,12 +1648,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
 
         {/* ── RIGHT PANEL: BILLING CART & CASHIER (5 Cols) ─────────────────────────── */}
-        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} @[820px]:block @[820px]:max-h-full @[820px]:min-h-0 @[820px]:overflow-y-auto overscroll-contain scrollbar-none @[820px]:col-span-5 space-y-3.5`}>
+        <div className={`${mobilePosTab === 'cart' ? 'block' : 'hidden'} @[820px]/pos:block lg:@[820px]/pos:h-full lg:@[820px]/pos:max-h-full lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none @[820px]/pos:col-span-5 space-y-3.5 pb-2`}>
           {/* Mobile Back to Catalog Button */}
           <button
             type="button"
             onClick={() => setMobilePosTab('catalog')}
-            className="@[820px]:hidden w-full py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
+            className="@[820px]/pos:hidden w-full py-2.5 px-3 rounded-2xl border border-dashed border-teal-500/50 text-teal-700 dark:text-teal-300 bg-teal-50/60 dark:bg-teal-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer active:scale-[0.99]"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Catalog</span>
@@ -1663,6 +1852,13 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   />
                 </div>
               )}
+              <input
+                type="text"
+                value={clientGstin}
+                onChange={e => setClientGstin(e.target.value.toUpperCase())}
+                placeholder="Client GSTIN (Optional — for B2B tax invoice)"
+                className="w-full px-2.5 py-1 rounded-xl text-[11px] bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 tabular-nums text-slate-800 dark:text-slate-200 focus:outline-none focus:border-teal-500"
+              />
             </div>
 
             {/* Cart Items List */}
@@ -1670,7 +1866,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               {cartItems.length === 0 ? (
                 <div className="p-8 text-center text-xs text-slate-400 bg-slate-50/50 dark:bg-slate-900/40 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
                   <ShoppingBag className="w-6 h-6 mx-auto mb-1.5 text-slate-300 dark:text-slate-600" />
-                  <span>Cart is empty. Click items from the catalog.</span>
+                  <span>Cart is empty. Click services, retail or packages from the catalog.</span>
                 </div>
               ) : (
                 cartItems.map(item => (
@@ -1680,7 +1876,9 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5">
-                        {item.itemType === 'service' ? (
+                        {item.itemType === 'package' ? (
+                          <Gift className="w-3 h-3 text-amber-600 shrink-0" />
+                        ) : item.itemType === 'service' ? (
                           <Scissors className="w-3 h-3 text-teal-600 shrink-0" />
                         ) : (
                           <Package className="w-3 h-3 text-indigo-600 shrink-0" />
@@ -1689,6 +1887,11 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                           {item.name}
                         </h5>
                       </div>
+                      {item.itemType === 'package' && item.sessionsCount && (
+                        <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400 tabular-nums mt-0.5">
+                          Prepaid Pass · {item.sessionsCount * item.quantity} sessions · Valid {item.validityDays || 90}d
+                        </div>
+                      )}
 
                       {/* Staff attribution selector */}
                       <div className="mt-1 flex items-center flex-wrap gap-1.5 text-[10.5px]">
@@ -1796,17 +1999,34 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
 
               {discountAmount > 0 && (
                 <div className="flex items-center justify-between text-emerald-600 dark:text-emerald-400 font-medium">
-                  <span>Discount</span>
+                  <span>Discount{appliedCoupon ? ` (${appliedCoupon})` : ''}</span>
                   <span className="tabular-nums">-₹{discountAmount.toLocaleString('en-IN')}</span>
                 </div>
               )}
 
               <div className="flex items-center justify-between text-[11px]">
-                <span>CGST (9%) + SGST (9%)</span>
+                <label className="inline-flex items-center gap-1.5 cursor-pointer text-slate-600 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={applyGst}
+                    onChange={e => setApplyGst(e.target.checked)}
+                    className="rounded border-slate-300 text-teal-600 focus:ring-slate-400"
+                  />
+                  <span>GST 18% (9% CGST + 9% SGST)</span>
+                </label>
                 <span className="tabular-nums font-medium text-slate-700 dark:text-slate-300">
                   ₹{(cgstAmount + sgstAmount).toFixed(2)}
                 </span>
               </div>
+
+              {applyGst && (cgstAmount > 0 || sgstAmount > 0) && (
+                <div className="flex items-center justify-between text-[10.5px] text-slate-400 pl-5 tabular-nums">
+                  <span>Taxable: ₹{taxableAmount.toLocaleString('en-IN')}</span>
+                  <span>
+                    CGST ₹{cgstAmount.toFixed(2)} · SGST ₹{sgstAmount.toFixed(2)}
+                  </span>
+                </div>
+              )}
 
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80 text-sm font-bold text-slate-900 dark:text-white">
                 <span>Grand Total</span>
@@ -1860,13 +2080,15 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                       <QrCode className="w-4 h-4 text-slate-400 shrink-0" />
                       <span className="truncate">UPI ID not configured</span>
                     </div>
-                    <button
-                      type="button"
-                      onClick={handleOpenPosConfigure}
-                      className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11.5px] cursor-pointer shrink-0 transition"
-                    >
-                      Configure
-                    </button>
+                    {onOpenSettings && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenSettings('payments_gst')}
+                        className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11.5px] cursor-pointer shrink-0 transition"
+                      >
+                        Payment Settings
+                      </button>
+                    )}
                   </div>
                 )
               )}
@@ -1912,20 +2134,38 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               )}
             </div>
 
-            {/* Complete Sale Button */}
-            <button
-              type="button"
-              disabled={cartItems.length === 0 || isCheckingOut}
-              onClick={handleCompleteSale}
-              className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-40"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>
-                {isCheckingOut
-                  ? 'Processing Checkout...'
-                  : `Complete Checkout • ₹${totalAmount.toLocaleString('en-IN')}`}
-              </span>
-            </button>
+            {/* Complete Sale & Send Invoice Online Actions */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={cartItems.length === 0 || isCheckingOut || isSendingOnline}
+                onClick={() => handleCompleteSale('paid')}
+                className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition cursor-pointer disabled:opacity-40"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>
+                  {isCheckingOut
+                    ? 'Processing Checkout'
+                    : `Complete Checkout • ₹${totalAmount.toLocaleString('en-IN')}`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={cartItems.length === 0 || isCheckingOut || isSendingOnline}
+                onClick={() => handleCompleteSale('online_pending')}
+                className="w-full py-2 rounded-xl border border-teal-600/40 dark:border-teal-500/40 bg-teal-50/70 hover:bg-teal-50 dark:bg-teal-950/40 dark:hover:bg-teal-950/60 text-teal-800 dark:text-teal-200 font-semibold text-xs flex items-center justify-center gap-2 transition cursor-pointer disabled:opacity-40"
+              >
+                <Globe className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isSendingOnline
+                    ? 'Sending Online Invoice'
+                    : cartItems.some(ci => ci.itemType === 'package')
+                      ? 'Send Package Invoice & Pay Link Online'
+                      : 'Send Invoice & Pay Link Online'}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -1961,25 +2201,37 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         panelKey={posPanelKey}
         onClose={handleClosePosInspector}
         ariaLabel="POS Billing Inspector"
-        size="standard"
+        size={isReceiptModalOpen ? 'wide' : 'standard'}
       >
       {/* ─────────────────────────────────────────────────────────────────────────────
-          POST-CHECKOUT RECEIPT INSPECTOR
+          POST-CHECKOUT & ONLINE PAYMENT LINK TAX INVOICE INSPECTOR
           ───────────────────────────────────────────────────────────────────────────── */}
       {isReceiptModalOpen && completedInvoice && (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           {/* Header */}
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                <CheckCircle2 className="w-4 h-4" />
+              <div
+                className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                  completedInvoice.status === 'pending'
+                    ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400'
+                    : 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400'
+                }`}
+              >
+                {completedInvoice.status === 'pending' ? (
+                  <Clock className="w-4 h-4" />
+                ) : (
+                  <CheckCircle2 className="w-4 h-4" />
+                )}
               </div>
               <div className="min-w-0">
                 <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                  Sale Completed Successfully
+                  {completedInvoice.status === 'pending'
+                    ? 'Online Invoice Ready & Dispatched'
+                    : 'Sale Completed Successfully'}
                 </h3>
-                <p className="text-[10px] tabular-nums text-slate-500 whitespace-normal break-words leading-snug">
-                  {completedInvoice.invoiceId} • <span className="capitalize">{completedInvoice.paymentMethod}</span>
+                <p className="text-[10.5px] tabular-nums text-slate-500 whitespace-normal break-words leading-snug">
+                  {completedInvoice.invoiceId} • {formatPaymentMethodLabel(completedInvoice.paymentMethod)}
                 </p>
               </div>
             </div>
@@ -1992,53 +2244,65 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             </button>
           </div>
 
-          {/* Receipt Body */}
-          <div className="p-4 space-y-3 tabular-nums text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div className="text-center pb-2 border-b border-dashed border-slate-200 dark:border-slate-800">
-                <h4 className="font-bold text-sm text-slate-900 dark:text-white">{salonMeta.branchName || tenant?.name || 'Tharo Salon & Spa'}</h4>
-                <p className="text-[10px] text-slate-500 font-sans">
-                  {salonMeta.gstin ? `GSTIN: ${salonMeta.gstin}` : 'GST Invoice'}{salonMeta.address ? ` · ${salonMeta.address}` : ''}
-                </p>
-                <div className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                  Client: {completedInvoice.clientName} ({completedInvoice.clientPhone})
+          {/* Executive Tax Invoice Body */}
+          <div className="p-4 space-y-3 text-xs overflow-y-auto overscroll-contain scrollbar-none flex-1">
+            <SalonTaxInvoiceDocument
+              invoice={completedInvoice}
+              salonMeta={{
+                ...salonMeta,
+                fallbackName: salonMeta.branchName || tenant?.name || 'Tharo Salon & Spa',
+              }}
+              compact
+            />
+
+            {/* Online Payment / Digital Invoice Share Card */}
+            <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                  <Globe className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                  <span>
+                    {completedInvoice.status === 'pending'
+                      ? 'Online Payment Link'
+                      : 'Digital Tax Invoice Link'}
+                  </span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleCopyCompletedPayLink}
+                    className="px-2 py-1 rounded-lg bg-white hover:bg-slate-100 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-slate-200/80 dark:border-white/10 text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition cursor-pointer"
+                  >
+                    {copiedPayLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedPayLink ? 'Copied' : 'Copy Link'}</span>
+                  </button>
+                  <a
+                    href={resolveCompletedPaymentLink(completedInvoice)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/50 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 transition"
+                  >
+                    <span>Open</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
                 </div>
               </div>
+              <p className="text-[10.5px] text-slate-500 dark:text-slate-400 break-all tabular-nums">
+                {resolveCompletedPaymentLink(completedInvoice)}
+              </p>
+              {completedInvoice.status === 'pending' && (
+                <button
+                  type="button"
+                  disabled={isMarkingPaid}
+                  onClick={handleMarkCompletedInvoicePaid}
+                  className="w-full py-1.5 rounded-lg bg-white hover:bg-slate-100 dark:bg-white/[0.06] dark:hover:bg-white/[0.1] border border-slate-200 dark:border-white/10 text-[11px] font-semibold text-teal-700 dark:text-teal-300 transition cursor-pointer disabled:opacity-50"
+                >
+                  {isMarkingPaid ? 'Marking Paid' : 'Mark Paid at Counter & Activate Package'}
+                </button>
+              )}
+            </div>
 
-              {/* Line Items */}
-              <div className="space-y-1.5 py-1 text-[11px]">
-                {completedInvoice.lineItems.map((item, idx) => (
-                  <div key={idx} className="flex items-start justify-between gap-2">
-                    <span className="whitespace-normal break-words leading-snug min-w-0 flex-1">
-                      {item.quantity}x {item.name}
-                    </span>
-                    <span className="font-bold shrink-0">₹{item.totalPrice.toLocaleString('en-IN')}</span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Totals */}
-              <div className="pt-2 border-t border-dashed border-slate-200 dark:border-slate-800 space-y-1 text-[11px]">
-                <div className="flex justify-between">
-                  <span>Subtotal:</span>
-                  <span>₹{completedInvoice.subtotal.toLocaleString('en-IN')}</span>
-                </div>
-                {completedInvoice.discountAmount > 0 && (
-                  <div className="flex justify-between text-emerald-600">
-                    <span>Discount:</span>
-                    <span>-₹{completedInvoice.discountAmount.toLocaleString('en-IN')}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-slate-500">
-                  <span>GST (18%):</span>
-                  <span>₹{(completedInvoice.cgstAmount + completedInvoice.sgstAmount).toFixed(2)}</span>
-                </div>
-                <div className="flex justify-between text-sm font-bold text-slate-900 dark:text-white pt-1 border-t border-slate-200 dark:border-slate-800">
-                  <span>Grand Total:</span>
-                  <span>₹{completedInvoice.totalAmount.toLocaleString('en-IN')}</span>
-                </div>
-              </div>
-
-              {/* Post-Payment Review & Thank You Follow-Up */}
+            {/* Post-Payment Review & Thank You Follow-Up */}
+            {completedInvoice.status === 'paid' && (
               <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
@@ -2071,185 +2335,66 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   <Star className="w-3.5 h-3.5" />
                   <span>
                     {isSendingReview
-                      ? 'Sending...'
+                      ? 'Sending'
                       : reviewSent
                         ? 'Thank-You & Review Invite Ready'
                         : 'Send Thank-You & Review Link'}
                   </span>
                 </button>
               </div>
-            </div>
-
-            {/* Actions */}
-            <div className="p-4 bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
-              <button
-                type="button"
-                onClick={handleSendWhatsAppReceipt}
-                className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
-                  completedInvoice.whatsappReceiptSent
-                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                }`}
-              >
-                <Send className="w-3.5 h-3.5" />
-                <span>
-                  {completedInvoice.whatsappReceiptSent
-                    ? 'Receipt Dispatched via WhatsApp'
-                    : 'Send WhatsApp Bill & Receipt'}
-                </span>
-              </button>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => handlePrintThermalReceipt(completedInvoice)}
-                  className="py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-white transition cursor-pointer"
-                >
-                  <Printer className="w-3.5 h-3.5" />
-                  <span>Print Thermal</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleClosePosInspector}
-                  className="py-1.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-800 dark:text-slate-200 text-xs font-semibold transition cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            </div>
-        </div>
-      )}
-
-      {/* ─────────────────────────────────────────────────────────────────────────────
-          CONFIGURE POS INSPECTOR
-          ───────────────────────────────────────────────────────────────────────────── */}
-      {isConfigOpen && !isReceiptModalOpen && (
-        <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between gap-2 shrink-0">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/60 flex items-center justify-center text-teal-700 dark:text-teal-300 shrink-0">
-                <Settings2 className="w-4 h-4" />
-              </div>
-              <div className="min-w-0">
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">Configure POS</h3>
-                <p className="text-[11.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
-                  Set UPI collection and receipt details
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleClosePosInspector}
-              aria-label="Close POS configuration"
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer shrink-0"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            )}
           </div>
 
-          <form onSubmit={handleSavePosConfig} className="flex-1 overflow-hidden flex flex-col min-h-0">
-            <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-              <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                    UPI QR Collection
-                  </h4>
-                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Generate dynamic amount-locked UPI QR codes with 0% gateway fees
-                  </p>
-                </div>
+          {/* Actions */}
+          <div className="p-4 bg-slate-50/70 dark:bg-slate-900/60 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleSendWhatsAppReceipt}
+              className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition cursor-pointer ${
+                completedInvoice.whatsappReceiptSent
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                  : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+              }`}
+            >
+              <Send className="w-3.5 h-3.5" />
+              <span>
+                {completedInvoice.status === 'pending'
+                  ? completedInvoice.whatsappReceiptSent
+                    ? 'Re-Send Online Payment Link on WhatsApp'
+                    : 'Send Online Payment Link on WhatsApp'
+                  : completedInvoice.whatsappReceiptSent
+                    ? 'Invoice Dispatched via WhatsApp'
+                    : 'Send WhatsApp Bill & Receipt'}
+              </span>
+            </button>
 
-                <div>
-                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    UPI ID (VPA)
-                  </label>
-                  <input
-                    type="text"
-                    value={configDraft.upiVpa}
-                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, upiVpa: e.target.value }))}
-                    placeholder="e.g. salon@okaxis or merchant@icici"
-                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Payee Display Name
-                  </label>
-                  <input
-                    type="text"
-                    value={configDraft.branchName}
-                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, branchName: e.target.value }))}
-                    placeholder="e.g. Aura Salon & Spa"
-                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-slate-50/90 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 space-y-3">
-                <div>
-                  <h4 className="text-xs font-bold text-slate-900 dark:text-white">
-                    Receipt &amp; Tax Header
-                  </h4>
-                  <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-0.5">
-                    Printed on thermal bills and WhatsApp invoices
-                  </p>
-                </div>
-
-                <div>
-                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    GSTIN
-                  </label>
-                  <input
-                    type="text"
-                    value={configDraft.gstin}
-                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, gstin: e.target.value }))}
-                    placeholder="e.g. 29AABCA1234F1Z5"
-                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-teal-500"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11.5px] font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Branch Address
-                  </label>
-                  <input
-                    type="text"
-                    value={configDraft.address}
-                    onChange={(e) => setConfigDraft((prev) => ({ ...prev, address: e.target.value }))}
-                    placeholder="Street, city, state"
-                    className="w-full h-9 px-3 rounded-xl bg-white dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-xs text-slate-900 dark:text-white focus:outline-none focus:border-teal-500"
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="p-3.5 px-4 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between gap-2 shrink-0 bg-white/60 dark:bg-transparent rounded-b-2xl">
+            <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
-                onClick={handleClosePosInspector}
-                className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition cursor-pointer"
+                onClick={() => handlePrintInvoice(completedInvoice, 'a4')}
+                className="py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-white/[0.06] transition cursor-pointer"
               >
-                Cancel
+                <Printer className="w-3.5 h-3.5" />
+                <span>Print / PDF (A4)</span>
               </button>
+
               <button
-                type="submit"
-                disabled={isSavingConfig}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-teal-600 hover:bg-teal-700 text-white shadow-2xs transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50"
+                type="button"
+                onClick={() => handlePrintInvoice(completedInvoice, 'thermal')}
+                className="py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-white dark:hover:bg-white/[0.06] transition cursor-pointer"
               >
-                {isSavingConfig ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                <span>Save Settings</span>
+                <FileText className="w-3.5 h-3.5" />
+                <span>Thermal Slip</span>
               </button>
             </div>
-          </form>
+          </div>
         </div>
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────────
           DYNAMIC UPI QR INSPECTOR
           ───────────────────────────────────────────────────────────────────────────── */}
-      {isUPIModalOpen && !isReceiptModalOpen && !isConfigOpen && (
+      {isUPIModalOpen && !isReceiptModalOpen && (
         <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
           <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
             <div className="min-w-0">
@@ -2295,23 +2440,35 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     {upiUriCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                     <span>{upiUriCopied ? 'Copied Link' : 'Copy UPI Link'}</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={handleOpenPosConfigure}
-                    className="py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-1.5 transition cursor-pointer"
-                  >
-                    <Settings2 className="w-3.5 h-3.5" />
-                    <span>Configure</span>
-                  </button>
+                  {onOpenSettings ? (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettings('payments_gst')}
+                      className="py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                      <span>Payment Settings</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleClosePosInspector}
+                      className="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleClosePosInspector}
-                  className="w-full max-w-xs py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
-                >
-                  Close
-                </button>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={handleClosePosInspector}
+                    className="w-full max-w-xs py-2 rounded-xl bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 transition cursor-pointer"
+                  >
+                    Close
+                  </button>
+                )}
               </>
             ) : (
               <div className="max-w-xs space-y-3 py-4">
@@ -2323,17 +2480,19 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     UPI ID Not Configured
                   </h4>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Add your salon or business UPI ID in Configure POS to display dynamic checkout QRs.
+                    Add your salon UPI ID under Settings → Payments, UPI &amp; GST Invoicing to display dynamic checkout QRs.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleOpenPosConfigure}
-                  className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Settings2 className="w-3.5 h-3.5" />
-                  <span>Configure UPI ID</span>
-                </button>
+                {onOpenSettings && (
+                  <button
+                    type="button"
+                    onClick={() => onOpenSettings('payments_gst')}
+                    className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition cursor-pointer"
+                  >
+                    <Settings2 className="w-3.5 h-3.5" />
+                    <span>Open Payment Settings</span>
+                  </button>
+                )}
               </div>
             )}
           </div>

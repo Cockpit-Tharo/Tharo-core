@@ -956,6 +956,10 @@ function HomeContent() {
               onSubTabChange={handleNavigateSalonSubTab}
               onSelectCustomer={setActiveCustomer}
               onNavigateToChats={() => handleNavigateTab('chats')}
+              onOpenSettings={(section) => {
+                setSettingsInitialSection((section as SettingsSectionId) || 'payments_gst');
+                setIsSettingsOpen(true);
+              }}
             />
           )}
 

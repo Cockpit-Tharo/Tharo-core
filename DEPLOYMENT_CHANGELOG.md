@@ -4147,6 +4147,36 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 153. Salon OS POS Packages, Online Tax Invoice Portal, Settings Consolidation, Horizontal Phone E-Sign & Forms/Loyalty Audit
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 01 December 2026
+* **What was added / modified**:
+  * **Salon POS Packages, Online Payment Portal & Executive Tax Invoice (`SalonPOSView.tsx`, `SalonInvoicesView.tsx`, `SalonTaxInvoiceDocument.tsx`, `web/src/app/pay/salon/[id]/page.tsx`, `salonRouter.ts`)**:
+    * Added **Packages** tab (`All | Services | Retail | Packages`) to Salon POS so prepaid multi-session packages can be billed at checkout or sent as a pending online payment link.
+    * Added **Send Invoice & Pay Link Online** (`paymentMethod: 'online_link'`) backed by public `GET /api/salon/public/invoices/:id` and `POST /api/salon/public/invoices/:id/capture` endpoints and a dedicated client payment page (`/pay/salon/[id]`) with UPI QR and instant capture.
+    * Built idempotent `settleSalonInvoiceSideEffects` (`packagesProvisioned`, `inventoryDeducted`, `invoiceId`/`templateId` on `SalonClient.packages`) so Paid POS checkouts, Mark Paid actions, and Online Captures automatically enroll purchased packages onto the client profile, deduct stock, and credit loyalty points without double-provisioning.
+    * Redesigned the Salon Tax Invoice into an executive A4/80mm printable & shareable document (`SalonTaxInvoiceDocument.tsx`) with salon letterhead snapshot (`name`, `address`, `phone`, `email`, optional `gstin`), optional Client GSTIN (B2B), optional 18% GST (`9% CGST + 9% SGST`) toggle, HSN/SAC breakup, and Indian Rupee amount-in-words (`formatInrAmountInWords`).
+    * Fixed POS viewport scrolling (`@container/pos`, `lg:@[820px]/pos:grid-rows-[minmax(0,1fr)]`, `scrollbar-none`) and toolbar search bar compression.
+  * **POS & GST Configuration Consolidated into Settings (`UserProfileModal.tsx`, `SalonHubView.tsx`, `page.tsx`, `Tenant.ts`, `SalonSettings.ts`, `salonHelpers.ts`, `server.ts`)**:
+    * Removed duplicate `Configure POS` button from the POS toolbar and inspector; moved business/branch letterhead, optional GSTIN, full address, billing phone/email, GST rate (`SalonSelect`), UPI VPA, and invoice prefix into **Settings → Payments, UPI & GST Invoicing** with bidirectional `Tenant.invoicing` ↔ `SalonSettings` sync.
+  * **Horizontal / Landscape Phone E-Signature Studio (`SalonLandscapeSignaturePad.tsx`, `SalonPublicFormPage.tsx`, `FillFormModal.tsx`, `ViewSubmissionModal.tsx`)**:
+    * Built `SalonLandscapeSignaturePad` (portaled `z-[9999]`, attempts `screen.orientation.lock('landscape')` and falls back to a 90°-rotated `100dvh × 100dvw` landscape studio on portrait-locked phones with exact inverse-rotated pointer mapping, smooth quadratic ink, `Undo`/`Clear`, and upright `900×340` PNG export).
+    * Wired into both public `/forms/fill` (`SalonPublicFormPage.tsx`) and in-salon `FillFormModal.tsx`; upgraded `ViewSubmissionModal.tsx` to render image signatures, preserve reviewed allergy precautions, check actual `expiresAt` validity, and generate clean printable consent records.
+  * **Salon Digital Forms & Loyalty/Packages Deep Audit (`SalonFormsView.tsx`, `FormQrModal.tsx`, `DispatchWhatsAppModal.tsx`, `SalonLoyaltyView.tsx`, `salonRouter.ts`, `salon.ts`)**:
+    * **Digital Forms:** Added `PUT`/`DELETE /api/salon/forms/templates/:id`, persisted `requiresPatchTest` and per-question `isAllergyTrigger` flags, fixed Allergies tab `status=signed` query leak, guarded already-signed public submissions against overwrites, removed premature `submittedAt` on pending WhatsApp dispatches, replaced native `<input type="date">` with `SalonDatePicker`, and added printable QR Tent Card HTML + direct link previews.
+    * **Loyalty & Packages:** Enforced `expiryDate < now` across `GET /loyalty/summary`, `GET /packages/active`, and `POST /packages/redeem` (blocking expired pass redemption and adding an `Expired` filter/badge); upgraded `POST /packages/sell` with Payment Mode (`UPI | Card | Cash | Client Wallet | Complimentary`) generating a `SalonInvoice`, updating `totalSpent` & `loyaltyPoints`, and guarding wallet balance; added `POST /loyalty/adjust-points` debit overdraft protection and template price/savings clamping; loaded full client roster (`limit=250`) in the Sell Package dropdown and eliminated duplicate inspector/API fetch glitches.
+* **Verification**:
+  * `cd kernel-os && npm run build` (`tsc`) -> **`0` errors**.
+  * `npx eslint` on all modified Salon Forms & Loyalty files -> **`0` errors**.
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack + TypeScript) -> **`0` errors**.
+* **Why it was added**:
+  * Delivers end-to-end prepaid package selling & online payment collection in Salon POS, professional GST-ready invoicing managed cleanly from Control Centre Settings, frictionless sideways phone e-signing for clients, and reliable, bug-free Digital Forms & Loyalty operations.
+* **Decision Rationale**:
+  * Using a CSS-rotated `90°` landscape studio with normalized pointer coordinate inversion guarantees sideways full-screen signing even on iOS Safari and portrait-locked Android devices where `screen.orientation.lock()` is restricted, while idempotent invoice side-effects (`packagesProvisioned`, `invoiceId`) keep POS and Loyalty & Packages strictly synchronized.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

@@ -950,6 +950,13 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
+    const reqBranchId = typeof req.query.branchId === 'string' ? req.query.branchId : 'main';
+    let salonFallback: any = null;
+    try {
+      const targetIds = tenant.slug === 'tharo-demo' ? [tenant._id.toString(), 'tharo-demo'] : [tenant._id.toString()];
+      salonFallback = await getOrCreateSalonSettings(targetIds[0], !reqBranchId || reqBranchId === 'all' ? 'main' : reqBranchId).catch(() => null);
+    } catch {}
+
     return res.status(200).json({
       settings: {
         slaThresholdMinutes: tenant.settings?.slaThresholdMinutes ?? 15,
@@ -981,8 +988,8 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       paymentGateways: {
         upiDirect: {
           enabled: tenant.paymentGateways?.upiDirect?.enabled ?? true,
-          vpa: tenant.paymentGateways?.upiDirect?.vpa || '',
-          payeeName: tenant.paymentGateways?.upiDirect?.payeeName || tenant.name
+          vpa: tenant.paymentGateways?.upiDirect?.vpa || salonFallback?.upiVpa || '',
+          payeeName: tenant.paymentGateways?.upiDirect?.payeeName || salonFallback?.branchName || tenant.name
         },
         razorpay: {
           enabled: Boolean(tenant.paymentGateways?.razorpay?.enabled),
@@ -994,8 +1001,11 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         }
       },
       invoicing: {
-        gstin: tenant.invoicing?.gstin || '',
-        legalName: tenant.invoicing?.legalName || tenant.name,
+        gstin: tenant.invoicing?.gstin !== undefined && tenant.invoicing?.gstin !== '' ? tenant.invoicing.gstin : (salonFallback?.gstin || ''),
+        legalName: tenant.invoicing?.legalName || salonFallback?.branchName || tenant.name,
+        address: tenant.invoicing?.address || salonFallback?.address || '',
+        phone: tenant.invoicing?.phone || salonFallback?.phone || '',
+        email: tenant.invoicing?.email || salonFallback?.email || '',
         invoicePrefix: tenant.invoicing?.invoicePrefix || 'TH-INV',
         defaultTaxRate: tenant.invoicing?.defaultTaxRate ?? 18,
         receiptFooterText: tenant.invoicing?.receiptFooterText || ''
@@ -1117,6 +1127,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       tenant.invoicing = {
         gstin: invoicing.gstin !== undefined ? String(invoicing.gstin).trim().toUpperCase() : tenant.invoicing?.gstin,
         legalName: invoicing.legalName !== undefined ? String(invoicing.legalName).trim() : tenant.invoicing?.legalName,
+        address: invoicing.address !== undefined ? String(invoicing.address).trim() : tenant.invoicing?.address,
+        phone: invoicing.phone !== undefined ? String(invoicing.phone).trim() : tenant.invoicing?.phone,
+        email: invoicing.email !== undefined ? String(invoicing.email).trim() : tenant.invoicing?.email,
         invoicePrefix: invoicing.invoicePrefix !== undefined ? String(invoicing.invoicePrefix).trim().toUpperCase() : tenant.invoicing?.invoicePrefix,
         defaultTaxRate: invoicing.defaultTaxRate !== undefined ? Number(invoicing.defaultTaxRate) : tenant.invoicing?.defaultTaxRate,
         receiptFooterText: invoicing.receiptFooterText !== undefined ? String(invoicing.receiptFooterText).trim() : tenant.invoicing?.receiptFooterText
@@ -1145,12 +1158,30 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         }
       }
 
-      if (invoicing?.gstin !== undefined || paymentGateways?.upiDirect?.vpa !== undefined || settings?.weeklyOffDays !== undefined || settings?.holidays !== undefined) {
+      if (
+        invoicing?.gstin !== undefined ||
+        invoicing?.legalName !== undefined ||
+        invoicing?.address !== undefined ||
+        invoicing?.phone !== undefined ||
+        invoicing?.email !== undefined ||
+        paymentGateways?.upiDirect?.vpa !== undefined ||
+        paymentGateways?.upiDirect?.payeeName !== undefined ||
+        settings?.weeklyOffDays !== undefined ||
+        settings?.holidays !== undefined
+      ) {
         const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : String(branchId);
         const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
         for (const tid of targetIds) {
           const salonSettingsDoc = await getOrCreateSalonSettings(tid, effectiveSalonBranch);
-          if (invoicing?.gstin !== undefined) salonSettingsDoc.gstin = invoicing.gstin;
+          if (invoicing?.gstin !== undefined) salonSettingsDoc.gstin = String(invoicing.gstin).trim().toUpperCase();
+          if (invoicing?.legalName !== undefined && String(invoicing.legalName).trim()) {
+            salonSettingsDoc.branchName = String(invoicing.legalName).trim();
+          } else if (paymentGateways?.upiDirect?.payeeName !== undefined && String(paymentGateways.upiDirect.payeeName).trim()) {
+            salonSettingsDoc.branchName = String(paymentGateways.upiDirect.payeeName).trim();
+          }
+          if (invoicing?.address !== undefined) salonSettingsDoc.address = String(invoicing.address).trim();
+          if (invoicing?.phone !== undefined) (salonSettingsDoc as any).phone = String(invoicing.phone).trim();
+          if (invoicing?.email !== undefined) (salonSettingsDoc as any).email = String(invoicing.email).trim();
           if (paymentGateways?.upiDirect?.vpa !== undefined) salonSettingsDoc.upiVpa = String(paymentGateways.upiDirect.vpa).trim();
           if (Array.isArray(settings?.weeklyOffDays)) {
             salonSettingsDoc.weeklyOffDays = tenant.settings.weeklyOffDays || [];

@@ -66,6 +66,7 @@ interface SalonHubViewProps {
   onSubTabChange?: (subTab: string) => void;
   onSelectCustomer?: (customer: any) => void;
   onNavigateToChats?: () => void;
+  onOpenSettings?: (section?: string) => void;
 }
 
 export type SalonTimeScope = 'day' | 'week' | 'month' | 'quarter' | 'year';
@@ -152,7 +153,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   controlledSubTab = 'dashboard',
   onSubTabChange,
   onSelectCustomer,
-  onNavigateToChats
+  onNavigateToChats,
+  onOpenSettings,
 }) => {
   const currentSubTab = (controlledSubTab || 'dashboard') as SalonSubTab;
   const showKpiWidgets = useSyncExternalStore(
@@ -1724,6 +1726,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             isDarkMode={isDarkMode}
             showKpiWidgets={showKpiWidgets}
             onNavigateToChats={onNavigateToChats}
+            onOpenSettings={onOpenSettings}
           />
         )}
 

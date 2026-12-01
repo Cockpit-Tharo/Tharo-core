@@ -97,6 +97,9 @@ export interface ITenant extends Document {
   invoicing?: {
     gstin?: string;
     legalName?: string;
+    address?: string;
+    phone?: string;
+    email?: string;
     invoicePrefix?: string;
     defaultTaxRate?: number;
     receiptFooterText?: string;
@@ -318,6 +321,9 @@ const TenantSchema = new Schema<ITenant>({
   invoicing: {
     gstin: { type: String, trim: true, default: '' },
     legalName: { type: String, trim: true, default: '' },
+    address: { type: String, trim: true, default: '' },
+    phone: { type: String, trim: true, default: '' },
+    email: { type: String, trim: true, default: '' },
     invoicePrefix: { type: String, trim: true, default: 'TH-INV' },
     defaultTaxRate: { type: Number, default: 18 },
     receiptFooterText: { type: String, trim: true, default: '' }

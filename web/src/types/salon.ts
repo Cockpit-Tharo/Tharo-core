@@ -419,7 +419,7 @@ export interface SalonInventorySettings {
 export interface SalonCartItem {
   id: string; // unique cart entry key
   itemId: string;
-  itemType: 'service' | 'product';
+  itemType: 'service' | 'product' | 'package';
   name: string;
   category: string;
   quantity: number;
@@ -428,17 +428,33 @@ export interface SalonCartItem {
   staffId?: string;
   staffName?: string;
   commissionRate?: number;
+  sessionsCount?: number;
+  validityDays?: number;
+  packageDescription?: string;
+  hsnSac?: string;
+}
+
+export interface SalonInvoiceSalonSnapshot {
+  branchName?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  gstin?: string;
+  upiVpa?: string;
 }
 
 export interface SalonInvoice {
   _id: string;
   tenantId: string;
+  branchId?: string;
   invoiceId: string;
   clientId?: string;
   appointmentId?: string;
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
+  clientGstin?: string;
+  salonSnapshot?: SalonInvoiceSalonSnapshot;
   lineItems: SalonCartItem[];
   subtotal: number;
   discountType?: 'percentage' | 'fixed';
@@ -449,7 +465,7 @@ export interface SalonInvoice {
   cgstAmount: number;
   sgstAmount: number;
   totalAmount: number;
-  paymentMethod: 'cash' | 'card' | 'upi' | 'wallet' | 'split';
+  paymentMethod: 'cash' | 'card' | 'upi' | 'wallet' | 'split' | 'online_link';
   splitDetails?: {
     cash?: number;
     card?: number;
@@ -458,6 +474,9 @@ export interface SalonInvoice {
   };
   status: 'paid' | 'pending' | 'draft' | 'refunded';
   paidAt?: string;
+  paymentLinkUrl?: string;
+  paymentReference?: string;
+  packagesProvisioned?: boolean;
   notes?: string;
   whatsappReceiptSent?: boolean;
   createdAt?: string;
@@ -559,11 +578,14 @@ export interface SalonActiveClientPackage {
   clientPhone: string;
   membershipTier: string;
   packageId: string;
+  templateId?: string;
+  invoiceId?: string;
   packageName: string;
   totalSessions: number;
   remainingSessions: number;
   purchasedAt?: string;
   expiryDate?: string;
+  isExpired?: boolean;
   isActive: boolean;
 }
 
@@ -598,7 +620,7 @@ export interface SalonReviewFeedback {
 export interface SalonFormField {
   id: string;
   label: string;
-  type: 'text' | 'select' | 'checkbox' | 'radio' | 'textarea' | 'boolean';
+  type: 'text' | 'select' | 'checkbox' | 'radio' | 'textarea' | 'boolean' | 'date';
   options?: string[];
   required: boolean;
   isAllergyTrigger?: boolean;
@@ -639,7 +661,7 @@ export interface SalonFormSubmission {
   signatureData?: string;
   notes?: string;
   patchTestDate?: string;
-  answers: Record<string, any>;
+  answers: Record<string, string | boolean>;
   ipAddress?: string;
   device?: string;
 }

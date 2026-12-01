@@ -2,7 +2,7 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface ISalonInvoiceLineItem {
   itemId: string;
-  itemType: 'service' | 'product';
+  itemType: 'service' | 'product' | 'package';
   name: string;
   category: string;
   quantity: number;
@@ -11,6 +11,19 @@ export interface ISalonInvoiceLineItem {
   staffId?: string;
   staffName?: string;
   commissionRate?: number;
+  sessionsCount?: number;
+  validityDays?: number;
+  packageDescription?: string;
+  hsnSac?: string;
+}
+
+export interface ISalonInvoiceSalonSnapshot {
+  branchName?: string;
+  address?: string;
+  phone?: string;
+  email?: string;
+  gstin?: string;
+  upiVpa?: string;
 }
 
 export interface ISalonInvoice extends Document {
@@ -22,6 +35,8 @@ export interface ISalonInvoice extends Document {
   clientName: string;
   clientPhone: string;
   clientEmail?: string;
+  clientGstin?: string;
+  salonSnapshot?: ISalonInvoiceSalonSnapshot;
   lineItems: ISalonInvoiceLineItem[];
   subtotal: number;
   discountType?: 'percentage' | 'fixed';
@@ -32,7 +47,7 @@ export interface ISalonInvoice extends Document {
   cgstAmount: number;
   sgstAmount: number;
   totalAmount: number;
-  paymentMethod: 'cash' | 'card' | 'upi' | 'wallet' | 'split';
+  paymentMethod: 'cash' | 'card' | 'upi' | 'wallet' | 'split' | 'online_link';
   splitDetails?: {
     cash?: number;
     card?: number;
@@ -41,6 +56,10 @@ export interface ISalonInvoice extends Document {
   };
   status: 'paid' | 'pending' | 'draft' | 'refunded';
   paidAt?: Date;
+  paymentLinkUrl?: string;
+  paymentReference?: string;
+  packagesProvisioned?: boolean;
+  inventoryDeducted?: boolean;
   notes?: string;
   whatsappReceiptSent?: boolean;
   createdAt: Date;
@@ -50,7 +69,7 @@ export interface ISalonInvoice extends Document {
 const SalonInvoiceLineItemSchema = new Schema<ISalonInvoiceLineItem>(
   {
     itemId: { type: String, required: true },
-    itemType: { type: String, enum: ['service', 'product'], required: true },
+    itemType: { type: String, enum: ['service', 'product', 'package'], required: true },
     name: { type: String, required: true },
     category: { type: String, default: 'General' },
     quantity: { type: Number, required: true, default: 1 },
@@ -58,7 +77,11 @@ const SalonInvoiceLineItemSchema = new Schema<ISalonInvoiceLineItem>(
     totalPrice: { type: Number, required: true, default: 0 },
     staffId: { type: String },
     staffName: { type: String },
-    commissionRate: { type: Number }
+    commissionRate: { type: Number },
+    sessionsCount: { type: Number },
+    validityDays: { type: Number },
+    packageDescription: { type: String },
+    hsnSac: { type: String }
   },
   { _id: false }
 );
@@ -73,6 +96,15 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
     clientName: { type: String, required: true, trim: true },
     clientPhone: { type: String, required: true, trim: true, index: true },
     clientEmail: { type: String, trim: true },
+    clientGstin: { type: String, trim: true, uppercase: true },
+    salonSnapshot: {
+      branchName: { type: String, trim: true },
+      address: { type: String, trim: true },
+      phone: { type: String, trim: true },
+      email: { type: String, trim: true },
+      gstin: { type: String, trim: true, uppercase: true },
+      upiVpa: { type: String, trim: true }
+    },
     lineItems: [SalonInvoiceLineItemSchema],
     subtotal: { type: Number, required: true, default: 0 },
     discountType: { type: String, enum: ['percentage', 'fixed'], default: 'fixed' },
@@ -85,7 +117,7 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
     totalAmount: { type: Number, required: true, default: 0 },
     paymentMethod: {
       type: String,
-      enum: ['cash', 'card', 'upi', 'wallet', 'split'],
+      enum: ['cash', 'card', 'upi', 'wallet', 'split', 'online_link'],
       default: 'upi'
     },
     splitDetails: {
@@ -100,7 +132,11 @@ const SalonInvoiceSchema = new Schema<ISalonInvoice>(
       default: 'paid',
       index: true
     },
-    paidAt: { type: Date, default: Date.now },
+    paidAt: { type: Date },
+    paymentLinkUrl: { type: String, trim: true },
+    paymentReference: { type: String, trim: true },
+    packagesProvisioned: { type: Boolean, default: false },
+    inventoryDeducted: { type: Boolean, default: false },
     notes: { type: String, trim: true },
     whatsappReceiptSent: { type: Boolean, default: false }
   },

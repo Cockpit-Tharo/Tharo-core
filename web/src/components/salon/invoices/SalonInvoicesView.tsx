@@ -59,13 +59,28 @@ import {
   PanelLeftClose,
   Table as TableIcon,
   LayoutGrid,
+  Copy,
+  ExternalLink,
+  Gift,
+  Globe,
 } from 'lucide-react';
 import { Tenant } from '@/types';
-import { SalonInvoice, SalonCartItem, SalonService, SalonStaff } from '@/types/salon';
+import {
+  SalonInvoice,
+  SalonCartItem,
+  SalonService,
+  SalonStaff,
+  SalonPackageTemplate,
+} from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import {
+  SalonTaxInvoiceDocument,
+  formatPaymentMethodLabel,
+  printSalonTaxInvoice,
+} from './SalonTaxInvoiceDocument';
 
 interface SalonInvoicesViewProps {
   tenant: Tenant | null;
@@ -77,14 +92,6 @@ interface SalonInvoicesViewProps {
 }
 
 const INVOICES_LEFT_RAIL_STORAGE_KEY = 'salon_invoices_left_rail_open';
-
-const escapeThermalHtml = (value: string): string =>
-  value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
 
 export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   tenant,
@@ -139,17 +146,28 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
   // New POS Bill Form State
   const [availableServices, setAvailableServices] = useState<Array<{ id: string; name: string; price: number; category: string }>>([]);
+  const [availablePackages, setAvailablePackages] = useState<SalonPackageTemplate[]>([]);
   const [availableStylists, setAvailableStylists] = useState<Array<{ id: string; name: string }>>([]);
-  const [branchMeta, setBranchMeta] = useState<{ gstin?: string; address?: string; branchName?: string }>({});
+  const [branchMeta, setBranchMeta] = useState<{
+    gstin?: string;
+    address?: string;
+    branchName?: string;
+    phone?: string;
+    email?: string;
+    upiVpa?: string;
+  }>({});
   const [billClientName, setBillClientName] = useState<string>('');
   const [billClientPhone, setBillClientPhone] = useState<string>('');
+  const [billClientGstin, setBillClientGstin] = useState<string>('');
   const [billItems, setBillItems] = useState<SalonCartItem[]>([]);
   const [selectedServiceToAdd, setSelectedServiceToAdd] = useState<string>('');
-  const [billPaymentMethod, setBillPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'split' | 'wallet'>('upi');
+  const [billPaymentMethod, setBillPaymentMethod] = useState<'upi' | 'cash' | 'card' | 'split' | 'wallet' | 'online_link'>('upi');
+  const [billStatusMode, setBillStatusMode] = useState<'paid' | 'pending'>('paid');
   const [billDiscountValue, setBillDiscountValue] = useState<number>(0);
   const [billApplyGST, setBillApplyGST] = useState<boolean>(true);
   const [billNotes, setBillNotes] = useState<string>('');
   const [isCreatingBill, setIsCreatingBill] = useState<boolean>(false);
+  const [copiedLinkId, setCopiedLinkId] = useState<string | null>(null);
 
   const showToast = (msg: string, isError = false) => {
     setToastIsError(isError);
@@ -173,14 +191,25 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   };
 
   const fetchCatalogContext = async () => {
-    const [svcRes, staffRes, settingsRes] = await Promise.allSettled([
+    const [svcRes, pkgRes, staffRes, settingsRes] = await Promise.allSettled([
       apiClient<{ services: SalonService[] }>('/api/salon/services'),
+      apiClient<{ templates: SalonPackageTemplate[] }>('/api/salon/packages/templates'),
       apiClient<{ staff: SalonStaff[] }>('/api/salon/staff'),
       apiClient<{
-        settings?: { gstin?: string; address?: string; branchName?: string };
+        settings?: {
+          gstin?: string;
+          address?: string;
+          branchName?: string;
+          phone?: string;
+          email?: string;
+          upiVpa?: string;
+        };
         gstin?: string;
         address?: string;
         branchName?: string;
+        phone?: string;
+        email?: string;
+        upiVpa?: string;
       }>('/api/salon/schedule/settings'),
     ]);
     if (svcRes.status === 'fulfilled' && svcRes.value?.services) {
@@ -192,6 +221,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           category: s.category
         }))
       );
+    }
+    if (pkgRes.status === 'fulfilled' && Array.isArray(pkgRes.value?.templates)) {
+      setAvailablePackages(pkgRes.value.templates.filter(p => p.isActive !== false));
     }
     if (staffRes.status === 'fulfilled' && staffRes.value?.staff) {
       setAvailableStylists(
@@ -206,6 +238,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         gstin: s.gstin || '',
         address: s.address || '',
         branchName: s.branchName || '',
+        phone: s.phone || '',
+        email: s.email || '',
+        upiVpa: s.upiVpa || '',
       });
     }
   };
@@ -379,7 +414,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
   ]);
 
   const invoiceFacetCounts = useMemo(() => {
-    const statuses: Record<string, number> = { all: invoices.length, paid: 0, refunded: 0, cancelled: 0 };
+    const statuses: Record<string, number> = { all: invoices.length, paid: 0, pending: 0, refunded: 0, cancelled: 0 };
     const payments: Record<string, number> = {
       all: invoices.length,
       upi: 0,
@@ -387,6 +422,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       cash: 0,
       wallet: 0,
       split: 0,
+      online_link: 0,
     };
     invoices.forEach(inv => {
       statuses[inv.status] = (statuses[inv.status] || 0) + 1;
@@ -536,12 +572,51 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     setIsNewBillOpen(true);
   };
 
-  const handleAddItem = (serviceId: string) => {
+  const handleAddItem = (encodedValue: string) => {
+    const defaultStylist = availableStylists[0];
+    if (encodedValue.startsWith('pkg:')) {
+      const pkgId = encodedValue.slice(4);
+      const pkg = availablePackages.find(p => p._id === pkgId);
+      if (!pkg) return;
+      setBillItems(prev => {
+        const existingIdx = prev.findIndex(item => item.itemId === pkg._id && item.itemType === 'package');
+        if (existingIdx >= 0) {
+          return prev.map((item, idx) =>
+            idx === existingIdx
+              ? { ...item, quantity: item.quantity + 1, totalPrice: (item.quantity + 1) * item.unitPrice }
+              : item
+          );
+        }
+        return [
+          ...prev,
+          {
+            id: `item_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
+            itemId: pkg._id,
+            itemType: 'package',
+            name: pkg.name,
+            category: pkg.category || 'Package Pass',
+            quantity: 1,
+            unitPrice: pkg.price,
+            totalPrice: pkg.price,
+            sessionsCount: pkg.sessionsCount,
+            validityDays: pkg.validityDays,
+            packageDescription: pkg.description,
+            hsnSac: '999721',
+            staffId: defaultStylist?.id || 'floor_staff',
+            staffName: defaultStylist?.name || 'Floor Staff',
+          },
+        ];
+      });
+      setSelectedServiceToAdd('');
+      return;
+    }
+
+    const serviceId = encodedValue.startsWith('srv:') ? encodedValue.slice(4) : encodedValue;
     const srv = availableServices.find(s => s.id === serviceId);
     if (!srv) return;
 
     setBillItems(prev => {
-      const existingIdx = prev.findIndex(item => item.itemId === srv.id);
+      const existingIdx = prev.findIndex(item => item.itemId === srv.id && item.itemType === 'service');
       if (existingIdx >= 0) {
         return prev.map((item, idx) =>
           idx === existingIdx
@@ -549,7 +624,6 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
             : item
         );
       }
-      const defaultStylist = availableStylists[0];
       return [
         ...prev,
         {
@@ -561,6 +635,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           quantity: 1,
           unitPrice: srv.price,
           totalPrice: srv.price,
+          hsnSac: '999721',
           staffId: defaultStylist?.id || 'floor_staff',
           staffName: defaultStylist?.name || 'Floor Staff'
         }
@@ -632,9 +707,11 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
     setIsCreatingBill(true);
     try {
+      const isOnlinePending = billStatusMode === 'pending';
       const payload = {
         clientName: billClientName.trim(),
         clientPhone: billClientPhone.trim(),
+        ...(billClientGstin.trim() ? { clientGstin: billClientGstin.trim().toUpperCase() } : {}),
         lineItems: billItems,
         subtotal: billSubtotal,
         discountType: 'fixed' as const,
@@ -644,8 +721,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         cgstAmount: billCGST,
         sgstAmount: billSGST,
         totalAmount: billTotalAmount,
-        paymentMethod: billPaymentMethod,
-        notes: billNotes.trim() || `POS counter bill via ${billPaymentMethod.toUpperCase()}`
+        paymentMethod: isOnlinePending ? 'online_link' : billPaymentMethod,
+        status: billStatusMode,
+        sendWhatsApp: isOnlinePending,
+        notes:
+          billNotes.trim() ||
+          (isOnlinePending
+            ? 'Online payment invoice dispatched'
+            : `POS counter bill via ${billPaymentMethod.toUpperCase()}`)
       };
 
       const res = await apiClient<{ success: boolean; invoice: SalonInvoice }>('/api/salon/invoices', {
@@ -663,8 +746,14 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         setBillDiscountValue(0);
         setBillClientName('');
         setBillClientPhone('');
+        setBillClientGstin('');
+        setBillStatusMode('paid');
         window.dispatchEvent(new CustomEvent('salon-data-updated'));
-        showToast(`Bill #${res.invoice.invoiceId} generated successfully`);
+        showToast(
+          isOnlinePending
+            ? `Online invoice #${res.invoice.invoiceId} created & sent`
+            : `Bill #${res.invoice.invoiceId} generated successfully`
+        );
       } else {
         showToast('Unable to generate invoice. Please retry.', true);
       }
@@ -676,51 +765,35 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
     }
   };
 
-  const handlePrintThermalReceipt = (invoice: SalonInvoice) => {
-    const popup = window.open('', '_blank', 'width=360,height=640');
-    if (!popup) {
-      showToast('Opening browser print dialog...');
-      window.print();
-      return;
+  const resolvePublicInvoiceUrl = (invoice: SalonInvoice): string => {
+    if (invoice.paymentLinkUrl) return invoice.paymentLinkUrl;
+    if (typeof window !== 'undefined') {
+      return `${window.location.origin}/pay/salon/${invoice._id}`;
     }
-    const itemsHtml = (invoice.lineItems || [])
-      .map(
-        it => `
-        <tr>
-          <td style="padding:4px 0;">${escapeThermalHtml(it.name)} x${it.quantity || 1}<div style="font-size:10px;color:#555;">${escapeThermalHtml(it.staffName || 'Floor Staff')}</div></td>
-          <td style="padding:4px 0;text-align:right;white-space:nowrap;">₹${(it.totalPrice || 0).toLocaleString('en-IN')}</td>
-        </tr>`
-      )
-      .join('');
-    const storeName = escapeThermalHtml(tenant?.name || branchMeta.branchName || 'Salon Branch');
-    const storeGstin = branchMeta.gstin ? `GSTIN: ${escapeThermalHtml(branchMeta.gstin)} · SAC: 999721` : 'SAC: 999721';
-    const storeAddress = branchMeta.address ? `<div>${escapeThermalHtml(branchMeta.address)}</div>` : '';
-    popup.document.write(`<!doctype html><html><head><title>${escapeThermalHtml(invoice.invoiceId)}</title></head>
-      <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width:300px; margin:16px auto; font-size:12px; color:#111;">
-        <div style="text-align:center; border-bottom:1px dashed #999; padding-bottom:8px; margin-bottom:8px;">
-          <strong style="font-size:14px;">${storeName}</strong>
-          <div style="font-size:10px;color:#555;margin-top:2px;">${storeGstin}</div>
-          ${storeAddress}
-        </div>
-        <div style="font-size:11px; margin-bottom:8px;">
-          <div><strong>Invoice:</strong> ${escapeThermalHtml(invoice.invoiceId)}</div>
-          <div><strong>Client:</strong> ${escapeThermalHtml(invoice.clientName)} (${escapeThermalHtml(invoice.clientPhone)})</div>
-          <div><strong>Paid via:</strong> ${escapeThermalHtml(invoice.paymentMethod.toUpperCase())}</div>
-        </div>
-        <table style="width:100%; border-collapse:collapse; font-size:11px; border-top:1px dashed #999; border-bottom:1px dashed #999;">
-          <tbody>${itemsHtml}</tbody>
-        </table>
-        <div style="margin-top:8px; font-size:11px;">
-          <div style="display:flex;justify-content:space-between;"><span>Subtotal</span><span>₹${(invoice.subtotal || 0).toLocaleString('en-IN')}</span></div>
-          ${invoice.discountAmount > 0 ? `<div style="display:flex;justify-content:space-between;"><span>Discount</span><span>-₹${invoice.discountAmount.toLocaleString('en-IN')}</span></div>` : ''}
-          <div style="display:flex;justify-content:space-between;"><span>CGST (9%)</span><span>₹${(invoice.cgstAmount || 0).toLocaleString('en-IN')}</span></div>
-          <div style="display:flex;justify-content:space-between;"><span>SGST (9%)</span><span>₹${(invoice.sgstAmount || 0).toLocaleString('en-IN')}</span></div>
-          <div style="display:flex;justify-content:space-between;font-weight:700;font-size:13px;border-top:1px solid #ccc;padding-top:4px;margin-top:4px;"><span>Total Paid</span><span>₹${(invoice.totalAmount || 0).toLocaleString('en-IN')}</span></div>
-        </div>
-        <div style="text-align:center;font-size:10px;color:#666;margin-top:12px;">Thank you for visiting ${storeName}</div>
-        <script>window.onload = function() { window.print(); };</script>
-      </body></html>`);
-    popup.document.close();
+    return `/pay/salon/${invoice._id}`;
+  };
+
+  const handleCopyPaymentLink = async (invoice: SalonInvoice) => {
+    const link = resolvePublicInvoiceUrl(invoice);
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedLinkId(invoice._id);
+      showToast('Online invoice link copied to clipboard');
+      setTimeout(() => setCopiedLinkId(null), 2200);
+    } catch {
+      showToast('Unable to copy invoice link', true);
+    }
+  };
+
+  const handlePrintInvoice = (invoice: SalonInvoice, mode: 'a4' | 'thermal' = 'a4') => {
+    printSalonTaxInvoice(
+      invoice,
+      {
+        ...branchMeta,
+        fallbackName: tenant?.name || branchMeta.branchName || 'Salon Branch',
+      },
+      mode
+    );
   };
 
   const isInvoiceInspectorOpen = (isDetailModalOpen && Boolean(activeInvoice)) || isNewBillOpen;
@@ -923,6 +996,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         {[
                           { value: 'all', label: 'All Statuses', count: invoiceFacetCounts.statuses.all },
                           { value: 'paid', label: 'Paid', count: invoiceFacetCounts.statuses.paid },
+                          { value: 'pending', label: 'Pending Online', count: invoiceFacetCounts.statuses.pending },
                           { value: 'refunded', label: 'Refunded', count: invoiceFacetCounts.statuses.refunded },
                           { value: 'cancelled', label: 'Cancelled', count: invoiceFacetCounts.statuses.cancelled },
                         ].map(item => {
@@ -956,6 +1030,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         {[
                           { value: 'all', label: 'All Modes', count: invoiceFacetCounts.payments.all },
                           { value: 'upi', label: 'UPI', count: invoiceFacetCounts.payments.upi },
+                          { value: 'online_link', label: 'Online Link', count: invoiceFacetCounts.payments.online_link },
                           { value: 'card', label: 'Card', count: invoiceFacetCounts.payments.card },
                           { value: 'cash', label: 'Cash', count: invoiceFacetCounts.payments.cash },
                           { value: 'wallet', label: 'Wallet', count: invoiceFacetCounts.payments.wallet },
@@ -1480,13 +1555,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold capitalize border shrink-0 ${
                           inv.status === 'paid'
                             ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80'
+                            : inv.status === 'pending'
+                            ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80'
                             : inv.status === 'refunded'
                             ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/80'
                             : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border-slate-200 dark:border-slate-700'
                         }`}
                       >
                         {inv.status === 'paid' && <CheckCircle2 className="w-3 h-3" />}
-                        <span>{inv.status}</span>
+                        {inv.status === 'pending' && <Clock className="w-3 h-3" />}
+                        <span>{inv.status === 'pending' ? 'Pending Online' : inv.status}</span>
                       </span>
                     </div>
 
@@ -1513,8 +1591,8 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
 
                   <div className="space-y-2.5">
                     <div className="flex items-baseline justify-between gap-2 pt-1">
-                      <span className="text-[11px] font-medium capitalize text-slate-500 dark:text-slate-400">
-                        {inv.paymentMethod}
+                      <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                        {formatPaymentMethodLabel(inv.paymentMethod)}
                       </span>
                       <div className="text-right tabular-nums">
                         <span className="text-sm font-bold text-slate-950 dark:text-white">
@@ -1584,16 +1662,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   const invDate = new Date(inv.paidAt || inv.createdAt || Date.now());
                   const firstItem = inv.lineItems?.[0];
                   const additionalCount = (inv.lineItems?.length || 0) - 1;
-                  const paymentLabel =
-                    inv.paymentMethod === 'upi'
-                      ? 'UPI'
-                      : inv.paymentMethod === 'card'
-                      ? 'Card'
-                      : inv.paymentMethod === 'cash'
-                      ? 'Cash'
-                      : inv.paymentMethod === 'wallet'
-                      ? 'Wallet'
-                      : 'Split';
+                  const paymentLabel = formatPaymentMethodLabel(inv.paymentMethod);
 
                   return (
                     <tr
@@ -1645,7 +1714,9 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       <td className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         {firstItem ? (
                           <div className="inline-flex items-start justify-center gap-1.5 min-w-0">
-                            {firstItem.itemType === 'service' ? (
+                            {firstItem.itemType === 'package' ? (
+                              <Gift className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                            ) : firstItem.itemType === 'service' ? (
                               <Scissors className="w-3.5 h-3.5 text-teal-600 shrink-0 mt-0.5" />
                             ) : (
                               <Package className="w-3.5 h-3.5 text-indigo-600 shrink-0 mt-0.5" />
@@ -1669,6 +1740,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       <td className="hidden @[640px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <span className="inline-flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
                           {inv.paymentMethod === 'upi' && <QrCode className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />}
+                          {inv.paymentMethod === 'online_link' && <Globe className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />}
                           {inv.paymentMethod === 'card' && <CreditCard className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0" />}
                           {inv.paymentMethod === 'cash' && <DollarSign className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />}
                           {paymentLabel}
@@ -1699,13 +1771,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           className={`inline-flex items-center justify-center gap-1 text-xs font-medium capitalize ${
                             inv.status === 'paid'
                               ? 'text-emerald-700 dark:text-emerald-400'
+                              : inv.status === 'pending'
+                              ? 'text-amber-700 dark:text-amber-400'
                               : inv.status === 'refunded'
                               ? 'text-rose-600 dark:text-rose-400'
                               : 'text-slate-600 dark:text-slate-300'
                           }`}
                         >
                           {inv.status === 'paid' && <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />}
-                          <span>{inv.status}</span>
+                          {inv.status === 'pending' && <Clock className="w-3.5 h-3.5 shrink-0" />}
+                          <span>{inv.status === 'pending' ? 'Pending Online' : inv.status}</span>
                         </span>
                       </td>
 
@@ -1760,13 +1835,16 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold capitalize ${
                         inv.status === 'paid'
                           ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          : inv.status === 'pending'
+                          ? 'bg-amber-50 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                           : inv.status === 'refunded'
                           ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
                           : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
                       }`}
                     >
                       {inv.status === 'paid' && <CheckCircle2 className="w-3 h-3" />}
-                      {inv.status}
+                      {inv.status === 'pending' && <Clock className="w-3 h-3" />}
+                      {inv.status === 'pending' ? 'Pending Online' : inv.status}
                     </span>
                   </div>
 
@@ -1809,9 +1887,10 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                         }`}
                       >
                         {inv.paymentMethod === 'upi' && <QrCode className="w-3 h-3" />}
+                        {inv.paymentMethod === 'online_link' && <Globe className="w-3 h-3" />}
                         {inv.paymentMethod === 'card' && <CreditCard className="w-3 h-3" />}
                         {inv.paymentMethod === 'cash' && <DollarSign className="w-3 h-3" />}
-                        {inv.paymentMethod}
+                        {formatPaymentMethodLabel(inv.paymentMethod)}
                       </span>
 
                       <span className="tabular-nums font-bold text-xs text-slate-900 dark:text-white">
@@ -1870,7 +1949,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         }}
         ariaLabel={isNewBillOpen ? 'New POS Bill Drawer' : 'Tax Invoice Inspector'}
         surface="slate"
-        size={isNewBillOpen ? 'wide' : 'standard'}
+        size="wide"
       >
         {isNewBillOpen ? (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
@@ -1968,6 +2047,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           />
                         </div>
                       </div>
+                      <input
+                        type="text"
+                        value={billClientGstin}
+                        onChange={e => setBillClientGstin(e.target.value.toUpperCase())}
+                        placeholder="Client GSTIN (Optional)"
+                        className="w-full px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                      />
                     </div>
                   ),
                 },
@@ -1976,7 +2062,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   content: (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Services &amp; Items</label>
+                        <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Services &amp; Packages</label>
                         <span className="text-[10px] text-slate-400">{billItems.length} items added</span>
                       </div>
                       <div className="flex items-center gap-2">
@@ -1987,10 +2073,15 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                           }}
                           className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] text-xs text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                         >
-                          <option value="">+ Add service to bill...</option>
+                          <option value="">+ Add service or package to bill</option>
                           {availableServices.map(srv => (
-                            <option key={srv.id} value={srv.id}>
-                              {srv.name} · ₹{srv.price}
+                            <option key={`srv_${srv.id}`} value={`srv:${srv.id}`}>
+                              {srv.name} · ₹{srv.price.toLocaleString('en-IN')}
+                            </option>
+                          ))}
+                          {availablePackages.map(pkg => (
+                            <option key={`pkg_${pkg._id}`} value={`pkg:${pkg._id}`}>
+                              Package: {pkg.name} ({pkg.sessionsCount} sessions) · ₹{pkg.price.toLocaleString('en-IN')}
                             </option>
                           ))}
                         </SalonSelect>
@@ -2115,24 +2206,50 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 {
                   id: 'bill-settlement-method',
                   content: (
-                    <div className="space-y-1.5">
-                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Settlement Method</label>
-                      <div className="grid grid-cols-4 gap-1.5">
-                        {(['upi', 'cash', 'card', 'split'] as const).map(method => (
-                          <button
-                            key={method}
-                            type="button"
-                            onClick={() => setBillPaymentMethod(method)}
-                            className={`py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
-                              billPaymentMethod === method
-                                ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
-                                : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-white/[0.1]'
-                            }`}
-                          >
-                            {method}
-                          </button>
-                        ))}
+                    <div className="space-y-2">
+                      <label className="text-[11px] font-bold text-slate-600 dark:text-slate-300">Billing Mode</label>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setBillStatusMode('paid')}
+                          className={`py-1.5 px-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                            billStatusMode === 'paid'
+                              ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
+                              : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          Collect Now (Paid)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBillStatusMode('pending')}
+                          className={`py-1.5 px-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                            billStatusMode === 'pending'
+                              ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
+                              : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          Send Online Link
+                        </button>
                       </div>
+                      {billStatusMode === 'paid' && (
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {(['upi', 'cash', 'card', 'split'] as const).map(method => (
+                            <button
+                              key={method}
+                              type="button"
+                              onClick={() => setBillPaymentMethod(method)}
+                              className={`py-1.5 rounded-xl text-xs font-semibold capitalize border transition cursor-pointer ${
+                                billPaymentMethod === method
+                                  ? 'bg-teal-50 dark:bg-teal-950/70 border-teal-600 dark:border-teal-500 text-teal-700 dark:text-teal-300'
+                                  : 'bg-white/82 dark:bg-white/[0.06] border-slate-200/85 dark:border-white/10 text-slate-600 dark:text-slate-400 hover:bg-white dark:hover:bg-white/[0.1]'
+                              }`}
+                            >
+                              {method}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   ),
                 },
@@ -2191,135 +2308,110 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </div>
         ) : isDetailModalOpen && activeInvoice ? (
           <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
-              {/* Modal Header */}
-              <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
-                <div className="flex items-center gap-2 min-w-0">
-                  <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                      GST Tax Invoice • {activeInvoice.invoiceId}
-                    </h3>
-                    <p className="text-[10.5px] text-slate-500 dark:text-slate-400 tabular-nums whitespace-normal break-words leading-snug">
-                      Official Settlement Receipt &amp; Audit Voucher
-                    </p>
-                  </div>
+            {/* Inspector Header */}
+            <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-teal-50 dark:bg-teal-950/60 text-teal-600 dark:text-teal-400 flex items-center justify-center shrink-0">
+                  <FileText className="w-4 h-4" />
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setIsDetailModalOpen(false)}
-                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                    {activeInvoice.invoiceId}
+                  </h3>
+                  <p className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug">
+                    {activeInvoice.status === 'pending'
+                      ? 'Pending Online Payment Invoice'
+                      : 'Official Tax Invoice & Settlement Voucher'}
+                  </p>
+                </div>
               </div>
 
-          {/* Modal Scrollable Body: Realistic Tax Receipt Layout */}
-          <div className="p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-4 text-xs">
-              {/* Salon Clinic Header */}
-              <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-center space-y-1">
-                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                  {tenant?.name || branchMeta.branchName || 'Salon Branch'}
-                </h4>
-                <p className="text-[11px] text-slate-500">
-                  {branchMeta.gstin ? (
-                    <>
-                      GSTIN: <span className="tabular-nums font-semibold">{branchMeta.gstin}</span> ·{' '}
-                    </>
-                  ) : null}
-                  SAC: 999721
+              <button
+                type="button"
+                onClick={() => setIsDetailModalOpen(false)}
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-white/70 dark:hover:bg-white/[0.08] cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Scrollable Body: Executive Tax Invoice Document + Online Link Card */}
+            <div className="px-4 pb-3 flex-1 min-h-0 overflow-y-auto overscroll-contain scrollbar-none space-y-3 text-xs">
+              <SalonTaxInvoiceDocument
+                invoice={activeInvoice}
+                salonMeta={{
+                  ...branchMeta,
+                  fallbackName: tenant?.name || branchMeta.branchName || 'Salon Branch',
+                }}
+                compact
+              />
+
+              {/* Online Invoice / Payment Link Card */}
+              <div className="p-3 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                    <span>
+                      {activeInvoice.status === 'pending'
+                        ? 'Online Payment Link'
+                        : 'Client Digital Invoice Link'}
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyPaymentLink(activeInvoice)}
+                      className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-[10.5px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 transition cursor-pointer"
+                    >
+                      {copiedLinkId === activeInvoice._id ? (
+                        <Check className="w-3 h-3 text-emerald-600" />
+                      ) : (
+                        <Copy className="w-3 h-3" />
+                      )}
+                      <span>{copiedLinkId === activeInvoice._id ? 'Copied' : 'Copy'}</span>
+                    </button>
+                    <a
+                      href={resolvePublicInvoiceUrl(activeInvoice)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="px-2 py-1 rounded-lg bg-teal-50 hover:bg-teal-100 dark:bg-teal-950/50 dark:hover:bg-teal-900/50 text-[10.5px] font-semibold text-teal-700 dark:text-teal-300 inline-flex items-center gap-1 transition"
+                    >
+                      <span>Open</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </div>
+                </div>
+                <p className="text-[10.5px] text-slate-500 dark:text-slate-400 break-all tabular-nums">
+                  {resolvePublicInvoiceUrl(activeInvoice)}
                 </p>
-                {branchMeta.address && (
-                  <p className="text-[10px] text-slate-400">{branchMeta.address}</p>
-                )}
               </div>
 
-              {/* Client & Billing Meta Info */}
-              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-white/82 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 text-[11px]">
-                <div>
-                  <span className="text-slate-400 block text-[10.5px] font-semibold">Billed To</span>
-                  <span className="font-bold text-slate-800 dark:text-slate-200 block">
-                    {activeInvoice.clientName}
-                  </span>
-                  <span className="text-slate-500 tabular-nums">{activeInvoice.clientPhone}</span>
-                </div>
-                <div className="text-right">
-                  <span className="text-slate-400 block text-[10.5px] font-semibold">Settlement</span>
-                  <span className="font-bold text-teal-600 dark:text-teal-400 block capitalize">
-                    {activeInvoice.paymentMethod}
-                  </span>
-                  <span className="text-slate-400 tabular-nums text-[10px]">
-                    {new Date(activeInvoice.paidAt || activeInvoice.createdAt || Date.now()).toLocaleString('en-IN')}
-                  </span>
-                </div>
-              </div>
-
-              {/* Itemized Line Items Table */}
-              <div className="border border-slate-200/80 dark:border-white/10 rounded-xl overflow-hidden bg-white/75 dark:bg-white/[0.04]">
-                <table className="w-full text-left text-[11px]">
-                  <thead className="bg-white/60 dark:bg-white/[0.04] text-slate-500 border-b border-slate-200/80 dark:border-white/10">
-                    <tr>
-                      <th className="py-2 px-3">Item / Treatment</th>
-                      <th className="py-2 px-2 text-center">Qty</th>
-                      <th className="py-2 px-3 text-right">Rate</th>
-                      <th className="py-2 px-3 text-right">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                    {activeInvoice.lineItems?.map((item, idx) => (
-                      <tr key={idx}>
-                        <td className="py-2 px-3">
-                          <span className="font-semibold text-slate-800 dark:text-slate-200 block">
-                            {item.name}
-                          </span>
-                          <span className="text-[10px] text-slate-400">
-                            {item.itemType === 'service' ? 'Service' : 'Retail'} • Stylist: {item.staffName || 'Floor Staff'}
-                          </span>
-                        </td>
-                        <td className="py-2 px-2 text-center tabular-nums">{item.quantity || 1}</td>
-                        <td className="py-2 px-3 text-right tabular-nums">₹{item.unitPrice.toLocaleString('en-IN')}</td>
-                        <td className="py-2 px-3 text-right tabular-nums font-bold">₹{item.totalPrice.toLocaleString('en-IN')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              {/* Tax & Discount Summary */}
-              <div className="space-y-1.5 p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
-                <div className="flex justify-between text-slate-500">
-                  <span>Subtotal:</span>
-                  <span className="tabular-nums">₹{activeInvoice.subtotal.toLocaleString('en-IN')}</span>
-                </div>
-                {activeInvoice.discountAmount > 0 && (
-                  <div className="flex justify-between text-rose-500 font-semibold">
-                    <span>Discount ({activeInvoice.couponCode || 'Promo'}):</span>
-                    <span className="tabular-nums">-₹{activeInvoice.discountAmount.toLocaleString('en-IN')}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-slate-500 text-[11px]">
-                  <span>CGST (9%):</span>
-                  <span className="tabular-nums">₹{activeInvoice.cgstAmount.toLocaleString('en-IN')}</span>
-                </div>
-                <div className="flex justify-between text-slate-500 text-[11px]">
-                  <span>SGST (9%):</span>
-                  <span className="tabular-nums">₹{activeInvoice.sgstAmount.toLocaleString('en-IN')}</span>
-                </div>
-                <div className="flex justify-between font-extrabold text-sm text-slate-900 dark:text-white border-t border-slate-200/80 dark:border-white/10 pt-2">
-                  <span>Grand Total (Settled):</span>
-                  <span className="tabular-nums text-teal-600 dark:text-teal-400">
-                    ₹{activeInvoice.totalAmount.toLocaleString('en-IN')}
-                  </span>
-                </div>
-              </div>
-
-              {/* Status & Refund Control */}
-              <div className="flex items-center justify-between text-[11px] pt-1">
-                <span className="text-slate-400">
-                  Status: <strong className="text-emerald-600 capitalize">{activeInvoice.status}</strong>
+              {/* Status & Quick Settlement / Refund Controls */}
+              <div className="flex items-center justify-between gap-2 text-[11px] px-0.5">
+                <span className="text-slate-500 dark:text-slate-400">
+                  Status:{' '}
+                  <strong
+                    className={
+                      activeInvoice.status === 'paid'
+                        ? 'text-emerald-600 dark:text-emerald-400 capitalize'
+                        : activeInvoice.status === 'pending'
+                          ? 'text-amber-700 dark:text-amber-400'
+                          : 'text-rose-600 dark:text-rose-400 capitalize'
+                    }
+                  >
+                    {activeInvoice.status === 'pending' ? 'Pending Online' : activeInvoice.status}
+                  </strong>
                 </span>
+
+                {activeInvoice.status === 'pending' && (
+                  <button
+                    type="button"
+                    onClick={() => handleUpdateStatus(activeInvoice._id, 'paid')}
+                    className="text-teal-700 dark:text-teal-400 font-semibold hover:underline cursor-pointer"
+                  >
+                    Mark Paid &amp; Activate
+                  </button>
+                )}
 
                 {activeInvoice.status === 'paid' && (
                   <button
@@ -2327,13 +2419,13 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                     onClick={() => handleUpdateStatus(activeInvoice._id, 'refunded')}
                     className="text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                   >
-                    Void / Mark as Refunded
+                    Void / Mark Refunded
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Modal Action Buttons */}
+            {/* Inspector Action Buttons */}
             <div className="px-4 pb-3.5 pt-2 space-y-2 shrink-0 bg-transparent">
               <button
                 type="button"
@@ -2344,29 +2436,34 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <Send className="w-3.5 h-3.5" />
                 <span>
                   {isSendingWhatsApp
-                    ? 'Dispatching via Meta API...'
-                    : activeInvoice.whatsappReceiptSent
-                    ? 'Re-Send WhatsApp Tax Receipt'
-                    : 'Send WhatsApp Bill to Client'}
+                    ? 'Dispatching via WhatsApp'
+                    : activeInvoice.status === 'pending'
+                      ? activeInvoice.whatsappReceiptSent
+                        ? 'Re-Send Online Payment Link on WhatsApp'
+                        : 'Send Online Payment Link on WhatsApp'
+                      : activeInvoice.whatsappReceiptSent
+                        ? 'Re-Send Digital Tax Invoice on WhatsApp'
+                        : 'Send Digital Tax Invoice on WhatsApp'}
                 </span>
               </button>
 
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() => handlePrintThermalReceipt(activeInvoice)}
+                  onClick={() => handlePrintInvoice(activeInvoice, 'a4')}
                   className="py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
                   <Printer className="w-3.5 h-3.5" />
-                  <span>Print Receipt</span>
+                  <span>Print / PDF (A4)</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setIsDetailModalOpen(false)}
-                  className="py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold transition cursor-pointer"
+                  onClick={() => handlePrintInvoice(activeInvoice, 'thermal')}
+                  className="py-1.5 rounded-xl border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
-                  Done
+                  <FileText className="w-3.5 h-3.5" />
+                  <span>Thermal Slip</span>
                 </button>
               </div>
             </div>

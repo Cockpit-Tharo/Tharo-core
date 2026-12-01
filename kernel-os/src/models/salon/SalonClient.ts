@@ -8,6 +8,8 @@ export interface ISalonClientPackage {
   discountPercentage?: number;
   purchasedAt?: Date;
   expiryDate?: Date;
+  invoiceId?: string;
+  templateId?: string;
   isActive: boolean;
 }
 
@@ -82,6 +84,8 @@ const SalonClientSchema = new Schema<ISalonClient>(
         discountPercentage: { type: Number, default: 0 },
         purchasedAt: { type: Date, default: Date.now },
         expiryDate: { type: Date },
+        invoiceId: { type: String, trim: true },
+        templateId: { type: String, trim: true },
         isActive: { type: Boolean, default: true }
       }
     ],

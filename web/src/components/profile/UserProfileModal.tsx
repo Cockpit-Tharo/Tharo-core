@@ -3364,6 +3364,9 @@ interface TenantOperationalSettingsPayload {
   invoicing: {
     gstin: string;
     legalName: string;
+    address: string;
+    phone: string;
+    email: string;
     invoicePrefix: string;
     defaultTaxRate: number;
     receiptFooterText: string;
@@ -3403,6 +3406,9 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     invoicing: {
       gstin: '',
       legalName: tenant?.name || '',
+      address: '',
+      phone: '',
+      email: '',
       invoicePrefix: 'TH-INV',
       defaultTaxRate: 18,
       receiptFooterText: ''
@@ -3417,8 +3423,9 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     (async () => {
       try {
         setLoading(true);
+        const branchQs = selectedBranchId ? `?branchId=${encodeURIComponent(selectedBranchId)}` : '';
         const res = await apiClient<Partial<TenantOperationalSettingsPayload>>(
-          `/api/tenants/${encodeURIComponent(tenantSlug)}/settings`
+          `/api/tenants/${encodeURIComponent(tenantSlug)}/settings${branchQs}`
         );
         if (!mounted || !res) return;
         setData((prev) => ({
@@ -3444,7 +3451,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     return () => {
       mounted = false;
     };
-  }, [tenantSlug]);
+  }, [tenantSlug, selectedBranchId]);
 
   const saveSection = async (patch: Record<string, any>, successMessage: string) => {
     setSaving(true);
@@ -3884,37 +3891,80 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div>
           <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-            GST &amp; Invoice Numbering
+            POS Receipt Letterhead, Address &amp; GST Invoicing
           </h4>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Applied to PDF invoices and WhatsApp billing receipts across active branches
+            Applied to POS bills, online payment links, PDF tax invoices, and WhatsApp receipts
           </p>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-              Legal Business Name
+              Business / Branch Name
             </label>
             <input
               type="text"
               disabled={loading}
               value={data.invoicing.legalName}
               onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, legalName: e.target.value } }))}
+              placeholder="e.g. Aura Luxury Salon"
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-              GSTIN
+              GSTIN <span className="font-normal text-slate-400">(Optional)</span>
             </label>
             <input
               type="text"
               disabled={loading}
               value={data.invoicing.gstin}
               onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, gstin: e.target.value.toUpperCase() } }))}
-              placeholder="27AAACT1234F1Z5"
+              placeholder="Leave blank if unregistered (e.g. 27AAACT1234F1Z5)"
+              className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
+            />
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Full Business / Branch Address
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.invoicing.address}
+              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, address: e.target.value } }))}
+              placeholder="Building, street, area, city, state, PIN"
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Billing Phone
+            </label>
+            <input
+              type="text"
+              disabled={loading}
+              value={data.invoicing.phone}
+              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, phone: e.target.value } }))}
+              placeholder="+91 98000 00000"
+              className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Billing Email
+            </label>
+            <input
+              type="email"
+              disabled={loading}
+              value={data.invoicing.email}
+              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, email: e.target.value } }))}
+              placeholder="billing@business.in"
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
@@ -3937,17 +3987,18 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               Default GST Rate (%)
             </label>
-            <select
+            <SalonSelect
+              aria-label="Default GST Rate (%)"
               disabled={loading}
-              value={data.invoicing.defaultTaxRate}
-              onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, defaultTaxRate: Number(e.target.value) } }))}
+              value={String(data.invoicing.defaultTaxRate)}
+              onValueChange={(val) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, defaultTaxRate: Number(val) } }))}
               className={SETTINGS_FIELD_CLASS}
             >
-              <option value={0}>0% (Exempt / Healthcare)</option>
-              <option value={5}>5%</option>
-              <option value={12}>12%</option>
-              <option value={18}>18%</option>
-            </select>
+              <option value="0">0% (Exempt / Non-GST)</option>
+              <option value="5">5%</option>
+              <option value="12">12%</option>
+              <option value="18">18%</option>
+            </SalonSelect>
           </div>
         </div>
 
