@@ -18,6 +18,7 @@ const ADMIN_ONLY_WIDGET_KEYS = new Set([
   'salon_revenue_expense_trend',
   'salon_google_reputation',
   'salon_cross_branch_footfall',
+  'salon_payroll_statutory_pulse',
   'dev_absorption_velocity',
   'dev_total_pipeline_value',
   'dev_construction_milestone_meter',
@@ -380,38 +381,167 @@ export async function POST(req: NextRequest) {
         : null,
 
       // ─────────────────────────────────────────────────────────────────────────
-      // 2. SALON OS (Keys Aligned 1:1 with WidgetRegistry.ts)
+      // 2. SALON OS (20 Widgets — Keys Aligned 1:1 with WidgetRegistry.ts & salonRouter.ts)
       // ─────────────────────────────────────────────────────────────────────────
+      salon_operational_spotlight: {
+        formatted: `₹${Math.round(salonGrossScaled * 0.14).toLocaleString('en-IN')}`,
+        slides: [
+          {
+            id: 'recovery',
+            theme: 'blue',
+            tag: 'Revenue Rescue',
+            heroValue: `₹${Math.round(salonGrossScaled * 0.14).toLocaleString('en-IN')}`,
+            headline: '3 unpaid payment links & 5 expiring passes can be recovered this week',
+            detail: '4 high-value VIP guests (₹48,200 lifetime spend) are overdue 45+ days since last visit.',
+            chartTitle: 'Recoverable rupee pipeline by source',
+            chartSeries: [
+              { label: 'Unpaid', value: Math.round(salonGrossScaled * 0.06), valueLabel: `₹${Math.round(salonGrossScaled * 0.06).toLocaleString('en-IN')}` },
+              { label: 'Expiring', value: 14500, valueLabel: '₹14,500' },
+              { label: '45d+ VIP', value: 48200, valueLabel: '₹48,200' },
+              { label: 'Wallet', value: 26400, valueLabel: '₹26,400' }
+            ],
+            kpis: [
+              { label: 'Pending Bills', value: `₹${Math.round(salonGrossScaled * 0.06).toLocaleString('en-IN')}` },
+              { label: 'Expiring Passes', value: '₹14,500' }
+            ],
+            ctaLabel: 'Renew Passes',
+            targetSubTab: 'loyalty'
+          },
+          {
+            id: 'leakage',
+            theme: 'rose',
+            tag: 'Margin Guard',
+            heroValue: '77%',
+            headline: `₹${Math.round(salonGrossScaled * 0.11).toLocaleString('en-IN')} leaked via no-shows, discounts & refunds`,
+            detail: '2 late cancellations lost ₹5,400 in chair revenue; coupon discounts totalled 6.4% of gross.',
+            chartTitle: 'Period revenue & leakage pulse by bucket',
+            chartSeries: salonPoints.slice(0, 6).map((pt) => {
+              const rev = Number(pt.revenue ?? 0);
+              return {
+                label: pt.label.slice(0, 4),
+                value: rev,
+                valueLabel: `Rev ₹${rev.toLocaleString('en-IN')}`
+              };
+            }),
+            kpis: [
+              { label: 'Cancel Loss', value: '₹5,400' },
+              { label: 'Discounts', value: `₹${Math.round(salonGrossScaled * 0.05).toLocaleString('en-IN')}` }
+            ],
+            ctaLabel: 'Audit Schedule',
+            targetSubTab: 'schedule'
+          },
+          {
+            id: 'capacity',
+            theme: 'purple',
+            tag: 'Chair Velocity',
+            heroValue: '83%',
+            headline: 'Peak rush hits 5–7 PM (92%); open gap sits at 1–3 PM (4.5h/day open)',
+            detail: '2 completed chair visits await POS settlement; 3 walk-ins waiting with 78% fill rate.',
+            chartTitle: 'Daily chair occupancy across 2-hour windows',
+            chartSeries: [
+              { label: '9A', value: 58, valueLabel: '9–11 AM: 58%' },
+              { label: '11A', value: 84, valueLabel: '11–1 PM: 84%' },
+              { label: '1P', value: 42, valueLabel: '1–3 PM: 42%' },
+              { label: '3P', value: 76, valueLabel: '3–5 PM: 76%' },
+              { label: '5P', value: 94, valueLabel: '5–7 PM: 94%' },
+              { label: '7P', value: 51, valueLabel: '7–9 PM: 51%' }
+            ],
+            kpis: [
+              { label: 'Unbilled Visits', value: '2' },
+              { label: 'Standby Queue', value: '3 guests' }
+            ],
+            ctaLabel: 'Bill in POS',
+            targetSubTab: 'pos'
+          },
+          {
+            id: 'compliance',
+            theme: 'teal',
+            tag: 'Stock & Safety',
+            heroValue: '3 Alerts',
+            headline: '2 backbar chemical SKUs low — risk of blocking balayage & keratin chairs',
+            detail: '2 client allergy waivers pending sign-off · 4 of 5 stylists KYC verified.',
+            chartTitle: 'Operational readiness score across 4 pillars',
+            chartSeries: [
+              { label: 'Backbar', value: 74, valueLabel: 'Backbar healthy: 74%' },
+              { label: 'Retail', value: 88, valueLabel: 'Retail shelf healthy: 88%' },
+              { label: 'Consent', value: 92, valueLabel: 'Waivers signed: 92%' },
+              { label: 'KYC', value: 80, valueLabel: 'Staff KYC verified: 80%' }
+            ],
+            kpis: [
+              { label: 'Backbar Low', value: '2 SKUs' },
+              { label: 'Allergy Flags', value: '2' }
+            ],
+            ctaLabel: 'Restock Inventory',
+            targetSubTab: 'inventory'
+          }
+        ]
+      },
       salon_total_bookings: {
         total: salonBookingsScaled,
-        formatted: `${salonBookingsScaled} Bookings`,
+        formatted: `${salonBookingsScaled}`,
         completed: Math.round(salonBookingsScaled * 0.68),
         inChair: Math.min(6, Math.round(salonBookingsScaled * 0.2)),
         upcoming: Math.max(1, Math.round(salonBookingsScaled * 0.12)),
+        conversionPct: 86,
+        whatsappConfirmedCount: Math.round(salonBookingsScaled * 0.78),
+        onlineBookedCount: Math.round(salonBookingsScaled * 0.34),
+        unbilledCompletedCount: 2,
+        lostCancelValue: Math.round(salonGrossScaled * 0.08),
+        cancelledCount: Math.max(1, Math.round(salonBookingsScaled * 0.04)),
+        noShowCount: Math.max(1, Math.round(salonBookingsScaled * 0.03)),
         breakdown: {
           done: Math.round(salonBookingsScaled * 0.68),
           inChair: Math.min(6, Math.round(salonBookingsScaled * 0.2)),
           pending: Math.max(1, Math.round(salonBookingsScaled * 0.1)),
-          cancelled: Math.max(0, Math.round(salonBookingsScaled * 0.02))
+          cancelled: Math.max(1, Math.round(salonBookingsScaled * 0.07))
         },
-        onTimeRate: '92% on-time',
+        funnelStages: [
+          { id: 'booked', label: 'Scheduled', count: salonBookingsScaled, value: Math.round(salonGrossScaled * 1.15), conversionPct: 100, dropOffPct: 0 },
+          { id: 'confirmed', label: 'Confirmed', count: Math.round(salonBookingsScaled * 0.92), value: Math.round(salonGrossScaled * 1.07), conversionPct: 92, dropOffPct: 8 },
+          { id: 'seated', label: 'Seated', count: Math.round(salonBookingsScaled * 0.85), value: Math.round(salonGrossScaled * 1.01), conversionPct: 92, dropOffPct: 8 },
+          { id: 'completed', label: 'Completed', count: Math.round(salonBookingsScaled * 0.79), value: Math.round(salonGrossScaled * 0.98), conversionPct: 93, dropOffPct: 7 },
+          { id: 'billed', label: 'Billed', count: Math.round(salonBookingsScaled * 0.74), value: salonGrossScaled, conversionPct: 94, dropOffPct: 6 }
+        ],
+        onTimeRate: '92% fulfilled',
+        dailyIntensity: Array.from({ length: 28 }, (_, i) => ({
+          day: ((i + 1) % 28) + 1,
+          iso: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`,
+          count: i % 7 === 0 ? 0 : ((i * 5 + 3) % 14) + 2,
+          revenue: i % 7 === 0 ? 0 : (((i * 5 + 3) % 14) + 2) * 1850,
+          isOff: i % 7 === 0,
+          level: i % 7 === 0 ? 0 : ((i * 3 + 1) % 4) + 1
+        })),
         points: salonPoints,
         timeScope
       },
       salon_avg_waiting_time: {
         avgMinutes: 14,
-        formatted: '14 Mins',
+        formatted: '14m',
         currentlyWaiting: 4,
-        seatingTarget: '15 mins SLA',
+        slaBreachCount: 1,
+        seatingTarget: '15m SLA',
+        peakSlotLabel: peakSalon?.label || '5 PM',
+        vsPrevDelta: '+14',
+        dotBuckets: salonPoints.slice(0, 7).map((pt, idx) => ({
+          label: pt.label,
+          count: pt.bookings || 4 + idx,
+          level: Math.max(1, Math.min(5, ((idx * 2 + 2) % 5) + 1)),
+          isPeak: pt.label === peakSalon?.label
+        })),
         percentage: 76
       },
       salon_gross_earnings: isSuperAdmin
         ? {
             amount: salonGrossScaled,
-            formatted: `₹ ${salonGrossScaled.toLocaleString('en-IN')}`,
-            serviceAmount: Math.round(salonGrossScaled * 0.8),
-            retailAmount: Math.round(salonGrossScaled * 0.2),
-            change: `+14.2% vs prev ${timeScope}`,
+            formatted: `₹${salonGrossScaled.toLocaleString('en-IN')}`,
+            serviceAmount: Math.round(salonGrossScaled * 0.72),
+            retailAmount: Math.round(salonGrossScaled * 0.19),
+            packageAmount: Math.round(salonGrossScaled * 0.09),
+            pendingDuesAmount: Math.round(salonGrossScaled * 0.06),
+            pendingDuesCount: 3,
+            avgTicket: Math.round(salonGrossScaled / Math.max(salonBookingsScaled, 1)),
+            growthPct: 14,
+            change: '+14.2%',
             percentage: 77,
             points: salonPoints,
             currency: '₹',
@@ -421,151 +551,265 @@ export async function POST(req: NextRequest) {
       salon_operating_expenses: isSuperAdmin
         ? {
             amount: salonExpenseScaled,
-            formatted: `₹ ${salonExpenseScaled.toLocaleString('en-IN')}`,
-            supplies: Math.round(salonExpenseScaled * 0.55),
-            utilities: Math.round(salonExpenseScaled * 0.35),
+            formatted: `₹${salonExpenseScaled.toLocaleString('en-IN')}`,
+            backbarBurnPct: 18,
+            pendingExpensesAmount: Math.round(salonExpenseScaled * 0.22),
+            pendingExpensesCount: 2,
+            expenseGrowthPct: -4,
+            categories: [
+              { label: 'Backbar & Supplies', amount: Math.round(salonExpenseScaled * 0.48), color: '#0d9488' },
+              { label: 'Rent & Utilities', amount: Math.round(salonExpenseScaled * 0.34), color: '#4f46e5' },
+              { label: 'Payroll & Advances', amount: Math.round(salonExpenseScaled * 0.12), color: '#f59e0b' },
+              { label: 'Marketing & Misc', amount: Math.round(salonExpenseScaled * 0.06), color: '#64748b' }
+            ],
             percentOfGross: '22.8%',
             percentage: 23,
+            points: salonPoints,
             timeScope
           }
         : null,
       salon_net_profit: isSuperAdmin
         ? {
             amount: salonNetScaled,
-            formatted: `₹ ${salonNetScaled.toLocaleString('en-IN')}`,
-            margin: '77.2%',
-            rating: '77.2% Net Margin',
-            percentage: 77,
+            formatted: `₹${salonNetScaled.toLocaleString('en-IN')}`,
+            isDeficit: false,
+            expenseCoverPct: 100,
+            healthScore: 86,
+            margin: '77% margin',
+            marginNum: 77,
+            rating: '77% margin',
+            totalLeakage: Math.round(salonGrossScaled * 0.14),
+            leakagePct: 12,
+            leakageItems: [
+              { id: 'cancels', label: 'No-Shows & Cancels', amount: Math.round(salonGrossScaled * 0.06), count: 3, pct: 43, color: '#EA582C' },
+              { id: 'discounts', label: 'Discounts & Coupons', amount: Math.round(salonGrossScaled * 0.045), count: 5, pct: 32, color: '#F59E0B' },
+              { id: 'pending', label: 'Unpaid Pending Dues', amount: Math.round(salonGrossScaled * 0.025), count: 2, pct: 18, color: '#6366F1' },
+              { id: 'refunds', label: 'Refunded Bills', amount: Math.round(salonGrossScaled * 0.01), count: 1, pct: 7, color: '#94A3B8' }
+            ],
+            points: salonPoints,
+            percentage: 86,
             timeScope
           }
         : null,
       salon_payment_tender: isSuperAdmin
         ? {
-            formatted: `₹ ${salonGrossScaled.toLocaleString('en-IN')}`,
+            formatted: `₹${salonGrossScaled.toLocaleString('en-IN')}`,
             totalAmount: salonGrossScaled,
-            serviceSplit: `₹${Math.round((salonGrossScaled * 0.8) / 1000)}k Services`,
-            retailSplit: `₹${Math.round((salonGrossScaled * 0.2) / 1000)}k Retail`,
+            gstCollected: Math.round(salonGrossScaled * 0.1525),
+            pendingLinksAmount: Math.round(salonGrossScaled * 0.06),
+            serviceSplit: `₹${Math.round((salonGrossScaled * 0.78) / 1000)}k Svc`,
+            retailSplit: `₹${Math.round((salonGrossScaled * 0.22) / 1000)}k Retail`,
             tenders: [
-              { label: 'UPI / QR', amount: `₹${Math.round(salonGrossScaled * 0.61).toLocaleString('en-IN')}`, pct: 61, color: '#0d9488' },
-              { label: 'Cards / POS', amount: `₹${Math.round(salonGrossScaled * 0.26).toLocaleString('en-IN')}`, pct: 26, color: '#4f46e5' },
-              { label: 'Cash Register', amount: `₹${Math.round(salonGrossScaled * 0.13).toLocaleString('en-IN')}`, pct: 13, color: '#d97706' }
+              { label: 'UPI / QR', amount: `₹${Math.round(salonGrossScaled * 0.56).toLocaleString('en-IN')}`, amountNum: Math.round(salonGrossScaled * 0.56), pct: 56, color: '#0d9488' },
+              { label: 'Card / POS', amount: `₹${Math.round(salonGrossScaled * 0.24).toLocaleString('en-IN')}`, amountNum: Math.round(salonGrossScaled * 0.24), pct: 24, color: '#4f46e5' },
+              { label: 'Cash Register', amount: `₹${Math.round(salonGrossScaled * 0.12).toLocaleString('en-IN')}`, amountNum: Math.round(salonGrossScaled * 0.12), pct: 12, color: '#f59e0b' },
+              { label: 'Wallet & Link', amount: `₹${Math.round(salonGrossScaled * 0.08).toLocaleString('en-IN')}`, amountNum: Math.round(salonGrossScaled * 0.08), pct: 8, color: '#e11d48' }
             ]
           }
         : null,
       salon_chair_utilization: {
         totalStations: 6,
         inUse: 5,
-        formatted: '5 of 6 Stations',
-        utilizationRate: '83% Occupancy',
+        formatted: '5/6',
+        occupancyPct: 83,
+        peakLoadPct: 92,
+        staffCoveragePct: 86,
+        utilizationRate: '83% Live',
+        peakWindowLabel: '5–7 PM (92%)',
+        idleWindowLabel: '1–3 PM (4.5h/day open)',
         stations: [
-          { station: 1, stylist: 'Kavita M.', service: 'Balayage Color', remaining: '35m', status: 'busy' },
-          { station: 2, stylist: 'Rohit K.', service: 'Fade & Beard', remaining: '10m', status: 'busy' },
-          { station: 3, stylist: 'Simran S.', service: 'Keratin Care', remaining: '45m', status: 'busy' },
-          { station: 4, stylist: 'Arjun P.', service: 'Blowout', remaining: '15m', status: 'busy' },
-          { station: 5, stylist: 'Neha D.', service: 'Gel Nails', remaining: '20m', status: 'busy' },
-          { station: 6, stylist: 'Open Bay', service: 'Sanitized', remaining: 'Ready', status: 'free' }
+          { station: 'St 1', stylist: 'Kavita M.', service: 'Balayage Color', remaining: '35m', status: 'busy' },
+          { station: 'St 2', stylist: 'Rohit K.', service: 'Fade & Beard', remaining: '10m', status: 'busy' },
+          { station: 'St 3', stylist: 'Simran S.', service: 'Keratin Care', remaining: '45m', status: 'busy' },
+          { station: 'St 4', stylist: 'Arjun P.', service: 'Blowout', remaining: '15m', status: 'busy' },
+          { station: 'Spa 1', stylist: 'Neha D.', service: 'Glow Facial', remaining: '20m', status: 'busy' },
+          { station: 'St 6', stylist: 'Open Bay', service: 'Sanitized', remaining: 'Ready', status: 'free' }
+        ],
+        hourlySlots: [
+          { label: '9–11 AM', shortLabel: '9A', occupancyPct: 58, bookedCount: 3, idleChairHours: 5.0 },
+          { label: '11–1 PM', shortLabel: '11A', occupancyPct: 84, bookedCount: 5, idleChairHours: 1.9 },
+          { label: '1–3 PM', shortLabel: '1P', occupancyPct: 42, bookedCount: 2, idleChairHours: 6.9 },
+          { label: '3–5 PM', shortLabel: '3P', occupancyPct: 76, bookedCount: 4, idleChairHours: 2.9 },
+          { label: '5–7 PM', shortLabel: '5P', occupancyPct: 94, bookedCount: 6, idleChairHours: 0.7 },
+          { label: '7–9 PM', shortLabel: '7P', occupancyPct: 51, bookedCount: 3, idleChairHours: 5.8 }
         ]
       },
       salon_live_floor_queue: {
-        formatted: '6 of 8 Occupied',
-        occupancyLabel: '75% Floor Occupancy',
+        formatted: '5 In Chair',
+        occupancyLabel: '83% Load',
+        unbilledCompletedCount: 1,
         items: [
-          { id: 'sq1', clientName: 'Kavita Sundaram', service: 'French Balayage & Hair Spa', stylist: 'Simran K.', station: 'Station 2', price: 4500, time: '11:30 AM', status: 'in_chair', isVip: true },
-          { id: 'sq2', clientName: 'Rohan Deshmukh', service: 'Beard Sculpt & Charcoal Steam', stylist: 'Rahul M.', station: 'Station 1', price: 850, time: '12:00 PM', status: 'checked_in', isVip: false },
-          { id: 'sq3', clientName: 'Ananya Sharma', service: 'Hydra-Oxygen Glow Facial', stylist: 'Priya N.', station: 'Spa Room 1', price: 2800, time: '12:30 PM', status: 'confirmed', isVip: true },
-          { id: 'sq4', clientName: 'Vikram Malhotra', service: 'Precision Hair Cut & Style', stylist: 'Rahul M.', station: 'Station 1', price: 650, time: '10:00 AM', status: 'completed', isVip: false }
+          { id: 'sq1', clientName: 'Kavita Sundaram', service: 'French Balayage & Hair Spa', stylist: 'Simran K.', station: 'Station 2', price: 4500, time: '11:30 AM', status: 'in_chair', isVip: true, isUnbilled: false },
+          { id: 'sq2', clientName: 'Rohan Deshmukh', service: 'Beard Sculpt & Charcoal Steam', stylist: 'Rahul M.', station: 'Station 1', price: 850, time: '12:00 PM', status: 'checked_in', isVip: false, isUnbilled: false },
+          { id: 'sq3', clientName: 'Ananya Sharma', service: 'Hydra-Oxygen Glow Facial', stylist: 'Priya N.', station: 'Spa Room 1', price: 2800, time: '12:30 PM', status: 'confirmed', isVip: true, isUnbilled: false },
+          { id: 'sq4', clientName: 'Vikram Malhotra', service: 'Precision Hair Cut & Style', stylist: 'Rahul M.', station: 'Station 1', price: 950, time: '10:00 AM', status: 'completed', isVip: false, isUnbilled: true }
         ]
       },
       salon_walkin_waitlist: {
         formatted: '3 Waiting',
-        waitingCount: 3,
-        avgWait: '14 mins',
+        currentlyWaiting: 3,
+        fillRatePct: 78,
+        standbyValue: 5450,
+        aging: { safe: 1, watch: 1, risk: 1 },
         items: [
-          { id: 'wl_1', clientName: 'Meenakshi Sundaram', service: 'Keratin Express Blowout', stylist: 'Meera T.', waitTime: '8m wait' },
-          { id: 'wl_2', clientName: 'Rajesh Kulkarni', service: 'Classic Scissor Cut & Trim', stylist: 'Station 3', waitTime: '14m wait' },
-          { id: 'wl_3', clientName: 'Sneha Patel', service: 'Hydra-Oxygen Facial Glow', stylist: 'Priya N.', waitTime: '22m wait' }
+          { id: 'wl_1', clientName: 'Meenakshi Sundaram', service: 'Keratin Express Blowout', stylist: 'Meera T.', status: 'Waiting', waitMins: 8, waitTime: '8m wait' },
+          { id: 'wl_2', clientName: 'Rajesh Kulkarni', service: 'Classic Scissor Cut & Trim', stylist: 'Station 3', status: 'Notified', waitMins: 14, waitTime: '14m wait' },
+          { id: 'wl_3', clientName: 'Sneha Patel', service: 'Hydra-Oxygen Facial Glow', stylist: 'Priya N.', status: 'Waiting', waitMins: 22, waitTime: '22m wait' }
         ]
       },
       salon_stylist_leaderboard: {
-        formatted: '5 Stylists',
+        formatted: '5 Active',
         activeCount: 5,
         totalCommissionsDue: Math.round(salonGrossScaled * 0.18),
         stylists: [
-          { id: 'sty_1', name: 'Simran K.', station: 'Station 2', rating: '4.9', servicesDone: 6, revenue: '₹6,800', status: 'in_chair' },
-          { id: 'sty_2', name: 'Priya N.', station: 'Spa Room 1', rating: '4.9', servicesDone: 5, revenue: '₹4,500', status: 'available' },
-          { id: 'sty_3', name: 'Rahul M.', station: 'Station 1', rating: '4.9', servicesDone: 4, revenue: '₹3,400', status: 'in_chair' },
-          { id: 'sty_4', name: 'Arjun P.', station: 'Station 3', rating: '4.8', servicesDone: 3, revenue: '₹2,100', status: 'available' },
-          { id: 'sty_5', name: 'Meera T.', station: 'Station 4', rating: '4.8', servicesDone: 2, revenue: '₹1,650', status: 'break' }
+          { id: 'sty_1', name: 'Simran K.', role: 'Color Specialist', station: 'Station 2', rating: '4.9', servicesDone: 6, revenue: '₹6,800', revenueNum: 6800, workedHours: 7.5, revPerHour: 907, commissionEarned: 1224, commissionPct: 18, status: 'in_chair' },
+          { id: 'sty_2', name: 'Priya N.', role: 'Aesthetician', station: 'Spa Room 1', rating: '4.9', servicesDone: 5, revenue: '₹4,500', revenueNum: 4500, workedHours: 6.5, revPerHour: 692, commissionEarned: 900, commissionPct: 20, status: 'available' },
+          { id: 'sty_3', name: 'Rahul M.', role: 'Senior Stylist', station: 'Station 1', rating: '4.9', servicesDone: 4, revenue: '₹3,400', revenueNum: 3400, workedHours: 7.0, revPerHour: 486, commissionEarned: 680, commissionPct: 20, status: 'in_chair' },
+          { id: 'sty_4', name: 'Arjun P.', role: 'Grooming', station: 'Station 3', rating: '4.8', servicesDone: 3, revenue: '₹2,100', revenueNum: 2100, workedHours: 5.5, revPerHour: 382, commissionEarned: 315, commissionPct: 15, status: 'available' },
+          { id: 'sty_5', name: 'Meera T.', role: 'Keratin Artist', station: 'Station 4', rating: '4.8', servicesDone: 2, revenue: '₹1,650', revenueNum: 1650, workedHours: 4.0, revPerHour: 412, commissionEarned: 248, commissionPct: 15, status: 'break' }
         ]
       },
+      salon_payroll_statutory_pulse: isSuperAdmin
+        ? {
+            month: `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`,
+            formatted: '₹1,68,400',
+            totalNetPool: 168400,
+            paidAmount: 98200,
+            unpaidAmount: 70200,
+            fixedBase: 126000,
+            commissionsTotal: 34800,
+            overtimePay: 7600,
+            statutoryBurden: 19400,
+            draftCount: 2,
+            approvedCount: 1,
+            paidCount: 3,
+            totalStaff: 6,
+            totalOvertimeHours: 11.5,
+            kycVerifiedCount: 5,
+            kycPendingCount: 1,
+            disbursedPct: 58
+          }
+        : null,
       salon_top_treatments: isSuperAdmin
         ? {
-            formatted: '42% Balayage',
-            topService: 'French Balayage',
+            formatted: '42% Color',
+            totalRev: Math.round(salonGrossScaled * 0.78),
+            slices: [
+              { id: 'color', name: 'Hair Color & Balayage', revenue: 18000, pctRevenue: 42, cases: 4, color: '#0d9488' },
+              { id: 'skin', name: 'Skin & Facials', revenue: 10200, pctRevenue: 24, cases: 4, color: '#4f46e5' },
+              { id: 'haircuts', name: 'Haircuts & Styling', revenue: 7700, pctRevenue: 18, cases: 8, color: '#f59e0b' },
+              { id: 'spa', name: 'Keratin & Hair Spa', revenue: 6900, pctRevenue: 16, cases: 3, color: '#e11d48' }
+            ],
             services: [
-              { name: 'French Balayage & Gloss Toner', count: 4, revenue: '₹18,000', pct: 42 },
-              { name: 'Hydra-Oxygen Glow Facial', count: 3, revenue: '₹8,400', pct: 24 },
-              { name: 'Precision Layer Cut & Blow Dry', count: 6, revenue: '₹5,700', pct: 18 },
-              { name: 'Classic Scissor Cut & Beard Trim', count: 5, revenue: '₹3,750', pct: 11 }
+              { name: 'French Balayage & Gloss', category: 'Hair Color', count: 4, revenue: '₹18,000', revenueNum: 18000, pct: 42, durationMins: 120, revenuePerMin: 38 },
+              { name: 'Hydra-Oxygen Glow Facial', category: 'Skin & Facials', count: 3, revenue: '₹8,400', revenueNum: 8400, pct: 24, durationMins: 75, revenuePerMin: 37 },
+              { name: 'Precision Layer Cut', category: 'Haircuts', count: 6, revenue: '₹5,700', revenueNum: 5700, pct: 18, durationMins: 45, revenuePerMin: 21 },
+              { name: 'Moroccan Hair Spa', category: 'Keratin & Spa', count: 3, revenue: '₹5,400', revenueNum: 5400, pct: 16, durationMins: 60, revenuePerMin: 30 }
             ]
           }
         : null,
       salon_rebook_retention_prompt: {
-        formatted: '75% Rebooked',
+        formatted: '75%',
         sameDayRebookPct: 75,
-        rebookedRatio: '9 of 12',
-        repeatClientPct: 67,
-        firstTimerPct: 33,
-        loyaltyRedeemed: '₹1,850',
-        activePackages: 14,
-        change: '+5% vs target'
+        recallPct: 68,
+        newPct: 32,
+        recallCount: 42,
+        newCount: 20,
+        atRiskCount: 4,
+        atRiskSpendTotal: 48200,
+        segmentCounts: { VIP: 14, Regular: 28, New: 16, AtRisk: 4 },
+        retentionSeries: [
+          { label: 'W1', pct: 58, repeatCount: 14, newCount: 10 },
+          { label: 'W2', pct: 64, repeatCount: 16, newCount: 9 },
+          { label: 'W3', pct: 62, repeatCount: 15, newCount: 9 },
+          { label: 'W4', pct: 74, repeatCount: 20, newCount: 7 },
+          { label: 'W5', pct: 78, repeatCount: 21, newCount: 6 },
+          { label: 'W6', pct: 71, repeatCount: 17, newCount: 7 }
+        ],
+        atRiskClients: [
+          { name: 'Kavita Sundaram', phone: '+91 98201 11223', totalSpent: 21400, daysSinceVisit: 54, segment: 'At-Risk', preferredStylist: 'Simran K.' },
+          { name: 'Meera Patel', phone: '+91 98765 88990', totalSpent: 14800, daysSinceVisit: 49, segment: 'At-Risk', preferredStylist: 'Priya N.' },
+          { name: 'Pooja Hegde', phone: '+91 98765 43124', totalSpent: 12000, daysSinceVisit: 46, segment: 'At-Risk', preferredStylist: 'Simran K.' }
+        ],
+        cohorts: [
+          { cohort: 'Returning Guests', pct: 68 },
+          { cohort: 'First-Time Visitors', pct: 32 }
+        ]
       },
       salon_revenue_expense_trend: isSuperAdmin
         ? {
-            formatted: '76.8% Margin',
-            netMargin: '76.8%',
+            formatted: '77%',
+            netMargin: '77%',
+            totalBilled: salonGrossScaled,
+            totalCollected: salonExpenseScaled,
+            netProfit: salonNetScaled,
             peakLabel: peakSalon ? `${peakSalon.label} (₹${Math.round(peakSalon.revenue || 0).toLocaleString('en-IN')})` : 'Peak',
-            points: salonPoints
+            points: salonPoints.map((pt) => {
+              const net = (pt.revenue || 0) - (pt.expenses || 0);
+              return {
+                ...pt,
+                net,
+                marginPct: pt.revenue ? Math.round((net / pt.revenue) * 100) : 77
+              };
+            })
           }
         : null,
       salon_retail_product_depletion: {
         lowStockCount: 3,
-        formatted: '3 Low SKUs',
+        outOfStockCount: 1,
+        backbarLowCount: 2,
+        retailLowCount: 1,
         healthyCount: 24,
+        totalProducts: 27,
+        autoRestockProtected: 1,
+        retailPotentialMarginPct: 44,
+        formatted: '3 Low',
         items: [
-          { name: "L'Oréal Serie Expert Shampoo", category: 'Retail Product', inStock: 2, threshold: 5 },
-          { name: 'Olaplex No. 3 Hair Perfector', category: 'Backbar Supply', inStock: 1, threshold: 4 },
-          { name: 'Schwarzkopf BlondMe Developer', category: 'Backbar Supply', inStock: 0, threshold: 3 }
+          { name: 'Schwarzkopf BlondMe Developer', category: 'Backbar Supply', inStock: 0, threshold: 3, marginPct: 0, autoRestockEnabled: false },
+          { name: 'Olaplex No. 3 Perfector', category: 'Backbar Supply', inStock: 1, threshold: 4, marginPct: 38, autoRestockEnabled: true },
+          { name: "L'Oréal Serie Expert Shampoo", category: 'Retail Product', inStock: 2, threshold: 5, marginPct: 46, autoRestockEnabled: false }
         ]
       },
       salon_google_reputation: isSuperAdmin
         ? {
-            formatted: '4.9 / 5.0',
+            formatted: '4.9',
             rating: '4.9',
-            reviewCount: '186',
-            directFiveStar: '142',
-            interceptedCount: '8 Handled',
-            invitesSent: '248 Sent',
-            conversionLabel: '68% conversion'
+            reviewCount: 186,
+            directFiveStar: 142,
+            interceptedCount: '8',
+            invitesSent: '248',
+            conversionLabel: '68% to Google',
+            starDistribution: [
+              { stars: 5, pct: 86 },
+              { stars: 4, pct: 9 },
+              { stars: 3, pct: 3 },
+              { stars: 2, pct: 1 },
+              { stars: 1, pct: 1 }
+            ]
           }
         : null,
       salon_loyalty_expiries: {
-        formatted: '5 Expiring',
-        expiringCount: 5,
+        formatted: '3 Expiring',
+        dueCount: 3,
         totalBalanceAtRisk: '₹14,500',
+        totalWalletLiability: 24800,
+        totalPointsOutstanding: 6420,
+        urgencyBuckets: { urgent3d: 1, soon7d: 1, upcoming15d: 1 },
         items: [
-          { client: 'Ananya Sharma', package: 'Bridal Glow 6-Session Pass', remaining: '2 sessions left', expires: 'In 5 days' },
-          { client: 'Meera Nair', package: 'Prepaid Gold Wallet', remaining: '₹4,200 credit', expires: 'In 9 days' },
-          { client: 'Pooja Hegde', package: 'Keratin Annual Care Pack', remaining: '1 session left', expires: 'In 12 days' }
+          { client: 'Ananya Sharma', package: 'Bridal Glow 6-Session Pass', remaining: '2/6 left', remainingSessions: 2, totalSessions: 6, expires: '3d left', daysLeft: 3, sessionsValue: 6400 },
+          { client: 'Meera Nair', package: 'Keratin Care Pack', remaining: '1/4 left', remainingSessions: 1, totalSessions: 4, expires: '6d left', daysLeft: 6, sessionsValue: 4200 },
+          { client: 'Pooja Hegde', package: 'Hydra Facial Series', remaining: '2/5 left', remainingSessions: 2, totalSessions: 5, expires: '12d left', daysLeft: 12, sessionsValue: 3900 }
         ]
       },
       salon_consultation_alerts: {
-        formatted: '2 Checks Due',
+        formatted: '2 Due',
         dueCount: 2,
-        clearedToday: 7,
+        allergyCount: 2,
+        signedToday: 7,
+        compliancePct: 88,
         items: [
-          { client: 'Ananya Sharma', service: 'Ammonia-Free Balayage', alert: '48h Patch Test Verified', status: 'Cleared' },
-          { client: 'Sanya Malhotra', service: 'Glycolic Peel 30%', alert: 'Retinol Waiver Required', status: 'Pending Sign' }
+          { client: 'Sanya Malhotra', service: 'Glycolic Peel 30%', category: 'Skin & Spa', alert: 'Allergy Flagged', hasAllergies: true, status: 'flagged' },
+          { client: 'Ananya Sharma', service: 'Ammonia-Free Balayage', category: 'Chemical & Color', alert: 'Waiver Pending', hasAllergies: false, status: 'pending' }
         ]
       },
       salon_cross_branch_footfall: isSuperAdmin
@@ -573,9 +817,9 @@ export async function POST(req: NextRequest) {
             outletCount: 3,
             formatted: '3 Outlets',
             outlets: [
-              { name: 'Indiranagar Hub', bookings: 28, revenue: 38400, occupancy: '88%' },
-              { name: 'Koramangala Studio', bookings: 22, revenue: 29500, occupancy: '76%' },
-              { name: 'Whitefield Suite', bookings: 16, revenue: 21800, occupancy: '68%' }
+              { name: 'Calicut Flagship', bookings: 28, revenue: 38400, occupancy: '88%' },
+              { name: 'Kochi Spa Studio', bookings: 22, revenue: 29500, occupancy: '76%' },
+              { name: 'Bangalore Suite', bookings: 16, revenue: 21800, occupancy: '68%' }
             ]
           }
         : null,
@@ -942,7 +1186,18 @@ export async function POST(req: NextRequest) {
         if (vertical === 'dental') {
           backendPath = `/api/dental/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}&branchId=${encodeURIComponent(branchId || 'all')}`;
         } else if (vertical === 'salon') {
-          backendPath = `/api/salon/widgets-telemetry?timeScope=${encodeURIComponent(timeScope)}&branchId=${encodeURIComponent(branchId || 'all')}`;
+          const salonQs = new URLSearchParams({
+            timeScope,
+            branchId: String(branchId || 'all'),
+            ...(branchName ? { branchName: String(branchName) } : {}),
+            ...(selectedDate ? { selectedDate: String(selectedDate) } : {}),
+            ...(roleId ? { roleId: String(roleId) } : {}),
+            ...(personaRole ? { personaRole: String(personaRole) } : {}),
+            ...(staffId ? { staffId: String(staffId) } : {}),
+            ...(staffName ? { staffName: String(staffName) } : {}),
+            ...(staffEmail ? { staffEmail: String(staffEmail) } : {})
+          });
+          backendPath = `/api/salon/widgets-telemetry?${salonQs.toString()}`;
         } else if (vertical === 'developer_os' || vertical === 'broker_os') {
           const qs = new URLSearchParams({
             vertical,

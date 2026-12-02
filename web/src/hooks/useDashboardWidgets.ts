@@ -17,6 +17,7 @@ interface UseDashboardWidgetsProps {
   branchId?: string;
   isMultiBranch?: boolean;
   timeScope?: string;
+  skipTelemetryFetch?: boolean;
 }
 
 function resolveCompatibleStackSize(
@@ -37,13 +38,15 @@ export function useDashboardWidgets({
   vertical,
   isSuperAdmin = false,
   branchId,
-  timeScope = 'week'
+  timeScope = 'week',
+  skipTelemetryFetch = false
 }: UseDashboardWidgetsProps) {
-  const storageKey = `tharo_widgets_v3_${vertical}`;
+  const storageKey =
+    vertical === 'salon' ? 'tharo_widgets_v5_salon' : `tharo_widgets_v3_${vertical}`;
 
   const [widgets, setWidgets] = useState<UserWidgetConfig[]>([]);
   const [telemetry, setTelemetry] = useState<Record<string, unknown>>({});
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [isLoading, setIsLoading] = useState<boolean>(!skipTelemetryFetch);
   const [isInitialized, setIsInitialized] = useState<boolean>(false);
   const isInternalUpdateRef = useRef(false);
   const widgetsRef = useRef<UserWidgetConfig[]>([]);
@@ -67,9 +70,13 @@ export function useDashboardWidgets({
         const stored = localStorage.getItem(storageKey);
         if (stored) {
           const parsed: UserWidgetConfig[] = JSON.parse(stored);
-          const valid = parsed.filter(
-            (w) => !!WIDGET_REGISTRY[w.id] && WIDGET_REGISTRY[w.id].vertical === vertical
-          );
+          const valid = parsed
+            .filter((w) => !!WIDGET_REGISTRY[w.id] && WIDGET_REGISTRY[w.id].vertical === vertical)
+            .map((w) => {
+              const def = WIDGET_REGISTRY[w.id];
+              const normalizedSize = def.supportedSizes.includes(w.size) ? w.size : def.defaultSize;
+              return normalizedSize === w.size ? w : { ...w, size: normalizedSize };
+            });
           if (valid.length > 0) {
             return valid;
           }
@@ -178,23 +185,23 @@ export function useDashboardWidgets({
     }
   }, [vertical, branchId, isSuperAdmin, verticalWidgetIds, timeScope]);
 
-  // Fetch telemetry on init or when timeScope / widgets change
+  // Fetch telemetry on init or when timeScope / widgets change (skipped when parent supplies liveData)
   useEffect(() => {
-    if (isInitialized) {
+    if (isInitialized && !skipTelemetryFetch) {
       void Promise.resolve().then(() => fetchTelemetry());
     }
-  }, [isInitialized, fetchTelemetry, timeScope]);
+  }, [isInitialized, skipTelemetryFetch, fetchTelemetry, timeScope]);
 
-  // 30-Second Heartbeat Refresh (paused automatically when tab is hidden)
+  // 30-Second Heartbeat Refresh (paused automatically when tab is hidden or parent manages liveData)
   useEffect(() => {
-    if (!isInitialized) return;
+    if (!isInitialized || skipTelemetryFetch) return;
     const interval = setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) {
         fetchTelemetry();
       }
     }, 30000);
     return () => clearInterval(interval);
-  }, [isInitialized, fetchTelemetry]);
+  }, [isInitialized, skipTelemetryFetch, fetchTelemetry]);
 
   // 3. Widget Action: Add Widget
   const addWidget = useCallback(
@@ -387,7 +394,7 @@ export function useDashboardWidgets({
     widgets,
     renderUnits,
     telemetry,
-    isLoading,
+    isLoading: skipTelemetryFetch ? false : isLoading,
     isInitialized,
     activeWidgetsCount: widgets.length,
     addWidget,

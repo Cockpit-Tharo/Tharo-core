@@ -53,6 +53,11 @@ import { SalonWaitlistEntry, SalonWaitlistStats, SalonService, SalonStaff } from
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 
@@ -445,52 +450,109 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
     setSearchQuery('');
   };
 
+  const [waitlistNowMs] = useState<number>(() => Date.now());
+  const waitlistPulse = useMemo(() => {
+    const priceMap = new Map<string, number>();
+    serviceCatalog.forEach((s) => {
+      priceMap.set(s.name.toLowerCase(), Number(s.price || 0));
+    });
+    const activeEntries = waitlist.filter((w) => w.status === 'Waiting' || w.status === 'Notified');
+    let safe = 0;
+    let watch = 0;
+    let risk = 0;
+    let waitingValue = 0;
+    let notifiedValue = 0;
+
+    activeEntries.forEach((w) => {
+      const mins = w.createdAt ? Math.max(0, Math.round((waitlistNowMs - new Date(w.createdAt).getTime()) / 60000)) : 8;
+      if (mins > 20) risk += 1;
+      else if (mins >= 10) watch += 1;
+      else safe += 1;
+
+      const matchedPrice = priceMap.get((w.serviceName || '').toLowerCase()) || 850;
+      if (w.status === 'Notified') notifiedValue += matchedPrice;
+      else waitingValue += matchedPrice;
+    });
+
+    const standbyRevenue = waitingValue + notifiedValue;
+    const activeTotal = Math.max(stats.waiting + stats.notified, 1);
+    const notifiedPct = Math.round((stats.notified / activeTotal) * 100);
+    return { safe, watch, risk, waitingValue, notifiedValue, standbyRevenue, notifiedPct };
+  }, [waitlist, serviceCatalog, stats.waiting, stats.notified, waitlistNowMs]);
+
   return (
     <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
-      {/* ── Metric Bento Grid (4 Cards) ── */}
+      {/* ── Bento Micro-Visual KPI Strip (4 Cards) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
-          label="Total In Queue"
-          value={stats.total}
-          subtext="Show all requests"
-          subtextClassName="text-teal-600 dark:text-teal-400"
-          icon={<Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          label="Wait Aging & Risk"
+          value={stats.waiting}
+          tone={waitlistPulse.risk > 0 ? 'coral' : stats.waiting > 0 ? 'amber' : 'teal'}
+          badge={waitlistPulse.risk > 0 ? `${waitlistPulse.risk} >20m risk` : 'Within SLA'}
+          subtext={`<10m: ${waitlistPulse.safe} · 10-20m: ${waitlistPulse.watch} · >20m: ${waitlistPulse.risk}`}
+          tooltip={`Standby aging breakdown — Safe (<10m): ${waitlistPulse.safe}, Watch (10-20m): ${waitlistPulse.watch}, Walk-out risk (>20m): ${waitlistPulse.risk}`}
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { pct: (waitlistPulse.safe / Math.max(waitlistPulse.safe + waitlistPulse.watch + waitlistPulse.risk, 1)) * 100, tone: 'teal', label: '<10m' },
+                { pct: (waitlistPulse.watch / Math.max(waitlistPulse.safe + waitlistPulse.watch + waitlistPulse.risk, 1)) * 100, tone: 'amber', label: '10-20m' },
+                { pct: (waitlistPulse.risk / Math.max(waitlistPulse.safe + waitlistPulse.watch + waitlistPulse.risk, 1)) * 100, tone: 'coral', label: '>20m' },
+              ]}
+            />
+          }
+          onClick={() => {
+            setSelectedStatus((prev) => (prev === 'Waiting' ? 'all' : 'Waiting'));
+            setCurrentPage(1);
+          }}
+          isActive={selectedStatus === 'Waiting'}
+        />
+        <SalonKpiCard
+          label="Unanswered Slot Alerts"
+          value={stats.notified}
+          tone="sky"
+          badge="WhatsApp"
+          subtext="Notified · Awaiting guest reply"
+          tooltip={`${stats.notified} guests notified via WhatsApp out of ${stats.waiting + stats.notified} active waitlist entries`}
+          microVisual={<MicroGradientRing pct={waitlistPulse.notifiedPct} tone="sky" />}
+          onClick={() => {
+            setSelectedStatus((prev) => (prev === 'Notified' ? 'all' : 'Notified'));
+            setCurrentPage(1);
+          }}
+          isActive={selectedStatus === 'Notified'}
+        />
+        <SalonKpiCard
+          label="Standby Queue Value"
+          value={`₹${waitlistPulse.standbyRevenue.toLocaleString('en-IN')}`}
+          tone="blue"
+          badge={`${stats.total} total`}
+          subtext={`₹${waitlistPulse.waitingValue.toLocaleString('en-IN')} waiting · ₹${waitlistPulse.notifiedValue.toLocaleString('en-IN')} alerted`}
+          tooltip={`Estimated revenue waiting in lobby matched to active service catalog (${stats.waiting + stats.notified} active guests)`}
+          microVisual={
+            <MicroCapsuleBars
+              tone="blue"
+              labels={['Waiting ₹', 'Notified ₹', 'Total ₹']}
+              values={[
+                Math.max(100, waitlistPulse.waitingValue),
+                Math.max(100, waitlistPulse.notifiedValue),
+                Math.max(100, waitlistPulse.standbyRevenue)
+              ]}
+            />
+          }
           onClick={() => {
             setSelectedStatus('all');
             setCurrentPage(1);
           }}
         />
         <SalonKpiCard
-          label="Standby Waiting"
-          value={<span className="text-amber-600 dark:text-amber-400">{stats.waiting}</span>}
-          subtext="Ready for slot opening"
-          icon={<AlertCircle className="w-4 h-4 text-amber-500" />}
+          label="Slot Fill Conversion"
+          value={`${stats.fillRate}%`}
+          tone="teal"
+          badge={`${stats.booked} seated`}
+          subtext={`${stats.cancelled} dropped · Tap to view booked`}
+          tooltip={`Converted to chair: ${stats.booked} · Dropped/Cancelled: ${stats.cancelled} · Overall fill rate: ${stats.fillRate}%`}
+          microVisual={<MicroGradientRing pct={stats.fillRate} tone="teal" />}
           onClick={() => {
-            setSelectedStatus(prev => (prev === 'Waiting' ? 'all' : 'Waiting'));
-            setCurrentPage(1);
-          }}
-          isActive={selectedStatus === 'Waiting'}
-        />
-        <SalonKpiCard
-          label="Notified WhatsApp"
-          value={<span className="text-sky-600 dark:text-sky-400">{stats.notified}</span>}
-          subtext="Awaiting client confirmation"
-          subtextClassName="text-sky-600 dark:text-sky-400"
-          icon={<Send className="w-4 h-4 text-sky-500" />}
-          onClick={() => {
-            setSelectedStatus(prev => (prev === 'Notified' ? 'all' : 'Notified'));
-            setCurrentPage(1);
-          }}
-          isActive={selectedStatus === 'Notified'}
-        />
-        <SalonKpiCard
-          label="Converted & Booked"
-          value={<span className="text-emerald-600 dark:text-emerald-400">{stats.booked}</span>}
-          subtext={`${stats.fillRate}% Slot fill rate`}
-          subtextClassName="text-emerald-600 dark:text-emerald-400"
-          icon={<CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-          onClick={() => {
-            setSelectedStatus(prev => (prev === 'Booked' ? 'all' : 'Booked'));
+            setSelectedStatus((prev) => (prev === 'Booked' ? 'all' : 'Booked'));
             setCurrentPage(1);
           }}
           isActive={selectedStatus === 'Booked'}

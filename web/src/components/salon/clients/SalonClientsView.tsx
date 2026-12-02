@@ -26,6 +26,12 @@ import {
 } from '../shared/SalonSemanticAtlas';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroStepDots
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm } from '../shared/SalonPagedForm';
 import {
   SalonValidationError,
@@ -549,12 +555,26 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
     const totalClients = clients.length;
     const totalVisitsAll = clients.reduce((sum, c) => sum + (c.totalVisits || 0), 0);
     const totalRevenueAll = clients.reduce((sum, c) => sum + (c.totalSpent || 0), 0);
-    const vipAndTierCount = clients.filter(
+    const repeatCount = clients.filter((c) => (c.totalVisits || 0) >= 2).length;
+    const oneVisitCount = clients.filter((c) => (c.totalVisits || 0) === 1).length;
+    const repeatRatePct = totalClients > 0 ? Math.round((repeatCount / totalClients) * 100) : 0;
+
+    const vipClients = clients.filter(
       (c) => c.segment === 'VIP' || c.membershipTier === 'Platinum' || c.membershipTier === 'Gold'
-    ).length;
-    const followUpDueCount = clients.filter(
+    );
+    const vipAndTierCount = vipClients.length;
+    const vipSpend = vipClients.reduce((sum, c) => sum + (c.totalSpent || 0), 0);
+    const vipSpendSharePct = totalRevenueAll > 0 ? Math.round((vipSpend / totalRevenueAll) * 100) : 0;
+
+    const atRiskClients = clients.filter(
       (c) => c.segment === 'At-Risk' || c.segment === 'Inactive'
-    ).length;
+    );
+    const followUpDueCount = atRiskClients.length;
+    const atRiskSpend = atRiskClients.reduce((sum, c) => sum + (c.totalSpent || 0), 0);
+
+    const allergyFlagCount = clients.filter((c) => Boolean(c.patchTestAlert?.trim())).length;
+    const totalWalletCredits = clients.reduce((sum, c) => sum + (c.walletBalance || 0), 0);
+
     const activePackages = clients.flatMap((c) =>
       (c.packages || []).filter((p) => p.isActive && p.remainingSessions > 0)
     );
@@ -568,8 +588,16 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
       totalClients,
       totalVisitsAll,
       totalRevenueAll,
+      repeatCount,
+      oneVisitCount,
+      repeatRatePct,
       vipAndTierCount,
+      vipSpend,
+      vipSpendSharePct,
       followUpDueCount,
+      atRiskSpend,
+      allergyFlagCount,
+      totalWalletCredits,
       activePackagePasses,
       remainingPackageSessions,
     };
@@ -1488,12 +1516,27 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* ── EXECUTIVE MONOCHROME KPI STRIP (Full-width, Stationary & Hideable Above Split) ── */}
+        {/* ── CLIENT INTELLIGENCE BENTO KPI STRIP (Full-width & Hideable Above Split) ── */}
         <SalonKpiStrip visible={showKpiWidgets}>
           <SalonKpiCard
-            label="Total Clients"
-            value={summaryStats.totalClients}
-            subtext={`${summaryStats.totalVisitsAll.toLocaleString('en-IN')} visits recorded`}
+            label="Repeat Retention"
+            value={`${summaryStats.repeatRatePct}%`}
+            tone="pink"
+            badge={`${summaryStats.repeatCount}/${summaryStats.totalClients} repeat`}
+            subtext={`${summaryStats.oneVisitCount} one-visit drop-offs · ${summaryStats.totalVisitsAll.toLocaleString('en-IN')} visits`}
+            tooltip={`Repeat guests (2+ visits): ${summaryStats.repeatCount} · Single-visit guests: ${summaryStats.oneVisitCount} · Total profiles: ${summaryStats.totalClients}`}
+            microVisual={
+              <MicroCapsuleBars
+                tone="pink"
+                labels={['Repeat', '1-Visit', 'VIPs', 'Total']}
+                values={[
+                  Math.max(1, summaryStats.repeatCount),
+                  Math.max(1, summaryStats.oneVisitCount),
+                  Math.max(1, summaryStats.vipAndTierCount),
+                  Math.max(1, summaryStats.totalClients)
+                ]}
+              />
+            }
             onClick={() => {
               setSelectedSegment('All');
               setCurrentPage(1);
@@ -1501,22 +1544,49 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             isActive={false}
           />
           <SalonKpiCard
-            label="VIP & Tier Members"
-            value={summaryStats.vipAndTierCount}
-            subtext={`₹${summaryStats.totalRevenueAll.toLocaleString('en-IN')} lifetime spend`}
+            label="VIP Spend Share"
+            value={`${summaryStats.vipSpendSharePct}%`}
+            tone="purple"
+            badge={`${summaryStats.vipAndTierCount} VIPs`}
+            subtext={`₹${summaryStats.vipSpend.toLocaleString('en-IN')} of ₹${summaryStats.totalRevenueAll.toLocaleString('en-IN')}`}
+            tooltip={`VIP / Platinum / Gold clients contribute ${summaryStats.vipSpendSharePct}% (₹${summaryStats.vipSpend.toLocaleString('en-IN')}) of total salon spend`}
+            microVisual={<MicroGradientRing pct={summaryStats.vipSpendSharePct} tone="pink" />}
             onClick={() => {
-              setSelectedSegment(prev => (prev === 'VIP' ? 'All' : 'VIP'));
+              setSelectedSegment((prev) => (prev === 'VIP' ? 'All' : 'VIP'));
               setCurrentPage(1);
             }}
             isActive={selectedSegment === 'VIP'}
           />
           <SalonKpiCard
-            label="Follow-Up Due"
+            label="At-Risk Churn (45d+)"
             value={summaryStats.followUpDueCount}
+            tone={summaryStats.followUpDueCount > 0 ? 'coral' : 'pink'}
+            badge={
+              summaryStats.followUpDueCount > 0
+                ? `₹${Math.round(summaryStats.atRiskSpend / 1000)}k at stake`
+                : 'Healthy'
+            }
             subtext={
               summaryStats.followUpDueCount > 0
-                ? 'Tap to review inactive clients'
+                ? 'Overdue spend at risk · Tap to win back'
                 : 'All clients recently active'
+            }
+            tooltip={`${summaryStats.followUpDueCount} At-Risk/Inactive clients representing ₹${summaryStats.atRiskSpend.toLocaleString('en-IN')} in historical spend`}
+            bottomVisual={
+              <MicroProportionalTrack
+                segments={[
+                  {
+                    pct: summaryStats.totalClients > 0 ? ((summaryStats.totalClients - summaryStats.followUpDueCount) / summaryStats.totalClients) * 100 : 100,
+                    tone: 'pink',
+                    label: 'Active',
+                  },
+                  {
+                    pct: summaryStats.totalClients > 0 ? (summaryStats.followUpDueCount / summaryStats.totalClients) * 100 : 0,
+                    tone: 'coral',
+                    label: 'At-Risk',
+                  },
+                ]}
+              />
             }
             onClick={() => {
               setSelectedSegment((prev) => (prev === 'At-Risk' ? 'All' : 'At-Risk'));
@@ -1525,9 +1595,23 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             isActive={selectedSegment === 'At-Risk'}
           />
           <SalonKpiCard
-            label="Active Packages"
-            value={summaryStats.activePackagePasses}
-            subtext={`${summaryStats.remainingPackageSessions} sessions remaining`}
+            label="Safety Flags & Credits"
+            value={`${summaryStats.activePackagePasses} Passes`}
+            tone={summaryStats.allergyFlagCount > 0 ? 'coral' : 'purple'}
+            badge={
+              summaryStats.allergyFlagCount > 0
+                ? `${summaryStats.allergyFlagCount} allergy flags`
+                : 'No flags'
+            }
+            subtext={`${summaryStats.remainingPackageSessions} sessions · ₹${summaryStats.totalWalletCredits.toLocaleString('en-IN')} wallet`}
+            tooltip={`Patch-test/allergy flags: ${summaryStats.allergyFlagCount} · Active prepaid passes: ${summaryStats.activePackagePasses} (${summaryStats.remainingPackageSessions} sessions) · Stored wallet credits: ₹${summaryStats.totalWalletCredits.toLocaleString('en-IN')}`}
+            microVisual={
+              <MicroStepDots
+                filled={Math.min(5, Math.max(1, summaryStats.activePackagePasses))}
+                total={5}
+                tone="purple"
+              />
+            }
             onClick={() => {
               window.dispatchEvent(
                 new CustomEvent('tharo:widget-drilldown', {

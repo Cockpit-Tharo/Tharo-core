@@ -172,6 +172,7 @@ export const WidgetStackDeck: React.FC<WidgetStackDeckProps> = ({
       <WidgetWrapper
         definition={definition}
         size={currentSize}
+        data={mergedData}
         onSetSize={(newSize) => onSetSize(currentItem.id, newSize)}
         onRemove={() => onRemove(currentItem.id)}
         onAddToStack={onAddToStack ? () => onAddToStack(currentItem.id) : undefined}

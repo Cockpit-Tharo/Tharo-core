@@ -10,6 +10,12 @@ import { SalonService, SalonAppointment, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroStepDots
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 import {
@@ -686,15 +692,69 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
   }, [services]);
   const serviceKpiStats = useMemo(() => {
     const count = services.length;
-    const avgPrice =
-      count > 0 ? Math.round(services.reduce((s, item) => s + (item.price || 0), 0) / count) : 0;
-    const avgDuration =
-      count > 0
-        ? Math.round(services.reduce((s, item) => s + (item.durationMinutes || 0), 0) / count)
-        : 0;
+    const activeCount = services.filter((s) => s.isActive !== false).length;
+    const inactiveCount = count - activeCount;
     const quickCount = services.filter((s) => s.durationMinutes <= 45).length;
-    return { count, avgPrice, avgDuration, quickCount };
-  }, [services]);
+    const standardCount = services.filter((s) => s.durationMinutes > 45 && s.durationMinutes < 90).length;
+    const extendedCount = services.filter((s) => s.durationMinutes >= 90).length;
+
+    let totalPrice = 0;
+    let totalDuration = 0;
+    let marginPctSum = 0;
+    let marginCount = 0;
+    let lowMarginCount = 0;
+    const catYield = new Map<string, { price: number; mins: number }>();
+
+    services.forEach((s) => {
+      const price = Number(s.price || 0);
+      const mins = Math.max(1, Number(s.durationMinutes || 30));
+      const cost = Number(s.costPrice || 0);
+      const comm = price * (Number(s.commissionRate || 0) / 100);
+      totalPrice += price;
+      totalDuration += mins;
+      if (price > 0) {
+        const netPct = Math.max(0, Math.round(((price - cost - comm) / price) * 100));
+        marginPctSum += netPct;
+        marginCount += 1;
+        if (netPct < 55) lowMarginCount += 1;
+      }
+      const cat = s.category || 'General';
+      const entry = catYield.get(cat) || { price: 0, mins: 0 };
+      entry.price += price;
+      entry.mins += mins;
+      catYield.set(cat, entry);
+    });
+
+    const overallYieldPerMin = totalDuration > 0 ? Math.round(totalPrice / totalDuration) : 0;
+    let topYieldCategory = allCategories[0] || 'Menu';
+    let topYieldPerMin = overallYieldPerMin;
+    catYield.forEach((v, cat) => {
+      const y = v.mins > 0 ? Math.round(v.price / v.mins) : 0;
+      if (y > topYieldPerMin) {
+        topYieldPerMin = y;
+        topYieldCategory = cat;
+      }
+    });
+    const avgNetMarginPct = marginCount > 0 ? Math.round(marginPctSum / marginCount) : 0;
+    const avgPrice = count > 0 ? Math.round(totalPrice / count) : 0;
+    const avgDuration = count > 0 ? Math.round(totalDuration / count) : 0;
+
+    return {
+      count,
+      activeCount,
+      inactiveCount,
+      quickCount,
+      standardCount,
+      extendedCount,
+      overallYieldPerMin,
+      topYieldCategory,
+      topYieldPerMin,
+      avgNetMarginPct,
+      lowMarginCount,
+      avgPrice,
+      avgDuration,
+    };
+  }, [services, allCategories]);
   const activeFilterCount =
     (selectedCategory !== 'All' ? 1 : 0) +
     (durationScope !== 'all' ? 1 : 0) +
@@ -783,13 +843,50 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
         </div>
       )}
 
-      {/* ── SERVICES MENU KPI WIDGETS (Full-width & Stationary Above Split Workspace) ── */}
+      {/* ── SERVICES MENU BENTO KPI STRIP (Chair Yield, Net Margin, Duration Mix & Catalog) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
-          label="Total Treatments"
-          value={serviceKpiStats.count}
-          subtext={`${allCategories.length} categories active`}
-          icon={<Scissors className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          label="Top ₹/Min Chair Yield"
+          value={`₹${serviceKpiStats.topYieldPerMin}/m`}
+          tone="pink"
+          badge={serviceKpiStats.topYieldCategory}
+          subtext={`Menu avg ₹${serviceKpiStats.overallYieldPerMin}/min · Sort highest`}
+          tooltip={`Highest chair yield category: ${serviceKpiStats.topYieldCategory} at ₹${serviceKpiStats.topYieldPerMin}/min vs menu average ₹${serviceKpiStats.overallYieldPerMin}/min`}
+          microVisual={
+            <MicroCapsuleBars
+              tone="pink"
+              labels={['Menu Avg', 'Top Category']}
+              values={[
+                Math.max(10, Math.round(serviceKpiStats.overallYieldPerMin * 0.7)),
+                Math.max(12, serviceKpiStats.overallYieldPerMin),
+                Math.max(14, Math.round((serviceKpiStats.overallYieldPerMin + serviceKpiStats.topYieldPerMin) / 2)),
+                Math.max(16, serviceKpiStats.topYieldPerMin)
+              ]}
+            />
+          }
+          onClick={() => {
+            setSortBy((prev) => (prev === 'price_desc' ? 'default' : 'price_desc'));
+            setCurrentPage(1);
+          }}
+          isActive={sortBy === 'price_desc'}
+        />
+        <SalonKpiCard
+          label="Net Service Margin"
+          value={`${serviceKpiStats.avgNetMarginPct}%`}
+          tone={serviceKpiStats.lowMarginCount > 0 ? 'amber' : 'purple'}
+          badge={
+            serviceKpiStats.lowMarginCount > 0
+              ? `${serviceKpiStats.lowMarginCount} <55%`
+              : 'Healthy margin'
+          }
+          subtext="After backbar cost & stylist commission"
+          tooltip={`Average net service margin after consumable cost and commission rate: ${serviceKpiStats.avgNetMarginPct}% (${serviceKpiStats.lowMarginCount} services below 55%)`}
+          microVisual={
+            <MicroGradientRing
+              pct={serviceKpiStats.avgNetMarginPct}
+              tone={serviceKpiStats.lowMarginCount > 0 ? 'amber' : 'purple'}
+            />
+          }
           onClick={() => {
             setSelectedCategory('All');
             setDurationScope('all');
@@ -799,32 +896,45 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           }}
         />
         <SalonKpiCard
-          label="Avg Service Price"
-          value={`₹${serviceKpiStats.avgPrice.toLocaleString('en-IN')}`}
-          subtext={sortBy === 'price_desc' ? 'Sorted highest fee first' : 'Sort by highest price'}
-          icon={<CreditCard className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+          label="Express vs Extended"
+          value={`${serviceKpiStats.quickCount} Express`}
+          tone="purple"
+          badge={`${serviceKpiStats.extendedCount} 90m+`}
+          subtext={`≤45m: ${serviceKpiStats.quickCount} · 46–89m: ${serviceKpiStats.standardCount} · 90m+: ${serviceKpiStats.extendedCount}`}
+          tooltip={`Menu slot mix — Express (≤45m): ${serviceKpiStats.quickCount}, Standard (46–89m): ${serviceKpiStats.standardCount}, Extended (90m+): ${serviceKpiStats.extendedCount}`}
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { pct: (serviceKpiStats.quickCount / Math.max(serviceKpiStats.count, 1)) * 100, tone: 'sky', label: 'Express ≤45m' },
+                { pct: (serviceKpiStats.standardCount / Math.max(serviceKpiStats.count, 1)) * 100, tone: 'purple', label: 'Standard' },
+                { pct: (serviceKpiStats.extendedCount / Math.max(serviceKpiStats.count, 1)) * 100, tone: 'pink', label: 'Extended 90m+' },
+              ]}
+            />
+          }
           onClick={() => {
-            setSortBy(prev => (prev === 'price_desc' ? 'default' : 'price_desc'));
-            setCurrentPage(1);
-          }}
-          isActive={sortBy === 'price_desc'}
-        />
-        <SalonKpiCard
-          label="Avg Duration"
-          value={`${serviceKpiStats.avgDuration}m`}
-          subtext={`${serviceKpiStats.quickCount} quick (≤45m)`}
-          icon={<Clock className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
-          onClick={() => {
-            setDurationScope(prev => (prev === 'quick' ? 'all' : 'quick'));
+            setDurationScope((prev) => (prev === 'quick' ? 'all' : 'quick'));
             setCurrentPage(1);
           }}
           isActive={durationScope === 'quick'}
         />
         <SalonKpiCard
-          label="Service Categories"
-          value={allCategories.length}
-          subtext="Add new treatment"
-          icon={<Tag className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          label="Active Menu Catalog"
+          value={serviceKpiStats.activeCount}
+          tone="purple"
+          badge={`${allCategories.length} categories`}
+          subtext={
+            serviceKpiStats.inactiveCount > 0
+              ? `${serviceKpiStats.inactiveCount} paused · Add new treatment`
+              : 'Add new treatment'
+          }
+          tooltip={`${serviceKpiStats.activeCount} active services across ${allCategories.length} categories (${serviceKpiStats.inactiveCount} paused)`}
+          microVisual={
+            <MicroStepDots
+              filled={Math.round((serviceKpiStats.activeCount / Math.max(serviceKpiStats.count, 1)) * 5)}
+              total={5}
+              tone="purple"
+            />
+          }
           onClick={() => {
             setEditingService(null);
             setIsModalOpen(true);

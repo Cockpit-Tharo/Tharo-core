@@ -59,6 +59,12 @@ import {
 } from '@/types/salon';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroStepDots,
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 import {
@@ -929,92 +935,204 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
     [formData, servicesCatalog, showNotification]
   );
 
+  const staffPulse = useMemo(() => {
+    const safeStaffTotal = Math.max(totalStaffCount, 1);
+    const kycPendingCount = Math.max(0, totalStaffCount - kycVerifiedCount);
+    const kycPct = Math.round((kycVerifiedCount / safeStaffTotal) * 100);
+    const customRulesCount = staffList.filter(
+      (s) => (s.commissionRules && s.commissionRules.length > 0) || Number(s.commissionRate || 0) > 0
+    ).length;
+    const rulesPct = Math.round((customRulesCount / safeStaffTotal) * 100);
+    const compliancePct = Math.round((compliantStaffCount / safeStaffTotal) * 100);
+    const loggedHours = Math.round(
+      attendanceRecords.reduce((sum, r) => sum + Number(r.workingHours || 0), 0) * 10
+    ) / 10;
+    const scheduledHours = Math.round(
+      attendanceRecords.reduce((sum, r) => sum + Number(r.scheduledHours || 9), 0) * 10
+    ) / 10;
+    const hoursPct = scheduledHours > 0 ? Math.min(100, Math.round((loggedHours / scheduledHours) * 100)) : 100;
+    const lopRecordsCount = attendanceRecords.filter((r) => r.leaveType === 'LOP').length;
+    return {
+      kycPendingCount,
+      kycPct,
+      customRulesCount,
+      rulesPct,
+      compliancePct,
+      loggedHours,
+      scheduledHours,
+      hoursPct,
+      lopRecordsCount,
+    };
+  }, [totalStaffCount, kycVerifiedCount, staffList, compliantStaffCount, attendanceRecords]);
+
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
       <SalonNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
 
-      {/* Symmetrical 4-KPI Row */}
+      {/* Context-Aware Staff & Attendance Bento KPI Row */}
       <SalonKpiStrip visible={showKpiWidgets}>
-        <SalonKpiCard
-          label="Total Team & KYC"
-          value={
-            <span className="inline-flex items-baseline gap-1.5 tabular-nums">
-              <span>{totalStaffCount}</span>
-              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                · {kycVerifiedCount} KYC Verified
-              </span>
-            </span>
-          }
-          subtext="Open statutory staff directory"
-          icon={<Users className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
-          onClick={() => {
-            setActiveTab('roster');
-            setSelectedRole('All');
-            setFloorStatusFilter('all');
-            setEmploymentTypeFilter('all');
-            setKycFilter('all');
-          }}
-          isActive={activeTab === 'roster' && floorStatusFilter === 'all' && employmentTypeFilter === 'all' && kycFilter === 'all'}
-        />
-        <SalonKpiCard
-          label="On Duty Today"
-          value={
-            <span className="inline-flex items-baseline gap-1.5 tabular-nums">
-              <span>{onDutyCount}</span>
-              <span className="text-xs font-normal text-slate-500">/ {totalStaffCount}</span>
-            </span>
-          }
-          subtext={`${inChairCount} On Chair · ${availableCount} Available`}
-          subtextClassName="text-emerald-600 dark:text-emerald-400"
-          icon={<UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-          onClick={() => {
-            setActiveTab('roster');
-            setFloorStatusFilter('on_duty');
-          }}
-          isActive={activeTab === 'roster' && floorStatusFilter === 'on_duty'}
-        />
-        <SalonKpiCard
-          label="Daily Punch & Attendance"
-          value={
-            <span className="inline-flex items-baseline gap-1.5 flex-wrap text-sm sm:text-[15px] font-bold tabular-nums">
-              <span className="text-emerald-700 dark:text-emerald-300">
-                {attendanceSummary.present} Present
-              </span>
-              <span className="text-slate-300 dark:text-slate-600 font-normal">·</span>
-              <span className="text-amber-600 dark:text-amber-400">
-                {attendanceSummary.late} Late
-              </span>
-              <span className="text-slate-300 dark:text-slate-600 font-normal">·</span>
-              <span className="text-slate-500 dark:text-slate-400">
-                {attendanceSummary.absent} Off/Leave
-              </span>
-            </span>
-          }
-          subtext={`Shifts & leave ledger (${
-            activeAttendanceDateWindow ? activeAttendanceDateWindow.summaryLabel : 'All Dates'
-          })`}
-          icon={<Clock className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
-          onClick={() => setActiveTab('attendance')}
-          isActive={activeTab === 'attendance' && complianceFilter === 'all'}
-        />
-        <SalonKpiCard
-          label="9h / 48h Shift Compliance"
-          value={
-            <span className="inline-flex items-baseline gap-1.5 tabular-nums">
-              <span>
-                {compliantStaffCount}/{totalStaffCount}
-              </span>
-              <span className="text-xs font-medium text-slate-500">Within Cap</span>
-            </span>
-          }
-          subtext={`${attendanceSummary.totalOvertimeHours}h total overtime logged`}
-          icon={<ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
-          onClick={() => {
-            setActiveTab('attendance');
-            setComplianceFilter((prev) => (prev === 'overtime' ? 'all' : 'overtime'));
-          }}
-          isActive={activeTab === 'attendance' && complianceFilter === 'overtime'}
-        />
+        {activeTab === 'roster' ? (
+          <>
+            <SalonKpiCard
+              label="Floor Load Balance"
+              value={`${onDutyCount} / ${totalStaffCount}`}
+              tone="teal"
+              badge={`${inChairCount} in chair`}
+              subtext={`${availableCount} open · ${Math.max(0, totalStaffCount - onDutyCount)} off duty`}
+              tooltip={`On duty: ${onDutyCount} of ${totalStaffCount} · Seated in chair: ${inChairCount} · Available: ${availableCount}`}
+              bottomVisual={
+                <MicroProportionalTrack
+                  segments={[
+                    { pct: (inChairCount / Math.max(totalStaffCount, 1)) * 100, tone: 'purple', label: 'In Chair' },
+                    { pct: (availableCount / Math.max(totalStaffCount, 1)) * 100, tone: 'teal', label: 'Available' },
+                    { pct: (Math.max(0, totalStaffCount - onDutyCount) / Math.max(totalStaffCount, 1)) * 100, tone: 'slate', label: 'Off Duty' },
+                  ]}
+                />
+              }
+              onClick={() => {
+                setActiveTab('roster');
+                setFloorStatusFilter((prev) => (prev === 'on_duty' ? 'all' : 'on_duty'));
+              }}
+              isActive={floorStatusFilter === 'on_duty'}
+            />
+            <SalonKpiCard
+              label="Statutory KYC Gaps"
+              value={staffPulse.kycPendingCount > 0 ? `${staffPulse.kycPendingCount} Pending` : '100% Clear'}
+              tone={staffPulse.kycPendingCount > 0 ? 'amber' : 'teal'}
+              badge={`${staffPulse.kycPct}% verified`}
+              subtext={`${kycVerifiedCount} of ${totalStaffCount} Aadhaar/PAN verified`}
+              tooltip={`Statutory KYC status: ${kycVerifiedCount} verified, ${staffPulse.kycPendingCount} pending document verification`}
+              microVisual={
+                <MicroGradientRing
+                  pct={staffPulse.kycPct}
+                  tone={staffPulse.kycPendingCount > 0 ? 'amber' : 'teal'}
+                />
+              }
+              onClick={() => {
+                setActiveTab('roster');
+                setKycFilter((prev) => (prev === 'pending' ? 'all' : 'pending'));
+              }}
+              isActive={kycFilter === 'pending'}
+            />
+            <SalonKpiCard
+              label="Commission Coverage"
+              value={`${staffPulse.customRulesCount} / ${totalStaffCount}`}
+              tone="teal"
+              badge={`${staffPulse.rulesPct}% active`}
+              subtext="Staff with service/category incentives"
+              tooltip={`${staffPulse.customRulesCount} of ${totalStaffCount} team members have commission rules or base incentive rates configured`}
+              microVisual={
+                <MicroStepDots
+                  filled={Math.round((staffPulse.rulesPct / 100) * 5)}
+                  tone="teal"
+                />
+              }
+              onClick={() => {
+                setActiveTab('roster');
+                setSelectedRole('All');
+                setFloorStatusFilter('all');
+                setEmploymentTypeFilter('all');
+                setKycFilter('all');
+              }}
+            />
+            <SalonKpiCard
+              label="9h / 48h Shift Compliance"
+              value={`${compliantStaffCount} / ${totalStaffCount}`}
+              tone={attendanceSummary.totalOvertimeHours > 0 ? 'coral' : 'teal'}
+              badge={`${attendanceSummary.totalOvertimeHours}h OT`}
+              subtext="Tap to inspect overtime & attendance"
+              tooltip={`Compliance within Indian statutory 9h/day & 48h/week cap: ${compliantStaffCount}/${totalStaffCount} · Total overtime logged: ${attendanceSummary.totalOvertimeHours}h`}
+              microVisual={
+                <MicroGradientRing
+                  pct={staffPulse.compliancePct}
+                  tone={attendanceSummary.totalOvertimeHours > 0 ? 'coral' : 'teal'}
+                />
+              }
+              onClick={() => {
+                setActiveTab('attendance');
+                setComplianceFilter((prev) => (prev === 'overtime' ? 'all' : 'overtime'));
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <SalonKpiCard
+              label="Daily Punch Discipline"
+              value={`${attendanceSummary.present} Present`}
+              tone={attendanceSummary.late > 0 ? 'amber' : 'teal'}
+              badge={`${attendanceSummary.late} late`}
+              subtext={`${attendanceSummary.absent} off/leave · ${activeAttendanceDateWindow ? activeAttendanceDateWindow.summaryLabel : 'All Dates'}`}
+              tooltip={`Attendance mix — Present: ${attendanceSummary.present}, Late: ${attendanceSummary.late}, Absent/Leave: ${attendanceSummary.absent}`}
+              microVisual={
+                <MicroCapsuleBars
+                  values={[attendanceSummary.present, attendanceSummary.late, attendanceSummary.absent]}
+                  labels={['Present', 'Late', 'Absent']}
+                  tone="teal"
+                />
+              }
+              onClick={() => {
+                setAttendanceStatusFilter((prev) => (prev === 'Late' ? 'all' : 'Late'));
+              }}
+              isActive={attendanceStatusFilter === 'Late'}
+            />
+            <SalonKpiCard
+              label="Overtime Cap (>9h/48h)"
+              value={`${attendanceSummary.totalOvertimeHours}h OT`}
+              tone={attendanceSummary.totalOvertimeHours > 0 ? 'coral' : 'teal'}
+              badge={`${compliantStaffCount}/${totalStaffCount} compliant`}
+              subtext="2× wage liability · Tap to isolate OT"
+              tooltip={`Overtime hours logged beyond 9h/day statutory cap: ${attendanceSummary.totalOvertimeHours}h`}
+              microVisual={
+                <MicroGradientRing
+                  pct={staffPulse.compliancePct}
+                  tone={attendanceSummary.totalOvertimeHours > 0 ? 'coral' : 'teal'}
+                />
+              }
+              onClick={() => {
+                setComplianceFilter((prev) => (prev === 'overtime' ? 'all' : 'overtime'));
+              }}
+              isActive={complianceFilter === 'overtime'}
+            />
+            <SalonKpiCard
+              label="Logged vs Scheduled Hrs"
+              value={`${staffPulse.loggedHours}h`}
+              tone="teal"
+              badge={`${staffPulse.hoursPct}% logged`}
+              subtext={`vs ${staffPulse.scheduledHours}h scheduled floor hours`}
+              tooltip={`Total logged shift hours: ${staffPulse.loggedHours}h against ${staffPulse.scheduledHours}h scheduled`}
+              bottomVisual={
+                <MicroProportionalTrack
+                  segments={[
+                    { pct: staffPulse.hoursPct, tone: 'teal', label: 'Logged' },
+                    { pct: Math.max(0, 100 - staffPulse.hoursPct), tone: 'slate', label: 'Gap' },
+                  ]}
+                />
+              }
+              onClick={() => {
+                setAttendanceStatusFilter('all');
+                setComplianceFilter('all');
+              }}
+            />
+            <SalonKpiCard
+              label="Absence & LOP Exposure"
+              value={`${attendanceSummary.absent} Away`}
+              tone={staffPulse.lopRecordsCount > 0 ? 'coral' : 'neutral'}
+              badge={`${staffPulse.lopRecordsCount} LOP`}
+              subtext="Unplanned absences & unpaid leaves"
+              tooltip={`Absent/Leave entries: ${attendanceSummary.absent} · Loss-of-Pay (LOP) tags: ${staffPulse.lopRecordsCount}`}
+              microVisual={
+                <MicroStepDots
+                  filled={Math.min(5, Math.max(attendanceSummary.absent > 0 ? 1 : 0, attendanceSummary.absent))}
+                  tone="coral"
+                />
+              }
+              onClick={() => {
+                setAttendanceStatusFilter((prev) => (prev === 'Absent' ? 'all' : 'Absent'));
+              }}
+              isActive={attendanceStatusFilter === 'Absent'}
+            />
+          </>
+        )}
       </SalonKpiStrip>
 
       {/* Tri-Pane Workspace */}

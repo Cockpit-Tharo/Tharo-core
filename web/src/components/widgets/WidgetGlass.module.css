@@ -231,6 +231,23 @@
     height: 396px;
     min-height: 396px;
   }
+
+  /* Tightened Salon OS Bento cadence (zero wasted vertical void across S / M / L / XL) */
+  .salonBentoGrid {
+    gap: 14px;
+  }
+
+  .salonBentoGrid .spanSm,
+  .salonBentoGrid .spanMd {
+    height: 176px;
+    min-height: 176px;
+  }
+
+  .salonBentoGrid .spanLg,
+  .salonBentoGrid .spanXl {
+    height: 366px;
+    min-height: 366px;
+  }
 }
 
 /* Smart Stack Deck Backing Lip (Zero Gradients) */

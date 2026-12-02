@@ -1,0 +1,243 @@
+/* Scoped Salon OS Bento Surfaces — 60fps Crisp Porcelain / Neutral Obsidian + Domain Colour Parity */
+/* CRITICAL:
+ * 1. Never put overflow:hidden on .salonBentoSurface — WidgetWrapper's 3-dots corner button
+ *    straddles top:-8px right:-8px and MUST remain 100% unclipped!
+ * 2. Grid cards avoid heavy per-card backdrop-filter blur & SVG feTurbulence shaders so scrolling
+ *    and hovering across 18+ widgets stays locked at 60fps (real Liquid Glass blur stays on floating
+ *    popovers, context menus, Smart Stack & Widget Gallery sheets). */
+
+.salonBentoSurface {
+  position: relative;
+  overflow: visible;
+  contain: layout style;
+  transition: transform 150ms ease, box-shadow 150ms ease, border-color 150ms ease, background-color 150ms ease;
+}
+
+.salonGrain,
+.salonGrainDark,
+.salonGrainHero {
+  /* Zero-cost compositor pass — subtle surface finish without software SVG feTurbulence lag */
+  background-clip: padding-box;
+}
+
+/* Crisp Tahoe Porcelain Surface (Light Mode) — 4-Edge Specular Bevel */
+.matteLight {
+  background-color: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 1),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
+    inset 0 -1px 0 0 rgba(15, 23, 42, 0.04),
+    0 2px 6px -1px rgba(15, 23, 42, 0.03),
+    0 10px 24px -12px rgba(15, 23, 42, 0.075);
+}
+
+.matteLight:hover {
+  background-color: #ffffff;
+  border-color: rgba(15, 23, 42, 0.13);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 1),
+    0 4px 10px -2px rgba(15, 23, 42, 0.05),
+    0 14px 30px -12px rgba(15, 23, 42, 0.105);
+}
+
+/* Crisp Neutral Obsidian Surface (Dark Mode) — Zero Blue/Purple Cast */
+.matteDark {
+  background-color: #15161b;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.075),
+    inset 0 -1px 0 0 rgba(0, 0, 0, 0.35),
+    0 10px 26px -10px rgba(0, 0, 0, 0.5);
+}
+
+.matteDark:hover {
+  background-color: #191b22;
+  border-color: rgba(255, 255, 255, 0.145);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.1),
+    0 14px 32px -10px rgba(0, 0, 0, 0.6);
+}
+
+/* Editorial Domain-Coded Hero Cards (Strictly for Operational Spotlight Slides) */
+.spotlightBlue,
+.spotlightIndigo {
+  background-color: #1d4ed8;
+  background-image:
+    radial-gradient(88% 82% at 88% 12%, rgba(56, 189, 248, 0.34) 0%, transparent 56%),
+    linear-gradient(142deg, #2563eb 0%, #1d4ed8 52%, #1e3a8a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 14px 32px -12px rgba(37, 99, 235, 0.42);
+  color: #ffffff;
+}
+
+.spotlightRose,
+.spotlightTerracotta {
+  background-color: #be185d;
+  background-image:
+    radial-gradient(88% 82% at 88% 12%, rgba(251, 113, 133, 0.36) 0%, transparent 56%),
+    linear-gradient(142deg, #e11d48 0%, #be185d 54%, #881337 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 14px 32px -12px rgba(225, 29, 72, 0.4);
+  color: #ffffff;
+}
+
+.spotlightPurple {
+  background-color: #6d28d9;
+  background-image:
+    radial-gradient(88% 82% at 88% 12%, rgba(192, 132, 252, 0.34) 0%, transparent 56%),
+    linear-gradient(142deg, #7c3aed 0%, #6d28d9 52%, #4c1d95 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 14px 32px -12px rgba(124, 58, 237, 0.42);
+  color: #ffffff;
+}
+
+.spotlightTeal,
+.spotlightEmerald {
+  background-color: #0f766e;
+  background-image:
+    radial-gradient(88% 82% at 88% 12%, rgba(52, 211, 153, 0.3) 0%, transparent 56%),
+    linear-gradient(142deg, #0d9488 0%, #0f766e 52%, #115e59 100%);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.3),
+    0 14px 32px -12px rgba(13, 148, 136, 0.4);
+  color: #ffffff;
+}
+
+.spotlightSubTile {
+  background-color: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Floating Chart Hover Callout Pill */
+.floatingCalloutLight {
+  background-color: rgba(255, 255, 255, 0.97);
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  box-shadow: 0 6px 18px -6px rgba(15, 23, 42, 0.16);
+  color: #0f172a;
+}
+
+.floatingCalloutDark {
+  background-color: rgba(24, 25, 31, 0.97);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 8px 22px -6px rgba(0, 0, 0, 0.65);
+  color: #f4f4f5;
+}
+
+/* Recessed Inner Tray */
+.innerTileLight {
+  background-color: rgba(244, 246, 250, 0.9);
+  border: 1px solid rgba(15, 23, 42, 0.06);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.innerTileDark {
+  background-color: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.075);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Subtle Diagonal Hatch Pattern Overlay */
+.hatchedBarOverlay {
+  background-image: repeating-linear-gradient(
+    -52deg,
+    rgba(255, 255, 255, 0.24) 0px,
+    rgba(255, 255, 255, 0.24) 2px,
+    transparent 2px,
+    transparent 6px
+  );
+}
+
+/* Neutral Diagonal-Hatched Inactive Calendar Tile */
+.hatchedInactiveLight {
+  background-color: rgba(15, 23, 42, 0.035);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(15, 23, 42, 0.07) 0px,
+    rgba(15, 23, 42, 0.07) 1.5px,
+    transparent 1.5px,
+    transparent 5px
+  );
+}
+
+.hatchedInactiveDark {
+  background-color: rgba(255, 255, 255, 0.03);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.09) 0px,
+    rgba(255, 255, 255, 0.09) 1.5px,
+    transparent 1.5px,
+    transparent 5px
+  );
+}
+
+/* 60fps Harmonized Salon Sub-Module KPI Cards (Zero Heavy Blur / Zero Clashing Background Washes) */
+.kpiToneNeutral,
+.kpiToneMint,
+.kpiToneTeal,
+.kpiToneBlue,
+.kpiTonePurple,
+.kpiTonePink,
+.kpiToneIndigo,
+.kpiToneSky,
+.kpiToneRose,
+.kpiToneCoral,
+.kpiToneAmber {
+  background-color: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.08);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 1px 3px rgba(15, 23, 42, 0.03),
+    0 6px 16px -10px rgba(15, 23, 42, 0.07);
+}
+
+:global(.dark) .kpiToneNeutral,
+:global(.dark) .kpiToneMint,
+:global(.dark) .kpiToneTeal,
+:global(.dark) .kpiToneBlue,
+:global(.dark) .kpiTonePurple,
+:global(.dark) .kpiTonePink,
+:global(.dark) .kpiToneIndigo,
+:global(.dark) .kpiToneSky,
+:global(.dark) .kpiToneRose,
+:global(.dark) .kpiToneCoral,
+:global(.dark) .kpiToneAmber {
+  background-color: #15161b;
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.13),
+    0 6px 18px -8px rgba(0, 0, 0, 0.48);
+}
+
+/* Subtle Domain-Matched Hairline Edge Accents */
+.kpiToneBlue { border-color: rgba(37, 99, 235, 0.18); }
+.kpiTonePurple, .kpiToneIndigo { border-color: rgba(124, 58, 237, 0.18); }
+.kpiTonePink { border-color: rgba(219, 39, 119, 0.18); }
+.kpiToneTeal, .kpiToneMint { border-color: rgba(13, 148, 136, 0.18); }
+.kpiToneSky { border-color: rgba(2, 132, 199, 0.18); }
+.kpiToneCoral, .kpiToneRose { border-color: rgba(225, 29, 72, 0.20); }
+.kpiToneAmber { border-color: rgba(217, 119, 6, 0.20); }
+
+:global(.dark) .kpiToneBlue { border-color: rgba(56, 189, 248, 0.20); }
+:global(.dark) .kpiTonePurple, :global(.dark) .kpiToneIndigo { border-color: rgba(167, 139, 250, 0.20); }
+:global(.dark) .kpiTonePink { border-color: rgba(244, 114, 182, 0.20); }
+:global(.dark) .kpiToneTeal, :global(.dark) .kpiToneMint { border-color: rgba(52, 211, 153, 0.20); }
+:global(.dark) .kpiToneSky { border-color: rgba(56, 189, 248, 0.20); }
+:global(.dark) .kpiToneCoral, :global(.dark) .kpiToneRose { border-color: rgba(251, 113, 133, 0.22); }
+:global(.dark) .kpiToneAmber { border-color: rgba(251, 191, 36, 0.20); }
+
+@media (prefers-reduced-motion: reduce) {
+  .salonBentoSurface {
+    transition-duration: 0.01ms !important;
+  }
+}

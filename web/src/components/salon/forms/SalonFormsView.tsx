@@ -62,6 +62,12 @@ import { FormQrModal } from './FormQrModal';
 import { isPhoneOrTabletDevice } from './SalonLandscapeSignaturePad';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroStepDots
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
@@ -612,51 +618,69 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
     handleSearchChange('');
   };
 
+  const [formsNowMs] = useState<number>(() => Date.now());
+  const formsPulse = useMemo(() => {
+    const totalSubs = stats.totalSubmissions || submissions.length;
+    const pending = stats.pendingSignature || 0;
+    const signedCount = Math.max(0, totalSubs - pending);
+    const compliancePct = totalSubs > 0 ? Math.round((signedCount / totalSubs) * 100) : 100;
+    const flagPct = totalSubs > 0 ? Math.round(((stats.flaggedAllergies || 0) / totalSubs) * 100) : 0;
+    const stalePending = submissions.filter(
+      (s) =>
+        s.status === 'pending' &&
+        s.expiresAt &&
+        new Date(s.expiresAt).getTime() - formsNowMs < 86400000
+    ).length;
+    const requiredTemplates = templates.filter(
+      (t) => t.requiresPatchTest || (t.requiredForServices && t.requiredForServices.length > 0)
+    ).length;
+    return { totalSubs, pending, signedCount, compliancePct, flagPct, stalePending, requiredTemplates };
+  }, [stats, submissions, templates, formsNowMs]);
+
   return (
     <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
-      {/* ── 5 SUMMARY METRICS CARDS ── */}
-      <SalonKpiStrip visible={showKpiWidgets} columns={5}>
+      {/* ── 4 COMPLIANCE & SAFETY BENTO KPI CARDS ── */}
+      <SalonKpiStrip visible={showKpiWidgets} columns={4}>
         <SalonKpiCard
-          label="Templates"
-          value={stats.totalTemplates || templates.length}
-          subtext="Active consent templates"
-          subtextClassName="text-teal-600 dark:text-teal-400"
-          icon={<ClipboardList className="w-4 h-4 text-slate-400" />}
+          label="Allergy & Safety Flags"
+          value={stats.flaggedAllergies}
+          tone={stats.flaggedAllergies > 0 ? 'coral' : 'purple'}
+          badge={stats.flaggedAllergies > 0 ? `${formsPulse.flagPct}% flagged` : 'All clear'}
+          subtext="Pre-chemical precaution alerts · Inspect"
+          tooltip={`Submissions flagging chemical/skin allergies: ${stats.flaggedAllergies} of ${formsPulse.totalSubs} total records`}
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { pct: formsPulse.flagPct, tone: 'coral', label: 'Allergy Flagged' },
+                { pct: 100 - formsPulse.flagPct, tone: 'purple', label: 'Cleared' },
+              ]}
+            />
+          }
           onClick={() => {
-            handleTabChange('templates');
-            handleStatusFilterChange('all');
+            handleTabChange('allergies');
           }}
-          isActive={activeTab === 'templates'}
+          isActive={activeTab === 'allergies'}
         />
         <SalonKpiCard
-          label="Total Records"
-          value={stats.totalSubmissions || submissions.length}
-          subtext="View all client records"
-          icon={<FileCheck2 className="w-4 h-4 text-slate-400" />}
-          onClick={() => {
-            handleTabChange('submissions');
-            handleStatusFilterChange('all');
-            handleCategoryFilterChange('all');
-          }}
-        />
-        <SalonKpiCard
-          label="Signed Today"
-          value={<span className="text-emerald-600 dark:text-emerald-400">{stats.signedToday}</span>}
-          subtext="Completed consultations"
-          subtextClassName="text-emerald-600 dark:text-emerald-400"
-          icon={<CheckCircle2 className="w-4 h-4 text-emerald-500" />}
-          onClick={() => {
-            handleTabChange('submissions');
-            handleStatusFilterChange(selectedStatus === 'signed' ? 'all' : 'signed');
-          }}
-          isActive={activeTab === 'submissions' && selectedStatus === 'signed'}
-        />
-        <SalonKpiCard
-          label="Pending Links"
-          value={<span className="text-amber-600 dark:text-amber-400">{stats.pendingSignature}</span>}
-          subtext="Awaiting client sign via WhatsApp"
-          subtextClassName="text-amber-600 dark:text-amber-400"
-          icon={<Clock className="w-4 h-4 text-amber-500" />}
+          label="Unsigned WhatsApp Links"
+          value={stats.pendingSignature}
+          tone={stats.pendingSignature > 0 ? 'amber' : 'purple'}
+          badge={
+            formsPulse.stalePending > 0
+              ? `${formsPulse.stalePending} >24h aging`
+              : stats.pendingSignature > 0
+              ? 'Awaiting sign'
+              : 'Zero backlog'
+          }
+          subtext={`${formsPulse.signedCount} signed · Tap to chase pending`}
+          tooltip={`Pending digital signatures: ${stats.pendingSignature} (${formsPulse.stalePending} waiting more than 24 hours)`}
+          microVisual={
+            <MicroStepDots
+              filled={Math.round((formsPulse.compliancePct / 100) * 5)}
+              total={5}
+              tone={stats.pendingSignature > 0 ? 'amber' : 'purple'}
+            />
+          }
           onClick={() => {
             handleTabChange('submissions');
             handleStatusFilterChange(selectedStatus === 'pending' ? 'all' : 'pending');
@@ -664,15 +688,43 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
           isActive={activeTab === 'submissions' && selectedStatus === 'pending'}
         />
         <SalonKpiCard
-          label="Allergy Flags"
-          value={<span className="text-rose-600 dark:text-rose-400">{stats.flaggedAllergies}</span>}
-          subtext="Pre-treatment precaution alert"
-          subtextClassName="text-rose-600 dark:text-rose-400"
-          icon={<AlertTriangle className="w-4 h-4 text-rose-500" />}
+          label="Signed Compliance"
+          value={`${formsPulse.compliancePct}%`}
+          tone="purple"
+          badge={`${stats.signedToday} today`}
+          subtext={`${formsPulse.signedCount} of ${formsPulse.totalSubs} records signed`}
+          tooltip={`Consultation & waiver sign-off rate: ${formsPulse.compliancePct}% (${stats.signedToday} completed today)`}
+          microVisual={<MicroGradientRing pct={formsPulse.compliancePct} tone="purple" />}
           onClick={() => {
-            handleTabChange('allergies');
+            handleTabChange('submissions');
+            handleStatusFilterChange(selectedStatus === 'signed' ? 'all' : 'signed');
           }}
-          isActive={activeTab === 'allergies'}
+          isActive={activeTab === 'submissions' && selectedStatus === 'signed'}
+        />
+        <SalonKpiCard
+          label="Active Form Templates"
+          value={stats.totalTemplates || templates.length}
+          tone="purple"
+          badge={`${formsPulse.requiredTemplates} mandatory`}
+          subtext={`${formsPulse.totalSubs} total client submissions`}
+          tooltip={`${stats.totalTemplates || templates.length} consultation & waiver templates (${formsPulse.requiredTemplates} required before booking)`}
+          microVisual={
+            <MicroCapsuleBars
+              tone="purple"
+              labels={['Mandatory', 'Optional', 'Signed', 'Total']}
+              values={[
+                Math.max(1, formsPulse.requiredTemplates),
+                Math.max(1, templates.length - formsPulse.requiredTemplates),
+                Math.max(1, formsPulse.signedCount),
+                Math.max(1, formsPulse.totalSubs)
+              ]}
+            />
+          }
+          onClick={() => {
+            handleTabChange('templates');
+            handleStatusFilterChange('all');
+          }}
+          isActive={activeTab === 'templates'}
         />
       </SalonKpiStrip>
 

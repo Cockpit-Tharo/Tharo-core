@@ -27,6 +27,11 @@ import {
 } from '../shared/SalonSemanticAtlas';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
 import {
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroStepDots,
+} from '@/components/widgets/SalonBentoCharts';
+import {
   CreditCard,
   Plus,
   Minus,
@@ -1063,6 +1068,41 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
     setIsUPIModalOpen(false);
   };
 
+  const posPulse = useMemo(() => {
+    const unbilledCompleted = todayAppointments.filter(
+      (a) => a.status === 'completed' && !a.crmRecordedByInvoice
+    );
+    const readyToCheckoutCount = liveChairQueue.inChair.length + unbilledCompleted.length;
+    const nextCheckoutAppt = unbilledCompleted[0] || liveChairQueue.inChair[0] || null;
+
+    let serviceAmt = 0;
+    let productAmt = 0;
+    let packageAmt = 0;
+    cartItems.forEach((item) => {
+      const lineTotal = item.totalPrice ?? (item.unitPrice || 0) * (item.quantity || 1);
+      if (item.itemType === 'product') productAmt += lineTotal;
+      else if (item.itemType === 'package') packageAmt += lineTotal;
+      else serviceAmt += lineTotal;
+    });
+    const cartGross = Math.max(serviceAmt + productAmt + packageAmt, 1);
+    const discountPct = subtotal > 0 ? Math.round((discountAmount / subtotal) * 100) : 0;
+    const clientActivePasses = (selectedClient?.packages || []).filter(
+      (p) => p.isActive && p.remainingSessions > 0
+    ).length;
+
+    return {
+      unbilledCompleted,
+      readyToCheckoutCount,
+      nextCheckoutAppt,
+      serviceAmt,
+      productAmt,
+      packageAmt,
+      cartGross,
+      discountPct,
+      clientActivePasses,
+    };
+  }, [todayAppointments, liveChairQueue.inChair, cartItems, subtotal, discountAmount, selectedClient]);
+
   return (
     <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container">
       {/* Toast Notification */}
@@ -1073,53 +1113,141 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
         </div>
       )}
 
-      {/* ── POS COUNTER KPI WIDGETS (Full-width & Stationary Above 2-Col Register) ── */}
+      {/* ── POS COUNTER BENTO KPI STRIP (Live Checkout Queue, Cart Mix, Client Credits, Discount Guard) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
-          label="Sellable Catalog"
-          value={services.length + retailProducts.length + packages.length}
-          subtext={`${services.length} services · ${retailProducts.length} retail · ${packages.length} packages`}
-          icon={<Scissors className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          label="Floor Checkout Queue"
+          value={posPulse.readyToCheckoutCount}
+          tone={posPulse.unbilledCompleted.length > 0 ? 'amber' : 'purple'}
+          badge={
+            posPulse.unbilledCompleted.length > 0
+              ? `${posPulse.unbilledCompleted.length} unbilled`
+              : `${liveChairQueue.inChair.length} on chair`
+          }
+          subtext={
+            posPulse.nextCheckoutAppt
+              ? `Load ${posPulse.nextCheckoutAppt.clientName.split(' ')[0]} · ${posPulse.nextCheckoutAppt.serviceName}`
+              : 'All completed visits billed'
+          }
+          tooltip={`In-chair now: ${liveChairQueue.inChair.length} · Completed & unbilled: ${posPulse.unbilledCompleted.length} · Upcoming next: ${liveChairQueue.next.length}`}
+          microVisual={
+            <MicroStepDots
+              filled={Math.min(5, Math.max(posPulse.readyToCheckoutCount > 0 ? 1 : 0, posPulse.readyToCheckoutCount))}
+              tone={posPulse.unbilledCompleted.length > 0 ? 'amber' : 'purple'}
+            />
+          }
           onClick={() => {
-            setCatalogTab('all');
-            setMobilePosTab('catalog');
-            setCatalogPage(1);
+            if (posPulse.nextCheckoutAppt) {
+              handleSelectQueueAppointment(posPulse.nextCheckoutAppt);
+              setMobilePosTab('cart');
+            } else {
+              setCatalogTab('all');
+              setMobilePosTab('catalog');
+              setCatalogPage(1);
+            }
           }}
         />
         <SalonKpiCard
-          label="Active Cart"
+          label="Active Cart & Upsell Mix"
           value={`₹${totalAmount.toLocaleString('en-IN')}`}
+          tone="blue"
+          badge={
+            totalCartQuantity > 0
+              ? posPulse.productAmt > 0
+                ? 'Retail attached'
+                : 'No retail yet'
+              : 'Empty cart'
+          }
           subtext={
             totalCartQuantity > 0
-              ? `${totalCartQuantity} item(s) ready for billing`
-              : 'Tap an item below to start'
+              ? `Svc ₹${posPulse.serviceAmt.toLocaleString('en-IN')} · Retail ₹${posPulse.productAmt.toLocaleString('en-IN')} · Pkg ₹${posPulse.packageAmt.toLocaleString('en-IN')}`
+              : 'Tap catalog below or add retail upsell'
           }
-          icon={<ShoppingBag className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
+          tooltip={`Cart breakdown (${totalCartQuantity} items) — Services: ₹${posPulse.serviceAmt}, Retail Products: ₹${posPulse.productAmt}, Packages: ₹${posPulse.packageAmt}`}
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { pct: (posPulse.serviceAmt / posPulse.cartGross) * 100, tone: 'blue', label: 'Services' },
+                { pct: (posPulse.productAmt / posPulse.cartGross) * 100, tone: 'pink', label: 'Retail' },
+                { pct: (posPulse.packageAmt / posPulse.cartGross) * 100, tone: 'purple', label: 'Packages' },
+              ]}
+            />
+          }
           onClick={() => {
-            setMobilePosTab('cart');
+            if (totalCartQuantity > 0 && posPulse.productAmt === 0) {
+              setCatalogTab('products');
+              setMobilePosTab('catalog');
+              setCatalogPage(1);
+            } else {
+              setMobilePosTab('cart');
+            }
           }}
+          isActive={catalogTab === 'products'}
         />
         <SalonKpiCard
-          label="Staff On Duty"
-          value={staffList.length}
-          subtext="Filter treatments by stylist"
-          icon={<User className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+          label={selectedClient ? 'Client Credits & Passes' : 'Prepaid Bundles Ready'}
+          value={
+            selectedClient
+              ? `₹${(selectedClient.walletBalance || 0).toLocaleString('en-IN')}`
+              : `${packages.length} Bundles`
+          }
+          tone={selectedClient ? 'pink' : 'sky'}
+          badge={
+            selectedClient
+              ? `${posPulse.clientActivePasses} pass${posPulse.clientActivePasses === 1 ? '' : 'es'}`
+              : 'Walk-In'
+          }
+          subtext={
+            selectedClient
+              ? `${(selectedClient.loyaltyPoints || 0).toLocaleString('en-IN')} pts · ${selectedClient.membershipTier || 'Standard'} tier`
+              : `${services.length} services · ${retailProducts.length} retail SKUs`
+          }
+          tooltip={
+            selectedClient
+              ? `${selectedClient.name} — Wallet: ₹${selectedClient.walletBalance || 0}, Points: ${selectedClient.loyaltyPoints || 0}, Active passes: ${posPulse.clientActivePasses}`
+              : `Walk-in checkout · ${packages.length} prepaid bundles available to enroll`
+          }
+          microVisual={
+            selectedClient ? (
+              <MicroGradientRing
+                pct={Math.min(100, Math.max(15, posPulse.clientActivePasses * 25 + (selectedClient.walletBalance ? 25 : 0)))}
+                tone="pink"
+              />
+            ) : (
+              <MicroStepDots
+                filled={Math.min(5, Math.max(packages.length > 0 ? 1 : 0, packages.length))}
+                tone="sky"
+              />
+            )
+          }
           onClick={() => {
-            setCatalogTab(prev => (prev === 'services' ? 'all' : 'services'));
+            setCatalogTab((prev) => (prev === 'packages' ? 'all' : 'packages'));
             setMobilePosTab('catalog');
             setCatalogPage(1);
           }}
-          isActive={catalogTab === 'services'}
+          isActive={catalogTab === 'packages'}
         />
         <SalonKpiCard
-          label="GST & Discount"
+          label="Discount Guard & 18% GST"
           value={`₹${Math.round(cgstAmount + sgstAmount).toLocaleString('en-IN')}`}
+          tone={posPulse.discountPct > 15 ? 'coral' : 'blue'}
+          badge={
+            posPulse.discountPct > 0
+              ? `${posPulse.discountPct}% off${posPulse.discountPct > 15 ? ' alert' : ''}`
+              : '0% discount'
+          }
           subtext={
             discountAmount > 0
-              ? `18% GST · -₹${Math.round(discountAmount).toLocaleString('en-IN')} off`
-              : '18% GST auto-calculated'
+              ? `-₹${Math.round(discountAmount).toLocaleString('en-IN')} off · CGST + SGST`
+              : `CGST ₹${Math.round(cgstAmount)} · SGST ₹${Math.round(sgstAmount)}`
           }
-          icon={<ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          tooltip={`Discount leakage check: ${posPulse.discountPct}% (-₹${Math.round(discountAmount)}) · Output tax: CGST ₹${Math.round(cgstAmount)} + SGST ₹${Math.round(sgstAmount)}`}
+          microVisual={
+            <MicroGradientRing
+              pct={posPulse.discountPct > 0 ? Math.min(100, posPulse.discountPct) : 18}
+              tone={posPulse.discountPct > 15 ? 'coral' : 'blue'}
+            />
+          }
           onClick={() => {
             setMobilePosTab('cart');
             if (totalAmount > 0 && paymentMethod === 'upi') {

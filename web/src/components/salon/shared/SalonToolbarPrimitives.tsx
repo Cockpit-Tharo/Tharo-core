@@ -1175,7 +1175,7 @@ export function useSalonDynamicPageSize({
       32
   );
   const toolbarHeight = availableWidth < 580 ? 88 : 48;
-  const chromeHeight = 56 + (hasKpiRow ? 98 : 0) + toolbarHeight + (extraTopOffset || 0) + 56;
+  const chromeHeight = 56 + (hasKpiRow ? 104 : 0) + toolbarHeight + (extraTopOffset || 0) + 56;
   const availableHeight = Math.max(240, viewportHeight - chromeHeight);
 
   if (viewMode === 'grid' || viewMode === 'atlas') {

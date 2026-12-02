@@ -472,47 +472,66 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
   // ─────────────────────────────────────────────────────────────────────────────
   // 2. SALON OS (SALON, SPA & WELLNESS)
   // ─────────────────────────────────────────────────────────────────────────────
-  salon_total_bookings: {
-    id: 'salon_total_bookings',
-    title: 'Total Bookings & Flow',
-    sublabel: 'Scheduled & walk-in volume',
-    category: 'pulse',
+  salon_operational_spotlight: {
+    id: 'salon_operational_spotlight',
+    title: 'Operational Spotlight',
+    sublabel: 'Blind-spot radar & recovery',
+    category: 'analytics',
     vertical: 'salon',
-    iconName: 'Calendar',
-    supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'sm',
+    iconName: 'Sparkles',
+    supportedSizes: ['md', 'lg'],
+    defaultSize: 'lg',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'schedule',
-    description: 'Track completed, seated, and upcoming salon appointments with on-time start rate.',
+    description: 'Cycles through 4 live operational blind spots: Revenue Rescue, Margin Guard, Chair Velocity, and Stock & Safety.',
     sizeSummaries: {
-      sm: 'Total bookings count, on-time rate, and fulfilled volume',
-      md: 'Headline bookings count with Completed, In-Chair, and Upcoming breakdown',
-      lg: 'Detailed booking cadence summary with on-time fulfillment bar and Schedule link'
+      md: 'Live hero recovery KPI with 2 frosted sub-tiles and 4-slide pager',
+      lg: 'Editorial Terracotta/Obsidian hero spotlight with midline capsule bars & direct jump CTA'
+    }
+  },
+  salon_total_bookings: {
+    id: 'salon_total_bookings',
+    title: 'Booking Flow Funnel',
+    sublabel: 'Booked to billed conversion',
+    category: 'pulse',
+    vertical: 'salon',
+    iconName: 'Calendar',
+    supportedSizes: ['sm', 'md', 'lg', 'xl'],
+    defaultSize: 'lg',
+    isStaffDefault: true,
+    isSuperAdminOnly: false,
+    targetSubTab: 'schedule',
+    description: 'Track conversion across Booked, Confirmed, Checked-In, In-Chair, and Completed/Billed stages with drop-off telemetry.',
+    sizeSummaries: {
+      sm: 'Total bookings, on-time start rate, and unbilled completed visit warning',
+      md: 'Booked-to-billed ratio with compact conversion bars and cancellation loss readout',
+      lg: '5-stage hatched waterfall funnel with stage conversion %, drop-off hover callout, and source pills',
+      xl: 'Wide booking waterfall with full stage conversion telemetry and direct Schedule jump'
     }
   },
   salon_avg_waiting_time: {
     id: 'salon_avg_waiting_time',
     title: 'Lounge Waiting Time',
-    sublabel: 'Check-in to chair time',
+    sublabel: 'Check-in to chair SLA',
     category: 'pulse',
     vertical: 'salon',
     iconName: 'Clock',
     supportedSizes: ['sm', 'md'],
-    defaultSize: 'sm',
+    defaultSize: 'md',
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'waitlist',
-    description: 'Measure reception lounge wait times against your target seating SLA.',
+    description: 'Measure real check-in to chair wait durations, SLA breaches (>15m), and hourly lobby congestion spikes.',
     sizeSummaries: {
-      sm: 'Average wait minutes and currently waiting guest count',
-      md: 'Wait duration compared against target SLA buffer and reception queue count'
+      sm: 'Average lounge wait duration, SLA breach count, and waiting guest tally',
+      md: 'Wait duration paired with 7-slot stacked dot density chart, peak slot badge, and vs-last-period delta'
     }
   },
   salon_gross_earnings: {
     id: 'salon_gross_earnings',
     title: 'Gross Earnings',
-    sublabel: 'Services & retail revenue',
+    sublabel: 'Services, retail & packages',
     category: 'financials',
     vertical: 'salon',
     iconName: 'Banknote',
@@ -521,11 +540,11 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'invoices',
-    description: 'Follow combined salon service billing and take-home retail merchandise earnings.',
+    description: 'Follow combined salon service billing, take-home retail merchandise, package sales, and pending dues.',
     sizeSummaries: {
-      sm: 'Gross earnings total and period growth comparison',
-      md: 'Total earnings split into styling services vs retail merchandise amounts',
-      lg: 'Comprehensive revenue breakdown with service/retail ratio bar and Invoices shortcut'
+      sm: 'Gross earnings total, period growth badge, and smooth trend spline with hover breakdown',
+      md: 'Total earnings split with hatched progress tracks across Services, Retail, and Packages',
+      lg: 'Complete earnings mix, average ticket, unpaid pending dues alert, and interval spline'
     }
   },
   salon_operating_expenses: {
@@ -540,34 +559,35 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'expenses',
-    description: 'Track product consumption, utilities, and station operating costs vs gross earnings.',
+    description: 'Track backbar chemical burn, facility overheads, marketing, and unpaid vendor bills against gross earnings.',
     sizeSummaries: {
-      sm: 'Operating expense total and percentage of gross earnings',
-      md: 'Expense total split across chemical supplies and facility utilities'
+      sm: 'Operating expense total, % of gross burn, and spline trend with hover inspection',
+      md: 'Expense burn split across Backbar Supplies, Utilities & Rent, Marketing, and Misc with pending dues'
     }
   },
   salon_net_profit: {
     id: 'salon_net_profit',
-    title: 'Net Profit & Margin',
-    sublabel: 'Earnings after expenses',
+    title: 'Net Profit & Leakage',
+    sublabel: 'Margin & revenue leakage',
     category: 'financials',
     vertical: 'salon',
     iconName: 'TrendingUp',
-    supportedSizes: ['sm', 'md'],
+    supportedSizes: ['sm', 'md', 'lg'],
     defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'invoices',
-    description: 'Evaluate net salon profitability and operating margin across the selected horizon.',
+    description: 'Evaluate net salon profitability alongside silent leakage from discounts, coupons, refunds, and no-shows.',
     sizeSummaries: {
-      sm: 'Net profit amount and operating margin percentage',
-      md: 'Net margin readout paired with profitability benchmark and margin bar'
+      sm: 'Net profit amount, operating margin %, and spline curve with leakage callout on hover',
+      md: 'Net margin readout paired with discount, refund, and cancellation leakage bars',
+      lg: 'Profitability ledger exposing exact rupee leakage across discounts, refunds, cancellations, and unbilled visits'
     }
   },
   salon_payment_tender: {
     id: 'salon_payment_tender',
     title: 'Sales & Payment Tender',
-    sublabel: 'UPI, card & cash split',
+    sublabel: 'UPI, card, cash & GST',
     category: 'financials',
     vertical: 'salon',
     iconName: 'CreditCard',
@@ -576,17 +596,17 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'invoices',
-    description: 'Inspect how checkout revenue settles across UPI/QR, Card POS, and Cash registers.',
+    description: 'Inspect checkout settlement mix across UPI/QR, Card POS, Cash, and Wallet/Links plus output GST collected.',
     sizeSummaries: {
-      sm: 'Total settled sales and leading tender share (UPI)',
-      md: 'Total sales with proportional progress bars for UPI, Cards, and Cash',
-      lg: 'Detailed tender distribution cards with Service vs Retail split and Invoices link'
+      sm: 'Total settled sales, leading tender share, and GST collected readout',
+      md: 'Settled sales with hatched distribution tracks for UPI, Card, Cash, and Wallet/Links',
+      lg: 'Full tender audit with pending payment links alert, GST split, and Invoices jump'
     }
   },
   salon_chair_utilization: {
     id: 'salon_chair_utilization',
     title: 'Station Utilization',
-    sublabel: 'Chairs 1–6 & wash basins',
+    sublabel: 'Chair load & idle windows',
     category: 'operations',
     vertical: 'salon',
     iconName: 'Scissors',
@@ -595,11 +615,11 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'schedule',
-    description: 'See occupied styling stations, wash basins, and remaining service minutes.',
+    description: 'Expose occupied styling stations, peak rush windows, and idle chair-hours available for walk-ins or promos.',
     sizeSummaries: {
-      sm: 'Station occupancy percentage and active chairs count',
-      md: 'Utilization summary with 6-station compact status strip',
-      lg: 'Detailed station cards showing assigned stylist, active treatment, and time remaining'
+      sm: 'Station occupancy semi-donut gauge and active vs open chair ratio',
+      md: 'Occupancy semi-donut paired with 6-window hourly load heatmap highlighting idle hours',
+      lg: 'Complete station matrix with assigned stylist, active treatment, time left, and hourly heatmap'
     }
   },
   salon_live_floor_queue: {
@@ -614,17 +634,17 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'schedule',
-    description: 'Manage seated, checked-in, and confirmed salon clients with instant Bill in POS and Seat actions.',
+    description: 'Manage seated, checked-in, confirmed, and unbilled completed clients with one-click Bill in POS and Seat actions.',
     sizeSummaries: {
-      md: 'Active floor occupancy summary with top 2 queued client bookings',
-      lg: 'Filterable queue (All / In Chair / Checked In / Confirmed) with instant action buttons',
-      xl: 'Wide station floor board showing VIP status, stylist, price, time, and workflow CTA'
+      md: 'Active floor occupancy summary, unbilled completed warning, and top queued clients',
+      lg: 'Filterable floor board (All / In Chair / Checked In / Confirmed) with instant Seat & Bill in POS CTAs',
+      xl: 'Expanded floor dispatch list showing VIP tags, unbilled warnings, stylist, ticket, and workflow CTA'
     }
   },
   salon_walkin_waitlist: {
     id: 'salon_walkin_waitlist',
     title: 'Walk-In Lobby Waitlist',
-    sublabel: 'Fast chair assignment',
+    sublabel: 'Aging & standby revenue',
     category: 'operations',
     vertical: 'salon',
     iconName: 'Users',
@@ -633,17 +653,17 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'waitlist',
-    description: 'Track walk-in guests waiting in the reception lounge and seat them with one click.',
+    description: 'Track walk-in guests by wait-aging risk (<10m / 10-20m / >20m), standby rupee value, and seat conversion rate.',
     sizeSummaries: {
-      sm: 'Lobby waiting count and average wait time',
-      md: 'Waitlist header plus top 2 waiting guests with requested service & wait duration',
-      lg: 'Interactive lobby queue allowing instant Seat in Chair assignment'
+      sm: 'Lobby waiting count, standby revenue value, and fill-rate readout',
+      md: 'Aging risk bar (<10m / 10-20m / >20m) beside top waiting guests and quick Seat action',
+      lg: 'Interactive lobby queue with wait aging heat, standby value, and instant Seat in Chair triggers'
     }
   },
   salon_stylist_leaderboard: {
     id: 'salon_stylist_leaderboard',
-    title: 'Stylist Station Roster',
-    sublabel: 'Floor workload & earnings',
+    title: 'Stylist Yield & Roster',
+    sublabel: '₹/hr chair yield & commissions',
     category: 'operations',
     vertical: 'salon',
     iconName: 'Sparkles',
@@ -652,17 +672,36 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'staff',
-    description: 'Track active stylists by station assignment, client rating, completed services, and billing.',
+    description: 'Compare active stylists by revenue, ₹/hr chair yield, completed services, rating, and accrued commission.',
     sizeSummaries: {
-      sm: 'Active floor stylists count and leading performer',
-      md: 'Active stylist summary beside top 2 floor performers and status',
-      lg: 'Complete 5-stylist roster with station, star rating, daily count, and revenue'
+      sm: 'Active floor stylists count and top performer ₹/hr yield',
+      md: 'Interactive Revenue vs ₹/hr Yield lollipop comparison of leading floor stylists',
+      lg: 'Complete stylist roster with live chair status, ₹/hr yield, rating, services done, and commission earned'
+    }
+  },
+  salon_payroll_statutory_pulse: {
+    id: 'salon_payroll_statutory_pulse',
+    title: 'Payroll & Statutory Pulse',
+    sublabel: 'Net pool, overtime & KYC',
+    category: 'financials',
+    vertical: 'salon',
+    iconName: 'Briefcase',
+    supportedSizes: ['sm', 'md', 'lg'],
+    defaultSize: 'md',
+    isStaffDefault: false,
+    isSuperAdminOnly: true,
+    targetSubTab: 'payroll',
+    description: 'Monitor monthly net payroll disbursement, stylist commissions, >9h/48h overtime exposure, statutory EPF/ESIC/PT/TDS, and KYC gaps.',
+    sizeSummaries: {
+      sm: 'Monthly net payroll pool, disbursement % ring, and unpaid payout count',
+      md: 'Disbursed vs pending payroll bars alongside Base, Commissions, Overtime, and Statutory deductions',
+      lg: 'Full payroll & statutory ledger tracking overtime hours, EPF/ESIC/PT/TDS pool, and staff KYC compliance'
     }
   },
   salon_top_treatments: {
     id: 'salon_top_treatments',
-    title: 'Top Treatments Today',
-    sublabel: 'Highest volume services',
+    title: 'Top Treatments & Yield',
+    sublabel: 'Revenue mix & ₹/min yield',
     category: 'analytics',
     vertical: 'salon',
     iconName: 'Award',
@@ -671,55 +710,55 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'services',
-    description: 'Rank best-performing hair, facial, and grooming services by revenue share and count.',
+    description: 'Rank best-performing hair, facial, and grooming services by revenue share, volume, and ₹/min chair yield.',
     sizeSummaries: {
-      sm: 'Top performing service name and revenue share percentage',
-      md: 'Leading services list showing top 3 treatments with share bars',
-      lg: 'Full treatment mix with booking count, rupee yield, and Service Menu shortcut'
+      sm: 'Top performing service name, share %, and ₹/min yield',
+      md: 'Interactive SVG donut chart paired with hoverable top treatment share and ₹/min yield',
+      lg: 'Complete service donut and yield breakdown across revenue share, bookings count, and ₹/min efficiency'
     }
   },
   salon_rebook_retention_prompt: {
     id: 'salon_rebook_retention_prompt',
-    title: 'Retention & Loyalty Pulse',
-    sublabel: 'Rebooking & repeat rate',
+    title: 'Retention & Churn Radar',
+    sublabel: 'Repeat curve & 45d+ at-risk',
     category: 'analytics',
     vertical: 'salon',
     iconName: 'Repeat',
     supportedSizes: ['sm', 'md', 'lg'],
-    defaultSize: 'md',
+    defaultSize: 'lg',
     isStaffDefault: true,
     isSuperAdminOnly: false,
-    targetSubTab: 'loyalty',
-    description: 'Monitor same-day rebooking rates, returning client share, and loyalty points redeemed.',
+    targetSubTab: 'clients',
+    description: 'Monitor repeat retention trajectory, same-day rebooking, and high-value clients overdue by 45+ days.',
     sizeSummaries: {
-      sm: 'Same-day rebooking rate and target variance delta',
-      md: 'Rebooking % alongside Repeat Regulars vs First-Timers ratio',
-      lg: 'Retention metrics, loyalty credits redeemed today, and active package tally'
+      sm: 'Repeat retention rate, same-day rebook %, and 45d+ at-risk guest count',
+      md: 'Compact stepped retention skyline alongside VIP/Regular/At-Risk client segment counts',
+      lg: 'Interactive stepped retention skyline with peak badge, at-risk spend exposure, and overdue client list'
     }
   },
   salon_revenue_expense_trend: {
     id: 'salon_revenue_expense_trend',
     title: 'Revenue vs Expense Trends',
-    sublabel: 'Comparative period chart',
+    sublabel: 'Grouped P&L & margin curve',
     category: 'analytics',
     vertical: 'salon',
     iconName: 'BarChart3',
     supportedSizes: ['md', 'lg', 'xl'],
-    defaultSize: 'xl',
+    defaultSize: 'lg',
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'invoices',
-    description: 'Analyze gross earnings against operating expenses or booking wait-time across intervals.',
+    description: 'Analyze gross earnings against operating expenses with an overlaid net-margin curve across intervals.',
     sizeSummaries: {
-      md: 'Margin variance readout with compact multi-interval bar preview',
-      lg: 'Interactive interval bar visualizer with clickable columns and metric toggle',
-      xl: 'Full-width comparative trend visualizer with interval drilldown and manager insights'
+      md: 'Net margin headline paired with compact grouped revenue vs expense columns',
+      lg: 'Interactive grouped hatched columns with overlaid margin spline and hover breakdown per interval',
+      xl: 'Full-width comparative P&L timeline with interval inspection, margin spline, and peak callout'
     }
   },
   salon_retail_product_depletion: {
     id: 'salon_retail_product_depletion',
     title: 'Retail & Backbar Stock',
-    sublabel: 'Critical reorder alerts',
+    sublabel: 'Stockouts & margin watch',
     category: 'compliance',
     vertical: 'salon',
     iconName: 'Package',
@@ -728,37 +767,35 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: true,
     isSuperAdminOnly: false,
     targetSubTab: 'inventory',
-    description: 'Monitor backbar dyes, keratin supplies, and retail shampoos below threshold.',
+    description: 'Monitor out-of-stock and low backbar dyes, keratin supplies, and retail shelf items with margin telemetry.',
     sizeSummaries: {
-      sm: 'Low stock SKU count and healthy catalog count',
-      md: 'Stock summary with top 2 depleted SKUs and remaining units',
-      lg: 'Detailed critical stock watchlist showing retail/backbar category and Inventory link'
+      sm: 'Low & out-of-stock SKU count split by Backbar vs Retail shelf',
+      md: 'Stock health split with top depleted SKUs, remaining units, and threshold bars',
+      lg: 'Detailed critical stock watchlist showing out-of-stock flags, retail margin %, and auto-restock coverage'
     }
   },
   salon_google_reputation: {
     id: 'salon_google_reputation',
     title: 'Google Review Interceptor',
-    sublabel: 'Rating & review gating',
+    sublabel: 'Rating & recovery gating',
     category: 'compliance',
     vertical: 'salon',
     iconName: 'Star',
-    supportedSizes: ['sm', 'md', 'lg', 'xl'],
-    defaultSize: 'lg',
+    supportedSizes: ['sm', 'md'],
+    defaultSize: 'sm',
     isStaffDefault: false,
     isSuperAdminOnly: true,
     targetSubTab: 'reviews',
-    description: 'Track average Google Maps rating, 5-star redirects, private recovery intercepts, and invites.',
+    description: 'Track average Google Maps rating on a 5-point sentiment scale alongside direct 5-star redirects and private intercepts.',
     sizeSummaries: {
-      sm: 'Average Google rating, total reviews, and 5-star attribution',
-      md: 'Rating score with Direct Google reviews vs Private Interceptions summary',
-      lg: '4-metric reputation panel with Copy Link and Google configuration triggers',
-      xl: 'Wide reputation control panel displaying rating, intercepts, invites, and share actions'
+      sm: 'Average Google rating, sentiment scale bar, and review counts',
+      md: 'Rating headline alongside 5-point sentiment scale and Copy Link / Config actions'
     }
   },
   salon_loyalty_expiries: {
     id: 'salon_loyalty_expiries',
     title: 'Expiring Prepaid Packages',
-    sublabel: 'Membership renewal queue',
+    sublabel: 'Renewal & liability queue',
     category: 'compliance',
     vertical: 'salon',
     iconName: 'Ticket',
@@ -767,10 +804,10 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: false,
     targetSubTab: 'loyalty',
-    description: 'Surface prepaid bridal passes and wallet memberships nearing expiry for timely renewal.',
+    description: 'Surface prepaid bridal passes and wallet memberships nearing expiry with session utilization progress dots.',
     sizeSummaries: {
-      sm: 'Packages expiring soon count and total prepaid balance at risk',
-      md: 'Top expiring client memberships with remaining credits and days left'
+      sm: 'Prepaid balance at risk, unused sessions, and utilization step dots',
+      md: 'Top renewing client passes with remaining sessions and expiry countdown'
     }
   },
   salon_consultation_alerts: {
@@ -785,10 +822,10 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     isStaffDefault: false,
     isSuperAdminOnly: false,
     targetSubTab: 'forms',
-    description: 'Ensure chemical color, keratin, and peel clients complete pre-service allergy waivers.',
+    description: 'Ensure chemical color, keratin, and peel clients complete pre-service allergy waivers and patch tests.',
     sizeSummaries: {
-      sm: 'Pending pre-service waiver checks and cleared forms today',
-      md: 'Clients booked for chemical treatments with patch-test or waiver status'
+      sm: 'Pending waiver checks, allergy flag count, and compliance ring percentage',
+      md: 'Compliance progress alongside upcoming chemical clients awaiting digital sign-off'
     }
   },
   salon_cross_branch_footfall: {
@@ -806,8 +843,8 @@ export const WIDGET_REGISTRY: Record<string, WidgetDefinition> = {
     targetSubTab: 'dashboard',
     description: 'Compare bookings, chair occupancy, and daily earnings across all salon branches.',
     sizeSummaries: {
-      md: 'Outlet count summary with top 2 branch revenue figures',
-      lg: 'Branch-by-branch breakdown of bookings, occupancy %, and revenue totals'
+      md: 'Outlet count summary with comparative branch revenue bars',
+      lg: 'Branch-by-branch lollipop breakdown of bookings, occupancy %, and revenue totals'
     }
   },
 
@@ -1454,6 +1491,40 @@ const DENTAL_DEFAULT_WIDGET_IDS = new Set([
   'clinic_production_trend'
 ]);
 
+const SALON_ADMIN_DEFAULT_LAYOUT: UserWidgetConfig[] = [
+  { id: 'salon_gross_earnings', size: 'sm' },
+  { id: 'salon_net_profit', size: 'sm' },
+  { id: 'salon_avg_waiting_time', size: 'md' },
+  { id: 'salon_total_bookings', size: 'lg' },
+  { id: 'salon_operational_spotlight', size: 'lg' },
+  { id: 'salon_revenue_expense_trend', size: 'lg' },
+  { id: 'salon_payment_tender', size: 'md' },
+  { id: 'salon_chair_utilization', size: 'md' },
+  { id: 'salon_live_floor_queue', size: 'lg' },
+  { id: 'salon_rebook_retention_prompt', size: 'lg' },
+  { id: 'salon_top_treatments', size: 'md' },
+  { id: 'salon_stylist_leaderboard', size: 'md' },
+  { id: 'salon_payroll_statutory_pulse', size: 'md' },
+  { id: 'salon_operating_expenses', size: 'sm' },
+  { id: 'salon_retail_product_depletion', size: 'sm' },
+  { id: 'salon_loyalty_expiries', size: 'sm' },
+  { id: 'salon_google_reputation', size: 'sm' },
+  { id: 'salon_walkin_waitlist', size: 'md' }
+];
+
+const SALON_STAFF_DEFAULT_LAYOUT: UserWidgetConfig[] = [
+  { id: 'salon_avg_waiting_time', size: 'md' },
+  { id: 'salon_chair_utilization', size: 'md' },
+  { id: 'salon_total_bookings', size: 'lg' },
+  { id: 'salon_operational_spotlight', size: 'lg' },
+  { id: 'salon_live_floor_queue', size: 'lg' },
+  { id: 'salon_walkin_waitlist', size: 'md' },
+  { id: 'salon_stylist_leaderboard', size: 'md' },
+  { id: 'salon_retail_product_depletion', size: 'sm' },
+  { id: 'salon_consultation_alerts', size: 'sm' },
+  { id: 'salon_rebook_retention_prompt', size: 'md' }
+];
+
 export function getDefaultWidgetsForVertical(
   vertical: IndustryVerticalId,
   isSuperAdmin: boolean = false
@@ -1467,6 +1538,11 @@ export function getDefaultWidgetsForVertical(
         id: w.id,
         size: w.defaultSize
       }));
+  }
+
+  if (vertical === 'salon') {
+    const layout = isSuperAdmin ? SALON_ADMIN_DEFAULT_LAYOUT : SALON_STAFF_DEFAULT_LAYOUT;
+    return layout.filter((w) => !!WIDGET_REGISTRY[w.id]).map((w) => ({ ...w }));
   }
 
   const visibleDefaults = allWidgets.filter((w) => {

@@ -76,6 +76,12 @@ import {
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroSmoothSparkline,
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import {
   SalonTaxInvoiceDocument,
@@ -443,19 +449,70 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
       (sum, inv) => sum + ((inv.cgstAmount || 0) + (inv.sgstAmount || 0)),
       0
     );
-    const paidInvoices = filteredInvoices.filter(i => i.status === 'paid');
+    const paidInvoices = filteredInvoices.filter((i) => i.status === 'paid');
+    const pendingInvoices = filteredInvoices.filter((i) => i.status === 'pending' || i.status === 'draft');
+    const refundedInvoices = filteredInvoices.filter((i) => i.status === 'refunded');
     const totalPaid = paidInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
-    const digitalCount = filteredInvoices.filter(i => ['upi', 'card', 'split'].includes(i.paymentMethod)).length;
+    const pendingAmount = pendingInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
+    const refundedAmount = refundedInvoices.reduce((sum, inv) => sum + (inv.totalAmount || 0), 0);
+    const totalDiscountAmount = filteredInvoices.reduce((sum, inv) => sum + (inv.discountAmount || 0), 0);
+    const couponCount = filteredInvoices.filter((i) => Boolean(i.couponCode?.trim())).length;
+    const totalLeakage = totalDiscountAmount + refundedAmount;
+    const b2bGstinCount = filteredInvoices.filter((i) => Boolean(i.clientGstin?.trim())).length;
+
+    let upiAmt = 0;
+    let cardAmt = 0;
+    let cashAmt = 0;
+    let otherAmt = 0;
+    filteredInvoices.forEach((inv) => {
+      const amt = inv.totalAmount || 0;
+      if (inv.paymentMethod === 'upi') upiAmt += amt;
+      else if (inv.paymentMethod === 'card') cardAmt += amt;
+      else if (inv.paymentMethod === 'cash') cashAmt += amt;
+      else otherAmt += amt;
+    });
+    const tenderTotal = Math.max(upiAmt + cardAmt + cashAmt + otherAmt, 1);
+    const upiPct = Math.round((upiAmt / tenderTotal) * 100);
+    const cardPct = Math.round((cardAmt / tenderTotal) * 100);
+    const cashPct = Math.round((cashAmt / tenderTotal) * 100);
+    const otherPct = Math.max(0, 100 - upiPct - cardPct - cashPct);
+
+    const digitalCount = filteredInvoices.filter((i) =>
+      ['upi', 'card', 'split', 'online_link'].includes(i.paymentMethod)
+    ).length;
     const digitalShare = filteredInvoices.length > 0 ? Math.round((digitalCount / filteredInvoices.length) * 100) : 0;
+    const collectionRatePct = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 100;
     const avgBill = filteredInvoices.length > 0 ? Math.round(totalBilled / filteredInvoices.length) : 0;
+    const recentTrend = filteredInvoices
+      .slice(0, 6)
+      .reverse()
+      .map((inv) => Number(inv.totalAmount || 0));
+    const settledTrend =
+      recentTrend.length >= 2
+        ? recentTrend
+        : [Math.max(totalPaid, 0), Math.max(totalBilled, 0)];
 
     return {
       totalBilled,
       totalTax,
       totalPaid,
+      pendingAmount,
+      pendingCount: pendingInvoices.length,
+      refundedAmount,
+      refundedCount: refundedInvoices.length,
+      totalDiscountAmount,
+      couponCount,
+      totalLeakage,
+      b2bGstinCount,
+      upiPct,
+      cardPct,
+      cashPct,
+      otherPct,
       digitalShare,
+      collectionRatePct,
       avgBill,
-      count: filteredInvoices.length
+      settledTrend,
+      count: filteredInvoices.length,
     };
   }, [filteredInvoices]);
 
@@ -876,60 +933,91 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
         </div>
       )}
 
-      {/* ── TOP KPI PULSE CARDS ── */}
+      {/* ── BILLING & LEDGER BENTO KPI STRIP ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
-          label="Gross Invoiced"
-          value={`₹${metrics.totalBilled.toLocaleString('en-IN')}`}
-          subtext={`Across ${metrics.count} bills · Show all`}
-          subtextClassName="text-emerald-600 dark:text-emerald-400"
-          icon={<DollarSign className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
-          iconContainerClassName="w-7 h-7 rounded-lg bg-teal-50 dark:bg-teal-950/60 flex items-center justify-center"
+          label="Settled vs Pending"
+          value={`₹${metrics.totalPaid.toLocaleString('en-IN')}`}
+          tone={metrics.pendingCount > 0 ? 'amber' : 'blue'}
+          badge={
+            metrics.pendingCount > 0
+              ? `₹${metrics.pendingAmount.toLocaleString('en-IN')} due`
+              : `${metrics.collectionRatePct}% cleared`
+          }
+          subtext={`${metrics.count} bills · ${metrics.pendingCount} unpaid pending`}
+          tooltip={`Settled cash: ₹${metrics.totalPaid.toLocaleString('en-IN')} · Pending links/bills: ₹${metrics.pendingAmount.toLocaleString('en-IN')} (${metrics.pendingCount}) · Gross billed: ₹${metrics.totalBilled.toLocaleString('en-IN')}`}
+          microVisual={<MicroSmoothSparkline values={metrics.settledTrend} tone="blue" />}
           onClick={() => {
-            setSelectedStatus('all');
-            setSelectedPaymentMethod('all');
-            setDateFilterMode('all');
-            setSelectedFyQuarter('full');
-            setInvoiceSort('date_desc');
-            setSearchQuery('');
+            if (metrics.pendingCount > 0 && selectedStatus !== 'pending') {
+              setSelectedStatus('pending');
+            } else {
+              setSelectedStatus('all');
+              setSelectedPaymentMethod('all');
+              setDateFilterMode('all');
+              setSelectedFyQuarter('full');
+              setInvoiceSort('date_desc');
+              setSearchQuery('');
+            }
             setCurrentPage(1);
           }}
+          isActive={selectedStatus === 'pending'}
         />
         <SalonKpiCard
-          label="GST Collected (18%)"
-          value={`₹${metrics.totalTax.toLocaleString('en-IN')}`}
-          subtext={`CGST: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} · SGST: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}`}
-          icon={<ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
-          iconContainerClassName="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 flex items-center justify-center"
+          label="Discount & Refund Leakage"
+          value={`₹${metrics.totalLeakage.toLocaleString('en-IN')}`}
+          tone={metrics.totalLeakage > 0 ? 'coral' : 'blue'}
+          badge={metrics.refundedCount > 0 ? `${metrics.refundedCount} refunds` : `${metrics.couponCount} coupons`}
+          subtext={`Discounts ₹${metrics.totalDiscountAmount.toLocaleString('en-IN')} · Refunds ₹${metrics.refundedAmount.toLocaleString('en-IN')}`}
+          tooltip={`Revenue concessions — Discounts: ₹${metrics.totalDiscountAmount.toLocaleString('en-IN')} (${metrics.couponCount} coupons), Refunds: ₹${metrics.refundedAmount.toLocaleString('en-IN')} (${metrics.refundedCount} bills)`}
+          microVisual={
+            <MicroCapsuleBars
+              values={[metrics.totalDiscountAmount, metrics.refundedAmount, metrics.totalLeakage]}
+              labels={['Discounts', 'Refunds', 'Total']}
+              tone="coral"
+            />
+          }
           onClick={() => {
-            setDateFilterMode(prev => (prev === 'fy' ? 'all' : 'fy'));
+            setInvoiceSort((prev) => (prev === 'amount_desc' ? 'date_desc' : 'amount_desc'));
+            setCurrentPage(1);
+          }}
+          isActive={invoiceSort === 'amount_desc'}
+        />
+        <SalonKpiCard
+          label="Output GST Ledger (18%)"
+          value={`₹${metrics.totalTax.toLocaleString('en-IN')}`}
+          tone="blue"
+          badge={`${metrics.b2bGstinCount} B2B GSTIN`}
+          subtext={`CGST ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')} · SGST ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}`}
+          tooltip={`Output GST liability — CGST 9%: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}, SGST 9%: ₹${Math.round(metrics.totalTax / 2).toLocaleString('en-IN')}, B2B GSTIN bills: ${metrics.b2bGstinCount}`}
+          microVisual={<MicroGradientRing pct={metrics.collectionRatePct} tone="blue" />}
+          onClick={() => {
+            setDateFilterMode((prev) => (prev === 'fy' ? 'all' : 'fy'));
             setCurrentPage(1);
           }}
           isActive={dateFilterMode === 'fy'}
         />
         <SalonKpiCard
-          label="Digital / UPI Share"
-          value={`${metrics.digitalShare}%`}
-          subtext="UPI, Card & Split settlement"
-          icon={<QrCode className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-          iconContainerClassName="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 flex items-center justify-center"
+          label="4-Channel Tender Mix"
+          value={`${metrics.digitalShare}% Digital`}
+          tone="sky"
+          badge={`UPI ${metrics.upiPct}%`}
+          subtext={`Card ${metrics.cardPct}% · Cash ${metrics.cashPct}% · Other ${metrics.otherPct}%`}
+          tooltip={`Settlement mix — UPI: ${metrics.upiPct}%, Card: ${metrics.cardPct}%, Cash: ${metrics.cashPct}%, Wallet/Link: ${metrics.otherPct}%`}
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { pct: metrics.upiPct, tone: 'blue', label: 'UPI' },
+                { pct: metrics.cardPct, tone: 'purple', label: 'Card' },
+                { pct: metrics.cashPct, tone: 'sky', label: 'Cash' },
+                { pct: metrics.otherPct, tone: 'slate', label: 'Wallet/Link' },
+              ]}
+            />
+          }
           onClick={() => {
-            setSelectedPaymentMethod(prev => (prev === 'upi' ? 'all' : 'upi'));
+            setSelectedPaymentMethod((prev) => (prev === 'upi' ? 'all' : 'upi'));
             setCurrentPage(1);
           }}
           isActive={selectedPaymentMethod === 'upi'}
-        />
-        <SalonKpiCard
-          label="Avg Ticket Size"
-          value={`₹${metrics.avgBill.toLocaleString('en-IN')}`}
-          subtext="Sort highest ticket first"
-          icon={<Sparkles className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
-          iconContainerClassName="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/60 flex items-center justify-center"
-          onClick={() => {
-            setInvoiceSort(prev => (prev === 'amount_desc' ? 'date_desc' : 'amount_desc'));
-            setCurrentPage(1);
-          }}
-          isActive={invoiceSort === 'amount_desc'}
         />
       </SalonKpiStrip>
 

@@ -80,6 +80,11 @@ import { Tenant } from '@/types';
 import { SalonProduct, SalonStockMovement, SalonInventorySettings } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import {
   SalonValidationError,
@@ -1648,6 +1653,33 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
     return products.filter((p) => p.category === 'Professional_Supply' && p.stockLevel <= p.lowStockThreshold).length;
   }, [products]);
 
+  const inventoryPulse = useMemo(() => {
+    let backbarCostValue = 0;
+    let retailCostValue = 0;
+    let autoRestockCount = 0;
+    products.forEach((p) => {
+      const cost = (p.stockLevel || 0) * (p.costPrice || 0);
+      if (p.category === 'Retail') retailCostValue += cost;
+      else backbarCostValue += cost;
+      if (p.autoRestockEnabled) autoRestockCount++;
+    });
+    const healthyCount = Math.max(0, computedStats.totalProducts - computedStats.lowStockCount - computedStats.outOfStockCount);
+    const totalCount = Math.max(computedStats.totalProducts, 1);
+    const autoRestockPct = Math.round((autoRestockCount / totalCount) * 100);
+    const retailMarginPct =
+      computedStats.totalRetailValue > 0
+        ? Math.min(100, Math.round((computedStats.potentialMargin / computedStats.totalRetailValue) * 100))
+        : 0;
+    return {
+      backbarCostValue,
+      retailCostValue,
+      autoRestockCount,
+      autoRestockPct,
+      healthyCount,
+      retailMarginPct,
+    };
+  }, [products, computedStats]);
+
   // Quick In-Line Stock Adjust (+ / -) with deterministic target level
   const handleInlineStockAdjust = async (product: SalonProduct, delta: number, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -2388,39 +2420,79 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
           </div>
         )}
 
-        {/* ── KPI SUMMARY CARDS (Pinned full-width & stationary above lower split workspace) ── */}
+        {/* ── INVENTORY STOCKOUT, MARGIN & AUTO-RESTOCK BENTO KPI STRIP ── */}
         <SalonKpiStrip visible={showKpiWidgets}>
           <SalonKpiCard
-            label="Active SKUs"
-            value={computedStats.totalProducts}
-            subtext={`${computedStats.retailCount} ${channelSettings.retailLabel || 'Retail'} · ${computedStats.supplyCount} ${channelSettings.backbarLabel || 'Backbar'}`}
-            icon={<Boxes className="w-3.5 h-3.5 text-slate-400" />}
-            isActive={false}
+            label="Critical Stockouts"
+            value={
+              computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0
+                ? 'All Healthy'
+                : `${computedStats.outOfStockCount} Out · ${computedStats.lowStockCount} Low`
+            }
+            tone={
+              computedStats.outOfStockCount > 0
+                ? 'coral'
+                : computedStats.lowStockCount > 0
+                ? 'amber'
+                : 'teal'
+            }
+            badge={`${supplyLowCount} backbar · ${retailLowCount} retail`}
+            subtext={`${inventoryPulse.healthyCount} healthy SKUs · Tap to isolate`}
+            tooltip={`Out of stock: ${computedStats.outOfStockCount} · Low stock: ${computedStats.lowStockCount} (${supplyLowCount} backbar supplies, ${retailLowCount} retail products)`}
+            bottomVisual={
+              <MicroProportionalTrack
+                segments={[
+                  { pct: (computedStats.outOfStockCount / Math.max(computedStats.totalProducts, 1)) * 100, tone: 'coral', label: 'Out of Stock' },
+                  { pct: (computedStats.lowStockCount / Math.max(computedStats.totalProducts, 1)) * 100, tone: 'amber', label: 'Low Stock' },
+                  { pct: (inventoryPulse.healthyCount / Math.max(computedStats.totalProducts, 1)) * 100, tone: 'teal', label: 'Healthy' },
+                ]}
+              />
+            }
+            isActive={selectedStockFilter === 'critical'}
             onClick={() => {
-              setSelectedCategory('all');
-              setSelectedStockFilter('all');
               playInventorySound('toggle', isSoundEnabled);
+              if (selectedStockFilter === 'critical') {
+                setSelectedStockFilter('all');
+              } else if (computedStats.outOfStockCount > 0 || computedStats.lowStockCount > 0) {
+                setSelectedStockFilter('critical');
+              } else {
+                setSelectedStockFilter('in_stock');
+              }
             }}
           />
           <SalonKpiCard
-            label={`${channelSettings.retailLabel || 'Retail'} Value`}
+            label={`${channelSettings.retailLabel || 'Retail'} Shelf & Margin`}
             value={`₹${computedStats.totalRetailValue.toLocaleString('en-IN')}`}
-            subtext={`Margin: ₹${computedStats.potentialMargin.toLocaleString('en-IN')}`}
-            icon={<TrendingUp className="w-3.5 h-3.5 text-slate-400" />}
+            tone="teal"
+            badge={`${inventoryPulse.retailMarginPct}% margin`}
+            subtext={`Est. profit ₹${computedStats.potentialMargin.toLocaleString('en-IN')} · ${computedStats.retailCount} SKUs`}
+            tooltip={`Retail shelf value: ₹${computedStats.totalRetailValue.toLocaleString('en-IN')} · Potential gross profit: ₹${computedStats.potentialMargin.toLocaleString('en-IN')} (${inventoryPulse.retailMarginPct}%)`}
+            microVisual={<MicroGradientRing pct={inventoryPulse.retailMarginPct} tone="teal" />}
             isActive={selectedCategory === 'Retail'}
-            className="md:order-2"
             onClick={() => {
               setSelectedCategory(selectedCategory === 'Retail' ? 'all' : 'Retail');
               playInventorySound('toggle', isSoundEnabled);
             }}
           />
           <SalonKpiCard
-            label="Stock Cost"
+            label="Backbar Capital & Cost"
             value={`₹${computedStats.totalCostValue.toLocaleString('en-IN')}`}
-            subtext={onNavigateToExpenses ? 'Open Expenses →' : 'Purchase capital'}
-            icon={<Archive className="w-3.5 h-3.5 text-slate-400" />}
+            tone="blue"
+            badge={`${computedStats.supplyCount} supplies`}
+            subtext={`Backbar ₹${inventoryPulse.backbarCostValue.toLocaleString('en-IN')} · ${onNavigateToExpenses ? 'Expenses →' : 'Filter'}`}
+            tooltip={`Total stock cost capital: ₹${computedStats.totalCostValue.toLocaleString('en-IN')} (Backbar supplies: ₹${inventoryPulse.backbarCostValue.toLocaleString('en-IN')}, Retail cost: ₹${inventoryPulse.retailCostValue.toLocaleString('en-IN')})`}
+            microVisual={
+              <MicroCapsuleBars
+                values={[
+                  inventoryPulse.backbarCostValue,
+                  inventoryPulse.retailCostValue,
+                  computedStats.totalCostValue,
+                ]}
+                labels={['Backbar', 'Retail', 'Total']}
+                tone="blue"
+              />
+            }
             isActive={selectedCategory === 'Professional_Supply'}
-            className="md:order-3"
             onClick={() => {
               playInventorySound('toggle', isSoundEnabled);
               if (onNavigateToExpenses) {
@@ -2431,41 +2503,17 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             }}
           />
           <SalonKpiCard
-            label="Attention Needed"
-            value={
-              computedStats.lowStockCount === 0 && computedStats.outOfStockCount === 0 ? (
-                <span className="text-teal-700 dark:text-teal-300">All Healthy</span>
-              ) : (
-                <span className="inline-flex items-baseline gap-2 flex-wrap">
-                  {computedStats.lowStockCount > 0 && (
-                    <span className="text-amber-600 dark:text-amber-400">{computedStats.lowStockCount} Low</span>
-                  )}
-                  {computedStats.outOfStockCount > 0 && (
-                    <span className="text-rose-600 dark:text-rose-400">{computedStats.outOfStockCount} Out</span>
-                  )}
-                </span>
-              )
-            }
-            subtext="Tap to filter stock level"
-            icon={
-              <ShieldAlert
-                className={`w-3.5 h-3.5 ${computedStats.lowStockCount > 0 || computedStats.outOfStockCount > 0
-                  ? 'text-amber-500 dark:text-amber-400'
-                  : 'text-slate-400'
-                  }`}
-              />
-            }
-            isActive={selectedStockFilter === 'critical'}
-            className="md:order-4"
+            label="Auto-Restock Protection"
+            value={`${inventoryPulse.autoRestockCount} / ${computedStats.totalProducts}`}
+            tone="sky"
+            badge={`${inventoryPulse.autoRestockPct}% auto`}
+            subtext={`${Math.max(0, computedStats.totalProducts - inventoryPulse.autoRestockCount)} manual SKUs · Show all`}
+            tooltip={`${inventoryPulse.autoRestockCount} of ${computedStats.totalProducts} products have automatic restock schedules enabled`}
+            microVisual={<MicroGradientRing pct={inventoryPulse.autoRestockPct} tone="sky" />}
             onClick={() => {
+              setSelectedCategory('all');
+              setSelectedStockFilter('all');
               playInventorySound('toggle', isSoundEnabled);
-              if (selectedStockFilter === 'critical') {
-                setSelectedStockFilter('all');
-              } else if (computedStats.outOfStockCount > 0 || computedStats.lowStockCount > 0) {
-                setSelectedStockFilter('critical');
-              } else {
-                setSelectedStockFilter('in_stock');
-              }
             }}
           />
         </SalonKpiStrip>

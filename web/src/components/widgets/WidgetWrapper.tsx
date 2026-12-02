@@ -13,10 +13,12 @@ import {
   Unlink
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
+import { getSalonWidgetSurfaceClass } from './SalonBentoWidgets';
 
 interface WidgetWrapperProps {
   definition: WidgetDefinition;
   size: WidgetSize;
+  data?: unknown;
   onSetSize: (newSize: WidgetSize) => void;
   onRemove: () => void;
   onAddToStack?: () => void;
@@ -47,6 +49,7 @@ export function getWidgetSpanClass(size: WidgetSize): string {
 export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
   definition,
   size,
+  data,
   onSetSize,
   onRemove,
   onAddToStack,
@@ -70,13 +73,14 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     const anchor = triggerRef.current || hostRef.current;
     if (!anchor || typeof window === 'undefined') return;
     const rect = anchor.getBoundingClientRect();
-    const menuWidth = 184;
-    const estimatedMenuHeight = isInStack ? 228 : 204;
-    const left = Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8));
-    const fitsBelow = rect.bottom + 6 + estimatedMenuHeight <= window.innerHeight - 8;
+    const menuWidth = 192;
+    const estimatedMenuHeight = isInStack ? 236 : 212;
+    const margin = 12;
+    const left = Math.max(margin, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - margin));
+    const fitsBelow = rect.bottom + 8 + estimatedMenuHeight <= window.innerHeight - margin;
     const top = fitsBelow
-      ? Math.max(8, rect.bottom + 6)
-      : Math.max(8, rect.top - estimatedMenuHeight - 6);
+      ? Math.max(margin, rect.bottom + 8)
+      : Math.max(margin, rect.top - estimatedMenuHeight - 8);
     setMenuCoords({ top, left });
   }, [isInStack]);
 
@@ -144,7 +148,12 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     }
   };
 
-  const cardSurfaceClass = isDarkMode ? styles.widgetCardDark : styles.widgetCardLight;
+  const cardSurfaceClass =
+    definition.vertical === 'salon'
+      ? getSalonWidgetSurfaceClass(definition.id, size, data, isDarkMode)
+      : isDarkMode
+      ? styles.widgetCardDark
+      : styles.widgetCardLight;
   const availableSizeChoices = [
     'sm',
     'md',
@@ -182,14 +191,18 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
     <div
       ref={hostRef}
       onClick={handleWidgetSurfaceClick}
-      onDoubleClick={() => openMenu()}
+      onDoubleClick={(e) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('button, a, input, select, textarea, [role="button"]')) return;
+        openMenu();
+      }}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className={`${styles.widgetHost} relative w-full h-full rounded-[22px] p-3.5 sm:p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
+      className={`${styles.widgetHost} relative overflow-visible w-full h-full rounded-[22px] p-4 select-none flex flex-col justify-between transition-transform duration-150 ${
         canNavigate ? 'cursor-pointer hover:-translate-y-[1px]' : ''
       } ${cardSurfaceClass}`}
     >
-      {/* Stationary Top-Right Corner Options Trigger (Straddles Exact Top-Right Corner Vertex) */}
+      {/* Stationary Top-Right Corner Options Trigger (Straddles Exact Top-Right Corner Vertex — Never Clipped) */}
       <button
         ref={triggerRef}
         type="button"
@@ -201,9 +214,9 @@ export const WidgetWrapper: React.FC<WidgetWrapperProps> = ({
             ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm'
             : isDarkMode
             ? `${styles.pillGlassDark} text-white/80 hover:text-white`
-            : `${styles.pillGlassLight} text-slate-500 hover:text-slate-900`
+            : `${styles.pillGlassLight} text-slate-600 hover:text-slate-950`
         }`}
-        title="Widget options"
+        title={isMenuOpen ? undefined : 'Widget options'}
         aria-label={`Options for ${definition.title}`}
         aria-expanded={isMenuOpen}
       >

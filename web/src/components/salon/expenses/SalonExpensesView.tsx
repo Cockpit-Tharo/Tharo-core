@@ -5,6 +5,12 @@ import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroSmoothSparkline,
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog } from '../shared/SalonConfirmPopover';
 import {
@@ -719,6 +725,44 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
     setSearchQuery('');
   };
 
+  const expensePulse = useMemo(() => {
+    const fixedCategories = new Set([
+      'Rent & Lease',
+      'Utilities & Electricity',
+      'Staff Payroll & Commissions',
+    ]);
+    let fixedTotal = 0;
+    let variableBackbar = 0;
+    let otherOps = 0;
+    expenses.forEach((e) => {
+      if (e.status === 'cancelled') return;
+      const amt = Number(e.amount || 0);
+      if (e.category === 'Salon Supplies & Products') variableBackbar += amt;
+      else if (fixedCategories.has(e.category)) fixedTotal += amt;
+      else otherOps += amt;
+    });
+    const totalAll = Math.max(fixedTotal + variableBackbar + otherOps, stats?.totalExpenses || 1);
+    const fixedPct = Math.round((fixedTotal / totalAll) * 100);
+    const backbarPct = Math.round((variableBackbar / totalAll) * 100);
+    const otherPct = Math.max(0, 100 - fixedPct - backbarPct);
+    const topCatSharePct = stats?.totalExpenses
+      ? Math.round(((stats.topCategoryAmount || 0) / stats.totalExpenses) * 100)
+      : 0;
+    const paidSharePct = stats?.totalExpenses
+      ? Math.max(0, Math.min(100, Math.round(((stats.totalExpenses - (stats.pendingExpenses || 0)) / stats.totalExpenses) * 100)))
+      : 100;
+    const recentOutflows = expenses
+      .filter((e) => e.status !== 'cancelled')
+      .slice(0, 6)
+      .reverse()
+      .map((e) => Number(e.amount || 0));
+    const outflowTrend =
+      recentOutflows.length >= 2
+        ? recentOutflows
+        : [fixedTotal, variableBackbar, otherOps];
+    return { fixedTotal, variableBackbar, otherOps, fixedPct, backbarPct, otherPct, topCatSharePct, paidSharePct, outflowTrend };
+  }, [expenses, stats]);
+
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container animate-in fade-in duration-200">
       <SalonConfirmDialog
@@ -739,54 +783,88 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         </div>
       )}
 
-      {/* ── 4 KPI PULSE CARDS (Stationary Full-Width Above Lower Workspace) ── */}
+      {/* ── EXPENSE BURN & PAYABLES BENTO KPI STRIP ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
-          label="This Month Outflow"
+          label="Month Outflow & Burn"
           value={`₹${(stats?.monthlyTotal || 0).toLocaleString('en-IN')}`}
-          subtext={`All-time: ₹${(stats?.totalExpenses || 0).toLocaleString('en-IN')} · ${stats?.totalCount || 0} bills`}
-          icon={<Receipt className="w-4 h-4 text-rose-500" />}
+          tone="coral"
+          badge={`${stats?.totalCount || 0} bills`}
+          subtext={`All-time ₹${(stats?.totalExpenses || 0).toLocaleString('en-IN')} · Reset view`}
+          tooltip={`This month outflow: ₹${(stats?.monthlyTotal || 0).toLocaleString('en-IN')} · All-time recorded: ₹${(stats?.totalExpenses || 0).toLocaleString('en-IN')} across ${stats?.totalCount || 0} bills`}
+          microVisual={<MicroSmoothSparkline values={expensePulse.outflowTrend} tone="coral" />}
           onClick={() => {
             handleResetExpenseFilters();
             setCurrentPage(1);
           }}
         />
         <SalonKpiCard
-          label="Top Cost Driver"
-          value={stats?.topCategory || 'Rent & Lease'}
-          subtext={`₹${(stats?.topCategoryAmount || 0).toLocaleString('en-IN')} · ${stats?.totalExpenses ? Math.round(((stats.topCategoryAmount || 0) / stats.totalExpenses) * 100) : 0}% of spend`}
-          subtextClassName="text-indigo-600 dark:text-indigo-400"
-          icon={<TrendingUp className="w-4 h-4 text-indigo-500" />}
+          label="Fixed vs Backbar Burn"
+          value={`${expensePulse.backbarPct}% Backbar`}
+          tone="purple"
+          badge={`${expensePulse.fixedPct}% fixed`}
+          subtext={`Supplies ₹${expensePulse.variableBackbar.toLocaleString('en-IN')} · Fixed ₹${expensePulse.fixedTotal.toLocaleString('en-IN')}`}
+          tooltip={`Fixed overheads (Rent/Utilities/Payroll): ₹${expensePulse.fixedTotal.toLocaleString('en-IN')} (${expensePulse.fixedPct}%) · Variable backbar supplies: ₹${expensePulse.variableBackbar.toLocaleString('en-IN')} (${expensePulse.backbarPct}%)`}
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { pct: expensePulse.fixedPct, tone: 'purple', label: 'Fixed' },
+                { pct: expensePulse.backbarPct, tone: 'coral', label: 'Backbar' },
+                { pct: expensePulse.otherPct, tone: 'slate', label: 'Other' },
+              ]}
+            />
+          }
           onClick={() => {
-            const topCat = stats?.topCategory || 'Rent & Lease';
-            setSelectedCategory(prev => (prev === topCat ? 'all' : topCat));
+            setSelectedCategory((prev) =>
+              prev === 'Salon Supplies & Products' ? 'all' : 'Salon Supplies & Products'
+            );
             setCurrentPage(1);
           }}
-          isActive={selectedCategory === (stats?.topCategory || 'Rent & Lease')}
+          isActive={selectedCategory === 'Salon Supplies & Products'}
         />
         <SalonKpiCard
-          label="Petty Cash Drawer"
-          value={`₹${(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}`}
-          subtext="Hospitality, laundry & cash tips"
-          subtextClassName="text-emerald-600 dark:text-emerald-400"
-          icon={<Coins className="w-4 h-4 text-emerald-500" />}
-          onClick={() => {
-            setSelectedPaymentMethod(prev => (prev === 'petty_cash' ? 'all' : 'petty_cash'));
-            setCurrentPage(1);
-          }}
-          isActive={selectedPaymentMethod === 'petty_cash'}
-        />
-        <SalonKpiCard
-          label="Pending Invoices"
+          label="Unpaid Vendor Payables"
           value={`₹${(stats?.pendingExpenses || 0).toLocaleString('en-IN')}`}
-          subtext={`${stats?.pendingCount || 0} bills due for vendor clearance`}
-          subtextClassName="text-amber-600 dark:text-amber-400"
-          icon={<Clock className="w-4 h-4 text-amber-500" />}
+          tone={(stats?.pendingCount || 0) > 0 ? 'coral' : 'teal'}
+          badge={(stats?.pendingCount || 0) > 0 ? `${stats?.pendingCount} due` : 'All settled'}
+          subtext="Pending vendor clearance · Tap to filter"
+          tooltip={`Unpaid payables: ₹${(stats?.pendingExpenses || 0).toLocaleString('en-IN')} (${stats?.pendingCount || 0} bills) · Settled share: ${expensePulse.paidSharePct}%`}
+          microVisual={
+            <MicroGradientRing
+              pct={expensePulse.paidSharePct}
+              tone={(stats?.pendingCount || 0) > 0 ? 'coral' : 'teal'}
+            />
+          }
           onClick={() => {
-            setSelectedStatus(prev => (prev === 'pending' ? 'all' : 'pending'));
+            setSelectedStatus((prev) => (prev === 'pending' ? 'all' : 'pending'));
             setCurrentPage(1);
           }}
           isActive={selectedStatus === 'pending'}
+        />
+        <SalonKpiCard
+          label="Top Cost Driver & Petty"
+          value={stats?.topCategory || 'Rent & Lease'}
+          tone="amber"
+          badge={`${expensePulse.topCatSharePct}% share`}
+          subtext={`₹${(stats?.topCategoryAmount || 0).toLocaleString('en-IN')} · Petty cash ₹${(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}`}
+          tooltip={`Top category: ${stats?.topCategory || 'Rent & Lease'} (₹${(stats?.topCategoryAmount || 0).toLocaleString('en-IN')}) · Petty cash drawer spend: ₹${(stats?.pettyCashSpent || 0).toLocaleString('en-IN')}`}
+          microVisual={
+            <MicroCapsuleBars
+              values={[
+                stats?.topCategoryAmount || 0,
+                expensePulse.variableBackbar,
+                stats?.pettyCashSpent || 0,
+              ]}
+              labels={[stats?.topCategory || 'Top', 'Backbar', 'Petty']}
+              tone="amber"
+            />
+          }
+          onClick={() => {
+            const topCat = stats?.topCategory || 'Rent & Lease';
+            setSelectedCategory((prev) => (prev === topCat ? 'all' : topCat));
+            setCurrentPage(1);
+          }}
+          isActive={selectedCategory === (stats?.topCategory || 'Rent & Lease')}
         />
       </SalonKpiStrip>
 

@@ -22,6 +22,12 @@ import {
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { TAHOE_GLASS_MENU_SURFACE } from '@/components/shared/ToolbarCompactContext';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroSmoothSparkline
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import {
   SalonValidationError,
@@ -1515,14 +1521,60 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
   const selectedDayPulse = useMemo(() => {
     if (selectedDayHoliday) {
-      return { total: 0, inChair: 0, confirmed: 0, revenue: 0 };
+      return {
+        total: 0,
+        inChair: 0,
+        confirmed: 0,
+        unconfirmed: 0,
+        checkedIn: 0,
+        completed: 0,
+        unbilledCompleted: 0,
+        cancelled: 0,
+        lostCancelValue: 0,
+        revenue: 0,
+        realizedRevenue: 0,
+        openChairHours: 0,
+      };
     }
-    const active = selectedDayAllStylistAppts.filter(a => a.status !== 'cancelled');
-    const inChair = active.filter(a => a.status === 'in_chair').length;
-    const confirmed = active.filter(a => a.status === 'confirmed').length;
+    const cancelledList = selectedDayAllStylistAppts.filter(
+      (a) => a.status === 'cancelled' || a.status === 'no_show'
+    );
+    const active = selectedDayAllStylistAppts.filter(
+      (a) => a.status !== 'cancelled' && a.status !== 'no_show'
+    );
+    const inChair = active.filter((a) => a.status === 'in_chair').length;
+    const confirmed = active.filter((a) => a.status === 'confirmed').length;
+    const unconfirmed = active.filter((a) => a.status === 'pending' || a.status === 'booked').length;
+    const checkedIn = active.filter((a) => a.status === 'checked_in').length;
+    const completedList = active.filter((a) => a.status === 'completed');
+    const completed = completedList.length;
+    const unbilledCompleted = completedList.filter((a) => !a.crmRecordedByInvoice).length;
     const revenue = active.reduce((sum, a) => sum + (a.price || 0), 0);
-    return { total: active.length, inChair, confirmed, revenue };
-  }, [selectedDayAllStylistAppts, selectedDayHoliday]);
+    const realizedRevenue = active
+      .filter((a) => a.status === 'completed' || a.status === 'in_chair')
+      .reduce((sum, a) => sum + (a.price || 0), 0);
+    const lostCancelValue = cancelledList.reduce((sum, a) => sum + (a.price || 0), 0);
+    const bookedMinutes = active.reduce((sum, a) => sum + (a.durationMinutes || 45), 0);
+    const activeStylistCount = stylists.filter((s) => s.status !== 'off_duty').length;
+    const openChairHours = Math.max(
+      0,
+      Math.round(((activeStylistCount * 9 * 60 - bookedMinutes) / 60) * 10) / 10
+    );
+    return {
+      total: active.length,
+      inChair,
+      confirmed,
+      unconfirmed,
+      checkedIn,
+      completed,
+      unbilledCompleted,
+      cancelled: cancelledList.length,
+      lostCancelValue,
+      revenue,
+      realizedRevenue,
+      openChairHours,
+    };
+  }, [selectedDayAllStylistAppts, selectedDayHoliday, stylists]);
 
   // Calendar Month Grid computation (42 cells: 6 weeks x 7 days, Monday start)
   const monthGridDays = useMemo(() => {
@@ -3636,81 +3688,164 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
           )}
         </AnimatePresence>
 
-        {/* ── SCHEDULE KPI WIDGETS (Full-width & Stationary Above Split Workspace) ── */}
+        {/* ── SCHEDULE BENTO KPI STRIP (Full-width & Stationary Above Split Workspace) ── */}
         <SalonKpiStrip visible={showKpiWidgets}>
-          <SalonKpiCard
-            label="Day's Bookings"
-            value={selectedDayHoliday ? 0 : selectedDayPulse.total}
-            subtext={
-              selectedDayHoliday
-                ? selectedDayHoliday.name
-                : `${selectedDayPulse.confirmed} confirmed · View table`
-            }
-            icon={<CalendarDays className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
-            onClick={() => {
-              setViewMode('table');
-              setStatusFilter('all');
-              setTablePage(1);
-            }}
-          />
-          <SalonKpiCard
-            label="On Chair Now"
-            value={selectedDayHoliday ? 0 : selectedDayPulse.inChair}
-            subtext={
-              selectedDayHoliday
-                ? 'Closed on holiday'
-                : `${stylists.filter(s => s.status === 'in_chair').length} stylist(s) active`
-            }
-            icon={<UserCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
-            onClick={() => {
-              setViewMode('table');
-              setStatusFilter(prev => (prev === 'in_chair' ? 'all' : 'in_chair'));
-              setTablePage(1);
-            }}
-            isActive={viewMode === 'table' && statusFilter === 'in_chair'}
-          />
-          <SalonKpiCard
-            label="Est. Day Value"
-            value={`₹${selectedDayPulse.revenue.toLocaleString('en-IN')}`}
-            subtext="Open billing ledger"
-            icon={<DollarSign className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
-            onClick={() => {
-              window.dispatchEvent(
-                new CustomEvent('tharo:widget-drilldown', {
-                  detail: {
-                    vertical: 'salon',
-                    widgetId: 'salon_revenue_collected',
-                    targetSubTab: 'invoices',
-                  },
-                })
-              );
-            }}
-          />
-          <SalonKpiCard
-            label="Team Coverage"
-            value={
-              selectedDayHoliday
-                ? `0 / ${stylists.length}`
-                : `${stylists.filter(s => s.status !== 'off_duty').length} / ${stylists.length}`
-            }
-            subtext={
-              selectedDayHoliday
-                ? 'All staff off duty'
-                : `${stylists.filter(s => s.status === 'available').length} available · ${stylists.filter(s => s.status === 'off_duty').length} absent`
-            }
-            icon={<Users className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
-            onClick={() => {
-              window.dispatchEvent(
-                new CustomEvent('tharo:widget-drilldown', {
-                  detail: {
-                    vertical: 'salon',
-                    widgetId: 'salon_staff_utilization',
-                    targetSubTab: 'staff',
-                  },
-                })
-              );
-            }}
-          />
+          {(() => {
+            const activeStaff = stylists.filter((s) => s.status !== 'off_duty').length;
+            const busyStaff = stylists.filter((s) => s.status === 'in_chair').length;
+            const availStaff = stylists.filter((s) => s.status === 'available').length;
+            const offStaff = stylists.filter((s) => s.status === 'off_duty').length;
+            const totalStaff = Math.max(stylists.length, 1);
+            const chairOccPct = selectedDayHoliday
+              ? 0
+              : Math.min(100, Math.round((selectedDayPulse.inChair / Math.max(activeStaff, 1)) * 100));
+            const totalBookDenom = Math.max(selectedDayPulse.total, 1);
+            const realizedPct =
+              selectedDayPulse.revenue > 0
+                ? Math.round((selectedDayPulse.realizedRevenue / selectedDayPulse.revenue) * 100)
+                : 0;
+            const grossWithLost = Math.max(selectedDayPulse.revenue + selectedDayPulse.lostCancelValue, 1);
+
+            return (
+              <>
+                <SalonKpiCard
+                  label="Confirmation & Risk"
+                  value={selectedDayHoliday ? 0 : selectedDayPulse.total}
+                  tone={selectedDayPulse.unconfirmed > 0 ? 'amber' : 'purple'}
+                  badge={
+                    selectedDayHoliday
+                      ? 'Holiday'
+                      : selectedDayPulse.unconfirmed > 0
+                      ? `${selectedDayPulse.unconfirmed} unconfirmed`
+                      : 'All confirmed'
+                  }
+                  subtext={
+                    selectedDayHoliday
+                      ? selectedDayHoliday.name
+                      : `${selectedDayPulse.confirmed} confirmed · ${selectedDayPulse.completed} completed`
+                  }
+                  tooltip={`Booked: ${selectedDayPulse.total} · Confirmed: ${selectedDayPulse.confirmed} · Unconfirmed: ${selectedDayPulse.unconfirmed} · Completed: ${selectedDayPulse.completed}`}
+                  bottomVisual={
+                    <MicroProportionalTrack
+                      segments={[
+                        { pct: (selectedDayPulse.completed / totalBookDenom) * 100, tone: 'purple', label: 'Completed' },
+                        { pct: (selectedDayPulse.confirmed / totalBookDenom) * 100, tone: 'blue', label: 'Confirmed' },
+                        { pct: (selectedDayPulse.unconfirmed / totalBookDenom) * 100, tone: 'amber', label: 'Unconfirmed' },
+                      ]}
+                    />
+                  }
+                  onClick={() => {
+                    setViewMode('table');
+                    setStatusFilter('all');
+                    setTablePage(1);
+                  }}
+                />
+                <SalonKpiCard
+                  label="Live Chair Flow"
+                  value={selectedDayHoliday ? 0 : selectedDayPulse.inChair}
+                  tone={selectedDayPulse.unbilledCompleted > 0 ? 'amber' : 'purple'}
+                  badge={
+                    selectedDayPulse.unbilledCompleted > 0
+                      ? `${selectedDayPulse.unbilledCompleted} unbilled`
+                      : `${selectedDayPulse.checkedIn} lobby`
+                  }
+                  subtext={
+                    selectedDayHoliday
+                      ? 'Closed on holiday'
+                      : `${busyStaff} active stylist${busyStaff === 1 ? '' : 's'} · ${selectedDayPulse.checkedIn} waiting`
+                  }
+                  tooltip={`In chair: ${selectedDayPulse.inChair} · Lobby checked-in: ${selectedDayPulse.checkedIn} · Completed unbilled: ${selectedDayPulse.unbilledCompleted}`}
+                  microVisual={
+                    <MicroGradientRing
+                      pct={chairOccPct}
+                      tone={selectedDayPulse.unbilledCompleted > 0 ? 'amber' : 'purple'}
+                    />
+                  }
+                  onClick={() => {
+                    setViewMode('table');
+                    setStatusFilter((prev) => (prev === 'in_chair' ? 'all' : 'in_chair'));
+                    setTablePage(1);
+                  }}
+                  isActive={viewMode === 'table' && statusFilter === 'in_chair'}
+                />
+                <SalonKpiCard
+                  label="Day Value & Lost Slots"
+                  value={`₹${selectedDayPulse.revenue.toLocaleString('en-IN')}`}
+                  tone={selectedDayPulse.lostCancelValue > 0 ? 'coral' : 'blue'}
+                  badge={
+                    selectedDayPulse.lostCancelValue > 0
+                      ? `₹${selectedDayPulse.lostCancelValue.toLocaleString('en-IN')} lost`
+                      : `${realizedPct}% realized`
+                  }
+                  subtext={
+                    selectedDayPulse.cancelled > 0
+                      ? `${selectedDayPulse.cancelled} cancelled/no-show · Open ledger`
+                      : `₹${selectedDayPulse.realizedRevenue.toLocaleString('en-IN')} realized so far`
+                  }
+                  tooltip={`Scheduled day value: ₹${selectedDayPulse.revenue.toLocaleString('en-IN')} · Realized (in-chair + done): ₹${selectedDayPulse.realizedRevenue.toLocaleString('en-IN')} · Cancelled/No-show loss: ₹${selectedDayPulse.lostCancelValue.toLocaleString('en-IN')}`}
+                  microVisual={
+                    <MicroSmoothSparkline
+                      tone={selectedDayPulse.lostCancelValue > 0 ? 'coral' : 'blue'}
+                      values={[
+                        Math.max(10, Math.round(selectedDayPulse.realizedRevenue * 0.25)),
+                        Math.max(15, Math.round(selectedDayPulse.realizedRevenue * 0.6)),
+                        Math.max(20, selectedDayPulse.realizedRevenue),
+                        Math.max(20, selectedDayPulse.revenue),
+                        Math.max(10, Math.round(grossWithLost * 0.9))
+                      ]}
+                    />
+                  }
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent('tharo:widget-drilldown', {
+                        detail: {
+                          vertical: 'salon',
+                          widgetId: 'salon_revenue_collected',
+                          targetSubTab: 'invoices',
+                        },
+                      })
+                    );
+                  }}
+                />
+                <SalonKpiCard
+                  label="Open Chair Capacity"
+                  value={selectedDayHoliday ? '0h' : `${selectedDayPulse.openChairHours}h`}
+                  tone={selectedDayHoliday ? 'neutral' : 'purple'}
+                  badge={`${selectedDayHoliday ? 0 : activeStaff}/${stylists.length} on duty`}
+                  subtext={
+                    selectedDayHoliday
+                      ? 'All staff off duty'
+                      : `${availStaff} open · ${busyStaff} seated · ${offStaff} absent`
+                  }
+                  tooltip={`Estimated open bookable chair hours today: ${selectedDayPulse.openChairHours}h across ${activeStaff} on-duty stylists`}
+                  microVisual={
+                    <MicroCapsuleBars
+                      tone="purple"
+                      labels={['In Chair', 'Available', 'Off Duty', 'Active']}
+                      values={[
+                        Math.max(1, busyStaff),
+                        Math.max(1, availStaff),
+                        Math.max(0, offStaff),
+                        Math.max(1, activeStaff),
+                        Math.max(1, totalStaff)
+                      ]}
+                    />
+                  }
+                  onClick={() => {
+                    window.dispatchEvent(
+                      new CustomEvent('tharo:widget-drilldown', {
+                        detail: {
+                          vertical: 'salon',
+                          widgetId: 'salon_staff_utilization',
+                          targetSubTab: 'staff',
+                        },
+                      })
+                    );
+                  }}
+                />
+              </>
+            );
+          })()}
         </SalonKpiStrip>
 
         {/* ── SPLIT WORKSPACE: ADAPTIVE LEFT FILTERS DRAWER + CALENDAR/TABLE + RIGHT INSPECTOR DRAWER ── */}

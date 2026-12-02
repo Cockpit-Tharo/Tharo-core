@@ -1023,16 +1023,28 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
               activeCount: isDemoTenant ? stylists.length : 0,
               stylists: isDemoTenant ? stylists : []
             },
-      salon_retail_product_depletion: {
-        lowStockCount: lowStockProducts.length,
-        formatted: lowStockProducts.length > 0 ? `${lowStockProducts.length} Low SKUs` : 'All Healthy',
-        items: lowStockProducts.map((item) => ({
-          name: item.name,
-          category: item.category === 'Professional_Supply' ? 'Backbar Supply' : 'Retail Product',
-          inStock: item.stockLevel,
-          status: item.stockLevel === 0 ? 'Out of Stock' : undefined
-        }))
-      },
+      salon_retail_product_depletion: (() => {
+        const backendStock = liveSalonWidgets?.salon_retail_product_depletion as
+          | Record<string, unknown>
+          | undefined;
+        if (backendStock && (Array.isArray(backendStock.items) || typeof backendStock.lowStockCount === 'number')) {
+          return backendStock;
+        }
+        return {
+          lowStockCount: lowStockProducts.length,
+          outOfStockCount: lowStockProducts.filter((item) => item.stockLevel <= 0).length,
+          backbarLowCount: lowStockProducts.filter((item) => item.category === 'Professional_Supply').length,
+          retailLowCount: lowStockProducts.filter((item) => item.category !== 'Professional_Supply').length,
+          formatted: lowStockProducts.length > 0 ? `${lowStockProducts.length} Low SKUs` : 'All Healthy',
+          items: lowStockProducts.map((item) => ({
+            name: item.name,
+            category: item.category === 'Professional_Supply' ? 'Backbar Supply' : 'Retail Product',
+            inStock: item.stockLevel,
+            threshold: item.lowStockThreshold || 5,
+            status: item.stockLevel === 0 ? 'Out of Stock' : undefined
+          }))
+        };
+      })(),
       salon_revenue_expense_trend: (hasBackendTelemetry && liveSalonWidgets?.salon_revenue_expense_trend) || {
             formatted: isDemoTenant ? currentScopeData.marginPct : '0%',
             netMargin: isDemoTenant ? currentScopeData.marginPct : '0%',

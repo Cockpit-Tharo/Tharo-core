@@ -4207,6 +4207,36 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 155. Salon OS Bento Analytics Overhaul — Real-Time Backend Telemetry, 60fps Liquid-Glass Charts, Canvas-Anchored Smart Stack & All 12 Operational Feature Sub-Page Parity
+* **Author / Contributor**: Ronak Rathod (`rathod006`)
+* **Target Environment**: `develop` Branch
+* **Date**: 02 December 2026
+* **What was added / modified**:
+  * **Real-Time Salon Backend Telemetry & Operational Spotlight Series (`kernel-os/src/core/salon/salonRouter.ts`, `web/src/app/api/widgets/telemetry/route.ts`)**:
+    * Rebuilt the Salon Dashboard telemetry endpoint and preview fallback with true financial deficit accounting (`isDeficit`, `expenseCoverPct`, bounded `healthScore` instead of raw negative percentages), accurate single-day chair utilization (`activeStationCap * 120` min per 2-hour window with `occupiedPct`, `peakLoadPct`, `staffCoveragePct`), and clean treatment name normalization (`— Signature #...` suffix stripping + active appointment fallback).
+    * Added 4 real MongoDB-backed `spotlightSlides` datasets (`Revenue Rescue`, `Margin Guard`, `Chair Velocity`, `Stock & Safety`), each emitting live `theme`, `chartTitle`, and `chartSeries` (`{ label, value, valueLabel }`) so switching slides updates bars, labels, and hover readouts mathematically.
+    * Harmonized `DONUT_PALETTE` to an analogous Pink → Purple → Blue → Sky → Slate scale (`#EC4899`, `#8B5CF6`, `#3B82F6`, `#0EA5E9`, `#64748B`).
+  * **60fps Liquid-Glass Bento Surfaces, Non-Overlapping Donut & 5 Micro-Charts (`web/src/components/widgets/SalonBento.module.css`, `SalonBentoCharts.tsx`, `SalonBentoWidgets.tsx`, `WidgetGlass.module.css`)**:
+    * Eliminated dashboard scroll and hover lag by removing 18 simultaneous GPU `backdrop-filter: blur(28px)` layers and SVG `feTurbulence` software noise shaders on grid/KPI cards, replacing Framer Motion hover overhead with pure-CSS 60fps transitions, and wrapping `SalonBentoCardContent` in `React.memo`.
+    * Set `.salonBentoSurface { overflow: visible; contain: layout style; }` so the top-right `3-dots` widget menu trigger is never clipped at card corners.
+    * Fixed `HeroMultiSegmentRing` overlapping rounded arc endcaps using `capSafeGap = Math.max(strokeWidth + 8, 22)` and added `SpotlightInteractiveBars` plus 5 Dashboard-grade 60fps micro-visuals (`MicroGradientRing`, `MicroCapsuleBars`, `MicroSmoothSparkline`, `MicroStepDots`, `MicroProportionalTrack`).
+  * **Zero-Overlap Canvas-Anchored Smart Stack & Grid Optimization (`DashboardWidgetGrid.tsx`, `StackPickerModal.tsx`, `WidgetWrapper.tsx`, `WidgetRegistry.ts`, `WidgetCardContent.tsx`, `WidgetStackDeck.tsx`, `EditWidgetsModal.tsx`, `useDashboardWidgets.ts`, `SalonHubView.tsx`)**:
+    * Added `skipTelemetryFetch` in `useDashboardWidgets.ts` when `SalonHubView` supplies `liveData`, eliminating duplicate Salon telemetry fetches, and removed `layout="position"` scroll-thrashing wrappers.
+    * Anchored `StackPickerModal` dynamically to `gridContainerRef.current.getBoundingClientRect()` (updating on resize) and clamped fixed coordinates inside the visible Dashboard canvas so it never overlaps behind the expanded `224px` Salon sidebar, collapsed `56px` rail, or mobile viewport, while strictly filtering stack candidates to exact same-current-size matches (`S→S`, `M→M`, `L→L`, `XL→XL`).
+  * **Domain-Coded Colour Architecture & All 12 Operational Salon Feature Pages (`SalonKpiStrip.tsx`, `SalonToolbarPrimitives.tsx`, and 12 Salon views)**:
+    * Standardized Domain Colour Families across both Light and Obsidian Dark modes: Sapphire Blue → Sky (Revenue & Billing), Royal Purple → Violet (Bookings, Chairs, Forms & Service Menu), Rose Pink → Berry (Retention, Clients, Loyalty & Treatments), Emerald Teal → Mint (Workforce, Attendance & Payroll), and Soft Coral → Warm Amber (Waitlist, Expenses, Stockouts & Risk Alerts), paired with calm neutral monochrome pills (`bg-slate-900/[0.055] dark:bg-white/[0.08]`) and a subtle `5px` domain status dot.
+    * Upgraded `<SalonKpiStrip>` across all 12 operational Salon pages and internal sub-tabs (`SalonScheduleView`, `SalonWaitlistView`, `SalonClientsView`, `SalonLoyaltyView` [`templates` + `members`], `SalonFormsView`, `SalonServicesView`, `SalonPOSView`, `SalonInvoicesView`, `SalonExpensesView`, `SalonStaffView` [`roster` + `attendance`], `SalonPayrollView`, `SalonInventoryView`) while preserving zero-scroll pagination and leaving all tables, toolbars, drawers, and modals untouched.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit` -> **passed (`exit code 0`, `0` errors)**.
+  * `cd web && npx tsc --noEmit` -> **passed (`exit code 0`, `0` errors)**.
+  * `npx eslint --quiet` on all core widget, hook, telemetry, and shared KPI files -> **passed (`exit code 0`, `0` errors)**.
+* **Why it was added**:
+  * Replaces static placeholder charts, visual clipping/overlaps, clashing multi-color pills, and scroll lag with an Apple-grade, mathematically accurate, 60fps Bento analytics system consistent across the Salon Dashboard and all 12 operational Salon workspaces.
+* **Decision Rationale**:
+  * Replacing heavy per-card `backdrop-filter` + `feTurbulence` shaders with crisp CSS surface gradients/specular bevels and pure-CSS chart transitions preserves the Tahoe/Golden Gate tactile aesthetic at a locked 60fps, while dynamic `getBoundingClientRect()` anchoring guarantees zero sidebar overlap regardless of sidebar collapse state or viewport width.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

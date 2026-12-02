@@ -23,6 +23,7 @@ import {
   Sparkles
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
+import { getSalonWidgetSurfaceClass } from './SalonBentoWidgets';
 
 interface EditWidgetsModalProps {
   isOpen: boolean;
@@ -347,7 +348,16 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
 
                       <div className="flex flex-col gap-3">
                         <div
-                          className={`rounded-[18px] p-3 ${cardSurfaceClass} ${
+                          className={`rounded-[18px] p-3 ${
+                            inspectedWidget.vertical === 'salon'
+                              ? getSalonWidgetSurfaceClass(
+                                  inspectedWidget.id,
+                                  inspectedPreviewSize,
+                                  telemetry[inspectedWidget.id],
+                                  isDarkMode
+                                )
+                              : cardSurfaceClass
+                          } ${
                             inspectedPreviewSize === 'xl' || inspectedPreviewSize === 'lg'
                               ? 'w-full h-[272px]'
                               : inspectedPreviewSize === 'md'
@@ -516,7 +526,11 @@ export const EditWidgetsModal: React.FC<EditWidgetsModalProps> = ({
                                     setSelectedWidgetId(def.id);
                                   }
                                 }}
-                                className={`rounded-[18px] p-2.5 transition-colors cursor-pointer flex flex-col justify-between gap-2 ${cardSurfaceClass} ${
+                                className={`rounded-[18px] p-2.5 transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                                  def.vertical === 'salon'
+                                    ? getSalonWidgetSurfaceClass(def.id, previewSize, telemetry[def.id], isDarkMode)
+                                    : cardSurfaceClass
+                                } ${
                                   isSelected ? 'ring-2 ring-[#008069] dark:ring-emerald-400' : ''
                                 }`}
                               >

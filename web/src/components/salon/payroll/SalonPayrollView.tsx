@@ -11,6 +11,12 @@ import {
   SalonPayrollSummary,
 } from '@/types/salon';
 import { SalonKpiCard, SalonKpiStrip } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroStepDots,
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonSegmentedControl } from '../shared/SalonSegmentedControl';
 import { SalonSelect } from '../shared/SalonSelect';
@@ -573,38 +579,105 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
     else filterController.closeOverlay();
   };
 
+  const payrollPulse = useMemo(() => {
+    let unpaidAmount = 0;
+    let totalOvertimePay = 0;
+    let totalBonus = 0;
+    let totalLopAndAdvance = 0;
+    let employerBurden = 0;
+    records.forEach((r) => {
+      if (r.status !== 'paid') unpaidAmount += Number(r.netPayable || 0);
+      totalOvertimePay += Number(r.overtimePay || 0);
+      totalBonus += Number(r.bonus || 0);
+      totalLopAndAdvance += Number(r.lopDeduction || 0) + Number(r.advanceDeduction || 0);
+      employerBurden += Number(r.epfEmployer || 0) + Number(r.esicEmployer || 0);
+    });
+    const totalStaff = Math.max(summary?.totalStaff ?? records.length, 1);
+    const paidPct = Math.round(((summary?.paidCount ?? 0) / totalStaff) * 100);
+    const approvedPct = Math.round(((summary?.approvedCount ?? 0) / totalStaff) * 100);
+    const draftPct = Math.max(0, 100 - paidPct - approvedPct);
+    const commRatioPct =
+      (summary?.totalGrossSales ?? 0) > 0
+        ? Math.min(100, Math.round(((summary?.totalCommissionsPayable ?? 0) / (summary?.totalGrossSales || 1)) * 100))
+        : 0;
+    return {
+      unpaidAmount,
+      totalOvertimePay,
+      totalBonus,
+      totalLopAndAdvance,
+      employerBurden,
+      paidPct,
+      approvedPct,
+      draftPct,
+      commRatioPct,
+    };
+  }, [records, summary]);
+
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:h-full lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden @container">
       <SalonNoticeToast notice={notice} onDismiss={() => setNotice(null)} />
 
-      {/* 4 Indian Payroll KPI Cards */}
+      {/* 4 Indian Payroll & Statutory Bento KPI Cards */}
       <SalonKpiStrip visible={showKpiWidgets}>
         <SalonKpiCard
-          label={`Net Payroll Pool (${formatPayrollMonthLabel(selectedMonth)})`}
+          label={`Net Pool (${formatPayrollMonthLabel(selectedMonth)})`}
           value={`₹${(summary?.totalNetPayoutPool ?? 0).toLocaleString('en-IN')}`}
-          subtext={`${summary?.paidCount ?? 0} of ${summary?.totalStaff ?? 0} payslips settled`}
-          subtextClassName="text-emerald-600 dark:text-emerald-400"
-          icon={<Wallet className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
+          tone={payrollPulse.unpaidAmount > 0 ? 'amber' : 'teal'}
+          badge={
+            payrollPulse.unpaidAmount > 0
+              ? `₹${payrollPulse.unpaidAmount.toLocaleString('en-IN')} due`
+              : '100% settled'
+          }
+          subtext={`${summary?.paidCount ?? 0} paid · ${summary?.approvedCount ?? 0} approved · ${summary?.draftCount ?? 0} draft`}
+          tooltip={`Net payout pool: ₹${(summary?.totalNetPayoutPool ?? 0).toLocaleString('en-IN')} · Unpaid balance: ₹${payrollPulse.unpaidAmount.toLocaleString('en-IN')} · Settled: ${summary?.paidCount ?? 0}/${summary?.totalStaff ?? 0}`}
+          bottomVisual={
+            <MicroProportionalTrack
+              segments={[
+                { pct: payrollPulse.paidPct, tone: 'teal', label: 'Paid' },
+                { pct: payrollPulse.approvedPct, tone: 'blue', label: 'Approved' },
+                { pct: payrollPulse.draftPct, tone: 'amber', label: 'Draft' },
+              ]}
+            />
+          }
           onClick={() => setStatusFilter('all')}
           isActive={statusFilter === 'all'}
         />
         <SalonKpiCard
-          label="Fixed Salary (50% Basic)"
-          value={`₹${(summary?.totalFixedBase ?? 0).toLocaleString('en-IN')}`}
-          subtext={`Statutory Basic ₹${(summary?.totalBasicWage ?? 0).toLocaleString('en-IN')} + HRA`}
-          icon={<IndianRupee className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />}
-        />
-        <SalonKpiCard
-          label="Service & Retail Commissions"
+          label="Commission Efficiency"
           value={`₹${(summary?.totalCommissionsPayable ?? 0).toLocaleString('en-IN')}`}
-          subtext={`Service ₹${(summary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail ₹${(summary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
-          icon={<Award className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />}
+          tone="teal"
+          badge={`${payrollPulse.commRatioPct}% of sales`}
+          subtext={`Svc ₹${(summary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail ₹${(summary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
+          tooltip={`Attributed sales: ₹${(summary?.totalGrossSales ?? 0).toLocaleString('en-IN')} · Service commissions: ₹${(summary?.totalServiceCommission ?? 0).toLocaleString('en-IN')} · Retail commissions: ₹${(summary?.totalProductCommission ?? 0).toLocaleString('en-IN')}`}
+          microVisual={<MicroGradientRing pct={payrollPulse.commRatioPct} tone="teal" />}
         />
         <SalonKpiCard
-          label="Statutory Deductions & LOP"
+          label="OT, Bonus & LOP Variance"
+          value={`+₹${(payrollPulse.totalOvertimePay + payrollPulse.totalBonus).toLocaleString('en-IN')}`}
+          tone={payrollPulse.totalOvertimePay > 0 ? 'amber' : 'teal'}
+          badge={`-₹${payrollPulse.totalLopAndAdvance.toLocaleString('en-IN')} LOP/Adv`}
+          subtext={`OT ₹${payrollPulse.totalOvertimePay.toLocaleString('en-IN')} · Bonus ₹${payrollPulse.totalBonus.toLocaleString('en-IN')}`}
+          tooltip={`Overtime pay: ₹${payrollPulse.totalOvertimePay.toLocaleString('en-IN')} · Bonuses: ₹${payrollPulse.totalBonus.toLocaleString('en-IN')} · LOP & salary advances recovered: ₹${payrollPulse.totalLopAndAdvance.toLocaleString('en-IN')}`}
+          microVisual={
+            <MicroCapsuleBars
+              values={[
+                payrollPulse.totalOvertimePay,
+                payrollPulse.totalBonus,
+                payrollPulse.totalLopAndAdvance,
+              ]}
+              labels={['Overtime', 'Bonus', 'LOP/Adv']}
+              tone="teal"
+            />
+          }
+        />
+        <SalonKpiCard
+          label="Statutory Burden (50% Basic)"
           value={`₹${(summary?.totalDeductions ?? 0).toLocaleString('en-IN')}`}
-          subtext="PT · EPF · ESIC · TDS · Loss of Pay"
-          icon={<ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400" />}
+          tone="blue"
+          badge={`+₹${payrollPulse.employerBurden.toLocaleString('en-IN')} emp`}
+          subtext={`Base ₹${(summary?.totalFixedBase ?? 0).toLocaleString('en-IN')} · EPF · ESIC · PT · TDS`}
+          tooltip={`Employee deductions (EPF/ESIC/PT/TDS/LOP): ₹${(summary?.totalDeductions ?? 0).toLocaleString('en-IN')} · Employer EPF+ESIC contribution: ₹${payrollPulse.employerBurden.toLocaleString('en-IN')} · Statutory 50% Basic: ₹${(summary?.totalBasicWage ?? 0).toLocaleString('en-IN')}`}
+          microVisual={<MicroStepDots filled={5} tone="blue" />}
         />
       </SalonKpiStrip>
 

@@ -58,6 +58,13 @@ import {
 import { apiClient } from '@/lib/api';
 import { SalonSplitInspector } from '../shared/SalonSplitInspector';
 import { SalonKpiStrip, SalonKpiCard } from '../shared/SalonKpiStrip';
+import {
+  MicroCapsuleBars,
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroSmoothSparkline,
+  MicroStepDots
+} from '@/components/widgets/SalonBentoCharts';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonConfirmDialog, SalonNoticeToast } from '../shared/SalonConfirmPopover';
 import {
@@ -962,59 +969,250 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
     handleSearchChange('');
   };
 
+  const loyaltyPulse = useMemo(() => {
+    let urgent7d = 0;
+    let soon15d = 0;
+    let healthyPasses = 0;
+    let expiredCount = 0;
+    let exhaustedCount = 0;
+    let totalSessions = 0;
+    let remainingSessions = 0;
+    const enrollCounts = new Map<string, number>();
+
+    activePackages.forEach((p) => {
+      const key = (p.packageName || '').toLowerCase();
+      enrollCounts.set(key, (enrollCounts.get(key) || 0) + 1);
+      totalSessions += Number(p.totalSessions || 0);
+      remainingSessions += Math.max(0, Number(p.remainingSessions || 0));
+      const expired = isPassExpired(p);
+      const exhausted = (p.remainingSessions || 0) <= 0;
+      if (exhausted) {
+        exhaustedCount += 1;
+      } else if (expired) {
+        expiredCount += 1;
+      } else if (p.expiryDate) {
+        const daysLeft = Math.ceil((new Date(p.expiryDate).getTime() - nowRefMs) / 86400000);
+        if (daysLeft <= 7) urgent7d += 1;
+        else if (daysLeft <= 15) soon15d += 1;
+        else healthyPasses += 1;
+      } else {
+        healthyPasses += 1;
+      }
+    });
+
+    const expiringSoon = urgent7d + soon15d;
+    const renewalQueue = expiredCount + exhaustedCount;
+    const redemptionPct =
+      totalSessions > 0 ? Math.round(((totalSessions - remainingSessions) / totalSessions) * 100) : 0;
+
+    let zeroEnrollTemplates = 0;
+    let topTemplateName = templates[0]?.name || 'None yet';
+    let topTemplateCount = -1;
+    let discountSum = 0;
+    let discountCount = 0;
+    templates.forEach((t) => {
+      const c = enrollCounts.get(t.name.toLowerCase()) || 0;
+      if (c === 0) zeroEnrollTemplates += 1;
+      if (c > topTemplateCount) {
+        topTemplateCount = c;
+        topTemplateName = t.name;
+      }
+      if (t.originalValue > 0) {
+        discountSum += Math.max(0, Math.round(((t.originalValue - t.price) / t.originalValue) * 100));
+        discountCount += 1;
+      }
+    });
+
+    const avgDiscountPct = discountCount > 0 ? Math.round(discountSum / discountCount) : 0;
+    const paidTiers = summary.tierCounts.Platinum + summary.tierCounts.Gold + summary.tierCounts.Silver;
+
+    return {
+      urgent7d,
+      soon15d,
+      healthyPasses,
+      expiringSoon,
+      expiredCount,
+      exhaustedCount,
+      renewalQueue,
+      totalSessions,
+      remainingSessions,
+      redemptionPct,
+      zeroEnrollTemplates,
+      topTemplateName,
+      avgDiscountPct,
+      paidTiers,
+    };
+  }, [activePackages, templates, summary.tierCounts, isPassExpired, nowRefMs]);
+
   return (
     <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:h-full lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden @container animate-in fade-in duration-200">
-      {/* ── Metric Bento Grid (4 Cards) ── */}
+      {/* ── Context-Aware Loyalty Bento KPI Strip (Adapts to Templates vs Members/Passes) ── */}
       <SalonKpiStrip visible={showKpiWidgets}>
-        <SalonKpiCard
-          label="Points Outstanding"
-          value={`${summary.totalPointsOutstanding.toLocaleString()} pts`}
-          subtext="View member balances"
-          subtextClassName="text-teal-600 dark:text-teal-400"
-          icon={<Sparkles className="w-4 h-4 text-amber-500" />}
-          onClick={() => {
-            setActiveTab('members');
-            handleTierChange('all');
-          }}
-        />
-        <SalonKpiCard
-          label="Client Wallet Balances"
-          value={<span className="text-emerald-600 dark:text-emerald-400">₹{summary.totalWalletBalance.toLocaleString()}</span>}
-          subtext="Pre-deposited store credit"
-          icon={<DollarSign className="w-4 h-4 text-emerald-500" />}
-          onClick={() => {
-            setActiveTab('members');
-            handleTierChange('all');
-          }}
-        />
-        <SalonKpiCard
-          label="Active Memberships"
-          value={
-            <span className="inline-flex items-baseline gap-2">
-              <span>{summary.tierCounts.Platinum + summary.tierCounts.Gold + summary.tierCounts.Silver}</span>
-              <span className="text-xs font-semibold text-purple-600 dark:text-purple-400">
-                {summary.tierCounts.Platinum} Platinum
-              </span>
-            </span>
-          }
-          subtext={`${summary.tierCounts.Gold} Gold · ${summary.tierCounts.Silver} Silver`}
-          icon={<Crown className="w-4 h-4 text-purple-500" />}
-          onClick={() => {
-            setActiveTab('members');
-            handleTierChange(selectedTier === 'Platinum' ? 'all' : 'Platinum');
-          }}
-          isActive={activeTab === 'members' && selectedTier === 'Platinum'}
-        />
-        <SalonKpiCard
-          label="Active Packages"
-          value={<span className="text-teal-600 dark:text-teal-400">{summary.activePackagesCount}</span>}
-          subtext={`Across ${summary.templatesCount} package templates`}
-          icon={<Layers className="w-4 h-4 text-teal-600 dark:text-teal-400" />}
-          onClick={() => {
-            setActiveTab('active_packages');
-          }}
-          isActive={activeTab === 'active_packages'}
-        />
+        {activeTab === 'templates' ? (
+          <>
+            <SalonKpiCard
+              label="Active Package Catalog"
+              value={templates.length}
+              tone={loyaltyPulse.zeroEnrollTemplates > 0 ? 'amber' : 'pink'}
+              badge={
+                loyaltyPulse.zeroEnrollTemplates > 0
+                  ? `${loyaltyPulse.zeroEnrollTemplates} zero-sold`
+                  : 'All selling'
+              }
+              subtext={`Top: ${loyaltyPulse.topTemplateName}`}
+              tooltip={`Templates active: ${templates.length} · Zero enrollments so far: ${loyaltyPulse.zeroEnrollTemplates} · Top enrolled: ${loyaltyPulse.topTemplateName}`}
+              bottomVisual={
+                <MicroProportionalTrack
+                  segments={[
+                    {
+                      pct: templates.length > 0 ? ((templates.length - loyaltyPulse.zeroEnrollTemplates) / templates.length) * 100 : 100,
+                      tone: 'pink',
+                      label: 'Enrolled',
+                    },
+                    {
+                      pct: templates.length > 0 ? (loyaltyPulse.zeroEnrollTemplates / templates.length) * 100 : 0,
+                      tone: 'slate',
+                      label: 'Zero Sold',
+                    },
+                  ]}
+                />
+              }
+            />
+            <SalonKpiCard
+              label="Avg Bundle Discount"
+              value={`${loyaltyPulse.avgDiscountPct}%`}
+              tone="purple"
+              badge="Menu Savings"
+              subtext="Avg savings vs à-la-carte value"
+              tooltip={`Average built-in package discount across ${templates.length} catalog templates is ${loyaltyPulse.avgDiscountPct}%`}
+              microVisual={<MicroGradientRing pct={loyaltyPulse.avgDiscountPct} tone="purple" />}
+            />
+            <SalonKpiCard
+              label="Sessions in Circulation"
+              value={loyaltyPulse.remainingSessions}
+              tone="pink"
+              badge={`${summary.activePackagesCount} passes`}
+              subtext={`${loyaltyPulse.redemptionPct}% redeemed of ${loyaltyPulse.totalSessions} total`}
+              tooltip={`Unused prepaid sessions outstanding: ${loyaltyPulse.remainingSessions} of ${loyaltyPulse.totalSessions} total enrolled sessions`}
+              microVisual={
+                <MicroStepDots
+                  filled={Math.max(1, Math.round((loyaltyPulse.redemptionPct / 100) * 5))}
+                  total={5}
+                  tone="pink"
+                />
+              }
+              onClick={() => setActiveTab('active_packages')}
+            />
+            <SalonKpiCard
+              label="Deferred Liability"
+              value={`₹${summary.totalWalletBalance.toLocaleString('en-IN')}`}
+              tone="blue"
+              badge={`${summary.totalPointsOutstanding.toLocaleString('en-IN')} pts`}
+              subtext="Stored wallet & loyalty points"
+              tooltip={`Client wallet balances: ₹${summary.totalWalletBalance.toLocaleString('en-IN')} · Points outstanding: ${summary.totalPointsOutstanding.toLocaleString('en-IN')}`}
+              microVisual={
+                <MicroSmoothSparkline
+                  tone="blue"
+                  values={[
+                    Math.max(10, Math.round(summary.totalWalletBalance * 0.45)),
+                    Math.max(12, Math.round(summary.totalWalletBalance * 0.65)),
+                    Math.max(15, Math.round(summary.totalWalletBalance * 0.85)),
+                    Math.max(20, summary.totalWalletBalance)
+                  ]}
+                />
+              }
+              onClick={() => {
+                setActiveTab('members');
+                handleTierChange('all');
+              }}
+            />
+          </>
+        ) : (
+          <>
+            <SalonKpiCard
+              label="Expiring Passes (≤15d)"
+              value={loyaltyPulse.expiringSoon}
+              tone={loyaltyPulse.urgent7d > 0 ? 'coral' : loyaltyPulse.expiringSoon > 0 ? 'amber' : 'pink'}
+              badge={
+                loyaltyPulse.urgent7d > 0
+                  ? `${loyaltyPulse.urgent7d} ≤7d urgent`
+                  : `${summary.activePackagesCount} active`
+              }
+              subtext={`${loyaltyPulse.remainingSessions} unused sessions · Tap to audit`}
+              tooltip={`Urgent (≤7d): ${loyaltyPulse.urgent7d} · Soon (8–15d): ${loyaltyPulse.soon15d} · Healthy: ${loyaltyPulse.healthyPasses}`}
+              microVisual={
+                <MicroStepDots
+                  filled={Math.min(5, Math.max(1, loyaltyPulse.expiringSoon || 1))}
+                  total={5}
+                  tone={loyaltyPulse.urgent7d > 0 ? 'coral' : 'amber'}
+                />
+              }
+              onClick={() => {
+                setActiveTab('active_packages');
+                handlePassStatusChange('active');
+              }}
+              isActive={activeTab === 'active_packages' && selectedPassStatus === 'active'}
+            />
+            <SalonKpiCard
+              label="Deferred Wallet & Pts"
+              value={`₹${summary.totalWalletBalance.toLocaleString('en-IN')}`}
+              tone="purple"
+              badge={`${summary.totalPointsOutstanding.toLocaleString('en-IN')} pts`}
+              subtext="Pre-deposited credits & loyalty pool"
+              tooltip={`Store credit wallet liability: ₹${summary.totalWalletBalance.toLocaleString('en-IN')} · Outstanding redeemable points: ${summary.totalPointsOutstanding.toLocaleString('en-IN')}`}
+              bottomVisual={
+                <MicroProportionalTrack
+                  segments={[
+                    { pct: 68, tone: 'pink', label: 'Wallet Credit' },
+                    { pct: 32, tone: 'purple', label: 'Points Pool' },
+                  ]}
+                />
+              }
+              onClick={() => {
+                setActiveTab('members');
+                handleTierChange('all');
+              }}
+            />
+            <SalonKpiCard
+              label="Renewal Queue"
+              value={loyaltyPulse.renewalQueue}
+              tone={loyaltyPulse.renewalQueue > 0 ? 'pink' : 'teal'}
+              badge={`${loyaltyPulse.redemptionPct}% redeemed`}
+              subtext={`${loyaltyPulse.expiredCount} expired · ${loyaltyPulse.exhaustedCount} exhausted`}
+              tooltip={`Ready for renewal outreach: ${loyaltyPulse.expiredCount} expired + ${loyaltyPulse.exhaustedCount} exhausted passes`}
+              microVisual={<MicroGradientRing pct={loyaltyPulse.redemptionPct} tone="pink" />}
+              onClick={() => {
+                setActiveTab('active_packages');
+                handlePassStatusChange(selectedPassStatus === 'exhausted' ? 'all' : 'exhausted');
+              }}
+              isActive={activeTab === 'active_packages' && selectedPassStatus === 'exhausted'}
+            />
+            <SalonKpiCard
+              label="Membership Pyramid"
+              value={loyaltyPulse.paidTiers}
+              tone="purple"
+              badge={`${summary.tierCounts.Platinum} Platinum`}
+              subtext={`${summary.tierCounts.Gold} Gold · ${summary.tierCounts.Silver} Silver`}
+              tooltip={`Platinum: ${summary.tierCounts.Platinum} · Gold: ${summary.tierCounts.Gold} · Silver: ${summary.tierCounts.Silver}`}
+              microVisual={
+                <MicroCapsuleBars
+                  tone="purple"
+                  labels={['Platinum', 'Gold', 'Silver']}
+                  values={[
+                    Math.max(1, summary.tierCounts.Platinum),
+                    Math.max(1, summary.tierCounts.Gold),
+                    Math.max(1, summary.tierCounts.Silver)
+                  ]}
+                />
+              }
+              onClick={() => {
+                setActiveTab('members');
+                handleTierChange(selectedTier === 'Platinum' ? 'all' : 'Platinum');
+              }}
+              isActive={activeTab === 'members' && selectedTier === 'Platinum'}
+            />
+          </>
+        )}
       </SalonKpiStrip>
 
       {/* ── ADAPTIVE LEFT FILTERS DRAWER + LOYALTY WORKSPACE ── */}

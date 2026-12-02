@@ -49,6 +49,7 @@ import {
   Send
 } from 'lucide-react';
 import styles from './WidgetGlass.module.css';
+import { SalonBentoCardContent } from './SalonBentoWidgets';
 
 export interface SalonWaitlistItem {
   id: string;
@@ -780,6 +781,19 @@ export const WidgetCardContent: React.FC<WidgetCardContentProps> = ({
   const [hoveredSlice, setHoveredSlice] = useState<string | null>(null);
   const [salonQueueFilter, setSalonQueueFilter] = useState<string>('all');
   const [brokerDealFilter, setBrokerDealFilter] = useState<'all' | 'token' | 'agreement' | 'closing'>('all');
+
+  if (definition.vertical === 'salon') {
+    return (
+      <SalonBentoCardContent
+        definition={definition}
+        size={size}
+        data={data}
+        handlers={handlers}
+        isDarkMode={isDarkMode}
+        isPreview={isPreview}
+      />
+    );
+  }
 
   const d: WidgetPayload = (data && typeof data === 'object' ? data : {}) as WidgetPayload;
   const primaryValue = extractPrimaryValue(d);
