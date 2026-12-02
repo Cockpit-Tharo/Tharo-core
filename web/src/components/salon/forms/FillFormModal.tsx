@@ -10,11 +10,16 @@ import {
   User,
   Check,
   ShieldCheck,
+  Send,
+  Loader2,
 } from 'lucide-react';
 import { SalonFormTemplate, SalonFormSubmission, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
-import { SalonLandscapeSignaturePad } from './SalonLandscapeSignaturePad';
+import {
+  isPhoneOrTabletDevice,
+  SalonLandscapeSignaturePad,
+} from './SalonLandscapeSignaturePad';
 
 interface FillFormModalProps {
   template: SalonFormTemplate;
@@ -67,9 +72,50 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
   });
   const [signatureDataUrl, setSignatureDataUrl] = useState<string>('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSendingToPhone, setIsSendingToPhone] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const hasSignature = Boolean(signatureDataUrl && signatureDataUrl.startsWith('data:image/'));
+
+  const handleSendLinkToPhone = async () => {
+    if (!clientName.trim() || !clientPhone.trim()) {
+      setErrorMsg('Enter Client Name and WhatsApp Phone on Page 1 first.');
+      return;
+    }
+    const digits = clientPhone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setErrorMsg('Please enter a valid 10-digit WhatsApp phone number.');
+      return;
+    }
+
+    setIsSendingToPhone(true);
+    setErrorMsg(null);
+    try {
+      const res = await apiClient<{
+        success: boolean;
+        submission?: SalonFormSubmission;
+      }>('/api/salon/forms/send-whatsapp', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId,
+          templateId: template._id,
+          formTitle: template.title,
+          category: template.category,
+          clientName: clientName.trim(),
+          clientPhone: clientPhone.trim(),
+          stylistName: stylistName.trim(),
+        }),
+      });
+      if (res?.success && res.submission) {
+        onSuccess(res.submission);
+        onClose();
+      }
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to send signing link to client phone.');
+    } finally {
+      setIsSendingToPhone(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -424,6 +470,23 @@ export const FillFormModal: React.FC<FillFormModalProps> = ({
                   formTitle={template.title}
                   compact
                   required
+                  desktopFallbackAction={
+                    !isPhoneOrTabletDevice() ? (
+                      <button
+                        type="button"
+                        disabled={isSendingToPhone}
+                        onClick={handleSendLinkToPhone}
+                        className="w-full py-2 px-3 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 transition cursor-pointer disabled:opacity-55"
+                      >
+                        {isSendingToPhone ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Send className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isSendingToPhone ? 'Sending Link' : 'Send Signing Link to Client Phone'}</span>
+                      </button>
+                    ) : undefined
+                  }
                 />
               </div>
             ),

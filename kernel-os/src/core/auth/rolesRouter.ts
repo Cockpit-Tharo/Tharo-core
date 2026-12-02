@@ -175,6 +175,10 @@ function getDefaultRolesForVertical(tenantId: string, vertical: CanonicalAuditVe
   }
 
   if (vertical === 'salon') {
+    const fullModulePerms = { View: true, Create: true, Edit: true, Delete: true, Approve: true, Export: true, Manage: true };
+    const operateModulePerms = { View: true, Create: true, Edit: true, Delete: false, Approve: false, Export: true, Manage: false };
+    const viewOnlyModulePerms = { View: true, Create: false, Edit: false, Delete: false, Approve: false, Export: false, Manage: false };
+
     return [
       {
         tenantId,
@@ -186,15 +190,29 @@ function getDefaultRolesForVertical(tenantId: string, vertical: CanonicalAuditVe
         branchScope: 'All Branches',
         assignedCount: 1,
         permissions: {
-          'Client Management (CRM)': { View: true, Create: true, Edit: true, Manage: true },
-          'Point of Sale (POS)': { View: true, Create: true, Edit: true, Approve: true, Manage: true },
-          'Audit & System Logs': { View: true, Edit: true, Manage: true }
+          'Client Management (CRM)': fullModulePerms,
+          'Appointments & Schedule': fullModulePerms,
+          'Stylists & Attendance': fullModulePerms,
+          'Service Menu & Packages': fullModulePerms,
+          'Billing & Invoices': fullModulePerms,
+          'Point of Sale (POS)': fullModulePerms,
+          'Retail & Backbar Inventory': fullModulePerms,
+          'Expense & Cash Flow': fullModulePerms,
+          'Commissions & Payroll': fullModulePerms,
+          'Loyalty & Gift Cards': fullModulePerms,
+          'Finance & GST Ledgers': fullModulePerms,
+          'Reports & Analytics': fullModulePerms,
+          'Branch Management': fullModulePerms,
+          'System Configuration': fullModulePerms,
+          'Integrations & APIs': fullModulePerms,
+          'Data Export & Backup': fullModulePerms,
+          'Audit & System Logs': fullModulePerms,
         },
         additionalPrivileges: [
           'View All Branches', 'Create Branches', 'Edit Branches', 'Manage Branch Access',
           'Invite Administrators', 'Invite Staff', 'Assign Roles', 'Delegate Permissions',
           'Approve Refunds', 'Approve Discounts', 'Access Financial Reports',
-          'Manage Clinic Settings', 'View Audit & Logs', 'Edit Audit & Logs'
+          'Manage Salon Settings', 'View Audit & Logs', 'Edit Audit & Logs'
         ],
         isSystemDefault: true,
         isActive: true
@@ -209,10 +227,40 @@ function getDefaultRolesForVertical(tenantId: string, vertical: CanonicalAuditVe
         branchScope: 'Assigned Branch',
         assignedCount: 2,
         permissions: {
-          'Appointments & Schedule': { View: true, Create: true, Edit: true, Manage: true },
-          'Retail & Backbar Inventory': { View: true, Create: true, Edit: true }
+          'Client Management (CRM)': { ...operateModulePerms, Manage: true },
+          'Appointments & Schedule': { ...operateModulePerms, Approve: true, Manage: true },
+          'Stylists & Attendance': { ...operateModulePerms, Approve: true, Manage: true },
+          'Service Menu & Packages': operateModulePerms,
+          'Billing & Invoices': { ...operateModulePerms, Approve: true },
+          'Point of Sale (POS)': { ...operateModulePerms, Approve: true },
+          'Retail & Backbar Inventory': { ...operateModulePerms, Approve: true, Manage: true },
+          'Expense & Cash Flow': operateModulePerms,
+          'Commissions & Payroll': viewOnlyModulePerms,
+          'Loyalty & Gift Cards': operateModulePerms,
+          'Reports & Analytics': { ...viewOnlyModulePerms, Export: true },
         },
-        additionalPrivileges: ['Approve Discounts', 'Access Financial Reports'],
+        additionalPrivileges: ['Approve Discounts', 'Access Financial Reports', 'Invite Staff'],
+        isSystemDefault: true,
+        isActive: true
+      },
+      {
+        tenantId,
+        vertical,
+        roleId: 'role_front_desk',
+        name: 'Front Desk Receptionist',
+        description: 'Client check-in, walk-in triage, appointment bookings, phone/WhatsApp inquiries, and POS checkout.',
+        roleScope: 'Branch' as const,
+        branchScope: 'Assigned Branch',
+        assignedCount: 3,
+        permissions: {
+          'Client Management (CRM)': operateModulePerms,
+          'Appointments & Schedule': operateModulePerms,
+          'Service Menu & Packages': viewOnlyModulePerms,
+          'Billing & Invoices': { View: true, Create: true, Edit: true },
+          'Point of Sale (POS)': { View: true, Create: true, Edit: true },
+          'Loyalty & Gift Cards': { View: true, Create: true, Edit: true },
+        },
+        additionalPrivileges: [],
         isSystemDefault: true,
         isActive: true
       },
@@ -226,7 +274,10 @@ function getDefaultRolesForVertical(tenantId: string, vertical: CanonicalAuditVe
         branchScope: 'Assigned Branch',
         assignedCount: 5,
         permissions: {
-          'Appointments & Schedule': { View: true, Edit: true }
+          'Client Management (CRM)': { View: true, Edit: true },
+          'Appointments & Schedule': { View: true, Edit: true },
+          'Service Menu & Packages': viewOnlyModulePerms,
+          'Point of Sale (POS)': { View: true, Create: true },
         },
         additionalPrivileges: [],
         isSystemDefault: true,
@@ -242,10 +293,14 @@ function getDefaultRolesForVertical(tenantId: string, vertical: CanonicalAuditVe
         branchScope: 'Assigned Branch',
         assignedCount: 1,
         permissions: {
-          'Appointments & Schedule': { View: true, Create: true, Edit: true },
+          'Client Management (CRM)': operateModulePerms,
+          'Appointments & Schedule': { ...operateModulePerms, Manage: true },
+          'Stylists & Attendance': operateModulePerms,
+          'Billing & Invoices': viewOnlyModulePerms,
+          'Point of Sale (POS)': viewOnlyModulePerms,
           'Audit & System Logs': { View: false, Edit: false }
         },
-        additionalPrivileges: [],
+        additionalPrivileges: ['Approve Discounts'],
         isSystemDefault: true,
         isActive: true
       }
@@ -637,20 +692,123 @@ export async function resolveAuditAccess(
   };
 }
 
-async function canManageRoles(req: Request, tenantId: string, vertical: CanonicalAuditVertical): Promise<boolean> {
-  if (!req.user) return false;
-  if (req.user.role === 'SUPER_ADMIN' || req.user.role === 'TENANT_ADMIN') return true;
-  if (vertical === 'dental' && req.user.email) {
-    const staff = await DentalStaff.findOne({
-      tenantId,
-      email: req.user.email.toLowerCase(),
-      accountAccess: true,
-      accountStatus: 'Active'
-    }).lean();
-    if (staff?.additionalPrivileges?.some((p) => p === 'Assign Roles' || p === 'Delegate Permissions')) {
+const ROLE_MANAGEMENT_PRIVILEGES = new Set([
+  'Assign Roles',
+  'Delegate Permissions',
+  'Invite Staff',
+]);
+
+async function hasDelegatedRolePrivilege(
+  tenantId: string,
+  vertical: CanonicalAuditVertical,
+  roleIdsOrNames: string[],
+  directPrivileges?: string[],
+  directPermissions?: Record<string, Record<string, boolean>>
+): Promise<boolean> {
+  if (directPrivileges?.some((p) => ROLE_MANAGEMENT_PRIVILEGES.has(p))) {
+    return true;
+  }
+  if (
+    directPermissions?.['System Configuration']?.Manage ||
+    directPermissions?.['Roles & Permissions']?.Manage ||
+    directPermissions?.['Staff & Attendance']?.Manage ||
+    directPermissions?.['Stylists & Attendance']?.Manage
+  ) {
+    return true;
+  }
+
+  const cleanRefs = roleIdsOrNames.map((v) => String(v || '').trim()).filter(Boolean);
+  if (cleanRefs.length === 0) return false;
+
+  const orClauses: any[] = cleanRefs.flatMap((ref) => {
+    const escaped = ref.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return [{ roleId: ref }, { name: new RegExp(`^${escaped}$`, 'i') }];
+  });
+
+  const matchedRoles = await WorkspaceRole.find({
+    tenantId,
+    vertical,
+    isActive: true,
+    $or: orClauses
+  }).lean();
+
+  for (const roleDoc of matchedRoles) {
+    const privs = Array.isArray((roleDoc as any).additionalPrivileges) ? (roleDoc as any).additionalPrivileges : [];
+    if (privs.some((p: string) => ROLE_MANAGEMENT_PRIVILEGES.has(p))) {
+      return true;
+    }
+    const perms = (roleDoc as any).permissions;
+    if (
+      perms?.['System Configuration']?.Manage ||
+      perms?.['Roles & Permissions']?.Manage
+    ) {
       return true;
     }
   }
+  return false;
+}
+
+async function canManageRoles(req: Request, tenantId: string, vertical: CanonicalAuditVertical): Promise<boolean> {
+  if (!req.user) return false;
+  if (req.user.role === 'SUPER_ADMIN' || req.user.role === 'TENANT_ADMIN') return true;
+
+  const userDoc = req.user.userId
+    ? await User.findById(req.user.userId).select('email assignedQueues').lean()
+    : null;
+  const effectiveEmail = (userDoc?.email || req.user.email || '').toLowerCase().trim();
+  const assignedQueues = Array.isArray(userDoc?.assignedQueues) ? userDoc.assignedQueues : [];
+
+  if (assignedQueues.some((q) => ROLE_MANAGEMENT_PRIVILEGES.has(q.replace(/^priv:/, '').trim()))) {
+    return true;
+  }
+
+  const queueRoleRefs = assignedQueues
+    .filter((entry) => typeof entry === 'string' && entry.startsWith('role:'))
+    .map((entry) => entry.replace(/^role:/, '').trim())
+    .filter(Boolean);
+
+  if (queueRoleRefs.length > 0 && (await hasDelegatedRolePrivilege(tenantId, vertical, queueRoleRefs))) {
+    return true;
+  }
+
+  if (vertical === 'dental' && (effectiveEmail || req.user.userId)) {
+    const staffOr: any[] = [];
+    if (req.user.userId) staffOr.push({ userId: String(req.user.userId) });
+    if (effectiveEmail) staffOr.push({ email: effectiveEmail });
+    const staff = await DentalStaff.findOne({
+      tenantId,
+      accountAccess: { $ne: false },
+      accountStatus: { $nin: ['Suspended', 'Deactivated'] },
+      $or: staffOr
+    }).lean();
+    if (
+      staff &&
+      (await hasDelegatedRolePrivilege(
+        tenantId,
+        'dental',
+        [staff.roleId || '', staff.roleName || ''],
+        staff.additionalPrivileges,
+        staff.permissions
+      ))
+    ) {
+      return true;
+    }
+  }
+
+  if (vertical === 'salon' && effectiveEmail) {
+    const salonStaff = await SalonStaff.findOne({
+      tenantId,
+      email: effectiveEmail,
+      isActive: true
+    }).lean<any>();
+    if (
+      salonStaff &&
+      (await hasDelegatedRolePrivilege(tenantId, 'salon', [salonStaff.role || '']))
+    ) {
+      return true;
+    }
+  }
+
   return false;
 }
 

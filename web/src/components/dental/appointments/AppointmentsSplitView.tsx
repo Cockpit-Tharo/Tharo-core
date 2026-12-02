@@ -3,6 +3,7 @@
 import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   DentalAppointment,
   DentalAppointmentStatus,
@@ -3038,18 +3039,15 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                 </div>
               </div>
 
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#24242B] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={assignSlotForm.sendWhatsAppConfirmation}
-                  onChange={e =>
-                    setAssignSlotForm({
-                      ...assignSlotForm,
-                      sendWhatsAppConfirmation: e.target.checked
-                    })
-                  }
-                  className={DENTAL_CHECKBOX_CLASS}
-                />
+              <div
+                onClick={() =>
+                  setAssignSlotForm({
+                    ...assignSlotForm,
+                    sendWhatsAppConfirmation: !assignSlotForm.sendWhatsAppConfirmation
+                  })
+                }
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#24242B] cursor-pointer select-none"
+              >
                 <div className="min-w-0">
                   <span className="font-semibold text-slate-900 dark:text-white text-xs block">
                     Send instant WhatsApp confirmation
@@ -3059,7 +3057,19 @@ export const AppointmentsSplitView: React.FC<AppointmentsViewProps> = ({
                     {formatPatientPhone(assigningSlotAppointment.patientPhone, maskPatientPii)}
                   </span>
                 </div>
-              </label>
+                <TahoeSwitch
+                  checked={assignSlotForm.sendWhatsAppConfirmation}
+                  onChange={(next) =>
+                    setAssignSlotForm({
+                      ...assignSlotForm,
+                      sendWhatsAppConfirmation: next
+                    })
+                  }
+                  label="Send instant WhatsApp confirmation"
+                  size="mini"
+                  accent="emerald"
+                />
+              </div>
             </form>
           </div>
         )

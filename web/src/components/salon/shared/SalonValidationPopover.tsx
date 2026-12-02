@@ -214,10 +214,10 @@ export const SalonValidationPopover: React.FC<SalonValidationPopoverProps> = ({ 
       }}
       className="pointer-events-auto animate-in fade-in zoom-in-95 duration-150"
     >
-      <div className="relative rounded-2xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-slate-900/95 backdrop-blur-xl px-3.5 py-2.5 shadow-[0_12px_32px_rgba(15,23,42,0.14)] text-slate-900 dark:text-slate-100">
+      <div className="relative rounded-2xl border border-slate-200/90 dark:border-white/15 bg-white/95 dark:bg-[#16171e]/95 backdrop-blur-xl px-3.5 py-2.5 shadow-[0_12px_32px_rgba(15,23,42,0.14)] text-slate-900 dark:text-slate-100">
         <div
           style={{ left: activeCoords.arrowLeft }}
-          className={`absolute w-2.5 h-2.5 -translate-x-1/2 rotate-45 bg-white/95 dark:bg-slate-900/95 border-slate-200/90 dark:border-white/15 ${
+          className={`absolute w-2.5 h-2.5 -translate-x-1/2 rotate-45 bg-white/95 dark:bg-[#16171e]/95 border-slate-200/90 dark:border-white/15 ${
             activeCoords.placement === 'below'
               ? '-top-[6px] border-l border-t'
               : '-bottom-[6px] border-r border-b'

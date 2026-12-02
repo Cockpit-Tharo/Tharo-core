@@ -107,8 +107,20 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
   const [clientName, setClientName] = useState('');
   const [clientPhone, setClientPhone] = useState('+91 ');
   const [notes, setNotes] = useState('');
+  const [waitlistId, setWaitlistId] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
+  const [joiningWaitlist, setJoiningWaitlist] = useState(false);
+  const [showWaitlistForm, setShowWaitlistForm] = useState(false);
+  const [waitlistPreferredTime, setWaitlistPreferredTime] = useState('Morning (10:00 AM - 1:00 PM)');
+  const [waitlistConfirmation, setWaitlistConfirmation] = useState<{
+    clientName: string;
+    serviceName: string;
+    stylistName: string;
+    requestedDate: string;
+    preferredTime: string;
+    alreadyQueued?: boolean;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isClosedDate, setIsClosedDate] = useState(false);
   const [closedReason, setClosedReason] = useState<string | null>(null);
@@ -122,19 +134,26 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
     date: string;
     timeStr: string;
     price: number;
+    waitlistUpdated?: boolean;
   } | null>(null);
 
-  // Read URL pre-selections once on mount (?serviceId=...&service=...&stylist=...&date=...)
+  // Read URL pre-selections once on mount (?waitlistId=...&serviceId=...&service=...&stylist=...&date=...&name=...&phone=...)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
     const paramDate = params.get('date');
     const paramServiceId = params.get('serviceId');
     const paramStylist = params.get('stylist');
+    const paramName = params.get('name');
+    const paramPhone = params.get('phone');
+    const paramWaitlistId = params.get('waitlistId');
     queueMicrotask(() => {
       if (paramDate && /^\d{4}-\d{2}-\d{2}$/.test(paramDate)) setSelectedDate(paramDate);
       if (paramServiceId) setSelectedServiceId(paramServiceId);
-      if (paramStylist) setSelectedStylist(paramStylist);
+      if (paramStylist && !paramStylist.toLowerCase().includes('any')) setSelectedStylist(paramStylist);
+      if (paramName) setClientName(paramName);
+      if (paramPhone) setClientPhone(paramPhone);
+      if (paramWaitlistId) setWaitlistId(paramWaitlistId);
     });
   }, []);
 
@@ -244,15 +263,35 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
 
           const params = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
           const paramServiceId = params?.get('serviceId') || '';
+          const paramServiceName = params?.get('service') || '';
           const paramStylist = params?.get('stylist') || '';
 
           if (loadedServices.length > 0) {
+            const matchedByName = paramServiceName
+              ? loadedServices.find(
+                  s => s.name.trim().toLowerCase() === paramServiceName.trim().toLowerCase()
+                )
+              : undefined;
+            const resolvedParamSvcId =
+              (paramServiceId &&
+              loadedServices.some(s => (s._id || s.id || s.name) === paramServiceId)
+                ? paramServiceId
+                : matchedByName?._id || matchedByName?.id || matchedByName?.name) || '';
             const firstId = loadedServices[0]._id || loadedServices[0].id || loadedServices[0].name;
-            setSelectedServiceId(prev => prev || paramServiceId || firstId);
+            setSelectedServiceId(prev => prev || resolvedParamSvcId || firstId);
           }
           if (loadedStylists.length > 0) {
             const firstAvail = loadedStylists.find(s => s.status !== 'off_duty') || loadedStylists[0];
-            setSelectedStylist(prev => prev || paramStylist || firstAvail.name);
+            const matchedStylist =
+              paramStylist && !paramStylist.toLowerCase().includes('any')
+                ? loadedStylists.find(
+                    s => s.name.trim().toLowerCase() === paramStylist.trim().toLowerCase()
+                  )?.name
+                : undefined;
+            setSelectedStylist(prev => {
+              if (prev && loadedStylists.some(s => s.name === prev)) return prev;
+              return matchedStylist || firstAvail.name;
+            });
           }
         } else {
           setErrorMsg(data?.error || 'Could not load salon schedule for the selected date.');
@@ -427,7 +466,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
           date: selectedDate,
           timeSlot: selectedTimeStr,
           timeStr: selectedTimeStr,
-          notes
+          notes,
+          ...(waitlistId ? { waitlistId } : {}),
         })
       });
       const data = await res.json();
@@ -441,7 +481,8 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
         stylistName: selectedStylist,
         date: selectedDate,
         timeStr: selectedTimeStr,
-        price: activeService.price
+        price: activeService.price,
+        waitlistUpdated: Boolean(data?.waitlistUpdated || waitlistId),
       });
     } catch {
       setErrorMsg('Network error while booking. Please try again.');
@@ -449,6 +490,65 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
       setSubmitting(false);
     }
   };
+
+  const handleJoinPublicWaitlist = async () => {
+    setErrorMsg(null);
+    setValidationIssue(null);
+    const issue = bookingFormRef.current
+      ? validateSalonFormContainer(bookingFormRef.current)
+      : null;
+    if (issue) {
+      setValidationIssue(issue);
+      return;
+    }
+    if (!activeService) {
+      setErrorMsg('Please select a salon service before joining the waitlist.');
+      return;
+    }
+    if (selectedDate < todayIso) {
+      setErrorMsg('Please select today or a future date to join the waitlist.');
+      return;
+    }
+
+    setJoiningWaitlist(true);
+    try {
+      const res = await fetch('/api/salon/public/waitlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          slug: salonSlug,
+          clientName: clientName.trim(),
+          clientPhone: clientPhone.trim(),
+          serviceId: activeService._id || activeService.id,
+          serviceName: activeService.name,
+          stylistId: activeStylistObj?._id || activeStylistObj?.id,
+          stylistName: selectedStylist || 'Any Available Stylist',
+          requestedDate: selectedDate,
+          preferredTime: waitlistPreferredTime,
+          notes: notes.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        setErrorMsg(data?.error || 'Could not add you to the waitlist. Please try again.');
+        return;
+      }
+      setWaitlistConfirmation({
+        clientName: clientName.trim(),
+        serviceName: activeService.name,
+        stylistName: selectedStylist || 'Any Available Stylist',
+        requestedDate: selectedDate,
+        preferredTime: waitlistPreferredTime,
+        alreadyQueued: Boolean(data?.alreadyQueued),
+      });
+    } catch {
+      setErrorMsg('Network error while joining waitlist. Please try again.');
+    } finally {
+      setJoiningWaitlist(false);
+    }
+  };
+
+  const hasAnyOpenSlotForSelection = !isClosedDate && !isSelectedStylistAbsent && operatingHours.some(h => !checkHourBusy(h));
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 py-8 px-4">
@@ -467,7 +567,38 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
           {loading && <RefreshCw className="w-4 h-4 text-slate-400 animate-spin shrink-0" />}
         </div>
 
-        {confirmedAppt ? (
+        {waitlistConfirmation ? (
+          <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4 text-center">
+            <div className="w-12 h-12 rounded-full bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center mx-auto">
+              <Clock className="w-6 h-6" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                {waitlistConfirmation.alreadyQueued ? 'Waitlist Request Updated' : 'Added to Standby Waitlist'}
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                We&apos;ll send your personal booking link on WhatsApp as soon as a chair opens up.
+              </p>
+            </div>
+            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-left text-xs space-y-2">
+              <div className="flex justify-between"><span className="text-slate-500">Client</span><span className="font-bold">{waitlistConfirmation.clientName}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Service</span><span className="font-bold">{waitlistConfirmation.serviceName}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Preferred Stylist</span><span className="font-bold">{waitlistConfirmation.stylistName}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Requested Date</span><span className="tabular-nums font-bold">{waitlistConfirmation.requestedDate}</span></div>
+              <div className="flex justify-between"><span className="text-slate-500">Time Window</span><span className="font-bold">{waitlistConfirmation.preferredTime}</span></div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setWaitlistConfirmation(null);
+                setShowWaitlistForm(false);
+              }}
+              className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+            >
+              Back to Slot Availability
+            </button>
+          </div>
+        ) : confirmedAppt ? (
           <div className="bg-white rounded-2xl border border-slate-200 p-6 shadow-2xs space-y-4 text-center">
             <div className="w-12 h-12 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center mx-auto">
               <CheckCircle2 className="w-6 h-6" />
@@ -500,6 +631,14 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
             onSubmit={handleSubmit}
             className="bg-white rounded-2xl border border-slate-200 p-5 shadow-2xs space-y-4 text-xs"
           >
+            {waitlistId && (
+              <div className="p-3 rounded-xl bg-teal-50/80 border border-teal-200 text-teal-900 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-teal-700 shrink-0" />
+                <span>
+                  Priority Waitlist Link — your details are pre-filled. Pick an open slot below to lock in your booking.
+                </span>
+              </div>
+            )}
             {isClosedDate && (
               <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 text-amber-700 shrink-0" />
@@ -701,6 +840,62 @@ export default function SalonPublicBookingPage({ salonSlug = 'tharo-salon' }: Sa
                       </div>
                     );
                   })()}
+                </div>
+              )}
+
+              {!waitlistId && (
+                <div className={`mt-3 rounded-xl border p-3 transition ${
+                  !hasAnyOpenSlotForSelection || showWaitlistForm
+                    ? 'bg-amber-50/75 border-amber-200/90'
+                    : 'bg-slate-50/80 border-slate-200/80'
+                }`}>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-semibold text-slate-900">
+                        {!hasAnyOpenSlotForSelection
+                          ? 'No open slots match right now'
+                          : 'Preferred time unavailable?'}
+                      </p>
+                      <p className="text-[10.5px] text-slate-600">
+                        Join our standby waitlist to receive a WhatsApp booking link if a slot opens.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowWaitlistForm(prev => !prev)}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 hover:border-slate-400 text-[11px] font-semibold text-slate-800 cursor-pointer shrink-0"
+                    >
+                      {showWaitlistForm ? 'Hide Waitlist' : 'Join Standby Waitlist'}
+                    </button>
+                  </div>
+
+                  {showWaitlistForm && (
+                    <div className="mt-3 pt-3 border-t border-slate-200/70 flex flex-col sm:flex-row sm:items-end gap-2">
+                      <div className="flex-1 min-w-0">
+                        <label className="block text-[10.5px] font-semibold text-slate-700 mb-1">
+                          Preferred Time Window
+                        </label>
+                        <SalonSelect
+                          value={waitlistPreferredTime}
+                          onChange={e => setWaitlistPreferredTime(e.target.value)}
+                          className="w-full px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
+                        >
+                          <option value="Morning (10:00 AM - 1:00 PM)">Morning (10:00 AM - 1:00 PM)</option>
+                          <option value="Afternoon (1:00 PM - 5:00 PM)">Afternoon (1:00 PM - 5:00 PM)</option>
+                          <option value="Evening (5:00 PM - 8:30 PM)">Evening (5:00 PM - 8:30 PM)</option>
+                          <option value="Any Available Slot">Any Available Slot</option>
+                        </SalonSelect>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={joiningWaitlist}
+                        onClick={handleJoinPublicWaitlist}
+                        className="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50 shrink-0"
+                      >
+                        {joiningWaitlist ? 'Joining' : 'Notify Me When Open'}
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
             </div>

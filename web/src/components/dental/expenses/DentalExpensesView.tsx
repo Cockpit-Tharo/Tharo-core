@@ -6,6 +6,7 @@ import { Tenant } from '@/types';
 import { DentalExpenseRecord } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   DENTAL_INPUT_CLASS,
   DENTAL_CHECKBOX_CLASS,
@@ -639,15 +640,18 @@ export const DentalExpensesView: React.FC<DentalExpensesViewProps> = ({
     {
       id: 'expense-recurring',
       content: (
-        <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer pt-0.5">
-          <input
-            type="checkbox"
-            checked={formData.isRecurring}
-            onChange={e => setFormData({ ...formData, isRecurring: e.target.checked })}
-            className={DENTAL_CHECKBOX_CLASS}
-          />
+        <div
+          onClick={() => setFormData({ ...formData, isRecurring: !formData.isRecurring })}
+          className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer select-none pt-0.5"
+        >
           <span>Mark as monthly recurring expense</span>
-        </label>
+          <TahoeSwitch
+            checked={formData.isRecurring}
+            onChange={(next) => setFormData({ ...formData, isRecurring: next })}
+            label="Mark as monthly recurring expense"
+            size="mini"
+          />
+        </div>
       )
     }
   ];

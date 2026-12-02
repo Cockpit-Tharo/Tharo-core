@@ -4177,6 +4177,36 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 154. Salon Coupons Engine, macOS Tahoe Switches (`TahoeSwitch`), Control Centre RBAC & Settings Audit, Schedule Week/Now-Line Polish, Loyalty Toolbar Compaction & Monochrome Neutral Obsidian Dark Mode
+* **Author / Contributor**: Himank Lalani & Antigravity
+* **Target Environment**: `develop` Branch
+* **Date**: 02 December 2026
+* **What was added / modified**:
+  * **Salon Coupons & Promo Codes Module (`kernel-os/src/models/salon/SalonCoupon.ts`, `salonRouter.ts`, `SalonCouponsSection.tsx`, `SalonLoyaltyView.tsx`, `SalonPOSView.tsx`, `SalonScheduleCompletionPosPanel.tsx`, `salon.ts`)**:
+    * Added `SalonCoupon` MongoDB schema and backend routes for creating, editing, activating/pausing, validating, applying, and deleting scope-filtered promotional coupons (`all`, `packages`, `services`, `retail`) with per-user limits, total redemption caps, minimum subtotals, and validity dates, integrated into **Loyalty & Passes → Coupons** and POS checkout.
+  * **macOS 26 Tahoe Toggle System (`TahoeSwitch.tsx`) Cross-Platform Rollout**:
+    * Built accessible `TahoeSwitch` (`regular` and `mini` tracks with non-color `I`/`O` glyphs, expanded hit targets, and `prefers-reduced-motion` support) and replaced inconsistent native checkboxes/ad-hoc switches across `UserProfileModal.tsx`, `UtilitySidePanels.tsx`, `BroadcastView.tsx`, `NodeInspectorPanel.tsx`, `SuggestionsView.tsx`, `ExplorerModals.tsx`, Dental views (`AppointmentsSplitView.tsx`, `ChairsHolidaysModal.tsx`, `DentalExpensesView.tsx`, `DentalDigitalFormsView.tsx`, `DentalInventoryView.tsx`, `DentalServicesView.tsx`), and Salon views (`SalonFormsView.tsx`, `SalonServicesView.tsx`, `SalonPOSView.tsx`, `SalonInventoryView.tsx`, `SalonStaffView.tsx`, `SalonPublicBookingPage.tsx`, `SalonPublicFormPage.tsx`).
+  * **Control Centre Settings & Roles/Permissions Overhaul (`RolesPermissionsSection.tsx`, `UserProfileModal.tsx`, `rolesRouter.ts`, `agentRouter.ts`, `server.ts`, `User.ts`, `Tenant.ts`, `SalonSettings.ts`, `BranchContext.tsx`)**:
+    * Replaced the cramped legacy RBAC grid with `RolesPermissionsSection.tsx` featuring searchable grouped permissions (`Off | View | Operate | Full` tier shortcuts + fine-grained action toggles), role cloning, branch scope selectors, and member assignment workflows.
+    * Audited and fixed backend/frontend settings persistence across general profile, salon booking/GST invoicing rules, team invitations, and workspace plan/branch sync.
+  * **Unified Mint Dropdown Highlight (`#80ef80`), Payroll Toolbar Cleanup & Schedule Week/Now-Line Polish (`SalonSelect.tsx`, `SalonPayrollView.tsx`, `CalendarGridPrimitives.tsx`, `SalonScheduleView.tsx`, `.agents/rules/pickers-and-selects.md`)**:
+    * Rolled out `#80ef80` mint hover highlights across dropdown selectors (`SalonSelect`, `ConnectorsView.tsx`, `UserProfileModal.tsx`, `ToolbarCompactContext.tsx`, `SalonToolbarPrimitives.tsx`).
+    * Removed the redundant toolbar month selector from `SalonPayrollView.tsx` (already covered by the Filter drawer).
+    * Updated the live time indicator strip and axis `HH:MM` capsule in `CalendarGridPrimitives.tsx` to mint (`#80ef80` light / `#a8f5a8` dark), fixed `"Wed"` header truncation in Week View, and decluttered narrow multi-lane Week strips to show crisp client initials / first names with instant hover `data-tahoe-tooltip` details.
+  * **Neutral Obsidian Dark Mode Unification, Softer KPI Contrast & Monochrome CRM Polish (`web/src/components/salon/`, `SalonKpiStrip.tsx`, `SalonToolbarPrimitives.tsx`)**:
+    * Migrated blue-tinted dark surfaces (`dark:bg-[#0f172a]`, `dark:bg-slate-900*`, `dark:bg-slate-800*`, `dark:border-slate-800*`) across 20 Salon OS files to Neutral Obsidian (`#14161c`, `#16171e`, `#181920`, `#22242c`, `white/[0.06..0.12]`), and softened `SalonKpiCard` dark contrast (`dark:text-zinc-300` values, `dark:text-zinc-400` labels, toned-down icon opacity).
+    * Replaced bright neon row/card action buttons, full-card amber/rose washes (`SalonFormsView.tsx`), rainbow table columns (`SalonLoyaltyView.tsx`, `SalonInvoicesView.tsx`, `SalonExpensesView.tsx`, `SalonPayrollView.tsx`), colorful Waitlist/POS/Services badges, and Staff initials squares (`salonStaffHelpers.ts`) with calm Obsidian pills and neutral action controls.
+    * Resolved the Loyalty toolbar search-over-pagination overlap by adding `compactThreshold` to `SalonToolbarBar` (`980` Loyalty, `880` Forms, `840` Staff) and removing hardcoded `@[760px]:min-w-[210px]` constraints on `SalonToolbarSearch` (`flex-1 min-w-0`) across all Salon views.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit` -> **passed (`exit code 0`, `0` errors)**.
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack + TypeScript) -> **passed (`exit code 0`, `0` errors)**.
+* **Why it was added**:
+  * Completes promotional coupon management for POS & Loyalty, makes Control Centre Settings and Roles/Permissions practical for daily salon administrators, eliminates toolbar overlaps and unreadable Week View slivers, and brings cohesive, eye-friendly Neutral Obsidian Dark Mode across every Salon OS module.
+* **Decision Rationale**:
+  * Enforcing `flex-1 min-w-0` + configurable `compactThreshold` on `SalonToolbarBar` guarantees single-row toolbars never spill search inputs over inline pagination when multi-tab segmented controls are present, while shifting data tables, badges, and row actions from rainbow fills to Obsidian surfaces keeps visual focus cleanly on primary creation CTAs and genuine clinical/stock alerts.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

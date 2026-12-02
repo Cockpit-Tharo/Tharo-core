@@ -71,67 +71,67 @@ interface SalonExpensesViewProps {
 
 const CATEGORY_COLORS: Record<SalonExpenseCategory, { bg: string; text: string; border: string; dot: string }> = {
   'Rent & Lease': {
-    bg: 'bg-indigo-50 dark:bg-indigo-950/40',
-    text: 'text-indigo-700 dark:text-indigo-300',
-    border: 'border-indigo-200/80 dark:border-indigo-800/80',
-    dot: 'bg-indigo-500'
+    bg: 'bg-indigo-50 dark:bg-white/[0.05]',
+    text: 'text-indigo-700 dark:text-zinc-300',
+    border: 'border-indigo-200/80 dark:border-white/[0.1]',
+    dot: 'bg-indigo-500 dark:bg-indigo-400/80'
   },
   'Utilities & Electricity': {
-    bg: 'bg-amber-50 dark:bg-amber-950/40',
-    text: 'text-amber-700 dark:text-amber-300',
-    border: 'border-amber-200/80 dark:border-amber-800/80',
-    dot: 'bg-amber-500'
+    bg: 'bg-amber-50 dark:bg-white/[0.05]',
+    text: 'text-amber-700 dark:text-zinc-300',
+    border: 'border-amber-200/80 dark:border-white/[0.1]',
+    dot: 'bg-amber-500 dark:bg-amber-400/80'
   },
   'Salon Supplies & Products': {
-    bg: 'bg-teal-50 dark:bg-teal-950/40',
-    text: 'text-teal-700 dark:text-teal-300',
-    border: 'border-teal-200/80 dark:border-teal-800/80',
-    dot: 'bg-teal-500'
+    bg: 'bg-teal-50 dark:bg-white/[0.05]',
+    text: 'text-teal-700 dark:text-zinc-300',
+    border: 'border-teal-200/80 dark:border-white/[0.1]',
+    dot: 'bg-teal-500 dark:bg-teal-400/80'
   },
   'Staff Advance & Petty Cash': {
-    bg: 'bg-emerald-50 dark:bg-emerald-950/40',
-    text: 'text-emerald-700 dark:text-emerald-300',
-    border: 'border-emerald-200/80 dark:border-emerald-800/80',
-    dot: 'bg-emerald-500'
+    bg: 'bg-emerald-50 dark:bg-white/[0.05]',
+    text: 'text-emerald-700 dark:text-zinc-300',
+    border: 'border-emerald-200/80 dark:border-white/[0.1]',
+    dot: 'bg-emerald-500 dark:bg-emerald-400/80'
   },
   'Staff Payroll & Commissions': {
-    bg: 'bg-teal-50 dark:bg-teal-950/40',
-    text: 'text-teal-700 dark:text-teal-300',
-    border: 'border-teal-200/80 dark:border-teal-800/80',
-    dot: 'bg-teal-600'
+    bg: 'bg-teal-50 dark:bg-white/[0.05]',
+    text: 'text-teal-700 dark:text-zinc-300',
+    border: 'border-teal-200/80 dark:border-white/[0.1]',
+    dot: 'bg-teal-600 dark:bg-teal-400/80'
   },
   'Marketing & Ads': {
-    bg: 'bg-rose-50 dark:bg-rose-950/40',
-    text: 'text-rose-700 dark:text-rose-300',
-    border: 'border-rose-200/80 dark:border-rose-800/80',
-    dot: 'bg-rose-500'
+    bg: 'bg-rose-50 dark:bg-white/[0.05]',
+    text: 'text-rose-700 dark:text-zinc-300',
+    border: 'border-rose-200/80 dark:border-white/[0.1]',
+    dot: 'bg-rose-500 dark:bg-rose-400/80'
   },
   'Maintenance & Repairs': {
-    bg: 'bg-orange-50 dark:bg-orange-950/40',
-    text: 'text-orange-700 dark:text-orange-300',
-    border: 'border-orange-200/80 dark:border-orange-800/80',
-    dot: 'bg-orange-500'
+    bg: 'bg-orange-50 dark:bg-white/[0.05]',
+    text: 'text-orange-700 dark:text-zinc-300',
+    border: 'border-orange-200/80 dark:border-white/[0.1]',
+    dot: 'bg-orange-500 dark:bg-orange-400/80'
   },
   'Laundry & Towel Service': {
-    bg: 'bg-cyan-50 dark:bg-cyan-950/40',
-    text: 'text-cyan-700 dark:text-cyan-300',
-    border: 'border-cyan-200/80 dark:border-cyan-800/80',
-    dot: 'bg-cyan-500'
+    bg: 'bg-cyan-50 dark:bg-white/[0.05]',
+    text: 'text-cyan-700 dark:text-zinc-300',
+    border: 'border-cyan-200/80 dark:border-white/[0.1]',
+    dot: 'bg-cyan-500 dark:bg-cyan-400/80'
   },
   'Miscellaneous': {
-    bg: 'bg-slate-50 dark:bg-slate-800/40',
-    text: 'text-slate-700 dark:text-slate-300',
-    border: 'border-slate-200/80 dark:border-slate-700',
-    dot: 'bg-slate-500'
+    bg: 'bg-slate-50 dark:bg-white/[0.05]',
+    text: 'text-slate-700 dark:text-zinc-300',
+    border: 'border-slate-200/80 dark:border-white/[0.1]',
+    dot: 'bg-slate-500 dark:bg-zinc-400'
   }
 };
 
 const PAYMENT_METHOD_LABELS: Record<string, { label: string; badge: string }> = {
-  bank_transfer: { label: 'Bank Transfer', badge: 'bg-blue-50 text-blue-700 dark:bg-blue-950/50 dark:text-blue-300 border-blue-200/80 dark:border-blue-800/80' },
-  upi: { label: 'UPI / QR', badge: 'bg-purple-50 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300 border-purple-200/80 dark:border-purple-800/80' },
-  card: { label: 'Card Swipe', badge: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/80' },
-  petty_cash: { label: 'Petty Cash', badge: 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80' },
-  cash: { label: 'Cash', badge: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80' }
+  bank_transfer: { label: 'Bank Transfer', badge: 'bg-blue-50 text-blue-700 border-blue-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
+  upi: { label: 'UPI / QR', badge: 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
+  card: { label: 'Card Swipe', badge: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
+  petty_cash: { label: 'Petty Cash', badge: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' },
+  cash: { label: 'Cash', badge: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]' }
 };
 
 const EXPENSE_CATEGORIES: SalonExpenseCategory[] = [
@@ -1067,7 +1067,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                                   }
                                 }}
                                 aria-label="Filter specific expense date"
-                                className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
                               />
                             </div>
                           </div>
@@ -1124,7 +1124,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                                     }
                                   }}
                                   aria-label="Filter expense range start date"
-                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
                                 />
                               </div>
                               <div className="space-y-1">
@@ -1144,7 +1144,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                                     }
                                   }}
                                   aria-label="Filter expense range end date"
-                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                                  className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
                                 />
                               </div>
                             </div>
@@ -1305,7 +1305,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   placeholder="Search expense, vendor, bill #"
                   enableSlashShortcut={false}
                   compact={filterController.isSearchCompact}
-                  className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
+                  className="flex-1 min-w-0 max-w-[320px]"
                 />
               )}
             </div>
@@ -1364,7 +1364,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </SalonToolbarBar>
 
       {/* ── EXPENSES DATA TABLE ── */}
-      <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+      <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
         {isLoading ? (
           <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
             <RefreshCw className="w-5 h-5 animate-spin text-teal-600" />
@@ -1421,21 +1421,21 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,
-                badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
               };
 
               return (
                 <div
                   key={`grid_exp_${expense._id}`}
-                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug">
+                        <div className="text-[11px] font-medium text-slate-600 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                           {expense.category}
                         </div>
-                        <div className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug mt-0.5">
+                        <div className="font-bold text-xs text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug mt-0.5">
                           {expense.title}
                         </div>
                         {expense.invoiceRefNumber && (
@@ -1451,32 +1451,32 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                         title="Click to toggle Paid/Pending"
                         className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border transition cursor-pointer shrink-0 ${
                           expense.status === 'paid'
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800'
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                             : expense.status === 'pending'
-                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200/80 dark:border-amber-800'
-                            : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border-slate-200'
+                            ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
+                            : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
                         }`}
                       >
-                        {expense.status === 'paid' && <Check className="w-2.5 h-2.5" />}
-                        {expense.status === 'pending' && <Clock className="w-2.5 h-2.5" />}
+                        {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
+                        {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
                         <span className="capitalize">{expense.status}</span>
                       </button>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#14161c]/95 border border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-2 text-[11px]">
                       <div className="min-w-0">
                         <span className="text-slate-400 text-[10px] block">Paid To</span>
-                        <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words leading-snug block">
+                        <span className="font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug block">
                           {expense.paidTo || 'Internal Store'}
                         </span>
                       </div>
-                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}>
+                      <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border shrink-0 ${methodStyle.badge}`}>
                         {methodStyle.label}
                       </span>
                     </div>
                   </div>
 
-                  <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800 flex items-center justify-between gap-2">
+                  <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-2">
                     <div className="tabular-nums">
                       <div className="text-[10.5px] text-slate-400">
                         {new Date(expense.expenseDate).toLocaleDateString('en-IN', {
@@ -1494,7 +1494,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenEditModal(expense)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#181920] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold inline-flex items-center gap-1 transition cursor-pointer"
                       >
                         <Edit2 className="w-3 h-3 text-teal-600" />
                         <span>Edit</span>
@@ -1520,8 +1520,8 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
             {/* Desktop / Tablet Table View */}
             <div className="hidden sm:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
             <table className="w-full text-left text-xs border-collapse">
-              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                <tr className="bg-slate-50/70 dark:bg-slate-900/60 text-slate-500 dark:text-slate-400 font-semibold text-[11px] border-b border-slate-100 dark:border-slate-800">
+              <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                <tr className="bg-slate-50/70 dark:bg-[#181920]/70 text-slate-500 dark:text-slate-400 font-semibold text-[11px] border-b border-slate-100 dark:border-white/[0.09]">
                   <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Expense &amp; Ref</th>
                   <th className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
                   <th className="hidden @[760px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Vendor</th>
@@ -1532,18 +1532,18 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                 {paginatedExpenses.map(expense => {
                   const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
                   const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                     label: expense.paymentMethod,
-                    badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
                   };
 
                   return (
                     <tr
                       key={expense._id}
-                      className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors"
+                      className="hover:bg-slate-50/50 dark:hover:bg-white/[0.04] transition-colors"
                     >
                       {/* Expense & Ref */}
                       <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
@@ -1579,9 +1579,10 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       {/* Category */}
                       <td className="hidden @[660px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle">
                         <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
+                          className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${catStyle.bg} ${catStyle.text} ${catStyle.border}`}
                         >
-                          {expense.category}
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${catStyle.dot}`} />
+                          <span>{expense.category}</span>
                         </span>
                       </td>
 
@@ -1642,14 +1643,14 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                           title="Click to toggle Paid/Pending"
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-semibold border transition cursor-pointer ${
                             expense.status === 'paid'
-                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800 hover:bg-emerald-100'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 hover:bg-emerald-100 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1] dark:hover:bg-white/[0.09]'
                               : expense.status === 'pending'
-                              ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200/80 dark:border-amber-800 hover:bg-amber-100'
-                              : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border-slate-200'
+                              ? 'bg-amber-50 text-amber-700 border-amber-200/80 hover:bg-amber-100 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1] dark:hover:bg-white/[0.09]'
+                              : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
                           }`}
                         >
-                          {expense.status === 'paid' && <Check className="w-2.5 h-2.5" />}
-                          {expense.status === 'pending' && <Clock className="w-2.5 h-2.5" />}
+                          {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
+                          {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
                           <span className="capitalize">{expense.status}</span>
                         </button>
                       </td>
@@ -1683,18 +1684,18 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </div>
 
           {/* Mobile Touch-Friendly Card View */}
-          <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+          <div className="sm:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
             {paginatedExpenses.map(expense => {
               const catStyle = CATEGORY_COLORS[expense.category] || CATEGORY_COLORS['Miscellaneous'];
               const methodStyle = PAYMENT_METHOD_LABELS[expense.paymentMethod] || {
                 label: expense.paymentMethod,
-                badge: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                badge: 'bg-slate-100 text-slate-700 dark:bg-[#22242c] dark:text-slate-300'
               };
 
               return (
                 <div
                   key={`mob_exp_${expense._id}`}
-                  className="p-4 space-y-3 hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition"
+                  className="p-4 space-y-3 hover:bg-slate-50/50 dark:hover:bg-white/[0.04] transition"
                 >
                   {/* Header: Title, Category Badge & Status */}
                   <div className="flex items-start justify-between gap-2">
@@ -1722,20 +1723,20 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       onClick={() => handleToggleStatus(expense)}
                       className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border transition cursor-pointer shrink-0 ${
                         expense.status === 'paid'
-                          ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800'
+                          ? 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]'
                           : expense.status === 'pending'
-                          ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border-amber-200/80 dark:border-amber-800'
-                          : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border-slate-200'
+                          ? 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]'
+                          : 'bg-slate-100 text-slate-600 dark:bg-white/[0.04] dark:text-zinc-400 border-slate-200 dark:border-white/[0.08]'
                       }`}
                     >
-                      {expense.status === 'paid' && <Check className="w-2.5 h-2.5" />}
-                      {expense.status === 'pending' && <Clock className="w-2.5 h-2.5" />}
+                      {expense.status === 'paid' && <Check className="w-2.5 h-2.5 dark:text-emerald-400/85" />}
+                      {expense.status === 'pending' && <Clock className="w-2.5 h-2.5 dark:text-amber-400/85" />}
                       <span className="capitalize">{expense.status}</span>
                     </button>
                   </div>
 
                   {/* Middle Info Row */}
-                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[11px]">
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] flex items-center justify-between text-[11px]">
                     <div>
                       <span className="text-slate-400 text-[10px] block">Vendor / Recipient</span>
                       <span className="font-semibold text-slate-800 dark:text-slate-200">
@@ -1772,7 +1773,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       <button
                         type="button"
                         onClick={() => handleOpenEditModal(expense)}
-                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
+                        className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer"
                       >
                         <Edit2 className="w-3 h-3 text-teal-600" />
                         <span>Edit</span>

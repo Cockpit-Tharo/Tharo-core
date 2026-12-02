@@ -198,7 +198,7 @@ export const SalonDocumentPreviewModal: React.FC<SalonDocumentPreviewModalProps>
                     width={960}
                     height={640}
                     unoptimized
-                    className="w-auto h-auto max-w-full max-h-[60vh] rounded-xl object-contain shadow-sm border border-slate-200/80 dark:border-white/10 bg-white dark:bg-slate-900"
+                    className="w-auto h-auto max-w-full max-h-[60vh] rounded-xl object-contain shadow-sm border border-slate-200/80 dark:border-white/10 bg-white dark:bg-[#181920]"
                   />
                 )}
 

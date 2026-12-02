@@ -18,6 +18,8 @@ import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedC
 import { SalonHoliday, formatHolidayTimingBadge } from '@/lib/salonHolidays';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
+import { SectionRolesPermissions } from './RolesPermissionsSection';
 import {
   X,
   User,
@@ -135,14 +137,23 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
 }) => {
   const { currentBranch, terminology } = useBranch();
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [discardAnchorEl, setDiscardAnchorEl] = useState<HTMLElement | null>(null);
 
   if (!isOpen) return null;
+
+  const requestClose = (anchorEl?: HTMLElement | null) => {
+    if (hasUnsavedChanges) {
+      setDiscardAnchorEl(anchorEl || null);
+      return;
+    }
+    onClose();
+  };
 
   return (
     <>
       {/* Transparent Click-Outside Layer (Zero Workspace Dimming) */}
       <div
-        onClick={onClose}
+        onClick={() => requestClose(null)}
         aria-hidden="true"
         className="fixed inset-0 z-40 bg-transparent"
       />
@@ -158,7 +169,7 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
         {/* Profile Header */}
         <div className="px-5 sm:px-6 py-4 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-[#008069] dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-2xl bg-[#0f766e]/10 border border-[#0f766e]/20 text-[#0f766e] dark:text-teal-400 flex items-center justify-center shrink-0">
               <User className="w-5 h-5" />
             </div>
             <div className="min-w-0">
@@ -173,7 +184,8 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={(e) => requestClose(e.currentTarget)}
+            data-tahoe-tooltip="Close"
             className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
             aria-label="Close Profile"
           >
@@ -186,25 +198,52 @@ export const PersonalProfileModal: React.FC<PersonalProfileModalProps> = ({
           <SectionPersonalProfile
             tenant={tenant}
             currentBranch={currentBranch}
-            onEditChange={() => setHasUnsavedChanges(true)}
+            onEditChange={(dirty = true) => setHasUnsavedChanges(dirty)}
           />
         </div>
 
         {/* Profile Modal Footer */}
-        <div className="px-5 py-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between shrink-0">
+        <div className="px-5 py-3 border-t border-slate-200/70 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between gap-3 shrink-0">
           <div className="text-[11.5px] text-slate-500 dark:text-zinc-400 font-medium truncate">
-            Active Context: <span className="font-semibold text-slate-800 dark:text-zinc-200">{currentBranch?.name || terminology.orgEntityNameDefault}</span>
+            {hasUnsavedChanges ? (
+              <span className="text-amber-700 dark:text-amber-300 font-semibold">
+                Unsaved profile changes pending
+              </span>
+            ) : (
+              <>
+                Active Context:{' '}
+                <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                  {currentBranch?.name || terminology.orgEntityNameDefault}
+                </span>
+              </>
+            )}
           </div>
 
           <button
             type="button"
-            onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/10 dark:hover:bg-white/16 text-slate-800 dark:text-zinc-100 font-semibold text-xs transition cursor-pointer"
+            onClick={(e) => requestClose(e.currentTarget)}
+            className="px-4 h-8 rounded-xl bg-slate-900/8 hover:bg-slate-900/14 dark:bg-white/10 dark:hover:bg-white/16 text-slate-800 dark:text-zinc-100 font-semibold text-xs transition cursor-pointer shrink-0"
           >
             Done
           </button>
         </div>
       </div>
+
+      <TahoeConfirmPopover
+        open={Boolean(discardAnchorEl)}
+        anchorEl={discardAnchorEl}
+        title="Discard Unsaved Changes"
+        description="You have unsaved edits in your personal profile. Leave without saving?"
+        confirmLabel="Discard Changes"
+        tone="warning"
+        accentTheme="teal"
+        onCancel={() => setDiscardAnchorEl(null)}
+        onConfirm={() => {
+          setDiscardAnchorEl(null);
+          setHasUnsavedChanges(false);
+          onClose();
+        }}
+      />
     </>
   );
 };
@@ -230,13 +269,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const [activeSection, setActiveSection] = useState<SettingsSectionId | null>(initialSection);
   const [presenceMenuOpen, setPresenceMenuOpen] = useState(false);
+  const [presenceAnchorEl, setPresenceAnchorEl] = useState<HTMLElement | null>(null);
   const presenceMenuRef = useRef<HTMLDivElement>(null);
 
   // Synchronize activeSection whenever modal opens or initialSection changes (e.g. Wallet click direct routing)
   useEffect(() => {
-    if (isOpen) {
-      setActiveSection(initialSection || null);
-    }
+    if (!isOpen) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) setActiveSection(initialSection || null);
+    });
+    return () => {
+      active = false;
+    };
   }, [isOpen, initialSection]);
 
   const navCards = useMemo<NavCard[]>(() => [
@@ -383,19 +428,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <div className="relative" ref={presenceMenuRef}>
               <button
-                ref={presenceMenuRef as any}
                 type="button"
-                onClick={() => setPresenceMenuOpen((prev) => !prev)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-900/5 dark:bg-white/8 hover:bg-slate-900/8 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200 text-xs font-medium transition cursor-pointer"
-                title="Change operator presence status"
+                onClick={(e) => {
+                  setPresenceAnchorEl(e.currentTarget);
+                  setPresenceMenuOpen((prev) => !prev);
+                }}
+                data-tahoe-tooltip="Operator Availability"
+                aria-label={`Availability: ${currentPresence.label}`}
+                aria-expanded={presenceMenuOpen}
+                className="flex items-center gap-1.5 h-8 px-2.5 sm:px-3 rounded-full bg-slate-900/5 dark:bg-white/8 hover:bg-slate-900/8 dark:hover:bg-white/12 text-slate-700 dark:text-zinc-200 text-xs font-medium transition cursor-pointer"
               >
-                <span className="hidden sm:inline">{currentPresence.label}</span>
+                <span className={`w-2 h-2 rounded-full shrink-0 ${currentPresence.dot}`} aria-hidden="true" />
+                <span className="truncate max-w-[96px] sm:max-w-none">{currentPresence.label}</span>
               </button>
 
               <TahoeAnchoredPopover
                 open={presenceMenuOpen}
                 onClose={() => setPresenceMenuOpen(false)}
-                anchorEl={presenceMenuRef.current}
+                anchorEl={presenceAnchorEl}
                 preferredPlacement="bottom-end"
                 width={168}
                 mobileMode="popover"
@@ -416,14 +466,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       void setPresenceStatus(st);
                       setPresenceMenuOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
+                    className={`group w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium transition cursor-pointer ${
                       normalizedPresenceStatus === st
-                        ? 'bg-slate-900/7 dark:bg-white/10 text-slate-900 dark:text-white'
-                        : 'text-slate-600 dark:text-zinc-400 hover:bg-slate-900/4 dark:hover:bg-white/6'
+                        ? 'bg-slate-900/7 dark:bg-white/10 text-slate-900 dark:text-white hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
+                        : 'text-slate-600 dark:text-zinc-400 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
                     }`}
                   >
                     <span>{presenceLabels[st].label}</span>
-                    {normalizedPresenceStatus === st && <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />}
+                    {normalizedPresenceStatus === st && (
+                      <Check className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
+                    )}
                   </button>
                 ))}
               </TahoeAnchoredPopover>
@@ -432,6 +484,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={onClose}
+              data-tahoe-tooltip="Close"
               className="w-8 h-8 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/10 transition cursor-pointer"
               aria-label="Close Settings"
             >
@@ -440,48 +493,47 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        {/* ── MODAL BODY: 5-CARD GRID (MENU) OR ACTIVE SECTION VIEW ── */}
+        {/* ── MODAL BODY: 8-CARD CONTROL CENTRE GRID OR ACTIVE SECTION VIEW ── */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6">
           {activeSection === null ? (
-            /* ── THE 5 CLICKABLE SETTINGS NAVIGATION CARDS ── */
+            /* ── CLICKABLE SETTINGS NAVIGATION CARDS ── */
             <div className="space-y-4 animate-in fade-in duration-150">
               <div>
-                <h3 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">
+                <h3 className="font-semibold text-sm sm:text-base text-slate-900 dark:text-white">
                   Super Admin Settings & Control Centre
                 </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Select an administrative management module below to configure your {terminology.orgLabel.toLowerCase()} operations.
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Select an administrative management module below to configure your {terminology.orgLabel.toLowerCase()} operations
                 </p>
               </div>
 
-              {/* Responsive Grid with strictly the 5 Settings Cards */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                 {navCards.map((card) => (
                   <button
                     key={card.id}
                     type="button"
                     onClick={() => setActiveSection(card.id)}
-                    className="group relative p-4 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/90 dark:border-slate-700/80 hover:border-[#008069] dark:hover:border-emerald-500 text-left transition-all duration-200 cursor-pointer shadow-2xs hover:shadow-md hover:-translate-y-0.5 flex flex-col justify-between min-h-[135px]"
+                    className="group relative p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20 text-left transition-colors duration-150 cursor-pointer flex flex-col justify-between min-h-[135px]"
                   >
                     <div>
                       <div className="flex items-center justify-between mb-3">
-                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${card.iconBg} shadow-2xs`}>
+                        <div className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${card.iconBg}`}>
                           {card.icon}
                         </div>
-                        <div className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 group-hover:text-[#008069] dark:group-hover:text-emerald-400 group-hover:translate-x-0.5 transition-all">
+                        <div className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 group-hover:text-[#0f766e] dark:group-hover:text-teal-400 transition-colors">
                           <ChevronRight className="w-4 h-4" />
                         </div>
                       </div>
 
-                      <h4 className="font-extrabold text-sm text-slate-900 dark:text-white group-hover:text-[#008069] dark:group-hover:text-emerald-400 transition-colors">
+                      <h4 className="font-semibold text-sm text-slate-900 dark:text-white group-hover:text-[#0f766e] dark:group-hover:text-teal-400 transition-colors">
                         {card.title}
                       </h4>
-                      <p className="text-[11.5px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed line-clamp-2">
+                      <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1 leading-relaxed line-clamp-2">
                         {card.subtitle}
                       </p>
                     </div>
 
-                    <div className="pt-2 border-t border-slate-100 dark:border-slate-800/60 mt-3 flex items-center justify-between text-[10.5px] text-slate-400 group-hover:text-[#008069] dark:group-hover:text-emerald-400 font-semibold">
+                    <div className="pt-2 border-t border-slate-100 dark:border-white/[0.06] mt-3 flex items-center justify-between text-[11px] text-slate-400 group-hover:text-[#0f766e] dark:group-hover:text-teal-400 font-semibold transition-colors">
                       <span>Open Control</span>
                       <ArrowUpRight className="w-3 h-3 opacity-0 group-hover:opacity-100 transition-opacity" />
                     </div>
@@ -493,11 +545,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             /* ── ACTIVE SECTION VIEW WITH BACK TO SETTINGS BUTTON ── */
             <div className="space-y-5 animate-in fade-in duration-150">
               {/* Back to All Settings Header */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
                 <button
                   type="button"
                   onClick={() => setActiveSection(null)}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs transition cursor-pointer"
+                  className="flex items-center gap-1.5 h-8 px-3 rounded-xl bg-slate-900/6 dark:bg-white/[0.07] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold text-xs transition cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   <span>Back to All Settings</span>
@@ -518,7 +570,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {activeSection === 'clinic' && <SectionClinicOrganisation tenant={tenant} />}
               {activeSection === 'integrations' && <SectionIntegrations tenant={tenant} />}
               {activeSection === 'billing' && <SectionBillingSubscription tenant={tenant} />}
-              {activeSection === 'security' && <SectionSecurityPrivacy />}
+              {activeSection === 'security' && <SectionSecurityPrivacy tenant={tenant} />}
               {activeSection === 'ai_receptionist' && <SectionAIReceptionist tenant={tenant} />}
               {activeSection === 'payments_gst' && <SectionPaymentsGst tenant={tenant} />}
               {activeSection === 'operating_hours' && <SectionOperatingHours tenant={tenant} />}
@@ -536,7 +588,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveSection(null)}
-              className="px-4 py-1.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
+              className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
             >
               <span>Back to Settings Cards</span>
             </button>
@@ -587,7 +639,7 @@ function SectionPersonalProfile({
 }: {
   tenant: Tenant | null;
   currentBranch: DentalBranch | null;
-  onEditChange?: () => void;
+  onEditChange?: (dirty?: boolean) => void;
 }) {
   const { activeVertical, selectedBranchId, staff, setDoctorDutyStatus, terminology } = useBranch();
   const [isEditing, setIsEditing] = useState(false);
@@ -600,8 +652,9 @@ function SectionPersonalProfile({
   const [selectedBadge, setSelectedBadge] = useState('LEAD');
   const [selectedGradientIndex, setSelectedGradientIndex] = useState(0);
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
+  const [appearanceDirty, setAppearanceDirty] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
-  const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Gradient presets (without hardcoded initials - derived dynamically per Section 6B)
@@ -616,48 +669,125 @@ function SectionPersonalProfile({
 
   const BADGE_OPTIONS = ['LEAD', 'CHIEF', 'MD', 'VIP', 'ADMIN', 'OPS', 'STAR', 'CORE'];
 
+  // Hydrate saved profile overrides from /api/agents/me if present
+  useEffect(() => {
+    let active = true;
+    apiClient<{
+      user?: {
+        name?: string;
+        displayName?: string;
+        email?: string;
+        alternateEmail?: string;
+        primaryMobile?: string;
+        alternateMobile?: string;
+        avatarUrl?: string;
+        avatarBadge?: string;
+        avatarGradientIndex?: number;
+      };
+    }>('/api/agents/me')
+      .then((res) => {
+        if (!active || !res?.user) return;
+        const u = res.user;
+        if (u.name?.trim()) setFullName(u.name.trim());
+        if (u.displayName?.trim()) setDisplayName(u.displayName.trim());
+        if (u.email?.trim()) setPrimaryEmail(u.email.trim());
+        if (u.alternateEmail !== undefined && u.alternateEmail.trim()) setAlternateEmail(u.alternateEmail.trim());
+        if (u.primaryMobile !== undefined && u.primaryMobile.trim()) setPrimaryMobile(u.primaryMobile.trim());
+        if (u.alternateMobile !== undefined && u.alternateMobile.trim()) setAlternateMobile(u.alternateMobile.trim());
+        if (u.avatarUrl) setUploadedPhotoUrl(u.avatarUrl);
+        if (u.avatarBadge && BADGE_OPTIONS.includes(u.avatarBadge)) setSelectedBadge(u.avatarBadge);
+        if (typeof u.avatarGradientIndex === 'number' && u.avatarGradientIndex >= 0 && u.avatarGradientIndex < GRADIENT_PRESETS.length) {
+          setSelectedGradientIndex(u.avatarGradientIndex);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
   // Dynamic Initials derived live from fullName (Section 6B)
   const liveInitials = useMemo(() => computeInitials(fullName), [fullName]);
 
-  // Handle Photo Upload Mock / Selector
+  // Compress selected image into a lightweight Data URL so it persists cleanly via /api/agents/me
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      const mockUrl = URL.createObjectURL(file);
-      setUploadedPhotoUrl(mockUrl);
-      onEditChange?.();
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      setSaveFeedback({ type: 'error', text: 'Profile photograph must be under 5 MB.' });
+      return;
     }
+
+    const reader = new FileReader();
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl) return;
+      const img = new Image();
+      img.onload = () => {
+        const size = 192;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const minSide = Math.min(img.width, img.height);
+          const sx = Math.max(0, (img.width - minSide) / 2);
+          const sy = Math.max(0, (img.height - minSide) / 2);
+          ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+          setUploadedPhotoUrl(canvas.toDataURL('image/jpeg', 0.85));
+        } else {
+          setUploadedPhotoUrl(rawDataUrl);
+        }
+        setAppearanceDirty(true);
+        onEditChange?.(true);
+      };
+      img.onerror = () => {
+        setUploadedPhotoUrl(rawDataUrl);
+        setAppearanceDirty(true);
+        onEditChange?.(true);
+      };
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
   };
 
   const handleRemovePhoto = () => {
     setUploadedPhotoUrl(null);
     if (fileInputRef.current) fileInputRef.current.value = '';
-    onEditChange?.();
+    setAppearanceDirty(true);
+    onEditChange?.(true);
   };
 
   // Real backend persistence to /api/agents/me
   const handleSaveProfile = async () => {
+    if (!fullName.trim()) {
+      setSaveFeedback({ type: 'error', text: 'Full legal name is required.' });
+      return;
+    }
     setIsSaving(true);
+    setSaveFeedback(null);
     try {
       await apiClient('/api/agents/me', {
         method: 'PUT',
         body: JSON.stringify({
-          name: fullName,
-          displayName,
-          primaryMobile,
-          alternateEmail,
-          alternateMobile,
-          avatarBadge: selectedBadge
+          name: fullName.trim(),
+          displayName: displayName.trim() || fullName.trim(),
+          primaryMobile: primaryMobile.trim(),
+          alternateEmail: alternateEmail.trim(),
+          alternateMobile: alternateMobile.trim(),
+          avatarUrl: uploadedPhotoUrl || '',
+          avatarBadge: selectedBadge,
+          avatarGradientIndex: selectedGradientIndex
         })
       });
       setIsEditing(false);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3500);
-    } catch (err) {
-      // Local fallback save
-      setIsEditing(false);
-      setSaveSuccess(true);
-      setTimeout(() => setSaveSuccess(false), 3500);
+      setAppearanceDirty(false);
+      onEditChange?.(false);
+      setSaveFeedback({ type: 'success', text: 'Profile identity updated and persisted.' });
+      setTimeout(() => setSaveFeedback(null), 3500);
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not save profile settings.';
+      setSaveFeedback({ type: 'error', text: msg });
     } finally {
       setIsSaving(false);
     }
@@ -665,16 +795,33 @@ function SectionPersonalProfile({
 
   return (
     <div className="space-y-4">
-      {saveSuccess && (
-        <div className="p-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center gap-2 animate-in fade-in shadow-xs">
-          <CheckCircle2 className="w-4 h-4 shrink-0" />
-          <span>Profile identity updated successfully and persisted to administrative records.</span>
+      {saveFeedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 animate-in fade-in ${
+            saveFeedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{saveFeedback.text}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSaveFeedback(null)}
+            data-tahoe-tooltip="Dismiss"
+            aria-label="Dismiss message"
+            className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
       {/* Admin Identity Card */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-4">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 pb-4 border-b border-slate-200/70 dark:border-white/[0.08]">
           <div className="flex items-center gap-3.5">
             {/* Dynamic Avatar with Uploaded Photo or Dynamic Initials on Selected Gradient */}
             <div className="relative">
@@ -682,37 +829,37 @@ function SectionPersonalProfile({
                 <img
                   src={uploadedPhotoUrl}
                   alt={fullName}
-                  className="w-14 h-14 rounded-2xl object-cover shadow-md border-2 border-emerald-500/20"
+                  className="w-14 h-14 rounded-2xl object-cover border border-slate-200/80 dark:border-white/15"
                 />
               ) : (
-                <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${GRADIENT_PRESETS[selectedGradientIndex].bg} text-white font-extrabold text-xl flex items-center justify-center shadow-md select-none`}>
+                <div className={`w-14 h-14 rounded-2xl bg-gradient-to-br ${GRADIENT_PRESETS[selectedGradientIndex].bg} text-white font-bold text-xl flex items-center justify-center select-none`}>
                   {liveInitials}
                 </div>
               )}
-              <span className="absolute -bottom-1 -right-1 text-[8.5px] font-extrabold px-1.5 py-0.5 rounded-md bg-slate-900 text-white border border-white dark:border-slate-800 shadow-2xs tracking-wider">
+              <span className="absolute -bottom-1 -right-1 text-[8.5px] font-bold px-1.5 py-0.5 rounded-md bg-slate-900 text-white border border-white dark:border-zinc-800">
                 {selectedBadge}
               </span>
             </div>
 
             <div>
               <div className="flex items-center gap-2">
-                <h4 className="font-extrabold text-base text-slate-900 dark:text-white">{fullName}</h4>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                <h4 className="font-semibold text-base text-slate-900 dark:text-white">{fullName}</h4>
+                <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                   Root Owner
                 </span>
               </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Display Name: <span className="font-semibold text-slate-700 dark:text-slate-300">{displayName}</span> • ID: <span className="font-mono text-slate-600 dark:text-slate-400">USR-ADMIN-001</span>
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
+                Display Name: <span className="font-semibold text-slate-700 dark:text-zinc-300">{displayName}</span> · ID: <span className="font-mono text-slate-600 dark:text-zinc-400">USR-ADMIN-001</span>
               </p>
             </div>
           </div>
 
           <button
             type="button"
-            onClick={() => setIsEditing(!isEditing)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-[#008069] text-xs font-bold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+            onClick={() => setIsEditing((prev) => !prev)}
+            className="flex items-center gap-1.5 h-8 px-3 rounded-xl border border-slate-200/85 dark:border-white/[0.12] hover:border-slate-300 dark:hover:border-white/25 text-xs font-semibold text-slate-700 dark:text-zinc-200 transition cursor-pointer"
           >
-            <Edit3 className="w-3.5 h-3.5 text-[#008069]" />
+            <Edit3 className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
             <span>{isEditing ? 'Cancel Edit' : 'Edit Profile'}</span>
           </button>
         </div>
@@ -722,7 +869,7 @@ function SectionPersonalProfile({
           <div className="space-y-3 pt-1">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+                <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
                   Full Legal Name (Derives Initials Automatically)
                 </label>
                 <input
@@ -730,67 +877,77 @@ function SectionPersonalProfile({
                   value={fullName}
                   onChange={(e) => {
                     setFullName(e.target.value);
-                    onEditChange?.();
+                    onEditChange?.(true);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:border-[#008069]"
+                  className={SETTINGS_FIELD_CLASS}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Display Name</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Display Name
+                </label>
                 <input
                   type="text"
                   value={displayName}
                   onChange={(e) => {
                     setDisplayName(e.target.value);
-                    onEditChange?.();
+                    onEditChange?.(true);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:border-[#008069]"
+                  className={SETTINGS_FIELD_CLASS}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Primary Email (Login)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Primary Email (Login)
+                </label>
                 <input
                   type="email"
                   value={primaryEmail}
                   disabled
-                  className="w-full px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-500 cursor-not-allowed"
-                  title="Contact admin support or verification flow to change login email"
+                  data-tahoe-tooltip="Contact support to verify a login email change"
+                  className={`${SETTINGS_FIELD_CLASS} opacity-65 cursor-not-allowed`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Alternate Contact Email</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Alternate Contact Email
+                </label>
                 <input
                   type="email"
                   value={alternateEmail}
                   onChange={(e) => {
                     setAlternateEmail(e.target.value);
-                    onEditChange?.();
+                    onEditChange?.(true);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:border-[#008069]"
+                  className={SETTINGS_FIELD_CLASS}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Primary Mobile (Verified)</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Primary Mobile (Verified)
+                </label>
                 <input
                   type="tel"
                   value={primaryMobile}
                   onChange={(e) => {
                     setPrimaryMobile(e.target.value);
-                    onEditChange?.();
+                    onEditChange?.(true);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:border-[#008069]"
+                  className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Alternate Emergency Mobile</label>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">
+                  Alternate Emergency Mobile
+                </label>
                 <input
                   type="tel"
                   value={alternateMobile}
                   onChange={(e) => {
                     setAlternateMobile(e.target.value);
-                    onEditChange?.();
+                    onEditChange?.(true);
                   }}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:border-[#008069]"
+                  className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
                 />
               </div>
             </div>
@@ -798,47 +955,50 @@ function SectionPersonalProfile({
             <div className="pt-3 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setIsEditing(false)}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+                onClick={() => {
+                  setIsEditing(false);
+                  if (!appearanceDirty) onEditChange?.(false);
+                }}
+                className="h-8 px-4 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="button"
-                onClick={handleSaveProfile}
+                onClick={() => void handleSaveProfile()}
                 disabled={isSaving}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#008069] text-white font-bold text-xs hover:bg-[#006a56] transition cursor-pointer shadow-xs disabled:opacity-50"
+                className="flex items-center gap-1.5 h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
+                <span>{isSaving ? 'Saving' : 'Save Changes'}</span>
               </button>
             </div>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800 space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Primary Contact (Verified)</span>
-              <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-slate-200">
+            <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-1">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Primary Contact (Verified)</span>
+              <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-zinc-200">
                 <span className="truncate">{primaryEmail}</span>
                 <BadgeCheck className="w-4 h-4 text-emerald-500 shrink-0" />
               </div>
-              <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-slate-200">
+              <div className="flex items-center justify-between font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
                 <span>{primaryMobile}</span>
                 <BadgeCheck className="w-4 h-4 text-emerald-500 shrink-0" />
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800 space-y-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Alternate Contact</span>
-              <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">{alternateEmail}</div>
-              <div className="font-semibold text-slate-800 dark:text-slate-200">{alternateMobile}</div>
+            <div className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-1">
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">Alternate Contact</span>
+              <div className="font-semibold text-slate-800 dark:text-zinc-200 truncate">{alternateEmail}</div>
+              <div className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">{alternateMobile}</div>
             </div>
           </div>
         )}
       </div>
 
       {activeVertical === 'dental' && (
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#1C1C22] border border-slate-200/80 dark:border-white/10 space-y-3">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
           <div>
             <h5 className="font-semibold text-sm text-slate-900 dark:text-white">
               Active Doctors on Duty
@@ -883,21 +1043,34 @@ function SectionPersonalProfile({
         </div>
       )}
 
-      {/* Profile Appearance Customizer (Section 6B: Photo Upload + Gradient Presets + Emoji) */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-4">
-        <div>
-          <h5 className="font-extrabold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
-            Profile Appearance Customisation
-          </h5>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-            Upload an executive profile photograph, select a professional background gradient, or choose an avatar badge.
-          </p>
+      {/* Profile Appearance Customizer (Section 6B: Photo Upload + Gradient Presets + Badge) */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h5 className="font-semibold text-sm text-slate-900 dark:text-white">
+              Profile Appearance Customisation
+            </h5>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Upload a profile photograph, select an avatar style, or choose a role badge
+            </p>
+          </div>
+          {appearanceDirty && !isEditing && (
+            <button
+              type="button"
+              onClick={() => void handleSaveProfile()}
+              disabled={isSaving}
+              className="flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer disabled:opacity-50"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>{isSaving ? 'Saving' : 'Save Appearance'}</span>
+            </button>
+          )}
         </div>
 
         {/* Photo Upload & Preview Workflow */}
-        <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-3">
+        <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+            <span className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
               Profile Photograph (Crop & Preview)
             </span>
             <input
@@ -915,19 +1088,20 @@ function SectionPersonalProfile({
                 <img
                   src={uploadedPhotoUrl}
                   alt="Avatar Preview"
-                  className="w-16 h-16 rounded-2xl object-cover border-2 border-emerald-500 shadow-sm"
+                  className="w-16 h-16 rounded-2xl object-cover border-2 border-[#0f766e]"
                 />
                 <button
                   type="button"
                   onClick={handleRemovePhoto}
-                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center text-xs shadow-xs hover:bg-rose-600"
-                  title="Remove photo"
+                  data-tahoe-tooltip="Remove photo"
+                  aria-label="Remove photo"
+                  className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center text-xs hover:bg-rose-700 cursor-pointer"
                 >
-                  ✕
+                  <X className="w-3 h-3" />
                 </button>
               </div>
             ) : (
-              <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${GRADIENT_PRESETS[selectedGradientIndex].bg} text-white font-extrabold text-xl flex items-center justify-center shadow-sm select-none`}>
+              <div className={`w-16 h-16 rounded-2xl bg-gradient-to-br ${GRADIENT_PRESETS[selectedGradientIndex].bg} text-white font-bold text-xl flex items-center justify-center select-none`}>
                 {liveInitials}
               </div>
             )}
@@ -937,23 +1111,23 @@ function SectionPersonalProfile({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-bold hover:border-[#008069] transition cursor-pointer shadow-2xs"
+                  className="flex items-center gap-1.5 h-8 px-3 rounded-xl bg-white dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/[0.12] text-slate-700 dark:text-zinc-200 font-semibold hover:border-slate-300 dark:hover:border-white/25 transition cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5 text-[#008069]" />
+                  <Upload className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
                   <span>{uploadedPhotoUrl ? 'Replace Photo' : 'Upload Photograph'}</span>
                 </button>
                 {uploadedPhotoUrl && (
                   <button
                     type="button"
                     onClick={handleRemovePhoto}
-                    className="px-2.5 py-1.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold transition"
+                    className="h-8 px-2.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 text-xs font-semibold transition cursor-pointer"
                   >
                     Remove
                   </button>
                 )}
               </div>
-              <p className="text-[10.5px] text-slate-400">
-                Supports JPG, PNG or WEBP (Max 5MB). Dynamically fallback to initials ({liveInitials}).
+              <p className="text-[11px] text-slate-500 dark:text-zinc-400">
+                Supports JPG, PNG or WEBP (Max 5MB). Falls back cleanly to initials ({liveInitials}).
               </p>
             </div>
           </div>
@@ -961,9 +1135,9 @@ function SectionPersonalProfile({
 
         {/* Gradient Presets (Independent of initials - derived dynamically from name) */}
         <div className="space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-400">
-            <span>Gradient Presets (Initials remain derived from name)</span>
-            <span className="font-mono text-emerald-600 dark:text-emerald-400">{GRADIENT_PRESETS[selectedGradientIndex].name}</span>
+          <div className="flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-zinc-400">
+            <span>Avatar Style Presets</span>
+            <span className="font-mono text-[#0f766e] dark:text-teal-400">{GRADIENT_PRESETS[selectedGradientIndex].name}</span>
           </div>
           <div className="flex flex-wrap gap-2">
             {GRADIENT_PRESETS.map((preset, idx) => (
@@ -972,12 +1146,14 @@ function SectionPersonalProfile({
                 type="button"
                 onClick={() => {
                   setSelectedGradientIndex(idx);
-                  onEditChange?.();
+                  setAppearanceDirty(true);
+                  onEditChange?.(true);
                 }}
-                className={`w-10 h-10 rounded-xl bg-gradient-to-br ${preset.bg} text-white font-extrabold text-xs flex items-center justify-center transition cursor-pointer shadow-2xs ${
-                  selectedGradientIndex === idx ? 'ring-3 ring-[#008069] ring-offset-2 scale-105' : 'opacity-80 hover:opacity-100 hover:scale-102'
+                data-tahoe-tooltip={preset.name}
+                aria-label={preset.name}
+                className={`w-10 h-10 rounded-xl bg-gradient-to-br ${preset.bg} text-white font-bold text-xs flex items-center justify-center transition cursor-pointer ${
+                  selectedGradientIndex === idx ? 'ring-2 ring-[#0f766e] ring-offset-2 dark:ring-offset-[#14161c]' : 'opacity-80 hover:opacity-100'
                 }`}
-                title={preset.name}
               >
                 {liveInitials}
               </button>
@@ -987,7 +1163,7 @@ function SectionPersonalProfile({
 
         {/* Executive Status Badges */}
         <div className="space-y-2 pt-1">
-          <div className="text-[11px] font-bold text-slate-600 dark:text-slate-400">Executive Status Badge</div>
+          <div className="text-xs font-semibold text-slate-600 dark:text-zinc-400">Executive Status Badge</div>
           <div className="flex flex-wrap gap-2">
             {BADGE_OPTIONS.map((badge) => (
               <button
@@ -995,12 +1171,13 @@ function SectionPersonalProfile({
                 type="button"
                 onClick={() => {
                   setSelectedBadge(badge);
-                  onEditChange?.();
+                  setAppearanceDirty(true);
+                  onEditChange?.(true);
                 }}
-                className={`px-3 py-1.5 rounded-xl text-[10.5px] font-extrabold tracking-wider transition cursor-pointer border ${
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold transition cursor-pointer border ${
                   selectedBadge === badge
-                    ? 'ring-2 ring-[#008069] bg-emerald-50 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-200 border-emerald-400 scale-105'
-                    : 'bg-slate-100 dark:bg-slate-750 text-slate-700 dark:text-slate-300 border-transparent hover:scale-102'
+                    ? 'border-[#0f766e] bg-[#0f766e]/10 text-[#0f766e] dark:text-teal-300 dark:border-teal-500/60'
+                    : 'bg-slate-900/5 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border-transparent hover:bg-slate-900/8 dark:hover:bg-white/[0.1]'
                 }`}
               >
                 {badge}
@@ -1011,21 +1188,21 @@ function SectionPersonalProfile({
       </div>
 
       {/* Multiple Super Admins Overview (Section 7) */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Users className="w-4 h-4 text-indigo-600" />
-            <h5 className="font-extrabold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
+            <Users className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+            <h5 className="font-semibold text-sm text-slate-900 dark:text-white">
               Organisation Super Admins (Concurrent Multi-Admin)
             </h5>
           </div>
-          <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+          <span className="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
             Independent Sessions
           </span>
         </div>
 
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Multiple Super Admins can operate simultaneously. All clinical updates, billing actions, and branch configurations are individually attributed with concurrency protection.
+        <p className="text-xs text-slate-500 dark:text-zinc-400">
+          Multiple Super Admins can operate simultaneously. All updates, billing actions, and branch configurations are individually attributed with concurrency protection.
         </p>
 
         <div className="space-y-2 text-xs">
@@ -1034,896 +1211,23 @@ function SectionPersonalProfile({
             { name: 'Dr. Rahul Shah', email: 'rahul.shah@dentalhospital.org', title: 'Co-Founder & Clinical Director', isSelf: false },
             { name: 'Dr. Neha Patel', email: 'neha.patel@dentalhospital.org', title: 'Head of Orthodontics & Surgery', isSelf: false }
           ].map((admin, idx) => (
-            <div key={idx} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div key={idx} className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.08] flex items-center justify-between">
               <div>
-                <div className="flex items-center gap-1.5 font-bold text-slate-900 dark:text-white">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-white">
                   <span>{admin.name}</span>
                   {admin.isSelf && (
-                    <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                       You
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-slate-500">{admin.email} • {admin.title}</div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400">{admin.email} · {admin.title}</div>
               </div>
-              <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">Active Super Admin</span>
+              <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">Active Super Admin</span>
             </div>
           ))}
         </div>
       </div>
-    </div>
-  );
-}
-
-// ─────────────────────────────────────────────────────────────────────────────
-// 2. SECTION: ROLES & PERMISSIONS (Section 8: Complete Staff & Role Management)
-// Removed matrix & templates. Implemented Staff Directory, Role Editor, 16 modules, invite
-// ─────────────────────────────────────────────────────────────────────────────
-function SectionRolesPermissions() {
-  const {
-    staff,
-    roles,
-    branches,
-    createStaff,
-    updateStaff,
-    deleteStaff,
-    inviteStaff,
-    createRole,
-    updateRole,
-    deleteRole,
-    verticalConfig,
-    terminology
-  } = useBranch();
-
-  // Active view: 'staff' (Directory) or 'roles' (Role Editor)
-  const [subView, setSubView] = useState<'staff' | 'roles'>('staff');
-
-  // Staff Search & Filter State
-  const [searchQuery, setSearchQuery] = useState('');
-  const [roleFilter, setRoleFilter] = useState('ALL');
-  const [branchFilter, setBranchFilter] = useState('ALL');
-  const [statusFilter, setStatusFilter] = useState('ALL');
-
-  // Modals & Drawers
-  const [isInviteStaffModalOpen, setIsInviteStaffModalOpen] = useState(false);
-  const [isRoleEditorModalOpen, setIsRoleEditorModalOpen] = useState(false);
-  const [selectedRole, setSelectedRole] = useState<DentalRole | null>(null);
-  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
-  const [teamConfirm, setTeamConfirm] = useState<{
-    kind: 'staff' | 'role';
-    id: string;
-    name: string;
-    anchorEl: HTMLElement | null;
-  } | null>(null);
-  const [isConfirmBusy, setIsConfirmBusy] = useState(false);
-
-  // Invite Staff Form State
-  const [inviteName, setInviteName] = useState('');
-  const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteMobile, setInviteMobile] = useState('');
-  const [inviteRoleId, setInviteRoleId] = useState('role_super_admin');
-  const [inviteBranchId, setInviteBranchId] = useState('all');
-  const [invitePrivileges, setInvitePrivileges] = useState<string[]>(['View All Branches']);
-  const [generatedInviteLink, setGeneratedInviteLink] = useState<string | null>(null);
-
-  // Standard Modules for Permission Editor derived dynamically from Active Vertical
-  const permissionModules = verticalConfig.permissionModules.includes('Audit & System Logs')
-    ? verticalConfig.permissionModules
-    : [...verticalConfig.permissionModules, 'Audit & System Logs'];
-
-  const PERMISSION_ACTIONS = ['View', 'Create', 'Edit', 'Delete', 'Approve', 'Export', 'Manage'];
-
-  // Additional Privileges (Section 8G)
-  const ADDITIONAL_PRIVILEGES_LIST = [
-    'View All Branches', 'Create Branches', 'Edit Branches', 'Manage Branch Access',
-    'Invite Administrators', 'Invite Staff', 'Assign Roles', 'Delegate Permissions',
-    'Approve Refunds', 'Approve Discounts', 'Export Patient Data', 'Access Financial Reports',
-    'Manage Clinic Settings', 'View Audit & Logs', 'Edit Audit & Logs'
-  ];
-
-  // Role Editor Form State
-  const [editorRoleName, setEditorRoleName] = useState('');
-  const [editorRoleDesc, setEditorRoleDesc] = useState('');
-  const [editorRoleScope, setEditorRoleScope] = useState<'Organisation' | 'Branch' | 'Custom'>('Organisation');
-  const [editorBranchScope, setEditorBranchScope] = useState('All Branches');
-  const [editorPermissions, setEditorPermissions] = useState<Record<string, Record<string, boolean>>>({});
-  const [editorPrivileges, setEditorPrivileges] = useState<string[]>([]);
-
-  // Open Role Editor for Create or Edit
-  const handleOpenRoleEditor = (role?: DentalRole) => {
-    if (role) {
-      setSelectedRole(role);
-      setEditorRoleName(role.name);
-      setEditorRoleDesc(role.description || '');
-      setEditorRoleScope(role.roleScope || 'Organisation');
-      setEditorBranchScope(role.branchScope || 'All Branches');
-      setEditorPermissions(role.permissions || {});
-      setEditorPrivileges(role.additionalPrivileges || []);
-    } else {
-      setSelectedRole(null);
-      setEditorRoleName('');
-      setEditorRoleDesc('');
-      setEditorRoleScope('Organisation');
-      setEditorBranchScope('All Branches');
-      const emptyPerms: Record<string, Record<string, boolean>> = {};
-      permissionModules.forEach((m) => {
-        emptyPerms[m] = { View: true, Create: false, Edit: false, Delete: false, Approve: false, Export: false, Manage: false };
-      });
-      setEditorPermissions(emptyPerms);
-      setEditorPrivileges(['View All Branches']);
-    }
-    setIsRoleEditorModalOpen(true);
-  };
-
-  // Toggle single action permission
-  const handleToggleActionPermission = (module: string, action: string) => {
-    setEditorPermissions((prev) => ({
-      ...prev,
-      [module]: {
-        ...prev[module],
-        [action]: !prev[module]?.[action]
-      }
-    }));
-  };
-
-  // Toggle all actions for a module
-  const handleToggleModuleAll = (module: string) => {
-    const isAll = PERMISSION_ACTIONS.every((a) => editorPermissions[module]?.[a]);
-    setEditorPermissions((prev) => {
-      const nextMod: Record<string, boolean> = {};
-      PERMISSION_ACTIONS.forEach((a) => {
-        nextMod[a] = !isAll;
-      });
-      return { ...prev, [module]: nextMod };
-    });
-  };
-
-  // Toggle additional privilege
-  const handleTogglePrivilege = (priv: string) => {
-    setEditorPrivileges((prev) =>
-      prev.includes(priv) ? prev.filter((p) => p !== priv) : [...prev, priv]
-    );
-  };
-
-  // Submit Role Editor
-  const handleSaveRole = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editorRoleName.trim()) {
-      alert('Role name is required.');
-      return;
-    }
-
-    if (selectedRole) {
-      await updateRole(selectedRole.roleId || selectedRole.id, {
-        name: editorRoleName,
-        description: editorRoleDesc,
-        roleScope: editorRoleScope,
-        branchScope: editorBranchScope,
-        permissions: editorPermissions,
-        additionalPrivileges: editorPrivileges
-      });
-      setFeedbackMsg(`Role "${editorRoleName}" updated successfully.`);
-    } else {
-      await createRole({
-        name: editorRoleName,
-        description: editorRoleDesc,
-        roleScope: editorRoleScope,
-        branchScope: editorBranchScope,
-        permissions: editorPermissions,
-        additionalPrivileges: editorPrivileges
-      });
-      setFeedbackMsg(`Role "${editorRoleName}" created successfully.`);
-    }
-
-    setIsRoleEditorModalOpen(false);
-    setTimeout(() => setFeedbackMsg(null), 3500);
-  };
-
-  // Submit Invite Staff
-  const handleSendInvitation = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!inviteName.trim() || !inviteEmail.trim()) {
-      alert('Name and Email are required.');
-      return;
-    }
-
-    const matchedRole = roles.find((r) => r.roleId === inviteRoleId || r.id === inviteRoleId);
-    const matchedBranch = branches.find((b) => (b.id || b.branchId) === inviteBranchId);
-
-    const res = await inviteStaff({
-      name: inviteName,
-      email: inviteEmail,
-      mobile: inviteMobile,
-      roleId: inviteRoleId,
-      roleName: matchedRole?.name || 'Super Admin',
-      branchId: inviteBranchId,
-      branchName: matchedBranch?.name || 'All Branches',
-      additionalPrivileges: invitePrivileges
-    });
-
-    if (res.success) {
-      setGeneratedInviteLink(res.inviteUrl || 'https://tharo.tech/auth/invite?token=demo');
-      setFeedbackMsg(`Invitation sent to ${inviteEmail}.`);
-      setInviteName('');
-      setInviteEmail('');
-      setInviteMobile('');
-    } else {
-      alert(res.error || 'Failed to send invitation.');
-    }
-  };
-
-  // Filtered staff list
-  const filteredStaff = useMemo(() => {
-    return staff.filter((s) => {
-      const matchSearch =
-        searchQuery === '' ||
-        s.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        s.email.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (s.staffId && s.staffId.toLowerCase().includes(searchQuery.toLowerCase()));
-
-      const matchRole = roleFilter === 'ALL' || s.roleId === roleFilter || s.roleName === roleFilter;
-      const matchBranch = branchFilter === 'ALL' || s.branchId === branchFilter;
-      const matchStatus = statusFilter === 'ALL' || s.accountStatus === statusFilter;
-
-      return matchSearch && matchRole && matchBranch && matchStatus;
-    });
-  }, [staff, searchQuery, roleFilter, branchFilter, statusFilter]);
-
-  return (
-    <div className="space-y-4">
-      {feedbackMsg && (
-        <div className="p-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center justify-between shadow-xs animate-in fade-in">
-          <span>{feedbackMsg}</span>
-          <button onClick={() => setFeedbackMsg(null)} className="font-bold ml-2">✕</button>
-        </div>
-      )}
-
-      {/* Authority Banner Card (Cleaned Root Authority representation per Section 8A) */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-2">
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
-          <div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
-              <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                Organisation Staff & Role Authority Center
-              </h4>
-            </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Super Admin possesses Level 10 root authority. Manage employee accounts, delegate roles, and invite administrators.
-            </p>
-          </div>
-          <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 shrink-0">
-            Root Authority
-          </span>
-        </div>
-
-        {/* Sub-view switcher: Staff Directory vs Roles Management */}
-        <div className="flex items-center gap-2 pt-2 border-t border-slate-100 dark:border-slate-800">
-          <button
-            type="button"
-            onClick={() => setSubView('staff')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              subView === 'staff'
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Staff Directory ({staff.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setSubView('roles')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-              subView === 'roles'
-                ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
-                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-slate-900'
-            }`}
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Role Configuration ({roles.length})</span>
-          </button>
-        </div>
-      </div>
-
-      {/* ── SUBVIEW 1: STAFF DIRECTORY & TEAM MANAGEMENT (Section 8C) ── */}
-      {subView === 'staff' && (
-        <div className="space-y-3 animate-in fade-in duration-150">
-          {/* Action & Filter Header */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-2.5">
-            {/* Search Input */}
-            <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                placeholder="Search staff by name, email, or ID..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:border-[#008069]"
-              />
-            </div>
-
-            {/* Quick Filter Dropdowns */}
-            <div className="flex items-center gap-2">
-              <select
-                value={statusFilter}
-                onChange={(e) => setStatusFilter(e.target.value)}
-                className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">All Statuses</option>
-                <option value="Active">Active</option>
-                <option value="Pending Invitation">Pending</option>
-                <option value="Suspended">Suspended</option>
-                <option value="Deactivated">Deactivated</option>
-              </select>
-
-              <button
-                type="button"
-                onClick={() => {
-                  setGeneratedInviteLink(null);
-                  setIsInviteStaffModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069] text-white font-bold text-xs hover:bg-[#006a56] transition cursor-pointer shadow-xs shrink-0"
-              >
-                <UserPlus className="w-3.5 h-3.5" />
-                <span>Invite Staff / Admin</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Responsive Staff Cards List (No horizontal overflow per Section 8C) */}
-          <div className="space-y-2">
-            {filteredStaff.length === 0 ? (
-              <div className="p-8 text-center text-xs text-slate-500 rounded-2xl border border-dashed border-slate-300 dark:border-slate-700">
-                No staff members match the selected filters.
-              </div>
-            ) : (
-              filteredStaff.map((member) => (
-                <div
-                  key={member.id || member.staffId}
-                  className="p-3.5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 transition-all hover:border-slate-300 dark:hover:border-slate-600"
-                >
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-purple-600 text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs">
-                      {computeInitials(member.name)}
-                    </div>
-
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
-                          {member.name}
-                        </span>
-                        <span className="font-mono text-[10px] text-slate-400">
-                          {member.staffId}
-                        </span>
-                        <span className={`text-[9.5px] font-bold px-2 py-0.2 rounded-full ${
-                          member.accountStatus === 'Active'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : member.accountStatus === 'Pending Invitation'
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                            : 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                        }`}>
-                          {member.accountStatus}
-                        </span>
-                      </div>
-
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                        <span className="font-semibold text-indigo-600 dark:text-indigo-400">{member.roleName}</span>
-                        <span>•</span>
-                        <span className="truncate">{member.email}</span>
-                        {member.mobile && (
-                          <>
-                            <span>•</span>
-                            <span>{member.mobile}</span>
-                          </>
-                        )}
-                        <span>•</span>
-                        <span className="text-slate-600 dark:text-slate-300">{member.branchName}</span>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Context Actions for Staff Member */}
-                  <div className="flex items-center gap-1.5 self-end sm:self-center shrink-0">
-                    {member.accountStatus === 'Active' ? (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await updateStaff(member.staffId || member.id, { accountStatus: 'Suspended' });
-                          setFeedbackMsg(`Access suspended for ${member.name}.`);
-                        }}
-                        className="px-2.5 py-1 rounded-lg text-amber-700 bg-amber-50 dark:bg-amber-950/40 text-[11px] font-bold hover:bg-amber-100 transition cursor-pointer"
-                      >
-                        Suspend
-                      </button>
-                    ) : member.accountStatus === 'Suspended' ? (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await updateStaff(member.staffId || member.id, { accountStatus: 'Active' });
-                          setFeedbackMsg(`Access reactivated for ${member.name}.`);
-                        }}
-                        className="px-2.5 py-1 rounded-lg text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 text-[11px] font-bold hover:bg-emerald-100 transition cursor-pointer"
-                      >
-                        Reactivate
-                      </button>
-                    ) : null}
-
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        setTeamConfirm({
-                          kind: 'staff',
-                          id: member.staffId || member.id,
-                          name: member.name,
-                          anchorEl: e.currentTarget
-                        });
-                      }}
-                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition cursor-pointer"
-                      title="Remove Access"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── SUBVIEW 2: ROLE CONFIGURATION & PERMISSION EDITOR (Section 8D & 8F) ── */}
-      {subView === 'roles' && (
-        <div className="space-y-3 animate-in fade-in duration-150">
-          <div className="flex items-center justify-between">
-            <div>
-              <h5 className="font-extrabold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
-                Configurable Clinical & Administrative Roles
-              </h5>
-              <p className="text-[11px] text-slate-500">
-                Directly configure granular permissions across 16 clinical modules without predefined templates.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => handleOpenRoleEditor()}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069] text-white font-bold text-xs hover:bg-[#006a56] transition cursor-pointer shadow-xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Create New Role</span>
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {roles.map((r) => (
-              <div
-                key={r.roleId || r.id}
-                className="p-4 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3 flex flex-col justify-between"
-              >
-                <div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-extrabold text-sm text-slate-900 dark:text-white">
-                        {r.name}
-                      </span>
-                      {r.isSystemDefault && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                          System Default
-                        </span>
-                      )}
-                    </div>
-                    <span className="text-[10px] font-mono text-slate-500">
-                      {r.assignedCount || 1} Assigned
-                    </span>
-                  </div>
-
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    {r.description || 'Configurable role with custom granular module permissions.'}
-                  </p>
-
-                  <div className="flex flex-wrap gap-1 mt-2.5">
-                    <span className="text-[9.5px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold">
-                      Scope: {r.roleScope || 'Organisation'}
-                    </span>
-                    <span className="text-[9.5px] px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-700 dark:text-slate-300 font-semibold">
-                      Branches: {r.branchScope || 'All Branches'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenRoleEditor(r)}
-                    className="flex items-center gap-1 text-[#008069] dark:text-emerald-400 font-bold hover:underline cursor-pointer"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Configure Permissions</span>
-                  </button>
-
-                  {!r.isSystemDefault && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        setTeamConfirm({
-                          kind: 'role',
-                          id: r.roleId || r.id,
-                          name: r.name,
-                          anchorEl: e.currentTarget
-                        });
-                      }}
-                      className="text-rose-500 hover:text-rose-700 p-1 cursor-pointer"
-                      title="Delete Role"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL: INVITE STAFF / ADMINISTRATOR (Section 7A & 8C) ── */}
-      {isInviteStaffModalOpen && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in">
-          <div className="w-full max-w-lg bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <div className="flex items-center gap-2">
-                <UserPlus className="w-5 h-5 text-[#008069]" />
-                <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                  Invite Administrator or Staff Member
-                </h4>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsInviteStaffModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-800"
-              >
-                ✕
-              </button>
-            </div>
-
-            {generatedInviteLink ? (
-              <div className="space-y-3 py-2">
-                <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700 text-xs space-y-1">
-                  <div className="font-bold text-emerald-800 dark:text-emerald-200 flex items-center gap-1.5">
-                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                    <span>Single-Use Secure Invitation Link Generated</span>
-                  </div>
-                  <p className="text-[11px] text-slate-600 dark:text-slate-400">
-                    Share this unique token link with the invited administrator to set their password.
-                  </p>
-                  <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 font-mono text-[11px] truncate mt-1">
-                    {generatedInviteLink}
-                  </div>
-                </div>
-
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard.writeText(generatedInviteLink);
-                      alert('Invitation link copied to clipboard!');
-                      setIsInviteStaffModalOpen(false);
-                    }}
-                    className="px-4 py-2 rounded-xl bg-[#008069] text-white font-bold text-xs"
-                  >
-                    Copy Link & Close
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <form onSubmit={handleSendInvitation} className="space-y-3 text-xs">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Full Name</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Dr. Sneha Reddy"
-                    value={inviteName}
-                    onChange={(e) => setInviteName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Email Address</label>
-                    <input
-                      type="email"
-                      required
-                      placeholder="sneha@tharo.tech"
-                      value={inviteEmail}
-                      onChange={(e) => setInviteEmail(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Mobile Number</label>
-                    <input
-                      type="tel"
-                      placeholder="+91 98765 00000"
-                      value={inviteMobile}
-                      onChange={(e) => setInviteMobile(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Assigned Role</label>
-                    <select
-                      value={inviteRoleId}
-                      onChange={(e) => setInviteRoleId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
-                    >
-                      {roles.map((r) => (
-                        <option key={r.roleId || r.id} value={r.roleId || r.id}>
-                          {r.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Assigned Branch Scope</label>
-                    <select
-                      value={inviteBranchId}
-                      onChange={(e) => setInviteBranchId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
-                    >
-                      <option value="all">All Branches (Clinic-Wide)</option>
-                      {branches.map((b) => (
-                        <option key={b.id || b.branchId} value={b.id || b.branchId}>
-                          {b.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="pt-3 flex justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setIsInviteStaffModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-[#008069] text-white font-bold hover:bg-[#006a56]"
-                  >
-                    Generate & Send Invitation
-                  </button>
-                </div>
-              </form>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* ── MODAL: FULL ROLE & 16-MODULE PERMISSION EDITOR (Section 8E & 8F) ── */}
-      {isRoleEditorModalOpen && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-2 sm:p-4 bg-black/[0.16] dark:bg-black/[0.32] animate-in fade-in">
-          <div className="w-full max-w-4xl bg-white dark:bg-[#0f172a] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
-            {/* Header */}
-            <div className="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-              <div>
-                <h4 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">
-                  {selectedRole ? `Edit Role: ${selectedRole.name}` : 'Create New Custom Role'}
-                </h4>
-                <p className="text-xs text-slate-500">
-                  Granular permission control across all 16 clinical, financial and branch operations.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsRoleEditorModalOpen(false)}
-                className="w-7 h-7 rounded-full flex items-center justify-center text-slate-400 hover:text-slate-800"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Content Area */}
-            <form onSubmit={handleSaveRole} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-5 text-xs">
-              {/* Role Metadata */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Role Title</label>
-                  <input
-                    type="text"
-                    required
-                    value={editorRoleName}
-                    onChange={(e) => setEditorRoleName(e.target.value)}
-                    placeholder="e.g. Senior Oral Surgeon"
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Role Description</label>
-                  <input
-                    type="text"
-                    value={editorRoleDesc}
-                    onChange={(e) => setEditorRoleDesc(e.target.value)}
-                    placeholder="Responsibilities and clinical remit"
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Role Scope</label>
-                  <select
-                    value={editorRoleScope}
-                    onChange={(e: any) => setEditorRoleScope(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
-                  >
-                    <option value="Organisation">Organisation-Wide</option>
-                    <option value="Branch">Branch-Specific</option>
-                    <option value="Custom">Custom Scope</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Branch Scope</label>
-                  <select
-                    value={editorBranchScope}
-                    onChange={(e) => setEditorBranchScope(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
-                  >
-                    <option value="All Branches">All Branches</option>
-                    <option value="Assigned Branch">Assigned Branch Only</option>
-                  </select>
-                </div>
-              </div>
-
-              {/* Module Grouped Permission Grid */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h5 className="font-extrabold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
-                    {permissionModules.length} {terminology.orgLabel} & Administrative Modules Permission Grid
-                  </h5>
-                  <span className="text-[10px] text-slate-400">Click actions to toggle privileges</span>
-                </div>
-
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                  {permissionModules.map((module) => {
-                    const modPerms = editorPermissions[module] || {};
-                    const isAll = PERMISSION_ACTIONS.every((a) => modPerms[a]);
-
-                    return (
-                      <div
-                        key={module}
-                        className="p-3.5 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-2"
-                      >
-                        <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-700/60 pb-2">
-                          <span className="font-bold text-xs text-slate-900 dark:text-white truncate">
-                            {module}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleToggleModuleAll(module)}
-                            className="text-[10px] font-bold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
-                          >
-                            {isAll ? 'Deselect All' : 'Select All'}
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap gap-1.5 pt-1">
-                          {PERMISSION_ACTIONS.map((action) => {
-                            const isChecked = Boolean(modPerms[action]);
-                            return (
-                              <button
-                                key={action}
-                                type="button"
-                                onClick={() => handleToggleActionPermission(module, action)}
-                                className={`px-2 py-1 rounded-lg text-[10.5px] font-bold transition cursor-pointer flex items-center gap-1 ${
-                                  isChecked
-                                    ? 'bg-emerald-500 text-white shadow-2xs'
-                                    : 'bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-200'
-                                }`}
-                              >
-                                {isChecked && <Check className="w-3 h-3" />}
-                                <span>{action}</span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Additional Privileges (Section 8G) */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-3">
-                <h5 className="font-extrabold text-xs text-slate-900 dark:text-white uppercase tracking-wider">
-                  Additional Root & Administrative Privileges
-                </h5>
-                <p className="text-[11px] text-slate-500">
-                  Assign independent authority switches beyond standard module CRUD actions.
-                </p>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-1">
-                  {ADDITIONAL_PRIVILEGES_LIST.map((priv) => {
-                    const isChecked = editorPrivileges.includes(priv);
-                    return (
-                      <button
-                        key={priv}
-                        type="button"
-                        onClick={() => handleTogglePrivilege(priv)}
-                        className={`p-2 rounded-xl text-left text-xs font-semibold flex items-center justify-between border transition cursor-pointer ${
-                          isChecked
-                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300'
-                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-400'
-                        }`}
-                      >
-                        <span className="truncate pr-1 text-[11px]">{priv}</span>
-                        {isChecked ? (
-                          <CheckSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                        ) : (
-                          <Square className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Footer CTA */}
-              <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setIsRoleEditorModalOpen(false)}
-                  className="px-4 py-2 rounded-xl text-slate-600 font-semibold hover:bg-slate-100"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2 rounded-xl bg-[#008069] text-white font-bold hover:bg-[#006a56] shadow-xs"
-                >
-                  Save Role Permissions
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      <TahoeConfirmPopover
-        open={Boolean(teamConfirm)}
-        title={teamConfirm?.kind === 'staff' ? 'Remove Staff Access' : 'Delete Role'}
-        description={
-          teamConfirm?.kind === 'staff'
-            ? `Remove access for ${teamConfirm.name}?`
-            : `Delete role "${teamConfirm?.name ?? ''}"?`
-        }
-        confirmLabel={teamConfirm?.kind === 'staff' ? 'Remove Access' : 'Delete Role'}
-        tone="danger"
-        accentTheme="emerald"
-        isBusy={isConfirmBusy}
-        anchorEl={teamConfirm?.anchorEl ?? null}
-        onConfirm={async () => {
-          if (!teamConfirm) return;
-          setIsConfirmBusy(true);
-          try {
-            if (teamConfirm.kind === 'staff') {
-              await deleteStaff(teamConfirm.id);
-              setFeedbackMsg('Staff access removed.');
-            } else {
-              await deleteRole(teamConfirm.id);
-              setFeedbackMsg('Role deleted.');
-            }
-            setTeamConfirm(null);
-          } finally {
-            setIsConfirmBusy(false);
-          }
-        }}
-        onCancel={() => setTeamConfirm(null)}
-      />
     </div>
   );
 }
@@ -1937,7 +1241,6 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
     branches,
     currentBranch,
     isMultiBranch,
-    planTier,
     branchLimit,
     createBranch,
     updateBranch,
@@ -1945,18 +1248,21 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
     openUpgradeModal,
     demoPlan,
     terminology,
-    verticalConfig
   } = useBranch();
 
-  // Wizard state: false (list view) or step number 1 to 7
+  // Wizard state: null (list view) or step number 1 to 7
   const [wizardStep, setWizardStep] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [editingBranchId, setEditingBranchId] = useState<string | null>(null);
+  const [isSubmittingBranch, setIsSubmittingBranch] = useState(false);
+  const [wizardError, setWizardError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [branchToDeactivate, setBranchToDeactivate] = useState<{
     id: string;
     name: string;
     anchorEl: HTMLElement | null;
   } | null>(null);
   const [isDeactivatingBranch, setIsDeactivatingBranch] = useState(false);
+  const docFileInputRef = useRef<HTMLInputElement>(null);
 
   // 7-Step Branch Form State
   // Step 1: Identity
@@ -1964,7 +1270,6 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
   const [formDisplayName, setFormDisplayName] = useState('');
   const [formCode, setFormCode] = useState('');
   const [formType, setFormType] = useState<'Flagship' | 'Satellite' | 'Specialist' | 'Express'>('Satellite');
-  const [formDescription, setFormDescription] = useState('');
 
   // Step 2: Legal & Tax
   const [formLegalName, setFormLegalName] = useState(terminology.orgEntityNameDefault);
@@ -1978,7 +1283,6 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
   const [formAddress1, setFormAddress1] = useState('');
   const [formAddress2, setFormAddress2] = useState('');
   const [formCity, setFormCity] = useState('');
-  const [formDistrict, setFormDistrict] = useState('');
   const [formState, setFormState] = useState('Kerala');
   const [formPincode, setFormPincode] = useState('');
   const [formCountry, setFormCountry] = useState('India');
@@ -2001,79 +1305,198 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
     { name: 'GSTIN_Registration_Certificate.pdf', type: 'PDF' }
   ]);
 
-  // Open Wizard
+  const resetWizardForm = () => {
+    setEditingBranchId(null);
+    setWizardError(null);
+    setFormName('');
+    setFormDisplayName('');
+    setFormCode('');
+    setFormType('Satellite');
+    setFormLegalName(terminology.orgEntityNameDefault);
+    setFormGstin('');
+    setFormPan('');
+    setFormClinicRegNo('');
+    setFormStateLicence('');
+    setFormTaxState('Kerala');
+    setFormAddress1('');
+    setFormAddress2('');
+    setFormCity('');
+    setFormState('Kerala');
+    setFormPincode('');
+    setFormCountry('India');
+    setFormPhone('');
+    setFormAltPhone('');
+    setFormEmail('');
+    setFormEmergencyContact('');
+    setFormManager('');
+    setFormUnits(3);
+    setFormWorkingHours('Mon-Sat: 09:00 AM - 08:00 PM');
+    setFormWeeklyHolidays('Sunday');
+    setUploadedDocs([
+      { name: `${terminology.orgLabel}_Establishment_Registration.pdf`, type: 'PDF' },
+      { name: 'GSTIN_Registration_Certificate.pdf', type: 'PDF' }
+    ]);
+  };
+
+  // Open Wizard (Add Mode)
   const handleStartAddBranch = () => {
     if (demoPlan === 'BASIC' || !isMultiBranch || branches.length >= branchLimit) {
       openUpgradeModal();
       return;
     }
-    // Auto-generate branch code
+    resetWizardForm();
     setFormCode(`BR-${branches.length + 1}`);
     setWizardStep(1);
   };
 
-  // Submit complete branch
+  // Open Wizard (Edit Mode)
+  const handleStartEditBranch = (branch: DentalBranch) => {
+    const id = branch.id || branch.branchId || '';
+    if (!id) return;
+    setEditingBranchId(id);
+    setWizardError(null);
+    setFormName(branch.name || '');
+    setFormDisplayName(branch.name || '');
+    setFormCode(branch.code || '');
+    setFormType((branch.type as 'Flagship' | 'Satellite' | 'Specialist' | 'Express') || 'Satellite');
+    setFormLegalName(branch.legalEntityName || branch.name || terminology.orgEntityNameDefault);
+    setFormGstin(branch.gstin || '');
+    setFormPan(branch.pan || '');
+    setFormClinicRegNo(branch.clinicRegNumber || '');
+    setFormStateLicence(branch.stateLicenceNumber || '');
+    setFormTaxState(branch.taxState || branch.state || 'Kerala');
+    setFormAddress1(branch.address || '');
+    setFormAddress2(branch.addressLine2 || '');
+    setFormCity(branch.city || '');
+    setFormState(branch.state || 'Kerala');
+    setFormPincode(branch.pincode || '');
+    setFormCountry(branch.country || 'India');
+    setFormPhone(branch.phone || '');
+    setFormAltPhone(branch.alternatePhone || '');
+    setFormEmail(branch.email || '');
+    setFormEmergencyContact(branch.emergencyContact || '');
+    setFormManager(branch.branchManager || '');
+    setFormUnits(Number(branch.unitsCount || branch.chairsCount || (branch as DentalBranch & { stationsCount?: number }).stationsCount || 3));
+    setFormWorkingHours(branch.workingHours || 'Mon-Sat: 09:00 AM - 08:00 PM');
+    setFormWeeklyHolidays(branch.weeklyHolidays || 'Sunday');
+    setWizardStep(1);
+  };
+
+  const handleUploadComplianceDoc = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const ext = file.name.split('.').pop()?.toUpperCase() || 'FILE';
+    setUploadedDocs((prev) => [...prev, { name: file.name, type: ext }]);
+    e.target.value = '';
+  };
+
+  // Submit complete branch (Create or Edit)
   const handleFinalSubmitBranch = async () => {
-    if (!formName.trim() || !formAddress1.trim()) {
-      alert('Branch name and address are required.');
+    if (isSubmittingBranch) return;
+    setWizardError(null);
+
+    if (!formName.trim()) {
+      setWizardError('Registered branch name is required.');
+      setWizardStep(1);
+      return;
+    }
+    if (!formAddress1.trim()) {
+      setWizardError('Branch street address is required.');
+      setWizardStep(3);
       return;
     }
 
-    const fullAddress = formAddress2 ? `${formAddress1}, ${formAddress2}` : formAddress1;
+    const fullAddress = formAddress2.trim()
+      ? `${formAddress1.trim()}, ${formAddress2.trim()}`
+      : formAddress1.trim();
 
-    const res = await createBranch({
-      name: formName,
-      code: formCode || `BR-${branches.length + 1}`,
+    const payload: Partial<DentalBranch> = {
+      name: formName.trim(),
+      code: formCode.trim() || `BR-${branches.length + 1}`,
       type: formType,
       address: fullAddress,
-      city: formCity || 'Calicut',
-      state: formState || 'Kerala',
-      pincode: formPincode,
-      country: formCountry,
-      phone: formPhone,
-      alternatePhone: formAltPhone,
-      email: formEmail,
-      branchManager: formManager || terminology.leadStaffDesignation,
-      chairsCount: formUnits,
-      stationsCount: formUnits,
-      unitsCount: formUnits,
-      workingHours: formWorkingHours,
-      weeklyHolidays: formWeeklyHolidays,
-      emergencyContact: formEmergencyContact,
-      legalEntityName: formLegalName,
-      gstin: formGstin,
-      pan: formPan,
-      clinicRegNumber: formClinicRegNo,
-      stateLicenceNumber: formStateLicence,
-      taxState: formTaxState
-    });
+      addressLine2: formAddress2.trim() || undefined,
+      city: formCity.trim() || 'Calicut',
+      state: formState.trim() || 'Kerala',
+      pincode: formPincode.trim(),
+      country: formCountry.trim() || 'India',
+      phone: formPhone.trim(),
+      alternatePhone: formAltPhone.trim(),
+      email: formEmail.trim(),
+      branchManager: formManager.trim() || terminology.leadStaffDesignation,
+      chairsCount: Math.max(1, Number(formUnits) || 1),
+      stationsCount: Math.max(1, Number(formUnits) || 1),
+      unitsCount: Math.max(1, Number(formUnits) || 1),
+      workingHours: formWorkingHours.trim() || 'Mon-Sat: 09:00 AM - 08:00 PM',
+      weeklyHolidays: formWeeklyHolidays.trim() || 'Sunday',
+      emergencyContact: formEmergencyContact.trim(),
+      legalEntityName: formLegalName.trim(),
+      gstin: formGstin.trim().toUpperCase(),
+      pan: formPan.trim().toUpperCase(),
+      clinicRegNumber: formClinicRegNo.trim(),
+      stateLicenceNumber: formStateLicence.trim(),
+      taxState: formTaxState.trim() || formState.trim() || 'Kerala'
+    };
 
-    if (res.success) {
-      setWizardStep(null);
-      setFeedback(`Branch "${formName}" created and verified successfully.`);
-      setTimeout(() => setFeedback(null), 4000);
-    } else {
-      alert(res.error || 'Failed to create branch.');
+    setIsSubmittingBranch(true);
+    try {
+      const res = editingBranchId
+        ? await updateBranch(editingBranchId, payload)
+        : await createBranch(payload);
+
+      if (res.success) {
+        const savedName = formName.trim();
+        const wasEditing = Boolean(editingBranchId);
+        setWizardStep(null);
+        resetWizardForm();
+        setFeedback({
+          type: 'success',
+          text: wasEditing
+            ? `Branch "${savedName}" updated successfully.`
+            : `Branch "${savedName}" created and activated successfully.`
+        });
+        setTimeout(() => setFeedback(null), 4000);
+      } else {
+        setWizardError(res.error || 'Could not save branch details.');
+      }
+    } catch (err: unknown) {
+      setWizardError(err instanceof Error ? err.message : 'Could not save branch details.');
+    } finally {
+      setIsSubmittingBranch(false);
     }
   };
 
   return (
     <div className="space-y-4">
       {feedback && (
-        <div className="p-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center justify-between shadow-xs animate-in fade-in">
-          <span>{feedback}</span>
-          <button onClick={() => setFeedback(null)} className="font-bold ml-2">✕</button>
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 animate-in fade-in ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          <span>{feedback.text}</span>
+          <button
+            type="button"
+            onClick={() => setFeedback(null)}
+            data-tahoe-tooltip="Dismiss"
+            aria-label="Dismiss notice"
+            className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
-      {/* ── 7-STEP BRANCH CREATION WIZARD (Section 9B) ── */}
+      {/* ── 7-STEP BRANCH CREATION / EDIT WIZARD ── */}
       {wizardStep !== null ? (
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-4">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
           {/* Step Progress Tracker */}
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">
-                Step {wizardStep} of 7: {
+              <span className="text-[11px] font-semibold text-[#0f766e] dark:text-teal-400">
+                Step {wizardStep} of 7 · {
                   wizardStep === 1 ? 'Branch Identity' :
                   wizardStep === 2 ? 'Legal & Tax Details' :
                   wizardStep === 3 ? 'Branch Address' :
@@ -2082,65 +1505,84 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
                   wizardStep === 6 ? 'Compliance Documents' : 'Review & Save'
                 }
               </span>
-              <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                New Clinic Location Setup
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white mt-0.5">
+                {editingBranchId
+                  ? `Edit ${formName || terminology.orgLabel} Location`
+                  : `New ${terminology.orgLabel} Location Setup`}
               </h4>
             </div>
             <button
               type="button"
-              onClick={() => setWizardStep(null)}
-              className="text-xs font-bold text-slate-500 hover:text-slate-800"
+              onClick={() => {
+                setWizardStep(null);
+                resetWizardForm();
+              }}
+              className="h-8 px-3 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-900/6 dark:hover:bg-white/10 transition cursor-pointer"
             >
               Cancel
             </button>
           </div>
+
+          {wizardError && (
+            <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2">
+              <span>{wizardError}</span>
+              <button
+                type="button"
+                onClick={() => setWizardError(null)}
+                className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
           {/* Step 1: Branch Identity */}
           {wizardStep === 1 && (
             <div className="space-y-3 text-xs animate-in fade-in">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Registered Branch Name</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Registered Branch Name</label>
                   <input
                     type="text"
                     required
-                    placeholder="e.g. ABC Clinic Trivandrum"
+                    placeholder={`e.g. ${terminology.orgEntityNameDefault}`}
                     value={formName}
                     onChange={(e) => setFormName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Display Name</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Short Label</label>
                   <input
                     type="text"
-                    placeholder="Short clinic label"
+                    placeholder="Short branch display label"
                     value={formDisplayName}
                     onChange={(e) => setFormDisplayName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Branch Code (Auto-Generated)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Branch Code</label>
                   <input
                     type="text"
                     value={formCode}
                     onChange={(e) => setFormCode(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-bold text-[#008069]"
+                    className={`${SETTINGS_FIELD_CLASS} font-mono text-[#0f766e] dark:text-teal-400`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Branch Type</label>
-                  <select
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Branch Type</label>
+                  <SalonSelect
+                    aria-label="Branch Type"
                     value={formType}
-                    onChange={(e: any) => setFormType(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold cursor-pointer"
+                    onValueChange={(val) => setFormType(val as 'Flagship' | 'Satellite' | 'Specialist' | 'Express')}
+                    className={SETTINGS_FIELD_CLASS}
                   >
                     <option value="Satellite">Satellite Location</option>
-                    <option value="Flagship">Flagship Hospital</option>
-                    <option value="Specialist">Specialist Surgical Centre</option>
-                    <option value="Express">Express Clinic</option>
-                  </select>
+                    <option value="Flagship">Flagship Location</option>
+                    <option value="Specialist">Specialist Centre</option>
+                    <option value="Express">Express Studio</option>
+                  </SalonSelect>
                 </div>
               </div>
             </div>
@@ -2151,42 +1593,61 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
             <div className="space-y-3 text-xs animate-in fade-in">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Legal Entity Name</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Legal Entity Name</label>
                   <input
                     type="text"
                     value={formLegalName}
                     onChange={(e) => setFormLegalName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">GSTIN (Validated)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">GSTIN</label>
                   <input
                     type="text"
                     placeholder="32AABCA1234F1Z5"
                     value={formGstin}
                     onChange={(e) => setFormGstin(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-bold"
+                    className={`${SETTINGS_FIELD_CLASS} font-mono tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Entity PAN (Legal Level)</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Entity PAN</label>
                   <input
                     type="text"
                     placeholder="AABCA1234F"
                     value={formPan}
                     onChange={(e) => setFormPan(e.target.value.toUpperCase())}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-bold"
+                    className={`${SETTINGS_FIELD_CLASS} font-mono tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">{terminology.licenseLabel}</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">{terminology.licenseLabel}</label>
                   <input
                     type="text"
                     placeholder={terminology.licensePlaceholder}
                     value={formClinicRegNo}
                     onChange={(e) => setFormClinicRegNo(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono font-semibold"
+                    className={`${SETTINGS_FIELD_CLASS} font-mono`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">State Licence Number</label>
+                  <input
+                    type="text"
+                    placeholder="State permit / trade licence"
+                    value={formStateLicence}
+                    onChange={(e) => setFormStateLicence(e.target.value)}
+                    className={SETTINGS_FIELD_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Tax Jurisdiction State</label>
+                  <input
+                    type="text"
+                    value={formTaxState}
+                    onChange={(e) => setFormTaxState(e.target.value)}
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
               </div>
@@ -2196,45 +1657,66 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
           {/* Step 3: Branch Address */}
           {wizardStep === 3 && (
             <div className="space-y-3 text-xs animate-in fade-in">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Address Line 1</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="Street name, landmark, building number"
-                  value={formAddress1}
-                  onChange={(e) => setFormAddress1(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
-                />
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">City</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Address Line 1</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Street name, landmark, building number"
+                    value={formAddress1}
+                    onChange={(e) => setFormAddress1(e.target.value)}
+                    className={SETTINGS_FIELD_CLASS}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Address Line 2 (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="Floor, wing, complex"
+                    value={formAddress2}
+                    onChange={(e) => setFormAddress2(e.target.value)}
+                    className={SETTINGS_FIELD_CLASS}
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">City</label>
                   <input
                     type="text"
                     placeholder="City"
                     value={formCity}
                     onChange={(e) => setFormCity(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">State</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">State</label>
                   <input
                     type="text"
                     value={formState}
                     onChange={(e) => setFormState(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">PIN Code</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">PIN Code</label>
                   <input
                     type="text"
                     placeholder="673001"
                     value={formPincode}
                     onChange={(e) => setFormPincode(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Country</label>
+                  <input
+                    type="text"
+                    value={formCountry}
+                    onChange={(e) => setFormCountry(e.target.value)}
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
               </div>
@@ -2246,43 +1728,43 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
             <div className="space-y-3 text-xs animate-in fade-in">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Official Branch Phone</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Official Branch Phone</label>
                   <input
                     type="tel"
                     placeholder="+91 98765 00000"
                     value={formPhone}
                     onChange={(e) => setFormPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Alternate Phone</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Alternate Phone</label>
                   <input
                     type="tel"
                     placeholder="+91 98765 00001"
                     value={formAltPhone}
                     onChange={(e) => setFormAltPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Branch Email</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Branch Email</label>
                   <input
                     type="email"
-                    placeholder="branch@dentobees.com"
+                    placeholder="desk@business.in"
                     value={formEmail}
                     onChange={(e) => setFormEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Emergency Escalation Contact</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Emergency Escalation Contact</label>
                   <input
                     type="tel"
                     placeholder="+91 98765 99999"
                     value={formEmergencyContact}
                     onChange={(e) => setFormEmergencyContact(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
                   />
                 </div>
               </div>
@@ -2294,42 +1776,42 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
             <div className="space-y-3 text-xs animate-in fade-in">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Branch Manager</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Branch Manager</label>
                   <input
                     type="text"
-                    placeholder="Dr. Aryan Mehta"
+                    placeholder={terminology.leadStaffDesignation}
                     value={formManager}
                     onChange={(e) => setFormManager(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">{terminology.unitLabelPlural}</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">{terminology.unitLabelPlural}</label>
                   <input
                     type="number"
                     min={1}
                     max={50}
                     value={formUnits}
-                    onChange={(e) => setFormUnits(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    onChange={(e) => setFormUnits(Math.max(1, Number(e.target.value) || 1))}
+                    className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Operating Hours</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Operating Hours</label>
                   <input
                     type="text"
                     value={formWorkingHours}
                     onChange={(e) => setFormWorkingHours(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">Weekly Holidays</label>
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-zinc-300 mb-1">Weekly Holidays</label>
                   <input
                     type="text"
                     value={formWeeklyHolidays}
                     onChange={(e) => setFormWeeklyHolidays(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-semibold"
+                    className={SETTINGS_FIELD_CLASS}
                   />
                 </div>
               </div>
@@ -2339,19 +1821,50 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
           {/* Step 6: Documents */}
           {wizardStep === 6 && (
             <div className="space-y-3 text-xs animate-in fade-in">
-              <p className="text-[11px] text-slate-500">
-                Uploaded compliance documents (PDF/JPG) are securely stored and verified against state {terminology.orgLabel.toLowerCase()} registration guidelines.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-slate-500 dark:text-zinc-400">
+                  Compliance documents (PDF/JPG/PNG) attached to this {terminology.orgLabel.toLowerCase()} registration
+                </p>
+                <input
+                  ref={docFileInputRef}
+                  type="file"
+                  accept=".pdf,image/*"
+                  onChange={handleUploadComplianceDoc}
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => docFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1.5 h-8 px-3 rounded-xl bg-slate-900/6 dark:bg-white/[0.08] hover:bg-slate-900/10 dark:hover:bg-white/[0.12] text-slate-800 dark:text-zinc-100 text-xs font-semibold cursor-pointer"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+                  <span>Attach Document</span>
+                </button>
+              </div>
               <div className="space-y-2">
                 {uploadedDocs.map((doc, idx) => (
-                  <div key={idx} className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <FileCheck className="w-4 h-4 text-emerald-600" />
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">{doc.name}</span>
+                  <div
+                    key={`${doc.name}-${idx}`}
+                    className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FileCheck className="w-4 h-4 text-[#0f766e] dark:text-teal-400 shrink-0" />
+                      <span className="font-semibold text-slate-800 dark:text-zinc-200 truncate">{doc.name}</span>
                     </div>
-                    <span className="text-[10px] font-bold text-emerald-600 bg-emerald-50 dark:bg-emerald-950 px-2 py-0.5 rounded">
-                      Verified
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-500/10 dark:text-emerald-300 px-2 py-0.5 rounded-md">
+                        {doc.type} · Ready
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setUploadedDocs((prev) => prev.filter((_, i) => i !== idx))}
+                        aria-label={`Remove ${doc.name}`}
+                        data-tahoe-tooltip="Remove document"
+                        className="p-1 rounded-lg text-slate-400 hover:text-rose-600 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -2361,28 +1874,28 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
           {/* Step 7: Review & Save */}
           {wizardStep === 7 && (
             <div className="space-y-3 text-xs animate-in fade-in">
-              <div className="p-3.5 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-500/20 space-y-2">
-                <div className="font-bold text-sm text-[#008069] dark:text-emerald-400">
-                  Review & Confirm New {terminology.orgLabel} Branch
+              <div className="p-3.5 rounded-2xl bg-emerald-500/8 dark:bg-emerald-500/10 border border-emerald-500/20 space-y-2">
+                <div className="font-semibold text-sm text-[#0f766e] dark:text-teal-300">
+                  {editingBranchId ? `Review Updates for ${formName}` : `Review New ${terminology.orgLabel} Branch`}
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-slate-700 dark:text-slate-300">
-                  <div>Branch Name: <span className="font-bold">{formName}</span></div>
-                  <div>Code: <span className="font-mono font-bold">{formCode}</span></div>
-                  <div>{terminology.unitLabelPlural}: <span className="font-bold">{formUnits} {terminology.unitLabelPlural}</span></div>
-                  <div>Manager: <span className="font-bold">{formManager || terminology.leadStaffDesignation}</span></div>
-                  <div className="col-span-2">Address: <span className="font-bold">{formAddress1}, {formCity}</span></div>
+                <div className="grid grid-cols-2 gap-2 text-slate-700 dark:text-zinc-300">
+                  <div>Branch Name: <span className="font-semibold">{formName || '—'}</span></div>
+                  <div>Code: <span className="font-mono font-semibold">{formCode || '—'}</span></div>
+                  <div>{terminology.unitLabelPlural}: <span className="font-semibold tabular-nums">{formUnits} {terminology.unitLabelPlural}</span></div>
+                  <div>Manager: <span className="font-semibold">{formManager || terminology.leadStaffDesignation}</span></div>
+                  <div className="col-span-2">Address: <span className="font-semibold">{formAddress1 || '—'}{formCity ? `, ${formCity}` : ''}</span></div>
                 </div>
               </div>
             </div>
           )}
 
           {/* Navigation Controls between Steps */}
-          <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between">
             <button
               type="button"
-              disabled={wizardStep === 1}
+              disabled={wizardStep === 1 || isSubmittingBranch}
               onClick={() => setWizardStep((prev) => Math.max(1, (prev || 1) - 1))}
-              className="px-3.5 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 font-bold text-xs disabled:opacity-40"
+              className="h-8 px-3.5 rounded-xl bg-slate-900/6 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 font-semibold text-xs disabled:opacity-40 cursor-pointer"
             >
               Previous
             </button>
@@ -2391,38 +1904,43 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
               <button
                 type="button"
                 onClick={() => setWizardStep((prev) => Math.min(7, (prev || 1) + 1))}
-                className="px-4 py-1.5 rounded-xl bg-[#008069] text-white font-bold text-xs hover:bg-[#006a56]"
+                className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer"
               >
                 Continue to Step {wizardStep + 1}
               </button>
             ) : (
               <button
                 type="button"
-                onClick={handleFinalSubmitBranch}
-                className="px-5 py-2 rounded-xl bg-[#008069] text-white font-bold text-xs hover:bg-[#006a56] shadow-xs"
+                disabled={isSubmittingBranch}
+                onClick={() => void handleFinalSubmitBranch()}
+                className="h-8 px-5 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer disabled:opacity-60"
               >
-                Save & Unlock Branch
+                {isSubmittingBranch
+                  ? 'Saving'
+                  : editingBranchId
+                    ? 'Save Branch Changes'
+                    : 'Save & Unlock Branch'}
               </button>
             )}
           </div>
         </div>
       ) : (
         /* ── BRANCH LIST & TOPOLOGY (CRUD View) ── */
-        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-4">
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
+        <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
             <div>
-              <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
                 {terminology.orgLabel} Branch Topology & Roster ({branches.length} Locations)
               </h4>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Configured {terminology.orgLabel.toLowerCase()} branches, {terminology.unitLabelPlural.toLowerCase()}, and staff.
+              <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                Configured {terminology.orgLabel.toLowerCase()} branches, {terminology.unitLabelPlural.toLowerCase()}, and managers
               </p>
             </div>
 
             <button
               type="button"
               onClick={handleStartAddBranch}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#008069] text-white font-bold text-xs hover:bg-[#006a56] transition cursor-pointer shadow-xs"
+              className="flex items-center gap-1.5 h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white font-semibold text-xs transition cursor-pointer"
             >
               <Plus className="w-3.5 h-3.5" />
               <span>Add {terminology.orgLabel} Branch</span>
@@ -2434,50 +1952,61 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
             {branches.map((b) => (
               <div
                 key={b.id || b.branchId}
-                className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-2.5 flex flex-col justify-between"
+                className="p-4 rounded-2xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-2.5 flex flex-col justify-between"
               >
                 <div>
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-extrabold text-sm text-slate-900 dark:text-white">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-semibold text-sm text-slate-900 dark:text-white truncate">
                         {b.name}
                       </span>
                       {b.isPrimary && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 shrink-0">
                           HQ
                         </span>
                       )}
                     </div>
-                    <span className="text-[10px] font-mono text-slate-500">{b.code}</span>
+                    <span className="text-[11px] font-mono text-slate-500 dark:text-zinc-400 shrink-0">{b.code}</span>
                   </div>
 
-                  <p className="text-[11px] text-slate-500 mt-0.5">{b.address}</p>
+                  <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 mt-1 leading-snug">{b.address}</p>
 
-                  <div className="pt-2 text-[10.5px] text-slate-600 dark:text-slate-400 space-y-0.5">
-                    <div>Manager: <span className="font-semibold text-slate-800 dark:text-slate-200">{b.branchManager || terminology.leadStaffDesignation}</span></div>
-                    <div>{terminology.unitLabelPlural}: <span className="font-semibold text-slate-800 dark:text-slate-200">{b.unitsCount || b.chairsCount || (b as any).stationsCount || 3} {terminology.unitLabelPlural}</span></div>
+                  <div className="pt-2 text-[11px] text-slate-600 dark:text-zinc-400 space-y-0.5 tabular-nums">
+                    <div>Manager: <span className="font-semibold text-slate-800 dark:text-zinc-200">{b.branchManager || terminology.leadStaffDesignation}</span></div>
+                    <div>{terminology.unitLabelPlural}: <span className="font-semibold text-slate-800 dark:text-zinc-200">{b.unitsCount || b.chairsCount || (b as DentalBranch & { stationsCount?: number }).stationsCount || 3} {terminology.unitLabelPlural}</span></div>
                     {b.gstin && <div>GSTIN: <span className="font-mono">{b.gstin}</span></div>}
                   </div>
                 </div>
 
-                <div className="pt-2 border-t border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-[11px]">
-                  <span className="text-emerald-600 font-bold">Active Branch</span>
+                <div className="pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-[11.5px]">
+                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">Active Branch</span>
 
-                  {!b.isPrimary && (
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
-                      onClick={(e) => {
-                        setBranchToDeactivate({
-                          id: b.id || b.branchId || '',
-                          name: b.name,
-                          anchorEl: e.currentTarget
-                        });
-                      }}
-                      className="text-rose-500 hover:text-rose-700 font-semibold cursor-pointer"
+                      onClick={() => handleStartEditBranch(b)}
+                      className="inline-flex items-center gap-1 text-[#0f766e] dark:text-teal-400 hover:underline font-semibold cursor-pointer"
                     >
-                      Deactivate
+                      <Edit3 className="w-3 h-3" />
+                      <span>Edit</span>
                     </button>
-                  )}
+
+                    {!b.isPrimary && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          setBranchToDeactivate({
+                            id: b.id || b.branchId || '',
+                            name: b.name,
+                            anchorEl: e.currentTarget
+                          });
+                        }}
+                        className="text-rose-600 dark:text-rose-400 hover:underline font-semibold cursor-pointer"
+                      >
+                        Deactivate
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))}
@@ -2491,15 +2020,19 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
         description={`Deactivate branch "${branchToDeactivate?.name ?? ''}"?`}
         confirmLabel="Deactivate Branch"
         tone="danger"
-        accentTheme="emerald"
+        accentTheme="teal"
         isBusy={isDeactivatingBranch}
         anchorEl={branchToDeactivate?.anchorEl ?? null}
         onConfirm={async () => {
           if (!branchToDeactivate) return;
           setIsDeactivatingBranch(true);
           try {
-            await deleteBranch(branchToDeactivate.id);
-            setFeedback('Branch deactivated.');
+            const res = await deleteBranch(branchToDeactivate.id);
+            if (res.success) {
+              setFeedback({ type: 'success', text: `Branch "${branchToDeactivate.name}" deactivated.` });
+            } else {
+              setFeedback({ type: 'error', text: res.error || 'Could not deactivate branch.' });
+            }
             setBranchToDeactivate(null);
           } finally {
             setIsDeactivatingBranch(false);
@@ -3230,87 +2763,124 @@ function SectionBillingSubscription({ tenant: _tenant }: { tenant: Tenant | null
 // 6. SECTION: SECURITY & PRIVACY (Section 11: Preserved Intact)
 // Kept clean: No session timeout, no audit log inside profile
 // ─────────────────────────────────────────────────────────────────────────────
-function SectionSecurityPrivacy() {
-  const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
-  const [supportAccessAllowed, setSupportAccessAllowed] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+function SectionSecurityPrivacy({ tenant }: { tenant: Tenant | null }) {
+  const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
 
   const ACTIVE_SESSIONS = [
     { device: 'MacBook Pro 16" (Sonoma 14.5)', browser: 'Chrome 126.0 (Apple Silicon)', ip: '103.21.144.92 (Calicut, India)', isCurrent: true, lastActive: 'Active Now' },
     { device: 'iPhone 15 Pro Max (iOS 17.5.1)', browser: 'Mobile Safari', ip: '49.37.199.12 (Kochi, India)', isCurrent: false, lastActive: '24 mins ago' }
   ];
 
+  const handleToggleTwoFactor = async (next: boolean) => {
+    setData((prev) => ({ ...prev, settings: { ...prev.settings, twoFactorEnabled: next } }));
+    await saveSection(
+      { settings: { twoFactorEnabled: next } },
+      next ? 'Two-Factor Authentication enabled.' : 'Two-Factor Authentication disabled.'
+    );
+  };
+
+  const handleToggleSupportAccess = async (next: boolean) => {
+    setData((prev) => ({ ...prev, settings: { ...prev.settings, supportAccessAllowed: next } }));
+    await saveSection(
+      { settings: { supportAccessAllowed: next } },
+      next ? 'Temporary Tharo support access enabled.' : 'Temporary Tharo support access revoked.'
+    );
+  };
+
   return (
     <div className="space-y-4">
-      {notice && (
-        <div className="p-3 rounded-xl bg-emerald-500 text-white text-xs font-bold flex items-center justify-between shadow-xs animate-in fade-in">
-          <span>{notice}</span>
-          <button onClick={() => setNotice(null)} className="font-bold ml-2">✕</button>
+      {feedback && (
+        <div
+          className={`p-3 rounded-xl text-xs font-semibold flex items-center justify-between gap-2 ${
+            feedback.type === 'success'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+          }`}
+        >
+          <span>{feedback.text}</span>
         </div>
       )}
 
       {/* Two-Factor Authentication Card */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+        <div className="flex items-center justify-between gap-4 pb-3 border-b border-slate-200/70 dark:border-white/[0.08]">
           <div>
             <div className="flex items-center gap-2">
-              <Shield className="w-4 h-4 text-emerald-600" />
-              <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+              <Shield className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+              <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
                 Multi-Factor Authentication (2FA)
               </h4>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Time-based One-Time Password (TOTP) authenticator required for all Super Admin actions.
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Time-based One-Time Password (TOTP) authenticator required for all Super Admin actions
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              setTwoFactorEnabled(!twoFactorEnabled);
-              setNotice(twoFactorEnabled ? '2FA disabled (Warning: reduced security).' : '2FA enabled.');
-              setTimeout(() => setNotice(null), 3000);
-            }}
-            className={`w-11 h-6 rounded-full transition-colors p-1 cursor-pointer ${
-              twoFactorEnabled ? 'bg-[#008069]' : 'bg-slate-300 dark:bg-slate-700'
-            }`}
-          >
-            <div className={`w-4 h-4 rounded-full bg-white transition-transform ${twoFactorEnabled ? 'translate-x-5' : ''}`} />
-          </button>
+          <TahoeSwitch
+            checked={Boolean(data.settings.twoFactorEnabled)}
+            disabled={loading || saving}
+            size="regular"
+            accent="teal"
+            label="Toggle Two-Factor Authentication"
+            onChange={(next) => void handleToggleTwoFactor(next)}
+          />
         </div>
 
-        <div className="text-xs text-slate-600 dark:text-slate-400">
-          Method: <span className="font-bold text-slate-900 dark:text-white">Google Authenticator / 1Password TOTP</span>
+        <div className="text-xs text-slate-600 dark:text-zinc-400">
+          Method: <span className="font-semibold text-slate-900 dark:text-zinc-100">Google Authenticator / 1Password TOTP</span>
+        </div>
+      </div>
+
+      {/* Assisted Support Access */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
+              Assisted Support Access
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Allow verified Tharo support engineers read-only diagnostics when requested
+            </p>
+          </div>
+
+          <TahoeSwitch
+            checked={Boolean(data.settings.supportAccessAllowed)}
+            disabled={loading || saving}
+            size="regular"
+            accent="teal"
+            label="Toggle Support Access"
+            onChange={(next) => void handleToggleSupportAccess(next)}
+          />
         </div>
       </div>
 
       {/* Active Administrative Sessions */}
-      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
-        <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
+        <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
           Active Administrative Login Sessions
         </h4>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Current authenticated devices accessing your Super Admin account.
+        <p className="text-xs text-slate-500 dark:text-zinc-400">
+          Current authenticated devices accessing your Super Admin account
         </p>
 
         <div className="space-y-2 text-xs">
           {ACTIVE_SESSIONS.map((sess, idx) => (
             <div
               key={idx}
-              className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between"
+              className="p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-3"
             >
-              <div>
+              <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-900 dark:text-white">{sess.device}</span>
+                  <span className="font-semibold text-slate-900 dark:text-white">{sess.device}</span>
                   {sess.isCurrent && (
-                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300">
                       Current Device
                     </span>
                   )}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">{sess.browser} • {sess.ip}</div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">{sess.browser} · {sess.ip}</div>
               </div>
-              <span className="text-[10px] font-bold text-slate-400">{sess.lastActive}</span>
+              <span className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400 shrink-0 tabular-nums">{sess.lastActive}</span>
             </div>
           ))}
         </div>
@@ -3326,6 +2896,8 @@ interface TenantOperationalSettingsPayload {
     humanTakeoverMuteMinutes: number;
     afterHoursAutoReplyEnabled: boolean;
     afterHoursMessage: string;
+    twoFactorEnabled: boolean;
+    supportAccessAllowed: boolean;
     weeklyOffDays: number[];
     holidays: SalonHoliday[];
     defaultSlotDurationMinutes: number;
@@ -3341,6 +2913,8 @@ interface TenantOperationalSettingsPayload {
     provider: 'gemini' | 'groq' | 'openai' | 'custom';
     model: string;
     customEndpoint: string;
+    customApiKey?: string;
+    hasCustomApiKey?: boolean;
     systemPromptOverride: string;
     knowledgeBaseText: string;
     temperature: number;
@@ -3383,6 +2957,8 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       humanTakeoverMuteMinutes: 45,
       afterHoursAutoReplyEnabled: false,
       afterHoursMessage: '',
+      twoFactorEnabled: true,
+      supportAccessAllowed: false,
       weeklyOffDays: [0],
       holidays: [],
       defaultSlotDurationMinutes: 30,
@@ -3394,6 +2970,8 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       provider: 'gemini',
       model: 'gemini-3.1-flash-lite',
       customEndpoint: '',
+      customApiKey: '',
+      hasCustomApiKey: false,
       systemPromptOverride: '',
       knowledgeBaseText: '',
       temperature: 0.2,
@@ -3428,9 +3006,10 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
           `/api/tenants/${encodeURIComponent(tenantSlug)}/settings${branchQs}`
         );
         if (!mounted || !res) return;
+        setFeedback((prev) => (prev?.text.includes('Could not load saved settings') ? null : prev));
         setData((prev) => ({
           settings: { ...prev.settings, ...(res.settings || {}), businessHours: { ...prev.settings.businessHours, ...(res.settings?.businessHours || {}) } },
-          aiConfig: { ...prev.aiConfig, ...(res.aiConfig || {}) },
+          aiConfig: { ...prev.aiConfig, ...(res.aiConfig || {}), customApiKey: '' },
           paymentGateways: {
             upiDirect: { ...prev.paymentGateways.upiDirect, ...(res.paymentGateways?.upiDirect || {}) },
             razorpay: {
@@ -3442,8 +3021,13 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
           },
           invoicing: { ...prev.invoicing, ...(res.invoicing || {}) }
         }));
-      } catch {
-        // Keep clean defaults when backend is initializing
+      } catch (err: unknown) {
+        if (!mounted) return;
+        const msg = err instanceof Error ? err.message : '';
+        setFeedback({
+          type: 'error',
+          text: msg ? `Could not load saved settings (${msg}). Showing current defaults.` : 'Could not load saved settings. Showing current defaults.'
+        });
       } finally {
         if (mounted) setLoading(false);
       }
@@ -3453,7 +3037,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     };
   }, [tenantSlug, selectedBranchId]);
 
-  const saveSection = async (patch: Record<string, any>, successMessage: string) => {
+  const saveSection = async (patch: Record<string, unknown>, successMessage: string) => {
     setSaving(true);
     setFeedback(null);
     try {
@@ -3466,8 +3050,9 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       }
       setFeedback({ type: 'success', text: successMessage });
       setTimeout(() => setFeedback(null), 4000);
-    } catch (err: any) {
-      setFeedback({ type: 'error', text: err?.message || 'Could not save settings' });
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Could not save settings';
+      setFeedback({ type: 'error', text: msg });
     } finally {
       setSaving(false);
     }
@@ -3488,37 +3073,31 @@ function SettingsSwitch({
   onChange: (next: boolean) => void;
   label: string;
 }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative w-10 h-5 rounded-full transition-colors p-0.5 cursor-pointer shrink-0 after:content-[''] after:absolute after:-inset-2 sm:after:inset-0 ${
-        checked ? 'bg-[#0f766e] dark:bg-teal-600' : 'bg-slate-300 dark:bg-zinc-700'
-      }`}
-    >
-      <span
-        className={`block w-4 h-4 rounded-full bg-white transition-transform ${
-          checked ? 'translate-x-5' : 'translate-x-0'
-        }`}
-      />
-    </button>
-  );
+  return <TahoeSwitch checked={checked} onChange={onChange} label={label} size="regular" />;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
 // 7. SECTION: AI RECEPTIONIST & AUTO-REPLY SETTINGS
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
+  const { terminology } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     await saveSection(
       {
-        aiConfig: data.aiConfig,
+        aiConfig: {
+          enabled: data.aiConfig.enabled,
+          provider: data.aiConfig.provider,
+          model: data.aiConfig.model,
+          customEndpoint: data.aiConfig.customEndpoint,
+          ...(data.aiConfig.customApiKey ? { customApiKey: data.aiConfig.customApiKey } : {}),
+          systemPromptOverride: data.aiConfig.systemPromptOverride,
+          knowledgeBaseText: data.aiConfig.knowledgeBaseText,
+          temperature: data.aiConfig.temperature,
+          maxTokens: data.aiConfig.maxTokens
+        },
         settings: {
           humanTakeoverMuteMinutes: data.settings.humanTakeoverMuteMinutes,
           afterHoursAutoReplyEnabled: data.settings.afterHoursAutoReplyEnabled,
@@ -3535,8 +3114,8 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
         <div
           className={`p-3 rounded-xl text-xs font-semibold ${
             feedback.type === 'success'
-              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
           }`}
         >
           {feedback.text}
@@ -3550,7 +3129,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
               AI Receptionist & Auto-Reply
             </h4>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Automatically answer client WhatsApp messages using your business instructions
+              Automatically answer {terminology.customerLabel.toLowerCase()} WhatsApp messages using your business instructions
             </p>
           </div>
           <SettingsSwitch
@@ -3612,6 +3191,67 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
           </div>
         </div>
 
+        {data.aiConfig.provider === 'custom' && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs p-3 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08]">
+            <div>
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+                Custom Endpoint URL
+              </label>
+              <input
+                type="url"
+                disabled={loading}
+                value={data.aiConfig.customEndpoint}
+                onChange={(e) =>
+                  setData((prev) => ({
+                    ...prev,
+                    aiConfig: { ...prev.aiConfig, customEndpoint: e.target.value }
+                  }))
+                }
+                placeholder="https://api.example.com/v1/chat/completions"
+                className={SETTINGS_FIELD_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+                Custom Model Identifier
+              </label>
+              <input
+                type="text"
+                disabled={loading}
+                value={data.aiConfig.model}
+                onChange={(e) =>
+                  setData((prev) => ({
+                    ...prev,
+                    aiConfig: { ...prev.aiConfig, model: e.target.value }
+                  }))
+                }
+                placeholder="gpt-4o-mini / custom-model"
+                className={SETTINGS_FIELD_CLASS}
+              />
+            </div>
+
+            <div>
+              <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+                Custom API Key
+              </label>
+              <input
+                type="password"
+                disabled={loading}
+                value={data.aiConfig.customApiKey || ''}
+                onChange={(e) =>
+                  setData((prev) => ({
+                    ...prev,
+                    aiConfig: { ...prev.aiConfig, customApiKey: e.target.value }
+                  }))
+                }
+                placeholder={data.aiConfig.hasCustomApiKey ? 'Stored on server — enter to replace' : 'sk-...'}
+                className={SETTINGS_FIELD_CLASS}
+              />
+            </div>
+          </div>
+        )}
+
         <div className="space-y-3 text-xs">
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
@@ -3627,7 +3267,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
                   aiConfig: { ...prev.aiConfig, systemPromptOverride: e.target.value }
                 }))
               }
-              placeholder="Keep replies warm, concise, and invite patients or buyers to confirm an appointment time"
+              placeholder={`Keep replies warm, concise, and invite ${terminology.customerLabelPlural.toLowerCase()} to confirm an appointment or callback time`}
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
@@ -3646,7 +3286,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
                   aiConfig: { ...prev.aiConfig, knowledgeBaseText: e.target.value }
                 }))
               }
-              placeholder="Paste key consultation fees, parking info, service timings, or property highlights for AI answers"
+              placeholder="Paste key consultation fees, parking info, service timings, or offerings for AI answers"
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
@@ -3708,6 +3348,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
 // 8. SECTION: PAYMENTS, UPI & GST INVOICING
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
+  const { terminology } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
 
   const handleSave = async (e: React.FormEvent) => {
@@ -3735,8 +3376,8 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         <div
           className={`p-3 rounded-xl text-xs font-semibold ${
             feedback.type === 'success'
-              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
           }`}
         >
           {feedback.text}
@@ -3799,7 +3440,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
                   paymentGateways: { ...prev.paymentGateways, upiDirect: { ...prev.paymentGateways.upiDirect, payeeName: e.target.value } }
                 }))
               }
-              placeholder="Clinic or Business Name"
+              placeholder={`${terminology.orgLabel} or Legal Business Name`}
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
@@ -3908,7 +3549,7 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
               disabled={loading}
               value={data.invoicing.legalName}
               onChange={(e) => setData((prev) => ({ ...prev, invoicing: { ...prev.invoicing, legalName: e.target.value } }))}
-              placeholder="e.g. Aura Luxury Salon"
+              placeholder={`e.g. ${terminology.orgEntityNameDefault}`}
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
@@ -4021,10 +3662,10 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
         <button
           type="submit"
           disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+          className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
         >
           <Save className="w-3.5 h-3.5" />
-          <span>{saving ? 'Saving...' : 'Save Payment & Tax Settings'}</span>
+          <span>{saving ? 'Saving' : 'Save Payment & Tax Settings'}</span>
         </button>
       </div>
     </form>
@@ -4035,13 +3676,14 @@ function SectionPaymentsGst({ tenant }: { tenant: Tenant | null }) {
 // 9. SECTION: OPERATING HOURS, HOLIDAYS & SLOT CAPACITY
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
-  const { currentBranch } = useBranch();
+  const { currentBranch, terminology } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
   const [newHolidayDate, setNewHolidayDate] = useState('');
   const [newHolidayName, setNewHolidayName] = useState('');
   const [newHolidayFullDay, setNewHolidayFullDay] = useState(true);
   const [newHolidayFrom, setNewHolidayFrom] = useState('09:00');
   const [newHolidayTo, setNewHolidayTo] = useState('14:00');
+  const [holidayError, setHolidayError] = useState<string | null>(null);
 
   const DAYS = [
     { idx: 0, label: 'Sun' },
@@ -4064,7 +3706,20 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
   };
 
   const handleAddHoliday = () => {
-    if (!newHolidayDate || !newHolidayName.trim()) return;
+    setHolidayError(null);
+    if (!newHolidayDate) {
+      setHolidayError('Please pick a holiday date first.');
+      return;
+    }
+    if (!newHolidayName.trim()) {
+      setHolidayError('Please enter a holiday name.');
+      return;
+    }
+    if (!newHolidayFullDay && newHolidayTo <= newHolidayFrom) {
+      setHolidayError('Half-day closing end time must be after start time.');
+      return;
+    }
+
     const entry: SalonHoliday = newHolidayFullDay
       ? { date: newHolidayDate, name: newHolidayName.trim(), isFullDay: true }
       : {
@@ -4072,7 +3727,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
           name: newHolidayName.trim(),
           isFullDay: false,
           closedFrom: newHolidayFrom || '09:00',
-          closedTo: newHolidayTo && newHolidayTo > (newHolidayFrom || '09:00') ? newHolidayTo : '14:00',
+          closedTo: newHolidayTo,
         };
     setData((prev) => ({
       ...prev,
@@ -4098,6 +3753,11 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    setHolidayError(null);
+    if (data.settings.businessHours.end <= data.settings.businessHours.start) {
+      setHolidayError('Closing time must be later than opening time.');
+      return;
+    }
     await saveSection(
       {
         settings: {
@@ -4118,11 +3778,24 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         <div
           className={`p-3 rounded-xl text-xs font-semibold ${
             feedback.type === 'success'
-              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300'
-              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300'
+              ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+              : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
           }`}
         >
           {feedback.text}
+        </div>
+      )}
+
+      {holidayError && (
+        <div className="p-3 rounded-xl bg-rose-500/12 border border-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold flex items-center justify-between gap-2">
+          <span>{holidayError}</span>
+          <button
+            type="button"
+            onClick={() => setHolidayError(null)}
+            className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer shrink-0"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
 
@@ -4132,7 +3805,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
             Business Hours &amp; Slot Defaults
           </h4>
           <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-            Synced for {currentBranch?.name || 'your primary branch'} across booking calendars and after-hours automation
+            Synced for {currentBranch?.name || terminology.orgEntityNameDefault} across booking calendars and after-hours automation
           </p>
         </div>
 
@@ -4177,21 +3850,25 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               Timezone
             </label>
-            <select
+            <SalonSelect
+              aria-label="Timezone"
               disabled={loading}
               value={data.settings.businessHours.timezone}
-              onChange={(e) =>
+              onValueChange={(val) =>
                 setData((prev) => ({
                   ...prev,
-                  settings: { ...prev.settings, businessHours: { ...prev.settings.businessHours, timezone: e.target.value } }
+                  settings: { ...prev.settings, businessHours: { ...prev.settings.businessHours, timezone: val } }
                 }))
               }
               className={SETTINGS_FIELD_CLASS}
             >
               <option value="Asia/Kolkata">Asia/Kolkata (IST)</option>
               <option value="Asia/Dubai">Asia/Dubai (GST)</option>
+              <option value="Asia/Singapore">Asia/Singapore (SGT)</option>
+              <option value="Europe/London">Europe/London (GMT/BST)</option>
+              <option value="America/New_York">America/New_York (EST/EDT)</option>
               <option value="UTC">UTC</option>
-            </select>
+            </SalonSelect>
           </div>
         </div>
 
@@ -4200,27 +3877,28 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               Default Appointment Duration
             </label>
-            <select
+            <SalonSelect
+              aria-label="Default Appointment Duration"
               disabled={loading}
-              value={data.settings.defaultSlotDurationMinutes}
-              onChange={(e) =>
+              value={String(data.settings.defaultSlotDurationMinutes)}
+              onValueChange={(val) =>
                 setData((prev) => ({
                   ...prev,
-                  settings: { ...prev.settings, defaultSlotDurationMinutes: Number(e.target.value) }
+                  settings: { ...prev.settings, defaultSlotDurationMinutes: Number(val) }
                 }))
               }
               className={SETTINGS_FIELD_CLASS}
             >
-              <option value={15}>15 minutes</option>
-              <option value={30}>30 minutes</option>
-              <option value={45}>45 minutes</option>
-              <option value={60}>60 minutes</option>
-            </select>
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="45">45 minutes</option>
+              <option value="60">60 minutes</option>
+            </SalonSelect>
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-              Active Chairs / Stations / Rooms
+              Active {terminology.unitLabelPlural}
             </label>
             <input
               type="number"
@@ -4231,10 +3909,10 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
               onChange={(e) =>
                 setData((prev) => ({
                   ...prev,
-                  settings: { ...prev.settings, defaultCapacityCount: Number(e.target.value) || 1 }
+                  settings: { ...prev.settings, defaultCapacityCount: Math.max(1, Number(e.target.value) || 1) }
                 }))
               }
-              className={SETTINGS_FIELD_CLASS}
+              className={`${SETTINGS_FIELD_CLASS} tabular-nums`}
             />
           </div>
         </div>
@@ -4258,10 +3936,10 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
                 key={d.idx}
                 type="button"
                 onClick={() => toggleOffDay(d.idx)}
-                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                className={`h-8 px-3 rounded-xl text-xs font-semibold border transition cursor-pointer ${
                   isClosed
                     ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 border-slate-900 dark:border-white'
-                    : 'border-slate-200 dark:border-white/10 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/5'
+                    : 'border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/6'
                 }`}
               >
                 {d.label}
@@ -4275,50 +3953,43 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
             <SalonDatePicker
               min={new Date().toLocaleDateString('en-CA')}
               value={newHolidayDate}
-              onChange={(e) => setNewHolidayDate(e.target.value)}
+              onChange={(e) => {
+                setNewHolidayDate(e.target.value);
+                setHolidayError(null);
+              }}
               className={`${SETTINGS_FIELD_CLASS} sm:w-44`}
             />
             <input
               type="text"
               value={newHolidayName}
-              onChange={(e) => setNewHolidayName(e.target.value)}
+              onChange={(e) => {
+                setNewHolidayName(e.target.value);
+                setHolidayError(null);
+              }}
               placeholder="Holiday name (e.g. Diwali Closure)"
               className={SETTINGS_FIELD_CLASS}
             />
             <button
               type="button"
               onClick={handleAddHoliday}
-              className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/5 shrink-0 cursor-pointer"
+              className="h-8 px-3.5 rounded-xl border border-slate-200/85 dark:border-white/15 text-xs font-semibold text-slate-800 dark:text-zinc-100 hover:bg-slate-100 dark:hover:bg-white/6 shrink-0 cursor-pointer"
             >
               Add Holiday
             </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-[#18181D] border border-slate-200/80 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => setNewHolidayFullDay(true)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                  newHolidayFullDay
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800'
-                }`}
-              >
-                Full Day
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewHolidayFullDay(false)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
-                  !newHolidayFullDay
-                    ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
-                    : 'text-slate-500 dark:text-zinc-400 hover:text-slate-800'
-                }`}
-              >
-                Half Day / Custom Hours
-              </button>
-            </div>
+            <SalonSegmentedControl
+              layoutId="settings-holiday-mode"
+              compact={false}
+              ariaLabel="Holiday duration scope"
+              value={newHolidayFullDay ? 'full' : 'partial'}
+              onChange={(val) => setNewHolidayFullDay(val === 'full')}
+              options={[
+                { value: 'full', label: 'Full Day' },
+                { value: 'partial', label: 'Half Day / Custom Hours' }
+              ]}
+            />
 
             {!newHolidayFullDay && (
               <>
@@ -4345,7 +4016,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
                       setNewHolidayFrom('09:00');
                       setNewHolidayTo('14:00');
                     }}
-                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+                    className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/6 cursor-pointer"
                   >
                     Morning Off
                   </button>
@@ -4355,7 +4026,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
                       setNewHolidayFrom('14:00');
                       setNewHolidayTo('20:00');
                     }}
-                    className="px-2 py-1 rounded-lg border border-slate-200 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/5 cursor-pointer"
+                    className="h-7 px-2.5 rounded-lg border border-slate-200/80 dark:border-white/10 text-[11px] font-medium text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/6 cursor-pointer"
                   >
                     Afternoon Off
                   </button>
@@ -4370,7 +4041,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
             {data.settings.holidays.map((h) => (
               <div
                 key={`${h.date}-${h.name}`}
-                className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-[#18181D]"
+                className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/[0.08]"
               >
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
                   <span className="font-semibold text-slate-900 dark:text-white">{h.name}</span>
@@ -4382,7 +4053,7 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
                 <button
                   type="button"
                   onClick={() => handleRemoveHoliday(h.date)}
-                  className="text-rose-600 dark:text-rose-400 text-xs font-medium cursor-pointer hover:underline"
+                  className="text-rose-600 dark:text-rose-400 text-xs font-semibold cursor-pointer hover:underline"
                 >
                   Remove
                 </button>
@@ -4396,10 +4067,10 @@ function SectionOperatingHours({ tenant }: { tenant: Tenant | null }) {
         <button
           type="submit"
           disabled={saving || loading}
-          className="px-4 py-2 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
+          className="h-8 px-4 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer disabled:opacity-60"
         >
           <Save className="w-3.5 h-3.5" />
-          <span>{saving ? 'Saving...' : 'Save Hours & Capacity'}</span>
+          <span>{saving ? 'Saving' : 'Save Hours & Capacity'}</span>
         </button>
       </div>
     </form>

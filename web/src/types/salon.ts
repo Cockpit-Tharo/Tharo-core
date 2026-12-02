@@ -604,6 +604,52 @@ export interface SalonLoyaltySummary {
   templatesCount: number;
 }
 
+export type SalonCouponScope = 'all' | 'packages' | 'services' | 'retail';
+export type SalonCouponLifecycleStatus = 'active' | 'scheduled' | 'expired' | 'exhausted' | 'inactive';
+
+export interface SalonCouponRedemption {
+  clientId?: string;
+  clientPhone: string;
+  clientName?: string;
+  invoiceId?: string;
+  discountAmount: number;
+  redeemedAt: string;
+}
+
+export interface SalonCoupon {
+  _id: string;
+  tenantId: string;
+  branchId?: string;
+  code: string;
+  title?: string;
+  description?: string;
+  type: 'fixed' | 'percentage';
+  value: number;
+  maxDiscountAmount: number;
+  minSubtotal: number;
+  applicableTo: SalonCouponScope;
+  validFrom?: string;
+  validUntil?: string;
+  perUserLimit: number;
+  totalMaxUses: number;
+  usedCount: number;
+  active: boolean;
+  lifecycleStatus?: SalonCouponLifecycleStatus;
+  redemptions?: SalonCouponRedemption[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface SalonCouponStats {
+  total: number;
+  active: number;
+  scheduled: number;
+  expired: number;
+  exhausted: number;
+  inactive: number;
+  totalRedemptions: number;
+}
+
 export interface SalonReviewFeedback {
   id: string;
   clientName: string;

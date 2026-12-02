@@ -36,6 +36,14 @@ export interface ISalonSettings extends Document {
   phone: string;
   email: string;
   upiVpa: string;
+  payeeName?: string;
+  businessHours?: {
+    start: string;
+    end: string;
+    timezone: string;
+  };
+  defaultSlotDurationMinutes?: number;
+  defaultCapacityCount?: number;
   holidays: ISalonHoliday[];
   weeklyOffDays: number[];
   holidayWorkOverrides: string[];
@@ -75,6 +83,15 @@ const SalonSettingsSchema = new Schema<ISalonSettings>(
     phone: { type: String, trim: true, default: '' },
     email: { type: String, trim: true, default: '' },
     upiVpa: { type: String, trim: true, default: '' },
+    payeeName: { type: String, trim: true },
+    businessHours: {
+      start: { type: String, trim: true },
+      end: { type: String, trim: true },
+      timezone: { type: String, trim: true },
+      _id: false,
+    },
+    defaultSlotDurationMinutes: { type: Number },
+    defaultCapacityCount: { type: Number },
     holidays: [
       {
         date: { type: String, required: true },

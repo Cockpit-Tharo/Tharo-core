@@ -270,24 +270,24 @@ export function getFloorStatusDisplay(status: SalonStaff['status']): {
     case 'in_chair':
       return {
         label: 'On Chair',
-        badgeClass: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80',
+        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-amber-300/90 dark:border-white/[0.1]',
         shimmer: true,
       };
     case 'available':
       return {
         label: 'Available',
-        badgeClass: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]',
       };
     case 'break':
       return {
         label: 'Break',
-        badgeClass: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/80',
+        badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]',
       };
     case 'off_duty':
     default:
       return {
         label: 'Off Duty',
-        badgeClass: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-700',
+        badgeClass: 'bg-slate-100 dark:bg-white/[0.04] text-slate-600 dark:text-zinc-400 border-slate-200 dark:border-white/[0.09]',
       };
   }
 }
@@ -300,33 +300,33 @@ export function getAttendanceStatusDisplay(status: SalonAttendanceStatus, leaveT
     case 'Present':
       return {
         label: 'Present',
-        badgeClass: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80',
+        badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]',
       };
     case 'Late':
       return {
         label: 'Late',
-        badgeClass: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80',
+        badgeClass: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-amber-300/85 dark:border-white/[0.1]',
       };
     case 'Half_Day':
       return {
         label: 'Half Day',
-        badgeClass: 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800/80',
+        badgeClass: 'bg-indigo-50 text-indigo-700 border-indigo-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]',
       };
     case 'Weekly_Off':
       return {
         label: 'Weekly Off',
-        badgeClass: 'bg-sky-50 dark:bg-sky-950/50 text-sky-700 dark:text-sky-300 border-sky-200/80 dark:border-sky-800/80',
+        badgeClass: 'bg-sky-50 text-sky-700 border-sky-200/80 dark:bg-white/[0.04] dark:text-zinc-400 dark:border-white/[0.09]',
       };
     case 'On_Leave':
       return {
         label: leaveType ? `On Leave (${leaveType})` : 'On Leave',
-        badgeClass: 'bg-purple-50 dark:bg-purple-950/60 text-purple-700 dark:text-purple-300 border-purple-200/80 dark:border-purple-800/80',
+        badgeClass: 'bg-purple-50 text-purple-700 border-purple-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]',
       };
     case 'Absent':
     default:
       return {
         label: 'Absent',
-        badgeClass: 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200/80 dark:border-rose-800/80',
+        badgeClass: 'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-white/[0.05] dark:text-rose-300/85 dark:border-white/[0.1]',
       };
   }
 }
@@ -334,26 +334,26 @@ export function getAttendanceStatusDisplay(status: SalonAttendanceStatus, leaveT
 export function getStaffAvatarBg(avatarColor?: string): string {
   switch (avatarColor) {
     case 'rose':
-      return 'bg-rose-500';
+      return 'bg-rose-500 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'indigo':
-      return 'bg-indigo-500';
+      return 'bg-indigo-500 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'blue':
-      return 'bg-blue-600';
+      return 'bg-blue-600 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'violet':
-      return 'bg-violet-600';
+      return 'bg-violet-600 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'pink':
-      return 'bg-pink-500';
+      return 'bg-pink-500 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'cyan':
-      return 'bg-cyan-600';
+      return 'bg-cyan-600 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'amber':
-      return 'bg-amber-500';
+      return 'bg-amber-500 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'emerald':
-      return 'bg-emerald-600';
+      return 'bg-emerald-600 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'purple':
-      return 'bg-purple-600';
+      return 'bg-purple-600 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
     case 'teal':
     default:
-      return 'bg-teal-600';
+      return 'bg-teal-600 dark:bg-white/[0.08] dark:border dark:border-white/[0.12]';
   }
 }
 

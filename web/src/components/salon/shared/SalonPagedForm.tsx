@@ -100,6 +100,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
   const activePageRef = useRef<HTMLDivElement>(null);
 
   const [measureWidth, setMeasureWidth] = useState<number>(340);
+  const measureWidthRef = useRef<number>(340);
   const [pages, setPages] = useState<number[][]>(() => buildGroupedPages(blocks));
   const [pageIndex, setPageIndex] = useState<number>(0);
   const [validationError, setValidationError] = useState<SalonValidationError | null>(null);
@@ -129,8 +130,8 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     }
 
     const viewportRect = viewport.getBoundingClientRect();
-    // Ignore transient spring-collapsed widths/heights while drawer animates open
-    if (viewportRect.width < 220) return;
+    // Ignore transient spring-collapsed widths while drawer animates open
+    if (viewportRect.width < 250) return;
 
     const availableBudget = computeInspectorBodyBudget({
       formEl: form,
@@ -185,7 +186,8 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
     const viewport = bodyViewportRef.current;
     if (viewport) {
       const innerWidth = Math.floor(viewport.getBoundingClientRect().width - 32);
-      if (innerWidth >= 240 && Math.abs(innerWidth - measureWidth) > 2) {
+      if (innerWidth >= 240 && Math.abs(innerWidth - measureWidthRef.current) > 2) {
+        measureWidthRef.current = innerWidth;
         setMeasureWidth(innerWidth);
       }
     }
@@ -211,8 +213,9 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
             if (vp) {
               const rect = vp.getBoundingClientRect();
               const nextInnerW = Math.floor(rect.width - 32);
-              if (nextInnerW >= 240) {
-                setMeasureWidth((prev) => (Math.abs(prev - nextInnerW) > 2 ? nextInnerW : prev));
+              if (nextInnerW >= 240 && Math.abs(nextInnerW - measureWidthRef.current) > 2) {
+                measureWidthRef.current = nextInnerW;
+                setMeasureWidth(nextInnerW);
               }
             }
             scheduleRecompute();
@@ -230,7 +233,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
       ro?.disconnect();
       window.removeEventListener('resize', scheduleRecompute);
     };
-  }, [recomputePages, structureKey, measureWidth, resetKey]);
+  }, [recomputePages, structureKey, resetKey]);
 
   const totalPages = Math.max(1, pages.length);
   const safePage = Math.min(pageIndex, totalPages - 1);
@@ -387,7 +390,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-cancel"
               type="button"
               onClick={onCancel}
-              className="h-9 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer"
+              className="h-9 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer"
             >
               {cancelLabel}
             </button>
@@ -396,7 +399,7 @@ export const SalonPagedForm: React.FC<SalonPagedFormProps> = ({
               key="pager-back"
               type="button"
               onClick={handlePrevPage}
-              className="h-9 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer inline-flex items-center gap-1"
+              className="h-9 px-3.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer inline-flex items-center gap-1"
             >
               <ChevronLeft className="w-3.5 h-3.5" />
               <span>Back</span>

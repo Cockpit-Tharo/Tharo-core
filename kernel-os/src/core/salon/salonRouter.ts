@@ -14,6 +14,7 @@ import {
   generateSalonCode,
   getPublicAppBaseUrl,
   getOrCreateSalonSettings,
+  isPrimarySalonBranchId,
   normalizeHolidaysInput,
   checkSalonDateClosure,
   dispatchSalonWhatsApp,
@@ -45,6 +46,7 @@ import SalonInvoice from '../../models/salon/SalonInvoice';
 import SalonExpense from '../../models/salon/SalonExpense';
 import SalonWaitlist from '../../models/salon/SalonWaitlist';
 import SalonPackageTemplate from '../../models/salon/SalonPackage';
+import SalonCoupon, { ISalonCoupon, CouponApplicableScope } from '../../models/salon/SalonCoupon';
 import { SalonFormTemplate, SalonFormSubmission } from '../../models/salon/SalonDigitalForm';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
@@ -392,6 +394,111 @@ async function resolvePublicTenantBySlugOrId(slugRaw?: unknown, headerTenant?: s
   return (await Tenant.findOne({ slug: 'tharo-demo' }).lean()) || (await Tenant.findOne({ vertical: 'salon' }).lean());
 }
 
+function buildWaitlistBookingUrl({
+  baseUrl,
+  slug,
+  entry,
+}: {
+  baseUrl: string;
+  slug: string;
+  entry: {
+    _id?: unknown;
+    requestedDate?: string;
+    serviceId?: string;
+    serviceName?: string;
+    stylistName?: string;
+    clientName?: string;
+    clientPhone?: string;
+  };
+}): string {
+  const cleanBase = String(baseUrl || 'http://localhost:3000').replace(/\/+$/, '');
+  const cleanSlug = String(slug || 'tharo-salon').trim() || 'tharo-salon';
+  const params = new URLSearchParams();
+  if (entry._id) params.set('waitlistId', String(entry._id));
+  if (entry.requestedDate) params.set('date', String(entry.requestedDate));
+  if (entry.serviceId) params.set('serviceId', String(entry.serviceId));
+  if (entry.serviceName) params.set('service', String(entry.serviceName));
+  if (entry.stylistName && !String(entry.stylistName).toLowerCase().includes('any')) {
+    params.set('stylist', String(entry.stylistName));
+  }
+  if (entry.clientName) params.set('name', String(entry.clientName));
+  if (entry.clientPhone) params.set('phone', String(entry.clientPhone));
+  const qs = params.toString();
+  return `${cleanBase}/book/${encodeURIComponent(cleanSlug)}${qs ? `?${qs}` : ''}`;
+}
+
+async function findMatchingWaitlistOnSlotFreed({
+  tenantId,
+  branchId,
+  scheduledTime,
+  stylistName,
+}: {
+  tenantId: string;
+  branchId?: string;
+  scheduledTime?: Date | string;
+  stylistName?: string;
+}) {
+  if (!scheduledTime) return { freedSlot: null, matches: [] };
+  const dt = new Date(scheduledTime);
+  if (Number.isNaN(dt.getTime())) return { freedSlot: null, matches: [] };
+
+  const dateIso = dt.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  const timeStr = dt.toLocaleTimeString('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+
+  const filter = await buildSalonFilter(tenantId, {
+    branchId,
+    extra: {
+      status: { $in: ['Waiting', 'Notified'] },
+      requestedDate: dateIso,
+    },
+  });
+
+  const candidates = await SalonWaitlist.find(filter).sort({ createdAt: 1 }).lean();
+  const targetStylist = String(stylistName || '').trim().toLowerCase();
+
+  const matching = candidates.filter((entry: any) => {
+    const reqStylist = String(entry.stylistName || '').trim().toLowerCase();
+    if (!reqStylist || reqStylist.includes('any') || !targetStylist) return true;
+    return reqStylist === targetStylist;
+  });
+
+  matching.sort((a: any, b: any) => {
+    const aWaiting = a.status === 'Waiting' ? 0 : 1;
+    const bWaiting = b.status === 'Waiting' ? 0 : 1;
+    if (aWaiting !== bWaiting) return aWaiting - bWaiting;
+
+    const aExact = targetStylist && String(a.stylistName || '').trim().toLowerCase() === targetStylist ? 0 : 1;
+    const bExact = targetStylist && String(b.stylistName || '').trim().toLowerCase() === targetStylist ? 0 : 1;
+    if (aExact !== bExact) return aExact - bExact;
+
+    return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+  });
+
+  return {
+    freedSlot: {
+      date: dateIso,
+      time: timeStr,
+      stylistName: stylistName || 'Available Stylist',
+    },
+    matches: matching.slice(0, 6).map((m: any) => ({
+      _id: m._id?.toString(),
+      clientName: m.clientName,
+      clientPhone: m.clientPhone,
+      serviceId: m.serviceId,
+      serviceName: m.serviceName,
+      stylistName: m.stylistName,
+      requestedDate: m.requestedDate,
+      preferredTime: m.preferredTime,
+      status: m.status,
+    })),
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // PUBLIC STOREFRONT & DIGITAL FORM ROUTES (NO AUTH REQUIRED)
 // ─────────────────────────────────────────────────────────────────────────────
@@ -545,6 +652,7 @@ router.post('/public/book', async (req: Request, res: Response) => {
       timeSlot,
       timeStr,
       notes,
+      waitlistId,
     } = req.body;
 
     if (!clientName || !clientPhone) {
@@ -667,6 +775,53 @@ router.post('/public/book', async (req: Request, res: Response) => {
       source: 'public_link',
     });
 
+    let waitlistUpdated = false;
+    try {
+      const resolvedDateIso =
+        typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date.trim())
+          ? date.trim()
+          : apptDateTime.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+
+      if (waitlistId && mongoose.Types.ObjectId.isValid(String(waitlistId))) {
+        const wl = await SalonWaitlist.findOneAndUpdate(
+          {
+            _id: String(waitlistId),
+            tenantId: tenantScope,
+            status: { $in: ['Waiting', 'Notified'] },
+          },
+          {
+            $set: {
+              status: 'Booked',
+              bookedAppointmentId: appointment._id.toString(),
+            },
+          },
+          { new: true }
+        );
+        waitlistUpdated = Boolean(wl);
+      }
+
+      if (!waitlistUpdated) {
+        const wlFallback = await SalonWaitlist.findOneAndUpdate(
+          {
+            tenantId: tenantScope,
+            clientPhone: cleanPhone,
+            requestedDate: resolvedDateIso,
+            status: { $in: ['Waiting', 'Notified'] },
+          },
+          {
+            $set: {
+              status: 'Booked',
+              bookedAppointmentId: appointment._id.toString(),
+            },
+          },
+          { new: true }
+        );
+        waitlistUpdated = Boolean(wlFallback);
+      }
+    } catch (wlErr: any) {
+      console.warn('[SalonRouter] Public book waitlist status sync warning:', wlErr.message);
+    }
+
     let whatsappConfirmation: any = { dispatched: false };
     try {
       const wfRes = await dispatchSalonBookingConfirmationAndReminder({
@@ -683,9 +838,137 @@ router.post('/public/book', async (req: Request, res: Response) => {
       console.warn('[SalonRouter] Public booking confirmation notice:', msgErr.message);
     }
 
-    return res.status(201).json({ success: true, appointment, client, whatsappConfirmation });
+    return res.status(201).json({
+      success: true,
+      appointment,
+      client,
+      whatsappConfirmation,
+      waitlistUpdated,
+    });
   } catch (err: any) {
     console.error('[SalonRouter] POST /public/book error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/public/waitlist
+ * Public storefront endpoint allowing clients on /book/[slug] to join the standby waitlist
+ * when their preferred day, stylist, or time window is unavailable.
+ */
+router.post('/public/waitlist', async (req: Request, res: Response) => {
+  try {
+    const {
+      slug,
+      tenantId: bodyTenantId,
+      branchId: bodyBranchId,
+      clientName,
+      clientPhone,
+      serviceId,
+      serviceName,
+      stylistId,
+      stylistName,
+      requestedDate,
+      preferredTime,
+      notes,
+    } = req.body;
+
+    if (!clientName?.trim() || !clientPhone?.trim() || !requestedDate) {
+      return res.status(400).json({
+        success: false,
+        error: 'Your name, WhatsApp phone number, and preferred date are required.',
+      });
+    }
+
+    const tenantDoc: any = await resolvePublicTenantBySlugOrId(slug, bodyTenantId);
+    if (!tenantDoc && slug && slug !== 'tharo-salon' && slug !== 'tharo-demo') {
+      return res.status(404).json({ success: false, error: 'Salon storefront not found.' });
+    }
+    const resolvedTenantId = tenantDoc ? tenantDoc._id.toString() : String(bodyTenantId || 'tharo-demo');
+    const tenantScope = await getTenantQueryValue(resolvedTenantId);
+    const branchId = typeof bodyBranchId === 'string' && bodyBranchId.trim() ? bodyBranchId.trim() : 'main';
+
+    const cleanPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
+
+    const serviceDoc: any =
+      serviceId && mongoose.Types.ObjectId.isValid(String(serviceId))
+        ? await SalonService.findOne({ _id: String(serviceId), tenantId: tenantScope }).lean()
+        : serviceName
+          ? await SalonService.findOne({ tenantId: tenantScope, name: String(serviceName).trim() }).lean()
+          : null;
+
+    const staffDoc: any =
+      stylistId && mongoose.Types.ObjectId.isValid(String(stylistId))
+        ? await SalonStaff.findOne({ _id: String(stylistId), tenantId: tenantScope }).lean()
+        : stylistName && !String(stylistName).toLowerCase().includes('any')
+          ? await SalonStaff.findOne({ tenantId: tenantScope, name: String(stylistName).trim() }).lean()
+          : null;
+
+    const resolvedServiceName = serviceDoc?.name || (serviceName ? String(serviceName).trim() : 'Salon Consultation');
+    const resolvedStylistName = staffDoc?.name || (stylistName ? String(stylistName).trim() : 'Any Available Stylist');
+    const resolvedPreferredTime =
+      (preferredTime && String(preferredTime).trim()) || 'Morning (10:00 AM - 1:00 PM)';
+
+    const existing = await SalonWaitlist.findOne({
+      tenantId: tenantScope,
+      clientPhone: cleanPhone,
+      requestedDate: String(requestedDate).trim(),
+      serviceName: resolvedServiceName,
+      status: { $in: ['Waiting', 'Notified'] },
+    });
+
+    if (existing) {
+      existing.clientName = String(clientName).trim();
+      existing.stylistId = staffDoc?._id?.toString() || existing.stylistId;
+      existing.stylistName = resolvedStylistName;
+      existing.preferredTime = resolvedPreferredTime;
+      if (notes) existing.notes = String(notes).trim();
+      await existing.save();
+
+      return res.status(200).json({
+        success: true,
+        entry: existing,
+        alreadyQueued: true,
+      });
+    }
+
+    const entry = await SalonWaitlist.create({
+      tenantId: resolvedTenantId,
+      branchId,
+      clientName: String(clientName).trim(),
+      clientPhone: cleanPhone,
+      serviceId: serviceDoc?._id?.toString() || (serviceId ? String(serviceId) : undefined),
+      serviceName: resolvedServiceName,
+      stylistId: staffDoc?._id?.toString() || (stylistId ? String(stylistId) : undefined),
+      stylistName: resolvedStylistName,
+      requestedDate: String(requestedDate).trim(),
+      preferredTime: resolvedPreferredTime,
+      notes: notes ? String(notes).trim() : 'Joined online via storefront waitlist',
+      status: 'Waiting',
+    });
+
+    systemLogService.logInfo(
+      'SALON',
+      'WAITLIST_CLIENT_ADDED',
+      `${entry.clientName} (${entry.clientPhone}) joined online waitlist for ${entry.requestedDate} (${entry.preferredTime}).`,
+      {
+        tenantId: resolvedTenantId,
+        req,
+        vertical: 'salon',
+        details: {
+          clientName: entry.clientName,
+          serviceName: entry.serviceName,
+          requestedDate: entry.requestedDate,
+          preferredTime: entry.preferredTime,
+          source: 'public_booking',
+        },
+        target: { type: 'salon_waitlist', id: (entry as any)._id?.toString() },
+      }
+    );
+
+    return res.status(201).json({ success: true, entry });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /public/waitlist error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -3635,7 +3918,11 @@ router.get('/schedule/settings', async (req: Request, res: Response) => {
         holidayWorkOverrides: settings.holidayWorkOverrides || [],
         reviewUrl: settings.googleProfile?.reviewUrl || '',
         googleProfile: settings.googleProfile || {},
-        businessHours: tenantDoc?.settings?.businessHours || { start: '09:00', end: '20:00', timezone: 'Asia/Kolkata' },
+        businessHours: settings.businessHours?.start
+          ? settings.businessHours
+          : tenantDoc?.settings?.businessHours || { start: '09:00', end: '20:00', timezone: 'Asia/Kolkata' },
+        defaultSlotDurationMinutes: settings.defaultSlotDurationMinutes ?? 30,
+        defaultCapacityCount: settings.defaultCapacityCount ?? 3,
       },
     });
   } catch (err: any) {
@@ -3688,9 +3975,9 @@ router.put('/schedule/settings', async (req: Request, res: Response) => {
 
     await settings.save();
 
-    // Sync holidays, weekly off days & UPI VPA back to Tenant settings so Settings modal stays in lockstep
+    // Sync primary branch holidays, weekly off days & UPI VPA back to Tenant defaults without clobbering secondary branches
     const { mongoTenantId } = await resolveMongoTenantId(tenantId);
-    if (mongoTenantId && (Array.isArray(holidays) || Array.isArray(weeklyOffDays) || upiVpa !== undefined)) {
+    if (mongoTenantId && isPrimarySalonBranchId(branchId) && (Array.isArray(holidays) || Array.isArray(weeklyOffDays) || upiVpa !== undefined)) {
       const tenantSet: Record<string, any> = {};
       if (Array.isArray(holidays)) tenantSet['settings.holidays'] = settings.holidays;
       if (Array.isArray(weeklyOffDays)) tenantSet['settings.weeklyOffDays'] = settings.weeklyOffDays;
@@ -4237,7 +4524,28 @@ async function handleUpdateSalonAppointment(req: Request, res: Response) {
       }
     }
 
-    return res.status(200).json({ success: true, appointment, followUpAppointment, whatsappDispatch });
+    let waitlistSlotCheck: { freedSlot: any; matches: any[] } = { freedSlot: null, matches: [] };
+    if (appointment && status === 'cancelled' && prevStatus !== 'cancelled') {
+      try {
+        waitlistSlotCheck = await findMatchingWaitlistOnSlotFreed({
+          tenantId,
+          branchId: appointment.branchId || extractBranchId(req),
+          scheduledTime: appointment.scheduledTime,
+          stylistName: appointment.stylistName,
+        });
+      } catch (wlCheckErr: any) {
+        console.warn('[SalonRouter] Waitlist cancellation match check warning:', wlCheckErr.message);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      appointment,
+      followUpAppointment,
+      whatsappDispatch,
+      freedSlot: waitlistSlotCheck.freedSlot,
+      waitlistMatches: waitlistSlotCheck.matches,
+    });
   } catch (err: any) {
     console.error('[SalonRouter] PATCH /appointments/:id/status error:', err);
     return res.status(500).json({ success: false, error: err.message });
@@ -4258,11 +4566,31 @@ router.delete('/appointments/:id', async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, error: 'Appointment not found.' });
     }
     const tenantScope = await getTenantQueryValue(tenantId);
-    const deleted = await SalonAppointment.findOneAndDelete({ _id: req.params.id, tenantId: tenantScope });
+    const deleted: any = await SalonAppointment.findOneAndDelete({ _id: req.params.id, tenantId: tenantScope });
     if (!deleted) {
       return res.status(404).json({ success: false, error: 'Appointment not found.' });
     }
-    return res.status(200).json({ success: true, message: 'Appointment removed.' });
+
+    let waitlistSlotCheck: { freedSlot: any; matches: any[] } = { freedSlot: null, matches: [] };
+    if (deleted.status !== 'cancelled' && deleted.status !== 'completed') {
+      try {
+        waitlistSlotCheck = await findMatchingWaitlistOnSlotFreed({
+          tenantId,
+          branchId: deleted.branchId || extractBranchId(req),
+          scheduledTime: deleted.scheduledTime,
+          stylistName: deleted.stylistName,
+        });
+      } catch (wlCheckErr: any) {
+        console.warn('[SalonRouter] Waitlist delete match check warning:', wlCheckErr.message);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: 'Appointment removed.',
+      freedSlot: waitlistSlotCheck.freedSlot,
+      waitlistMatches: waitlistSlotCheck.matches,
+    });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
   }
@@ -6195,44 +6523,325 @@ router.get('/invoices', async (req: Request, res: Response) => {
   }
 });
 
+async function seedCouponsIfEmpty(tenantId: string, branchId?: string) {
+  const filter = await buildSalonFilter(tenantId, { branchId });
+  const existingCount = await SalonCoupon.countDocuments(filter);
+  if (existingCount > 0) return;
+
+  const settings = await getOrCreateSalonSettings(tenantId, branchId);
+  const settingsCoupons = Array.isArray(settings?.coupons) ? settings.coupons : [];
+  const effectiveBranch = branchId && branchId !== 'all' ? branchId : 'main';
+
+  const starterMap = new Map<string, Partial<ISalonCoupon>>();
+  for (const sc of settingsCoupons) {
+    const code = String((sc as any).code || '').trim().toUpperCase();
+    if (!code) continue;
+    starterMap.set(code, {
+      code,
+      title:
+        code === 'WELCOME10'
+          ? 'New Client Welcome Offer'
+          : code === 'THARO500'
+          ? 'Flat ₹500 Privilege'
+          : code === 'VIP20'
+          ? 'VIP 20% Off'
+          : code,
+      description:
+        code === 'WELCOME10'
+          ? '10% off first visit or package'
+          : code === 'THARO500'
+          ? 'Flat ₹500 off bills ₹1,500+'
+          : 'Promotional discount',
+      type: (sc as any).type === 'fixed' ? 'fixed' : 'percentage',
+      value: Math.max(0, Number((sc as any).value) || 10),
+      maxDiscountAmount: code === 'VIP20' ? 1500 : 0,
+      minSubtotal: Math.max(0, Number((sc as any).minSubtotal) || 0),
+      applicableTo: 'all',
+      validFrom: '',
+      validUntil: '',
+      perUserLimit: code === 'WELCOME10' ? 1 : code === 'VIP20' ? 2 : 0,
+      totalMaxUses: 0,
+      usedCount: 0,
+      active: (sc as any).active !== false,
+    });
+  }
+
+  if (!starterMap.has('PKG15')) {
+    starterMap.set('PKG15', {
+      code: 'PKG15',
+      title: 'Package Bundle 15% Off',
+      description: '15% savings on Salon Packages & Multi-Session Passes (up to ₹1,500)',
+      type: 'percentage',
+      value: 15,
+      maxDiscountAmount: 1500,
+      minSubtotal: 2000,
+      applicableTo: 'packages',
+      validFrom: '',
+      validUntil: '',
+      perUserLimit: 1,
+      totalMaxUses: 100,
+      usedCount: 0,
+      active: true,
+    });
+  }
+
+  const docs = Array.from(starterMap.values()).map(item => ({
+    ...item,
+    tenantId,
+    branchId: effectiveBranch,
+    redemptions: [],
+  }));
+
+  if (docs.length > 0) {
+    await SalonCoupon.insertMany(docs, { ordered: false }).catch(() => {});
+  }
+}
+
+function getCouponScopeLabel(scope: CouponApplicableScope): string {
+  switch (scope) {
+    case 'packages':
+      return 'packages & passes';
+    case 'services':
+      return 'salon services';
+    case 'retail':
+      return 'retail products';
+    default:
+      return 'all items';
+  }
+}
+
+async function evaluateAndValidateSalonCoupon({
+  tenantId,
+  branchId,
+  code,
+  subtotal,
+  clientId,
+  clientPhone,
+  itemTypes,
+}: {
+  tenantId: string;
+  branchId?: string;
+  code: string;
+  subtotal: number;
+  clientId?: string;
+  clientPhone?: string;
+  itemTypes?: string[];
+}): Promise<
+  | {
+      valid: true;
+      coupon: ISalonCoupon;
+      discountAmount: number;
+      clientUses: number;
+      remainingGlobalUses: number | null;
+    }
+  | { valid: false; status: number; error: string }
+> {
+  const normalizedCode = String(code || '').trim().toUpperCase();
+  if (!normalizedCode) {
+    return { valid: false, status: 400, error: 'Promo code is required.' };
+  }
+
+  await seedCouponsIfEmpty(tenantId, branchId);
+  const couponFilter = await buildSalonFilter(tenantId, {
+    branchId,
+    extra: { code: normalizedCode },
+  });
+  const coupon: ISalonCoupon | null = await SalonCoupon.findOne(couponFilter);
+
+  if (!coupon) {
+    return { valid: false, status: 404, error: `Promo code "${normalizedCode}" was not found.` };
+  }
+  if (!coupon.active) {
+    return { valid: false, status: 400, error: `Promo code "${normalizedCode}" is currently paused.` };
+  }
+
+  const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+  if (coupon.validFrom && todayIso < coupon.validFrom) {
+    return {
+      valid: false,
+      status: 400,
+      error: `Promo code "${normalizedCode}" starts on ${coupon.validFrom}.`,
+    };
+  }
+  if (coupon.validUntil && todayIso > coupon.validUntil) {
+    return {
+      valid: false,
+      status: 400,
+      error: `Promo code "${normalizedCode}" expired on ${coupon.validUntil}.`,
+    };
+  }
+
+  const scope = (coupon.applicableTo || 'all') as CouponApplicableScope;
+  if (scope !== 'all' && Array.isArray(itemTypes) && itemTypes.length > 0) {
+    const normalizedTypes = itemTypes.map(t => String(t).toLowerCase());
+    const matchesScope =
+      (scope === 'packages' && normalizedTypes.includes('package')) ||
+      (scope === 'services' && normalizedTypes.includes('service')) ||
+      (scope === 'retail' && normalizedTypes.includes('product'));
+    if (!matchesScope) {
+      return {
+        valid: false,
+        status: 400,
+        error: `Promo code "${normalizedCode}" applies only to ${getCouponScopeLabel(scope)}.`,
+      };
+    }
+  }
+
+  const numericSubtotal = Math.max(0, Number(subtotal) || 0);
+  if (coupon.minSubtotal && numericSubtotal < coupon.minSubtotal) {
+    return {
+      valid: false,
+      status: 400,
+      error: `Minimum amount of ₹${coupon.minSubtotal.toLocaleString('en-IN')} required for ${normalizedCode}.`,
+    };
+  }
+
+  const totalMaxUses = Math.max(0, Number(coupon.totalMaxUses) || 0);
+  const usedCount = Math.max(0, Number(coupon.usedCount) || 0);
+  if (totalMaxUses > 0 && usedCount >= totalMaxUses) {
+    return {
+      valid: false,
+      status: 400,
+      error: `Promo code "${normalizedCode}" has reached its maximum usage limit (${usedCount}/${totalMaxUses}).`,
+    };
+  }
+
+  const perUserLimit = Math.max(0, Number(coupon.perUserLimit) || 0);
+  const rawPhoneDigits = String(clientPhone || '').replace(/\D/g, '');
+  const cleanPhone = normalizeIndianPhone(String(clientPhone || '')) || String(clientPhone || '').trim();
+  const isPlaceholderWalkIn =
+    !rawPhoneDigits || rawPhoneDigits === '9800000000' || rawPhoneDigits === '919800000000';
+
+  let clientUses = 0;
+  if (perUserLimit > 0) {
+    if (!clientId && isPlaceholderWalkIn) {
+      return {
+        valid: false,
+        status: 400,
+        error: `Select a CRM client or enter client phone to verify ${normalizedCode} (${perUserLimit}x per-client limit).`,
+      };
+    }
+    const redemptions = Array.isArray(coupon.redemptions) ? coupon.redemptions : [];
+    clientUses = redemptions.filter(r => {
+      if (clientId && r.clientId && String(r.clientId) === String(clientId)) return true;
+      if (cleanPhone && r.clientPhone) {
+        const rClean = normalizeIndianPhone(r.clientPhone) || r.clientPhone;
+        return rClean === cleanPhone;
+      }
+      return false;
+    }).length;
+
+    if (clientUses >= perUserLimit) {
+      return {
+        valid: false,
+        status: 400,
+        error: `Client has already used ${normalizedCode} (${clientUses}/${perUserLimit} allowed per client).`,
+      };
+    }
+  }
+
+  let discountAmount =
+    coupon.type === 'percentage'
+      ? Math.round(((numericSubtotal * Number(coupon.value || 0)) / 100) * 100) / 100
+      : Math.max(0, Number(coupon.value) || 0);
+
+  if (coupon.type === 'percentage' && coupon.maxDiscountAmount && coupon.maxDiscountAmount > 0) {
+    discountAmount = Math.min(discountAmount, coupon.maxDiscountAmount);
+  }
+  discountAmount = Math.min(numericSubtotal, Math.max(0, discountAmount));
+
+  return {
+    valid: true,
+    coupon,
+    discountAmount,
+    clientUses,
+    remainingGlobalUses: totalMaxUses > 0 ? Math.max(0, totalMaxUses - usedCount) : null,
+  };
+}
+
+async function recordSalonCouponRedemption({
+  couponId,
+  clientId,
+  clientPhone,
+  clientName,
+  invoiceId,
+  discountAmount,
+}: {
+  couponId: string;
+  clientId?: string;
+  clientPhone: string;
+  clientName?: string;
+  invoiceId: string;
+  discountAmount: number;
+}) {
+  if (!couponId || !invoiceId) return;
+  const cleanPhone = normalizeIndianPhone(clientPhone) || clientPhone;
+  await SalonCoupon.findOneAndUpdate(
+    {
+      _id: couponId,
+      'redemptions.invoiceId': { $ne: invoiceId },
+    },
+    {
+      $inc: { usedCount: 1 },
+      $push: {
+        redemptions: {
+          ...(clientId ? { clientId } : {}),
+          clientPhone: cleanPhone,
+          ...(clientName ? { clientName } : {}),
+          invoiceId,
+          discountAmount: Math.max(0, Number(discountAmount) || 0),
+          redeemedAt: new Date(),
+        },
+      },
+    }
+  );
+}
+
 /**
  * POST /api/salon/invoices/validate-coupon
- * Validate POS promo code against tenant SalonSettings coupons.
+ * Validate promo code against SalonCoupon rules (dates, scope, total cap, per-client frequency).
  */
 router.post('/invoices/validate-coupon', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { code, subtotal } = req.body;
-    const normalizedCode = String(code || '').trim().toUpperCase();
-    if (!normalizedCode) {
-      return res.status(400).json({ success: false, error: 'Promo code is required.' });
+    const { code, subtotal, clientId, clientPhone, itemTypes } = req.body;
+
+    const result = await evaluateAndValidateSalonCoupon({
+      tenantId,
+      branchId,
+      code,
+      subtotal: Number(subtotal) || 0,
+      clientId: clientId ? String(clientId) : undefined,
+      clientPhone: clientPhone ? String(clientPhone) : undefined,
+      itemTypes: Array.isArray(itemTypes) ? itemTypes : undefined,
+    });
+
+    if (!result.valid) {
+      return res.status(result.status).json({ success: false, error: result.error });
     }
 
-    const settings = await getOrCreateSalonSettings(tenantId, branchId);
-    const coupons = Array.isArray(settings.coupons) ? settings.coupons : [];
-    const matched = coupons.find((c: any) => String(c.code || '').toUpperCase() === normalizedCode && c.active !== false);
-
-    if (!matched) {
-      return res.status(404).json({ success: false, error: `Promo code "${normalizedCode}" is invalid or inactive.` });
-    }
-
-    const numericSubtotal = Number(subtotal) || 0;
-    if (matched.minSubtotal && numericSubtotal < matched.minSubtotal) {
-      return res.status(400).json({
-        success: false,
-        error: `Minimum subtotal of ₹${matched.minSubtotal.toLocaleString('en-IN')} required for ${normalizedCode}.`
-      });
-    }
-
+    const { coupon, discountAmount, clientUses, remainingGlobalUses } = result;
     return res.status(200).json({
       success: true,
       coupon: {
-        code: matched.code,
-        discountType: matched.type,
-        value: matched.value,
-        minSubtotal: matched.minSubtotal || 0
-      }
+        _id: coupon._id,
+        code: coupon.code,
+        title: coupon.title,
+        discountType: coupon.type,
+        value: coupon.value,
+        maxDiscountAmount: coupon.maxDiscountAmount || 0,
+        minSubtotal: coupon.minSubtotal || 0,
+        applicableTo: coupon.applicableTo || 'all',
+        validFrom: coupon.validFrom || '',
+        validUntil: coupon.validUntil || '',
+        perUserLimit: coupon.perUserLimit || 0,
+        totalMaxUses: coupon.totalMaxUses || 0,
+        usedCount: coupon.usedCount || 0,
+        discountAmount,
+        clientUses,
+        remainingGlobalUses,
+      },
     });
   } catch (err: any) {
     return res.status(500).json({ success: false, error: err.message });
@@ -6284,6 +6893,28 @@ router.post('/invoices', async (req: Request, res: Response) => {
 
     const tenantScope = await getTenantQueryValue(tenantId);
     const normalizedPhone = normalizeIndianPhone(String(clientPhone)) || String(clientPhone).trim();
+
+    let verifiedCoupon: ISalonCoupon | null = null;
+    let verifiedDiscountAmount = Number(discountAmount) || 0;
+    if (couponCode && String(couponCode).trim()) {
+      const couponCheck = await evaluateAndValidateSalonCoupon({
+        tenantId,
+        branchId,
+        code: String(couponCode),
+        subtotal: Number(subtotal) || 0,
+        clientId: clientId ? String(clientId) : undefined,
+        clientPhone: normalizedPhone,
+        itemTypes: Array.isArray(lineItems)
+          ? lineItems.map((li: any) => String(li.itemType || 'service'))
+          : undefined,
+      });
+      if (!couponCheck.valid) {
+        return res.status(couponCheck.status).json({ success: false, error: couponCheck.error });
+      }
+      verifiedCoupon = couponCheck.coupon;
+      verifiedDiscountAmount = couponCheck.discountAmount;
+    }
+
     const numericTotal = Math.max(0, Number(totalAmount) || 0);
     const walletDeduction =
       !isPending && paymentMethod === 'wallet'
@@ -6446,6 +7077,21 @@ router.post('/invoices', async (req: Request, res: Response) => {
     const paymentLinkUrl = `${publicBaseUrl}/pay/salon/${newInvoice._id.toString()}`;
     newInvoice.paymentLinkUrl = paymentLinkUrl;
     await newInvoice.save();
+
+    if (verifiedCoupon && effectiveStatus !== 'draft') {
+      try {
+        await recordSalonCouponRedemption({
+          couponId: String(verifiedCoupon._id),
+          clientId: clientId ? String(clientId) : undefined,
+          clientPhone: normalizedPhone,
+          clientName: String(clientName).trim(),
+          invoiceId: newInvoice.invoiceId,
+          discountAmount: verifiedDiscountAmount,
+        });
+      } catch (cpErr) {
+        console.warn('[SalonRouter] Coupon redemption recording warning on invoice:', cpErr);
+      }
+    }
 
     let updatedAppointment: any = null;
     let enrolledPackages: any[] = [];
@@ -7237,9 +7883,40 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
     }
 
     const { tenantName } = await resolveMongoTenantId(tenantId);
+    const {
+      message: bodyMessage,
+      origin: bodyOrigin,
+      salonSlug: bodySlug,
+      freedTime,
+    } = req.body || {};
+
+    const tenantDoc: any = await resolvePublicTenantBySlugOrId(bodySlug, tenantId);
+    const resolvedSlug =
+      (typeof bodySlug === 'string' && bodySlug.trim()) ||
+      tenantDoc?.slug ||
+      'tharo-salon';
+    const baseUrl =
+      (typeof bodyOrigin === 'string' && bodyOrigin.trim()) ||
+      process.env.PUBLIC_APP_URL ||
+      process.env.APP_URL ||
+      req.headers.origin ||
+      'http://localhost:3000';
+
+    const bookingUrl = buildWaitlistBookingUrl({
+      baseUrl: String(baseUrl),
+      slug: resolvedSlug,
+      entry,
+    });
+
+    const hasSpecificStylist =
+      entry.stylistName && !String(entry.stylistName).toLowerCase().includes('any');
+    const slotDetail = freedTime
+      ? `at ${freedTime} on ${entry.requestedDate}`
+      : `on ${entry.requestedDate} (${entry.preferredTime})`;
+
     const customMessage =
-      req.body.message ||
-      `Hi ${entry.clientName}, a styling slot for ${entry.serviceName} with ${entry.stylistName} on ${entry.requestedDate} (${entry.preferredTime}) has just opened up at ${tenantName}! Reply YES to confirm.`;
+      (typeof bodyMessage === 'string' && bodyMessage.trim()) ||
+      `Hi ${entry.clientName}, a styling slot for ${entry.serviceName}${hasSpecificStylist ? ` with ${entry.stylistName}` : ''} ${slotDetail} has just opened up at ${tenantName}! Tap your personal link to lock in your time:\n\n${bookingUrl}`;
 
     const dispatch = await dispatchSalonWhatsApp({
       tenantId,
@@ -7257,19 +7934,26 @@ router.post('/waitlist/:id/notify', async (req: Request, res: Response) => {
     systemLogService.logInfo(
       'SALON',
       'WAITLIST_WHATSAPP_NOTIFIED',
-      `Dispatched WhatsApp slot notification to ${entry.clientName} (${entry.clientPhone}) for ${entry.serviceName}.`,
+      `Dispatched WhatsApp booking link to ${entry.clientName} (${entry.clientPhone}) for ${entry.serviceName}.`,
       {
         tenantId,
         req,
         vertical: 'salon',
-        details: { clientName: entry.clientName, phone: entry.clientPhone, message: customMessage, mode: dispatch.mode },
+        details: {
+          clientName: entry.clientName,
+          phone: entry.clientPhone,
+          message: customMessage,
+          bookingUrl,
+          mode: dispatch.mode,
+        },
         target: { type: 'salon_waitlist', id: (entry as any)._id?.toString() }
       }
     );
 
     return res.status(200).json({
       success: true,
-      message: `WhatsApp slot notification sent to ${entry.clientPhone}.`,
+      message: `WhatsApp booking link sent to ${entry.clientPhone}.`,
+      bookingUrl,
       deliveryMode: dispatch.mode,
       entry
     });
@@ -7846,7 +8530,17 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { clientId, templateId, customName, sessionsCount, validityDays, price, paymentMethod = 'UPI', notes } = req.body;
+    const {
+      clientId,
+      templateId,
+      customName,
+      sessionsCount,
+      validityDays,
+      price,
+      paymentMethod = 'UPI',
+      couponCode,
+      notes,
+    } = req.body;
 
     if (!clientId || !mongoose.Types.ObjectId.isValid(String(clientId))) {
       return res.status(400).json({ success: false, error: 'Valid clientId is required.' });
@@ -7889,10 +8583,34 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
       ? String(paymentMethod)
       : 'UPI';
 
-    if (normalizedMode === 'Wallet' && packagePrice > 0 && (client.walletBalance || 0) < packagePrice) {
+    let appliedCouponDoc: ISalonCoupon | null = null;
+    let couponDiscountAmount = 0;
+    let appliedCouponCode: string | undefined;
+
+    if (couponCode && String(couponCode).trim() && normalizedMode !== 'Complimentary' && packagePrice > 0) {
+      const couponCheck = await evaluateAndValidateSalonCoupon({
+        tenantId,
+        branchId,
+        code: String(couponCode),
+        subtotal: packagePrice,
+        clientId: client._id.toString(),
+        clientPhone: client.phone,
+        itemTypes: ['package'],
+      });
+      if (!couponCheck.valid) {
+        return res.status(couponCheck.status).json({ success: false, error: couponCheck.error });
+      }
+      appliedCouponDoc = couponCheck.coupon;
+      couponDiscountAmount = couponCheck.discountAmount;
+      appliedCouponCode = couponCheck.coupon.code;
+    }
+
+    const netPayable = Math.max(0, Math.round((packagePrice - couponDiscountAmount) * 100) / 100);
+
+    if (normalizedMode === 'Wallet' && netPayable > 0 && (client.walletBalance || 0) < netPayable) {
       return res.status(400).json({
         success: false,
-        error: `Insufficient wallet balance. ${client.name} has ₹${(client.walletBalance || 0).toLocaleString('en-IN')} available, but package fee is ₹${packagePrice.toLocaleString('en-IN')}.`
+        error: `Insufficient wallet balance. ${client.name} has ₹${(client.walletBalance || 0).toLocaleString('en-IN')} available, but package fee is ₹${netPayable.toLocaleString('en-IN')}.`
       });
     }
 
@@ -7900,7 +8618,7 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
     expiryDate.setDate(expiryDate.getDate() + days);
 
     let createdInvoice: any = null;
-    if (packagePrice > 0 && normalizedMode !== 'Complimentary') {
+    if ((packagePrice > 0 || appliedCouponCode) && normalizedMode !== 'Complimentary') {
       const salonSnapshot = await resolveSalonInvoiceSnapshot(tenantId, branchId);
       const invoiceId = generateSalonCode('INV-SLN');
       const invoicePaymentMethod =
@@ -7937,25 +8655,43 @@ router.post('/packages/sell', async (req: Request, res: Response) => {
           }
         ],
         subtotal: packagePrice,
-        discountType: 'fixed',
-        discountValue: 0,
-        discountAmount: 0,
+        discountType: appliedCouponDoc ? appliedCouponDoc.type : 'fixed',
+        discountValue: appliedCouponDoc ? appliedCouponDoc.value : 0,
+        discountAmount: couponDiscountAmount,
+        ...(appliedCouponCode ? { couponCode: appliedCouponCode } : {}),
         taxPercentage: 0,
         cgstAmount: 0,
         sgstAmount: 0,
-        totalAmount: packagePrice,
+        totalAmount: netPayable,
         paymentMethod: invoicePaymentMethod,
         status: 'paid',
         paidAt: new Date(),
         packagesProvisioned: true,
         inventoryDeducted: true,
-        notes: notes ? String(notes).trim() : `Prepaid package pass enrolled via Loyalty & Packages (${totalSessions} sessions · ${days} days)`,
+        notes: notes
+          ? String(notes).trim()
+          : `Prepaid package pass enrolled via Loyalty & Packages (${totalSessions} sessions · ${days} days${appliedCouponCode ? ` · Coupon ${appliedCouponCode}` : ''})`,
       });
 
-      client.totalSpent = (client.totalSpent || 0) + packagePrice;
-      client.loyaltyPoints = (client.loyaltyPoints || 0) + Math.floor(packagePrice / 100);
+      if (appliedCouponDoc) {
+        try {
+          await recordSalonCouponRedemption({
+            couponId: String(appliedCouponDoc._id),
+            clientId: client._id.toString(),
+            clientPhone: client.phone,
+            clientName: client.name,
+            invoiceId: createdInvoice.invoiceId,
+            discountAmount: couponDiscountAmount,
+          });
+        } catch (cpErr) {
+          console.warn('[SalonRouter] Package coupon redemption warning:', cpErr);
+        }
+      }
+
+      client.totalSpent = (client.totalSpent || 0) + netPayable;
+      client.loyaltyPoints = (client.loyaltyPoints || 0) + Math.floor(netPayable / 100);
       if (normalizedMode === 'Wallet') {
-        client.walletBalance = Math.max(0, (client.walletBalance || 0) - packagePrice);
+        client.walletBalance = Math.max(0, (client.walletBalance || 0) - netPayable);
       }
       client.lastVisit = new Date();
       if (!client.branchId) client.branchId = branchId;
@@ -8079,6 +8815,278 @@ router.post('/packages/redeem', async (req: Request, res: Response) => {
     });
   } catch (err: any) {
     console.error('[SalonRouter] POST /packages/redeem error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PROMO COUPONS & USAGE GOVERNANCE ROUTES
+// ─────────────────────────────────────────────────────────────────────────────
+
+/**
+ * GET /api/salon/coupons
+ * List all promo coupons with validity dates, frequency limits, total caps & redemption stats.
+ */
+router.get('/coupons', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    await seedCouponsIfEmpty(tenantId, branchId);
+
+    const { status, scope, search } = req.query;
+    const baseFilter = await buildSalonFilter(tenantId, { branchId });
+    const extra: Record<string, any> = {};
+    if (scope && scope !== 'all_scopes') {
+      extra.applicableTo = scope;
+    }
+    let searchOr: any[] | undefined;
+    if (search && String(search).trim()) {
+      const safe = escapeRegex(String(search));
+      searchOr = [
+        { code: { $regex: safe, $options: 'i' } },
+        { title: { $regex: safe, $options: 'i' } },
+        { description: { $regex: safe, $options: 'i' } },
+      ];
+    }
+
+    const filter = await buildSalonFilter(tenantId, { branchId, extra, searchOr });
+    const allBranchCoupons = await SalonCoupon.find(baseFilter).sort({ createdAt: -1 }).lean();
+    let coupons = await SalonCoupon.find(filter).sort({ createdAt: -1 }).lean();
+
+    const todayIso = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const computeLifecycleStatus = (c: any): 'active' | 'scheduled' | 'expired' | 'exhausted' | 'inactive' => {
+      if (c.active === false) return 'inactive';
+      if (c.validFrom && todayIso < c.validFrom) return 'scheduled';
+      if (c.validUntil && todayIso > c.validUntil) return 'expired';
+      if (c.totalMaxUses > 0 && (c.usedCount || 0) >= c.totalMaxUses) return 'exhausted';
+      return 'active';
+    };
+
+    const stats = {
+      total: allBranchCoupons.length,
+      active: 0,
+      scheduled: 0,
+      expired: 0,
+      exhausted: 0,
+      inactive: 0,
+      totalRedemptions: 0,
+    };
+    allBranchCoupons.forEach((c: any) => {
+      const st = computeLifecycleStatus(c);
+      stats[st] += 1;
+      stats.totalRedemptions += Number(c.usedCount || 0);
+    });
+
+    if (status && status !== 'all') {
+      coupons = coupons.filter((c: any) => computeLifecycleStatus(c) === status);
+    }
+
+    return res.status(200).json({
+      success: true,
+      coupons: coupons.map((c: any) => ({
+        ...c,
+        lifecycleStatus: computeLifecycleStatus(c),
+      })),
+      stats,
+    });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /coupons error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * POST /api/salon/coupons
+ * Create a governed promo coupon with validity dates, per-client frequency & total user cap.
+ */
+router.post('/coupons', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    const branchId = extractBranchId(req);
+    const {
+      code,
+      title,
+      description,
+      type,
+      value,
+      maxDiscountAmount,
+      minSubtotal,
+      applicableTo,
+      validFrom,
+      validUntil,
+      perUserLimit,
+      totalMaxUses,
+      active,
+    } = req.body;
+
+    const normalizedCode = String(code || '').trim().toUpperCase().replace(/\s+/g, '');
+    if (!normalizedCode || normalizedCode.length < 3) {
+      return res.status(400).json({ success: false, error: 'Coupon code must be at least 3 characters (no spaces).' });
+    }
+    const numericValue = Math.max(0, Number(value) || 0);
+    if (numericValue <= 0) {
+      return res.status(400).json({ success: false, error: 'Discount value must be greater than zero.' });
+    }
+    if (type === 'percentage' && numericValue > 100) {
+      return res.status(400).json({ success: false, error: 'Percentage discount cannot exceed 100%.' });
+    }
+
+    const fromStr = validFrom ? String(validFrom).trim() : '';
+    const untilStr = validUntil ? String(validUntil).trim() : '';
+    if (fromStr && untilStr && fromStr > untilStr) {
+      return res.status(400).json({ success: false, error: 'End date must be on or after the start date.' });
+    }
+
+    const existing = await SalonCoupon.findOne(
+      await buildSalonFilter(tenantId, { branchId, extra: { code: normalizedCode } })
+    );
+    if (existing) {
+      return res.status(409).json({ success: false, error: `Coupon code "${normalizedCode}" already exists.` });
+    }
+
+    const coupon = await SalonCoupon.create({
+      tenantId,
+      branchId: branchId && branchId !== 'all' ? branchId : 'main',
+      code: normalizedCode,
+      title: title ? String(title).trim() : normalizedCode,
+      description: description ? String(description).trim() : '',
+      type: type === 'fixed' ? 'fixed' : 'percentage',
+      value: numericValue,
+      maxDiscountAmount: Math.max(0, Number(maxDiscountAmount) || 0),
+      minSubtotal: Math.max(0, Number(minSubtotal) || 0),
+      applicableTo: ['all', 'packages', 'services', 'retail'].includes(String(applicableTo))
+        ? applicableTo
+        : 'all',
+      validFrom: fromStr,
+      validUntil: untilStr,
+      perUserLimit: Math.max(0, Math.round(Number(perUserLimit) || 0)),
+      totalMaxUses: Math.max(0, Math.round(Number(totalMaxUses) || 0)),
+      usedCount: 0,
+      active: active !== false,
+      redemptions: [],
+    });
+
+    systemLogService.logInfo(
+      'SALON',
+      'COUPON_CREATED',
+      `Created promo coupon ${coupon.code} (${coupon.type === 'percentage' ? `${coupon.value}%` : `₹${coupon.value}`}, per-client limit: ${coupon.perUserLimit || 'Unlimited'}).`,
+      {
+        tenantId,
+        req,
+        vertical: 'salon',
+        target: { type: 'salon_coupon', id: String(coupon._id), name: coupon.code },
+      }
+    );
+
+    return res.status(201).json({ success: true, coupon });
+  } catch (err: any) {
+    console.error('[SalonRouter] POST /coupons error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * PUT /api/salon/coupons/:id
+ * Update coupon configuration (validity dates, per-client frequency, total cap, active state, discount).
+ */
+router.put('/coupons/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Coupon not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const updateData = pickAllowedFields(req.body, [
+      'code',
+      'title',
+      'description',
+      'type',
+      'value',
+      'maxDiscountAmount',
+      'minSubtotal',
+      'applicableTo',
+      'validFrom',
+      'validUntil',
+      'perUserLimit',
+      'totalMaxUses',
+      'active',
+    ]);
+
+    if (updateData.code !== undefined) {
+      updateData.code = String(updateData.code).trim().toUpperCase().replace(/\s+/g, '');
+      if (updateData.code.length < 3) {
+        return res.status(400).json({ success: false, error: 'Coupon code must be at least 3 characters.' });
+      }
+      const dup = await SalonCoupon.findOne({
+        _id: { $ne: req.params.id },
+        tenantId: tenantScope,
+        code: updateData.code,
+      });
+      if (dup) {
+        return res.status(409).json({ success: false, error: `Coupon code "${updateData.code}" already exists.` });
+      }
+    }
+    if (updateData.value !== undefined) {
+      updateData.value = Math.max(0, Number(updateData.value) || 0);
+      if (updateData.value <= 0) {
+        return res.status(400).json({ success: false, error: 'Discount value must be greater than zero.' });
+      }
+    }
+    if (updateData.type === 'percentage' && Number(updateData.value) > 100) {
+      return res.status(400).json({ success: false, error: 'Percentage discount cannot exceed 100%.' });
+    }
+    if (updateData.maxDiscountAmount !== undefined) {
+      updateData.maxDiscountAmount = Math.max(0, Number(updateData.maxDiscountAmount) || 0);
+    }
+    if (updateData.minSubtotal !== undefined) {
+      updateData.minSubtotal = Math.max(0, Number(updateData.minSubtotal) || 0);
+    }
+    if (updateData.perUserLimit !== undefined) {
+      updateData.perUserLimit = Math.max(0, Math.round(Number(updateData.perUserLimit) || 0));
+    }
+    if (updateData.totalMaxUses !== undefined) {
+      updateData.totalMaxUses = Math.max(0, Math.round(Number(updateData.totalMaxUses) || 0));
+    }
+    const existingDoc: any = await SalonCoupon.findOne({ _id: req.params.id, tenantId: tenantScope }).lean();
+    if (!existingDoc) {
+      return res.status(404).json({ success: false, error: 'Coupon not found.' });
+    }
+    const nextFrom = updateData.validFrom !== undefined ? String(updateData.validFrom || '').trim() : existingDoc.validFrom;
+    const nextUntil = updateData.validUntil !== undefined ? String(updateData.validUntil || '').trim() : existingDoc.validUntil;
+    if (nextFrom && nextUntil && nextFrom > nextUntil) {
+      return res.status(400).json({ success: false, error: 'End date must be on or after the start date.' });
+    }
+
+    const updated = await SalonCoupon.findOneAndUpdate(
+      { _id: req.params.id, tenantId: tenantScope },
+      { $set: updateData },
+      { new: true }
+    );
+    return res.status(200).json({ success: true, coupon: updated });
+  } catch (err: any) {
+    console.error('[SalonRouter] PUT /coupons/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
+ * DELETE /api/salon/coupons/:id
+ * Delete a promo coupon.
+ */
+router.delete('/coupons/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Coupon not found.' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const deleted = await SalonCoupon.findOneAndDelete({ _id: req.params.id, tenantId: tenantScope });
+    if (!deleted) {
+      return res.status(404).json({ success: false, error: 'Coupon not found.' });
+    }
+    return res.status(200).json({ success: true, message: 'Coupon deleted.' });
+  } catch (err: any) {
+    console.error('[SalonRouter] DELETE /coupons/:id error:', err);
     return res.status(500).json({ success: false, error: err.message });
   }
 });
@@ -8855,7 +9863,7 @@ router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
   try {
     const tenantId = getTenantId(req);
     const branchId = extractBranchId(req);
-    const { clientName, clientPhone, formTitle, templateId, stylistName, category } = req.body;
+    const { clientName, clientPhone, formTitle, templateId, stylistName, category, notes } = req.body;
 
     if (!clientPhone || !clientName) {
       return res.status(400).json({ success: false, error: 'clientPhone and clientName are required' });
@@ -8876,6 +9884,7 @@ router.post('/forms/send-whatsapp', async (req: Request, res: Response) => {
       clientName: clientName.trim(),
       clientPhone: cleanPhone,
       stylistName: stylistName || 'Senior Stylist',
+      notes: notes ? String(notes).trim() : undefined,
       status: 'pending',
       hasAllergies: false,
       allergyDetails: [],
@@ -8949,8 +9958,30 @@ router.post('/forms/submissions/:id/send-copy', async (req: Request, res: Respon
 });
 
 /**
+ * GET /api/salon/forms/submissions/:id
+ * Fetch latest state of a single consultation submission (for live phone-to-desktop sync).
+ */
+router.get('/forms/submissions/:id', async (req: Request, res: Response) => {
+  try {
+    const tenantId = getTenantId(req);
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(404).json({ success: false, error: 'Submission not found' });
+    }
+    const tenantScope = await getTenantQueryValue(tenantId);
+    const submission = await SalonFormSubmission.findOne({ _id: req.params.id, tenantId: tenantScope }).lean();
+    if (!submission) {
+      return res.status(404).json({ success: false, error: 'Submission not found' });
+    }
+    return res.status(200).json({ success: true, submission });
+  } catch (err: any) {
+    console.error('[SalonRouter] GET /forms/submissions/:id error:', err);
+    return res.status(500).json({ success: false, error: err.message });
+  }
+});
+
+/**
  * PATCH /api/salon/forms/submissions/:id/status
- * Updates status of a submission (e.g. resolve flagged, mark signed)
+ * Updates status of a submission (e.g. resolve flagged after review)
  */
 router.patch('/forms/submissions/:id/status', async (req: Request, res: Response) => {
   try {
@@ -8963,11 +9994,21 @@ router.patch('/forms/submissions/:id/status', async (req: Request, res: Response
       return res.status(400).json({ success: false, error: 'Status must be signed, pending, or flagged.' });
     }
     const tenantScope = await getTenantQueryValue(tenantId);
+    const existing = await SalonFormSubmission.findOne({ _id: req.params.id, tenantId: tenantScope });
+    if (!existing) return res.status(404).json({ success: false, error: 'Submission not found' });
+
+    if (status === 'signed' && !String(existing.signatureData || '').trim()) {
+      return res.status(400).json({
+        success: false,
+        error: 'Client signature has not been captured yet. Send the link to the client phone to sign in landscape mode.'
+      });
+    }
+
     const update: Record<string, any> = { status };
     if (notes !== undefined) update.notes = notes;
     if (status === 'signed') {
       update.hasAllergies = false;
-      update.submittedAt = new Date();
+      if (!existing.submittedAt) update.submittedAt = new Date();
     }
     const submission = await SalonFormSubmission.findOneAndUpdate(
       { _id: req.params.id, tenantId: tenantScope },

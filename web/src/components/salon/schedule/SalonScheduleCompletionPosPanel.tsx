@@ -649,7 +649,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <div className="inline-flex items-center gap-0.5 bg-white dark:bg-slate-900/80 border border-slate-200/80 dark:border-white/10 rounded-lg px-1 py-0.5">
+                      <div className="inline-flex items-center gap-0.5 bg-white dark:bg-[#181920]/85 border border-slate-200/80 dark:border-white/10 rounded-lg px-1 py-0.5">
                         <button
                           type="button"
                           onClick={() => handleQtyDelta(item.id, -1)}
@@ -729,7 +729,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
             <div className="grid grid-cols-[1fr_auto] gap-1.5 items-center">
               <div className="flex items-center gap-1">
                 <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Discount</span>
-                <div className="inline-flex rounded-lg border border-slate-200/80 dark:border-white/10 overflow-hidden bg-white dark:bg-slate-900">
+                <div className="inline-flex rounded-lg border border-slate-200/80 dark:border-white/10 overflow-hidden bg-white dark:bg-[#181920]">
                   {(['fixed', 'percentage'] as const).map((t) => (
                     <button
                       key={t}
@@ -1110,7 +1110,7 @@ export const SalonScheduleCompletionPosPanel: React.FC<SalonScheduleCompletionPo
                     }}
                     className={`py-1 rounded-md text-[10.5px] font-semibold cursor-pointer ${
                       followUpPreset === preset
-                        ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
+                        ? 'bg-white dark:bg-[#22242c] text-slate-900 dark:text-white shadow-2xs'
                         : 'text-slate-500 dark:text-slate-400'
                     }`}
                   >

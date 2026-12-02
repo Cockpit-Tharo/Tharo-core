@@ -83,17 +83,6 @@ function formatPayrollMonthLabel(yyyyMm: string): string {
   return `${MONTH_SHORT_LABELS[idx]} ${m[1]}`;
 }
 
-function getRecentMonthsList(count = 12): Array<{ value: string; label: string }> {
-  const now = new Date();
-  const out: Array<{ value: string; label: string }> = [];
-  for (let i = 0; i < count; i++) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-    out.push({ value: val, label: formatPayrollMonthLabel(val) });
-  }
-  return out;
-}
-
 function escapeHtml(val?: string | number | null): string {
   return String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -106,18 +95,18 @@ function getPayrollStatusBadge(status: SalonPayrollStatus): { label: string; cls
   if (status === 'paid') {
     return {
       label: 'Paid',
-      cls: 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80 dark:border-emerald-800/80',
+      cls: 'bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]',
     };
   }
   if (status === 'approved') {
     return {
       label: 'Approved',
-      cls: 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200/80 dark:border-teal-800/80',
+      cls: 'bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-white/[0.05] dark:text-zinc-200 dark:border-white/[0.1]',
     };
   }
   return {
     label: 'Draft',
-    cls: 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80 dark:border-amber-800/80',
+    cls: 'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1]',
   };
 }
 
@@ -172,8 +161,6 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
   const showNotice = useCallback((message: string, tone: 'success' | 'error' = 'success') => {
     setNotice({ id: `${Date.now()}`, message, tone });
   }, []);
-
-  const recentMonths = useMemo(() => getRecentMonthsList(12), []);
 
   const syncAdjustFromRecord = useCallback((rec: SalonPayrollRecord) => {
     setAdjustForm({
@@ -829,21 +816,6 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                   />
                 )}
 
-                {!filterController.isInlineDocked && (
-                  <SalonSelect
-                    value={selectedMonth}
-                    onValueChange={setSelectedMonth}
-                    aria-label="Select payroll month"
-                    className="h-8 px-2.5 rounded-xl bg-white/85 dark:bg-white/[0.08] border border-slate-200/85 dark:border-white/10 text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200 shrink-0 cursor-pointer"
-                  >
-                    {recentMonths.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                )}
-
                 {filterController.showToolbarSearch && (
                   <SalonToolbarSearch
                     value={searchQuery}
@@ -851,7 +823,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     placeholder="Search staff, PAN, bank, UPI"
                     enableSlashShortcut={false}
                     compact={filterController.isSearchCompact}
-                    className="flex-1 min-w-[140px] @[520px]:min-w-[180px] max-w-[320px]"
+                    className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
               </div>
@@ -931,7 +903,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 <span className="salon-active-shimmer">Reconciling attendance, commissions &amp; taxes</span>
               </div>
             ) : filteredRecords.length === 0 ? (
-              <div className="p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800">
+              <div className="p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09]">
                 <Wallet className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
                 <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                   No payroll slips found for {formatPayrollMonthLabel(selectedMonth)}
@@ -982,11 +954,11 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 />
               </div>
             ) : viewMode === 'table' ? (
-              <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
                 <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
-                    <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                      <tr className="border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
+                    <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                      <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
                         <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist &amp; Payout Account</th>
                         <th className="hidden @[760px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Fixed (50% Basic + HRA)</th>
                         <th className="hidden @[640px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Service &amp; Retail Comm.</th>
@@ -997,7 +969,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Payslip</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-slate-300">
                       {pagedItems.map((rec) => {
                         const totalComm = rec.serviceCommissionEarned + rec.productCommissionEarned;
                         const statusMeta = getPayrollStatusBadge(rec.status);
@@ -1009,7 +981,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                             className={`cursor-pointer transition ${
                               isSel
                                 ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                : 'hover:bg-slate-50/70 dark:hover:bg-slate-900/40'
+                                : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                             }`}
                           >
                             <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
@@ -1025,18 +997,18 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               <div className="text-[10.5px] text-slate-500 tabular-nums leading-snug mt-0.5 @[760px]:hidden">
                                 <span className="font-semibold text-slate-600 dark:text-slate-300">Fixed (50% Basic):</span> ₹{rec.salaryBase.toLocaleString('en-IN')}
                               </div>
-                              <div className="text-[10.5px] text-teal-700 dark:text-teal-400 tabular-nums leading-snug mt-0.5 @[640px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-slate-300">Commissions:</span> ₹{totalComm.toLocaleString('en-IN')} ({rec.serviceCount} Svc · {rec.productCount} Retail)
+                              <div className="text-[10.5px] text-slate-600 dark:text-zinc-400 tabular-nums leading-snug mt-0.5 @[640px]:hidden">
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Commissions:</span> ₹{totalComm.toLocaleString('en-IN')} ({rec.serviceCount} Svc · {rec.productCount} Retail)
                               </div>
                               <div className="text-[10.5px] text-slate-500 tabular-nums leading-snug mt-0.5 @[880px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-slate-300">Statutory &amp; LOP:</span> -₹{rec.totalDeductions.toLocaleString('en-IN')}
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Statutory &amp; LOP:</span> -₹{rec.totalDeductions.toLocaleString('en-IN')}
                               </div>
                               <div className="text-[10.5px] text-slate-500 tabular-nums leading-snug mt-0.5 @[1040px]:hidden">
-                                <span className="font-semibold text-slate-600 dark:text-slate-300">Attendance &amp; OT:</span> {rec.presentDays + rec.lateDays}d Present · {rec.lopDays} LOP · {rec.overtimeHours}h OT
+                                <span className="font-semibold text-slate-600 dark:text-zinc-300">Attendance &amp; OT:</span> {rec.presentDays + rec.lateDays}d Present · {rec.lopDays} LOP · {rec.overtimeHours}h OT
                               </div>
                             </td>
                             <td className="hidden @[760px]:table-cell px-2.5 py-2.5 text-center align-middle tabular-nums">
-                              <div className="font-semibold text-slate-900 dark:text-white">
+                              <div className="font-semibold text-slate-900 dark:text-zinc-200">
                                 ₹{rec.salaryBase.toLocaleString('en-IN')}
                               </div>
                               <div className="text-[10.5px] text-slate-500">
@@ -1044,7 +1016,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               </div>
                             </td>
                             <td className="hidden @[640px]:table-cell px-2.5 py-2.5 text-center align-middle tabular-nums">
-                              <div className="font-bold text-teal-700 dark:text-teal-400">
+                              <div className="font-semibold text-slate-900 dark:text-zinc-200">
                                 +₹{totalComm.toLocaleString('en-IN')}
                               </div>
                               <div className="text-[10.5px] text-slate-500">
@@ -1052,7 +1024,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               </div>
                             </td>
                             <td className="hidden @[1040px]:table-cell px-2.5 py-2.5 text-center align-middle tabular-nums">
-                              <div className="font-semibold text-slate-800 dark:text-slate-200">
+                              <div className="font-semibold text-slate-800 dark:text-zinc-200">
                                 {rec.presentDays + rec.lateDays}d Present · {rec.lopDays} LOP
                               </div>
                               <div className="text-[10.5px] text-slate-500">
@@ -1060,14 +1032,14 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               </div>
                             </td>
                             <td className="hidden @[880px]:table-cell px-2.5 py-2.5 text-center align-middle tabular-nums">
-                              <div className="font-semibold text-rose-700 dark:text-rose-400">
+                              <div className="font-semibold text-slate-700 dark:text-zinc-300">
                                 -₹{rec.totalDeductions.toLocaleString('en-IN')}
                               </div>
                               <div className="text-[10.5px] text-slate-500">
                                 PT ₹{rec.professionalTax} · PF ₹{rec.epfEmployee}{rec.tdsAmount > 0 ? ` · TDS ₹${rec.tdsAmount}` : ''}
                               </div>
                             </td>
-                            <td className="px-2.5 py-2.5 text-center align-middle tabular-nums font-bold text-slate-900 dark:text-white">
+                            <td className="px-2.5 py-2.5 text-center align-middle tabular-nums font-bold text-slate-900 dark:text-zinc-100">
                               ₹{rec.netPayable.toLocaleString('en-IN')}
                             </td>
                             <td className="px-2.5 py-2.5 text-center align-middle">
@@ -1087,7 +1059,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                   onClick={() => handleOpenInspector(rec)}
                                   data-tahoe-tooltip="Inspect Payslip & Disburse"
                                   aria-label={`Inspect payslip for ${rec.staffName}`}
-                                  className="p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <ListChecks className="w-3.5 h-3.5" />
                                 </button>
@@ -1096,7 +1068,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                                   onClick={() => handlePrintPayslip(rec)}
                                   data-tahoe-tooltip="Print Indian Payslip"
                                   aria-label={`Print payslip for ${rec.staffName}`}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <Printer className="w-3.5 h-3.5" />
                                 </button>
@@ -1121,19 +1093,19 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       <div
                         key={rec._id}
                         onClick={() => handleOpenInspector(rec)}
-                        className={`p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs flex flex-col justify-between gap-3 cursor-pointer transition ${
+                        className={`p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border shadow-2xs flex flex-col justify-between gap-3 cursor-pointer transition ${
                           isSel
                             ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                            : 'border-slate-200/80 dark:border-slate-800 hover:border-teal-500/35'
+                            : 'border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/35'
                         } ${highlightedPayrollId === rec._id ? 'salon-atlas-target-ring' : ''}`}
                       >
                         <div>
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
-                              <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                              <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
                                 {rec.staffName}
                               </h3>
-                              <p className="text-[11px] text-teal-700 dark:text-teal-400 whitespace-normal break-words">
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words">
                                 {rec.role}
                               </p>
                             </div>
@@ -1143,26 +1115,26 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               {statusMeta.label}
                             </span>
                           </div>
-                          <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50/75 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1 text-[11px] tabular-nums">
+                          <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50/75 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] space-y-1 text-[11px] tabular-nums">
                             <div className="flex justify-between">
                               <span className="text-slate-500">Fixed (50% Basic)</span>
-                              <span className="font-semibold text-slate-800 dark:text-slate-200">
+                              <span className="font-semibold text-slate-800 dark:text-zinc-200">
                                 ₹{rec.salaryBase.toLocaleString('en-IN')}
                               </span>
                             </div>
                             <div className="flex justify-between">
                               <span className="text-slate-500">Svc + Retail Comm</span>
-                              <span className="font-semibold text-teal-700 dark:text-teal-400">
+                              <span className="font-semibold text-slate-800 dark:text-zinc-200">
                                 +₹{totalComm.toLocaleString('en-IN')}
                               </span>
                             </div>
                             <div className="flex justify-between">
                               <span className="text-slate-500">Statutory &amp; LOP Ded.</span>
-                              <span className="font-semibold text-rose-700 dark:text-rose-400">
+                              <span className="font-semibold text-slate-700 dark:text-zinc-300">
                                 -₹{rec.totalDeductions.toLocaleString('en-IN')}
                               </span>
                             </div>
-                            <div className="flex justify-between pt-1 border-t border-slate-200/70 dark:border-slate-800 font-bold text-slate-900 dark:text-white">
+                            <div className="flex justify-between pt-1 border-t border-slate-200/70 dark:border-white/[0.09] font-bold text-slate-900 dark:text-zinc-100">
                               <span>Net Payable</span>
                               <span>₹{rec.netPayable.toLocaleString('en-IN')}</span>
                             </div>
@@ -1170,7 +1142,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                         </div>
 
                         <div
-                          className="mt-auto pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2"
+                          className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2"
                           onClick={(e) => e.stopPropagation()}
                         >
                           <span className="text-[10.5px] text-slate-500 tabular-nums whitespace-normal break-words">
@@ -1182,7 +1154,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               onClick={() => handleOpenInspector(rec)}
                               data-tahoe-tooltip="Inspect Payslip"
                               aria-label={`Inspect payslip for ${rec.staffName}`}
-                              className="p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 cursor-pointer"
+                              className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                             >
                               <ListChecks className="w-3.5 h-3.5" />
                             </button>
@@ -1191,7 +1163,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               onClick={() => handlePrintPayslip(rec)}
                               data-tahoe-tooltip="Print Payslip"
                               aria-label={`Print payslip for ${rec.staffName}`}
-                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer"
                             >
                               <Printer className="w-3.5 h-3.5" />
                             </button>

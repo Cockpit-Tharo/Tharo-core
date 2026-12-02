@@ -24,7 +24,7 @@ Custom portaled macOS 26 Tahoe selects, calendar date pickers, 12-hour conflict-
 - **Multi-Line Wrapped Triggers & Auto-Widening Menus (`SalonSelect.tsx`):**
   - `normalizeTriggerClass` automatically replaces rigid `h-7|8|9|10` height locks with `h-auto min-h-[36px] py-1.5`, converts `whitespace-nowrap` to `whitespace-normal`, and strips distracting focus colors in favor of subtle slate rings (`ring-1 ring-slate-400 dark:ring-slate-500`).
   - Menu width scales dynamically (`width: 'max-content'`, `minWidth: max(rect.width, 190)`, `maxWidth: min(viewportMax, max(460, rect.width))`, `maxHeight: 340px`, clamped `12px` from viewport edges) with full keyboard navigation (`Enter`, `Space`, `ArrowUp/Down`, `Home`, `End`, `Escape`, `Tab`, and 500ms type-ahead prefix matching).
-  - Supports `hoverHighlightTone="mint"` (`bg-[#80ef80] text-slate-950`) used exclusively in **Salon Schedule** booking/details drawers.
+  - Supports `hoverHighlightTone="mint"` (`bg-[#80ef80] text-slate-950`), applied across all **Salon OS** modules and System Settings dropdown choosers (auto-detected inside `#salon-os-workspace`, Settings sheets, public Salon pages, and active Salon sessions; explicit `hoverHighlightTone="default"` overrides when neutral is required).
 
 ---
 

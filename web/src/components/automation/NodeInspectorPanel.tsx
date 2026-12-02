@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Tenant } from '@/types';
 import { apiClient } from '@/lib/api';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   WorkflowNodeData,
   WorkflowNodeConfig,
@@ -304,15 +305,19 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 className={inputCls}
               />
             </div>
-            <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(cfg.caseSensitive)}
-                onChange={(e) => setConfig({ caseSensitive: e.target.checked })}
-                className="rounded border-slate-300 accent-[#008069]"
-              />
+            <div
+              onClick={() => setConfig({ caseSensitive: !Boolean(cfg.caseSensitive) })}
+              className="flex items-center justify-between gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer select-none py-0.5"
+            >
               <span>Case-sensitive matching</span>
-            </label>
+              <TahoeSwitch
+                checked={Boolean(cfg.caseSensitive)}
+                onChange={(next) => setConfig({ caseSensitive: next })}
+                label="Case-sensitive matching"
+                size="mini"
+                accent="emerald"
+              />
+            </div>
           </>
         )}
 
@@ -393,15 +398,19 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         )}
 
         {node.category === 'trigger' && node.type !== 'trigger_manual' && (
-          <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer pt-1">
-            <input
-              type="checkbox"
-              checked={Boolean(cfg.preventReentryWhileActive)}
-              onChange={(e) => setConfig({ preventReentryWhileActive: e.target.checked })}
-              className="rounded border-slate-300 accent-[#008069]"
-            />
+          <div
+            onClick={() => setConfig({ preventReentryWhileActive: !Boolean(cfg.preventReentryWhileActive) })}
+            className="flex items-center justify-between gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer select-none pt-1"
+          >
             <span>Skip if contact already has an active run</span>
-          </label>
+            <TahoeSwitch
+              checked={Boolean(cfg.preventReentryWhileActive)}
+              onChange={(next) => setConfig({ preventReentryWhileActive: next })}
+              label="Skip if contact already has an active run"
+              size="mini"
+              accent="emerald"
+            />
+          </div>
         )}
 
         {/* MESSAGING & AI */}
@@ -1305,15 +1314,19 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 />
               </div>
             </div>
-            <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(cfg.clearSlaBreach)}
-                onChange={(e) => setConfig({ clearSlaBreach: e.target.checked })}
-                className="rounded border-slate-300 accent-[#008069]"
-              />
+            <div
+              onClick={() => setConfig({ clearSlaBreach: !Boolean(cfg.clearSlaBreach) })}
+              className="flex items-center justify-between gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer select-none py-0.5"
+            >
               <span>Clear SLA breach warning flag</span>
-            </label>
+              <TahoeSwitch
+                checked={Boolean(cfg.clearSlaBreach)}
+                onChange={(next) => setConfig({ clearSlaBreach: next })}
+                label="Clear SLA breach warning flag"
+                size="mini"
+                accent="emerald"
+              />
+            </div>
           </>
         )}
 
@@ -1421,15 +1434,19 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 className={inputCls}
               />
             </div>
-            <label className="flex items-center gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={cfg.notifyViaWhatsApp !== false}
-                onChange={(e) => setConfig({ notifyViaWhatsApp: e.target.checked })}
-                className="rounded border-slate-300 accent-[#008069]"
-              />
+            <div
+              onClick={() => setConfig({ notifyViaWhatsApp: cfg.notifyViaWhatsApp === false })}
+              className="flex items-center justify-between gap-2 text-[12px] text-slate-700 dark:text-zinc-300 cursor-pointer select-none py-0.5"
+            >
               <span>Send payment link automatically via WhatsApp</span>
-            </label>
+              <TahoeSwitch
+                checked={cfg.notifyViaWhatsApp !== false}
+                onChange={(next) => setConfig({ notifyViaWhatsApp: next })}
+                label="Send payment link automatically via WhatsApp"
+                size="mini"
+                accent="emerald"
+              />
+            </div>
           </>
         )}
 

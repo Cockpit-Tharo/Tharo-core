@@ -1,21 +1,24 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   Send,
-  MessageSquare,
   Check,
-  Link2,
-  Copy
+  Copy,
+  Smartphone,
+  ExternalLink,
+  ClipboardCheck,
 } from 'lucide-react';
 import { SalonFormTemplate, SalonFormSubmission, SalonStaff } from '@/types/salon';
 import { apiClient } from '@/lib/api';
 import { SalonPagedForm, SalonPagedFormBlock } from '../shared/SalonPagedForm';
 import { SalonSelect } from '../shared/SalonSelect';
+import { SalonQrSvg } from '../shared/SalonQrSvg';
 
 interface DispatchWhatsAppModalProps {
-  template: SalonFormTemplate;
+  template?: SalonFormTemplate | null;
+  templates?: SalonFormTemplate[];
   onClose: () => void;
   onSuccess: (submission: SalonFormSubmission) => void;
   tenantId?: string;
@@ -26,34 +29,72 @@ interface DispatchWhatsAppModalProps {
 
 export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
   template,
+  templates = [],
   onClose,
   onSuccess,
   tenantId,
   tenantName,
   defaultClientName = '',
-  defaultClientPhone = ''
+  defaultClientPhone = '+91 ',
 }) => {
+  const availableTemplates = useMemo(() => {
+    if (templates.length > 0) return templates;
+    return template ? [template] : [];
+  }, [templates, template]);
+
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(
+    () => template?._id || templates[0]?._id || ''
+  );
+
+  const activeTemplate = useMemo(
+    () =>
+      availableTemplates.find((t) => t._id === selectedTemplateId) ||
+      template ||
+      availableTemplates[0] ||
+      null,
+    [availableTemplates, selectedTemplateId, template]
+  );
+
   const [clientName, setClientName] = useState(defaultClientName);
-  const [clientPhone, setClientPhone] = useState(defaultClientPhone);
-  const [stylistName, setStylistName] = useState('Any Senior Stylist');
+  const [clientPhone, setClientPhone] = useState(defaultClientPhone || '+91 ');
+  const [stylistName, setStylistName] = useState('Floor Stylist');
   const [stylists, setStylists] = useState<SalonStaff[]>([]);
+  const [staffNote, setStaffNote] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [dispatchedResult, setDispatchedResult] = useState<{ secureUrl: string; message: string } | null>(null);
+  const [dispatchedResult, setDispatchedResult] = useState<{
+    secureUrl: string;
+    message: string;
+  } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     apiClient<{ staff: SalonStaff[] }>('/api/salon/staff')
-      .then(res => {
-        if (res?.staff) setStylists(res.staff.filter(s => s.isActive !== false));
+      .then((res) => {
+        if (res?.staff && res.staff.length > 0) {
+          const active = res.staff.filter((s) => s.isActive !== false);
+          setStylists(active);
+          if (active[0]) {
+            setStylistName(`${active[0].name}${active[0].chairNumber ? ` (${active[0].chairNumber})` : ''}`);
+          }
+        }
       })
       .catch(() => {});
   }, []);
 
   const handleSend = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!activeTemplate) {
+      setErrorMsg('Please select a consultation form template.');
+      return;
+    }
     if (!clientName.trim() || !clientPhone.trim()) {
-      setErrorMsg('Client Name and Phone are required.');
+      setErrorMsg('Client Name and WhatsApp Phone are required.');
+      return;
+    }
+    const digits = clientPhone.replace(/\D/g, '');
+    if (digits.length < 10) {
+      setErrorMsg('Please enter a valid 10-digit WhatsApp phone number.');
       return;
     }
 
@@ -70,56 +111,54 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
         method: 'POST',
         body: JSON.stringify({
           tenantId,
-          templateId: template._id,
-          formTitle: template.title,
-          category: template.category,
+          templateId: activeTemplate._id,
+          formTitle: activeTemplate.title,
+          category: activeTemplate.category,
           clientName: clientName.trim(),
           clientPhone: clientPhone.trim(),
-          stylistName: stylistName.trim()
-        })
+          stylistName: stylistName.trim(),
+          notes: staffNote.trim() || undefined,
+        }),
       });
 
       if (res && res.success) {
         setDispatchedResult({
           secureUrl: res.secureUrl,
-          message: res.message
+          message: res.message,
         });
         if (res.submission) {
           onSuccess(res.submission);
         }
       }
     } catch (err: unknown) {
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to dispatch form link via WhatsApp.');
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to create and send consultation form link.');
     } finally {
       setIsSending(false);
     }
   };
 
-  const handleCopyLink = async () => {
-    if (!dispatchedResult?.secureUrl) return;
-    try {
-      await navigator.clipboard.writeText(dispatchedResult.secureUrl);
+  const handleCopyLink = () => {
+    if (dispatchedResult?.secureUrl) {
+      navigator.clipboard.writeText(dispatchedResult.secureUrl);
       setCopiedLink(true);
       setTimeout(() => setCopiedLink(false), 3000);
-    } catch {
-      setErrorMsg('Clipboard access denied. Please copy the link manually.');
     }
   };
 
   return (
     <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
       {/* Header */}
-      <div className="px-4 py-3.5 flex items-center justify-between shrink-0">
+      <div className="px-4 py-3.5 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 flex items-center justify-center shrink-0">
-            <Send className="w-4 h-4" />
+          <div className="w-8 h-8 rounded-lg bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+            <ClipboardCheck className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-              Dispatch Form via WhatsApp
+            <h3 className="text-sm font-bold text-slate-900 dark:text-white leading-snug">
+              New Consultation Form
             </h3>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-              Send direct secure link for mobile completion
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+              Client fills details &amp; signs in landscape on their phone
             </p>
           </div>
         </div>
@@ -132,63 +171,73 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
         </button>
       </div>
 
-      {/* Content */}
       {dispatchedResult ? (
-        <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1">
-          <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 text-center space-y-2">
-            <div className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-xs">
-              <Check className="w-5 h-5" />
+        <div className="p-4 space-y-3.5 overflow-y-auto overscroll-contain scrollbar-none flex-1">
+          <div className="p-3.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200/80 dark:border-emerald-800 text-center space-y-1.5">
+            <div className="w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center mx-auto shadow-xs">
+              <Check className="w-4 h-4" />
             </div>
-            <h4 className="text-sm font-bold text-emerald-900 dark:text-emerald-100">
-              Form Dispatched Successfully
+            <h4 className="text-xs font-bold text-emerald-900 dark:text-emerald-100">
+              Signing Link Sent to {clientName}
             </h4>
-            <p className="text-xs text-emerald-700 dark:text-emerald-300 leading-relaxed">
-              WhatsApp message sent to <strong>{clientPhone}</strong> with a secure link to fill the {template.title}.
+            <p className="text-[11px] text-emerald-700 dark:text-emerald-300 leading-relaxed">
+              Sent to <strong className="tabular-nums">{clientPhone}</strong> via WhatsApp. Client will review {activeTemplate?.title} and sign horizontally.
             </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-white/80 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 flex flex-col items-center gap-2.5">
+            <div className="p-2 bg-white rounded-xl border border-slate-200 shadow-2xs">
+              <SalonQrSvg value={dispatchedResult.secureUrl} size={136} />
+            </div>
+            <span className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+              <Smartphone className="w-3 h-3" />
+              <span>Or let client scan directly with phone camera</span>
+            </span>
           </div>
 
           <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1.5">
             <div className="text-[11px] font-semibold text-slate-500 flex items-center justify-between">
-              <span>Direct Filling Link</span>
+              <span>Phone Signing Link</span>
               <button
                 type="button"
                 onClick={handleCopyLink}
-                className="text-xs text-teal-600 hover:text-teal-700 font-bold flex items-center gap-1 cursor-pointer"
+                className="text-xs text-teal-700 dark:text-teal-400 hover:underline font-bold flex items-center gap-1 cursor-pointer"
               >
                 {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
                 <span>{copiedLink ? 'Copied' : 'Copy Link'}</span>
               </button>
             </div>
-            <div className="text-xs tabular-nums text-slate-800 dark:text-slate-200 break-all select-all">
+            <div className="text-[11px] tabular-nums text-slate-700 dark:text-slate-200 break-all select-all">
               {dispatchedResult.secureUrl}
             </div>
           </div>
 
-          <a
-            href={dispatchedResult.secureUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full py-2 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] text-teal-700 dark:text-teal-400 transition inline-flex items-center justify-center gap-1.5"
-          >
-            <Link2 className="w-3.5 h-3.5" />
-            <span>Open Signing Form Link</span>
-          </a>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full py-2.5 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white transition cursor-pointer shadow-2xs"
-          >
-            Done &amp; Return to Forms Log
-          </button>
+          <div className="flex items-center gap-2">
+            <a
+              href={dispatchedResult.secureUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex-1 py-2 px-3 rounded-xl text-xs font-semibold border border-slate-200/85 dark:border-white/10 bg-white/82 hover:bg-white dark:bg-white/[0.06] text-slate-700 dark:text-slate-200 transition inline-flex items-center justify-center gap-1.5"
+            >
+              <ExternalLink className="w-3.5 h-3.5" />
+              <span>Open Link</span>
+            </a>
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex-1 py-2 px-3 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white transition cursor-pointer shadow-2xs"
+            >
+              Done
+            </button>
+          </div>
         </div>
       ) : (
         <SalonPagedForm
-          resetKey={`dispatch-wa-${template._id}`}
+          resetKey={`new-form-${activeTemplate?._id || 'select'}`}
           onSubmit={handleSend}
           onCancel={onClose}
-          submitLabel="Send via WhatsApp"
-          submittingLabel="Dispatching..."
+          submitLabel="Send Link to Phone"
+          submittingLabel="Sending Link"
           isSubmitting={isSending}
           submitIcon={<Send className="w-3.5 h-3.5" />}
           submitButtonClassName="px-4 py-1.5 rounded-xl text-xs font-bold bg-[#008069] hover:bg-[#00725c] text-white transition flex items-center gap-1.5 cursor-pointer shadow-2xs disabled:opacity-50"
@@ -202,23 +251,41 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
           }
           blocks={[
             {
-              id: 'wa-template-info',
+              id: 'nf-template',
+              pageGroup: 0,
               content: (
-                <div className="p-3 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 text-xs">
-                  <span className="text-slate-400 font-semibold block text-[10.5px]">Selected Form Template</span>
-                  <span className="font-bold text-slate-900 dark:text-white mt-0.5 block">{template.title}</span>
-                  <span className="text-[10px] text-teal-600 font-semibold mt-0.5 block">
-                    {template.category} · Est. {template.estimatedMinutes} mins to complete
-                  </span>
+                <div className="space-y-1.5">
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    Consultation Template *
+                  </label>
+                  <SalonSelect
+                    required
+                    value={activeTemplate?._id || ''}
+                    onChange={(e) => setSelectedTemplateId(e.target.value)}
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white font-semibold cursor-pointer"
+                  >
+                    {availableTemplates.map((tpl) => (
+                      <option key={tpl._id} value={tpl._id}>
+                        {tpl.title} · {tpl.category} ({tpl.fields?.length || 0} Qs)
+                      </option>
+                    ))}
+                  </SalonSelect>
+                  {activeTemplate && (
+                    <div className="text-[10.5px] text-slate-500 dark:text-slate-400 flex items-center justify-between px-0.5 tabular-nums">
+                      <span>{activeTemplate.fields?.length || 0} questions answered by client on phone</span>
+                      <span>~{activeTemplate.estimatedMinutes || 3} mins</span>
+                    </div>
+                  )}
                 </div>
               ),
             },
             {
-              id: 'wa-client-identity',
+              id: 'nf-client-identity',
+              pageGroup: 0,
               content: (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       Client Full Name *
                     </label>
                     <input
@@ -227,42 +294,47 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
                       onChange={(e) => setClientName(e.target.value)}
                       placeholder="e.g. Meenakshi Sundaram"
                       required
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
                     />
                   </div>
                   <div className="space-y-1">
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                       WhatsApp Phone *
                     </label>
                     <input
                       type="tel"
                       value={clientPhone}
                       onChange={(e) => setClientPhone(e.target.value)}
-                      placeholder="e.g. +91 98201 11223"
+                      placeholder="+91 98201 11223"
                       required
                       data-salon-phone="true"
-                      className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
+                      className="w-full px-3 py-2 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 tabular-nums"
                     />
                   </div>
                 </div>
               ),
             },
             {
-              id: 'wa-stylist',
+              id: 'nf-stylist',
+              pageGroup: 0,
               content: (
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
                     Attending Stylist / Station
                   </label>
                   <SalonSelect
                     value={stylistName}
                     onChange={(e) => setStylistName(e.target.value)}
-                    className="w-full px-3 py-2 text-xs rounded-xl bg-white/82 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400 cursor-pointer"
                   >
-                    <option value="Any Senior Stylist">Any Senior Stylist</option>
-                    {stylists.map(st => (
-                      <option key={st._id} value={`${st.name}${st.chairNumber ? ` (${st.chairNumber})` : ''}`}>
-                        {st.name}{st.chairNumber ? ` · ${st.chairNumber}` : ''}
+                    <option value="Floor Stylist">Floor Stylist</option>
+                    {stylists.map((st) => (
+                      <option
+                        key={st._id}
+                        value={`${st.name}${st.chairNumber ? ` (${st.chairNumber})` : ''}`}
+                      >
+                        {st.name}
+                        {st.chairNumber ? ` · ${st.chairNumber}` : ''}
                       </option>
                     ))}
                   </SalonSelect>
@@ -270,16 +342,20 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
               ),
             },
             {
-              id: 'wa-preview',
+              id: 'nf-note',
+              pageGroup: 0,
               content: (
-                <div className="p-3 rounded-xl bg-[#efeae2] dark:bg-[#111b21] border border-[#d1d7db] dark:border-[#222d34] space-y-1.5 text-xs">
-                  <div className="text-[10.5px] font-semibold text-slate-500 flex items-center gap-1">
-                    <MessageSquare className="w-3 h-3 text-emerald-600" />
-                    <span>WhatsApp Message Preview</span>
-                  </div>
-                  <p className="text-slate-800 dark:text-slate-200 text-[11.5px] leading-relaxed">
-                    &quot;Hello {clientName || 'Client'}, welcome to {tenantName || 'our salon'}. Please complete your digital consultation before your treatment: [Secure Link]&quot;
-                  </p>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                    Staff Note (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={staffNote}
+                    onChange={(e) => setStaffNote(e.target.value)}
+                    placeholder={`Sent via ${tenantName || 'Salon'} desk`}
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-white/85 focus:bg-white dark:bg-white/[0.06] dark:focus:bg-white/[0.1] border border-slate-200/85 dark:border-white/10 text-slate-900 dark:text-white focus:outline-none focus:ring-1 focus:ring-slate-400"
+                  />
                 </div>
               ),
             },
@@ -289,4 +365,3 @@ export const DispatchWhatsAppModal: React.FC<DispatchWhatsAppModalProps> = ({
     </div>
   );
 };
-

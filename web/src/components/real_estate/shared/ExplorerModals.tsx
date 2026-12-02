@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowRight, Compass, Printer } from 'lucide-react';
 import { apiClient } from '@/lib/api';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   AreaMeasureUnit,
   CostSheetBreakdown,
@@ -1714,15 +1715,31 @@ export const ItemFormModal: React.FC<{
 
         <div className="flex flex-wrap items-center gap-5 pt-1">
           {category !== 'Agricultural' && (
-            <label className="flex items-center gap-2 font-medium text-slate-700 dark:text-zinc-200 cursor-pointer">
-              <input type="checkbox" checked={isOcReceived} onChange={(e) => setIsOcReceived(e.target.checked)} className="w-4 h-4 rounded" />
+            <div
+              onClick={() => setIsOcReceived(!isOcReceived)}
+              className="flex items-center gap-2 font-medium text-slate-700 dark:text-zinc-200 cursor-pointer select-none"
+            >
+              <TahoeSwitch
+                checked={isOcReceived}
+                onChange={setIsOcReceived}
+                label="OC Received (0% GST)"
+                size="mini"
+              />
               <span>OC Received (0% GST)</span>
-            </label>
+            </div>
           )}
-          <label className="flex items-center gap-2 font-medium text-slate-700 dark:text-zinc-200 cursor-pointer">
-            <input type="checkbox" checked={isPublicHidden} onChange={(e) => setIsPublicHidden(e.target.checked)} className="w-4 h-4 rounded" />
+          <div
+            onClick={() => setIsPublicHidden(!isPublicHidden)}
+            className="flex items-center gap-2 font-medium text-slate-700 dark:text-zinc-200 cursor-pointer select-none"
+          >
+            <TahoeSwitch
+              checked={isPublicHidden}
+              onChange={setIsPublicHidden}
+              label="Hide from public share links"
+              size="mini"
+            />
             <span>Hide from public share links</span>
-          </label>
+          </div>
         </div>
       </form>
     </ReModal>

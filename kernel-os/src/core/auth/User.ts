@@ -25,6 +25,8 @@ export interface IUser extends Document {
   alternateMobile?: string;
   avatarUrl?: string;
   avatarEmoji?: string;
+  avatarBadge?: string;
+  avatarGradientIndex?: number;
   lastLogin?: Date;
   
   // Refresh token rotation (single-device invalidation)
@@ -72,6 +74,8 @@ const UserSchema = new Schema<IUser>({
   alternateMobile: { type: String, trim: true },
   avatarUrl: { type: String },
   avatarEmoji: { type: String },
+  avatarBadge: { type: String, trim: true, default: 'LEAD' },
+  avatarGradientIndex: { type: Number, default: 0 },
   lastLogin: { type: Date },
   
   refreshTokenHash: { type: String, select: false } // Never returned by default

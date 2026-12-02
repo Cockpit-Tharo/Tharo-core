@@ -135,7 +135,7 @@ router.put('/status', async (req: Request, res: Response) => {
 router.get('/me', async (req: Request, res: Response) => {
   try {
     const user = await User.findById(req.user!.userId)
-      .select('name email role tenantId assignedQueues isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji lastLogin createdAt')
+      .select('name email role tenantId assignedQueues isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji avatarBadge avatarGradientIndex lastLogin createdAt')
       .lean();
     if (!user) return res.status(404).json({ error: 'User not found.' });
     const branchBinding = await resolveAssignedBranchForUser({
@@ -165,6 +165,8 @@ const ProfileUpdateSchema = z.object({
   alternateMobile: z.string().optional(),
   avatarUrl: z.string().optional(),
   avatarEmoji: z.string().optional(),
+  avatarBadge: z.string().max(16).optional(),
+  avatarGradientIndex: z.number().int().min(0).max(10).optional(),
   presenceStatus: z.enum(['online', 'inclinic', 'away', 'offline']).optional()
 });
 
@@ -179,7 +181,7 @@ router.put('/me', async (req: Request, res: Response) => {
       req.user!.userId,
       { $set: parse.data },
       { new: true }
-    ).select('name email role isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji lastLogin updatedAt');
+    ).select('name email role isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji avatarBadge avatarGradientIndex lastLogin updatedAt');
 
     if (!user) return res.status(404).json({ error: 'User not found.' });
     return res.status(200).json({ message: 'Profile updated successfully.', user });

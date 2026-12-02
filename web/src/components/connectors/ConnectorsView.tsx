@@ -1302,6 +1302,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
                 <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Currency</label>
                 <SalonSelect
                   aria-label="Currency"
+                  hoverHighlightTone="mint"
                   value={stripeCurrency}
                   onValueChange={setStripeCurrency}
                   className={RE_INPUT}
@@ -1379,6 +1380,7 @@ export const ConnectorsView: React.FC<ConnectorsViewProps> = ({ tenant }) => {
                 <label className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1">Conversion Event Name</label>
                 <SalonSelect
                   aria-label="Conversion Event Name"
+                  hoverHighlightTone="mint"
                   value={capiEvent}
                   onValueChange={setCapiEvent}
                   className={RE_INPUT}

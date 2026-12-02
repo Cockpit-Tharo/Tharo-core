@@ -49,7 +49,7 @@ import workflowRouter from './core/automation/workflowRouter';
 import pipoRouter from './core/pipo/pipoRouter';
 import dentalRouter from './core/dental/dentalRouter';
 import salonRouter from './core/salon/salonRouter';
-import { getOrCreateSalonSettings, normalizeHolidaysInput } from './core/salon/salonHelpers';
+import { getOrCreateSalonSettings, isPrimarySalonBranchId, normalizeHolidaysInput, normalizeSalonBranchId } from './core/salon/salonHelpers';
 import realEstateRouter from './core/real_estate/realEstateRouter';
 import siteVisitRouter from './core/pipo/siteVisitRouter';
 import realtimeEventRouter from './core/events/realtimeEventHub';
@@ -950,12 +950,85 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       return res.status(403).json({ error: 'Access denied.' });
     }
 
-    const reqBranchId = typeof req.query.branchId === 'string' ? req.query.branchId : 'main';
+    const reqBranchId = typeof req.query.branchId === 'string' && req.query.branchId.trim() ? req.query.branchId.trim() : 'main';
+    const normalizedSalonBranch = normalizeSalonBranchId(reqBranchId === 'all' ? 'main' : reqBranchId);
+    const activeVert = String(req.headers['x-active-vertical'] || tenant.vertical || '').toLowerCase();
+    const tenantIdStr = tenant._id.toString();
+    const isSpecificBranch = reqBranchId !== 'all' && !isPrimarySalonBranchId(normalizedSalonBranch);
+
     let salonFallback: any = null;
+    let dentalBranch: any = null;
     try {
-      const targetIds = tenant.slug === 'tharo-demo' ? [tenant._id.toString(), 'tharo-demo'] : [tenant._id.toString()];
-      salonFallback = await getOrCreateSalonSettings(targetIds[0], !reqBranchId || reqBranchId === 'all' ? 'main' : reqBranchId).catch(() => null);
+      const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
+      const { default: SalonSettingsModel } = await import('./models/salon/SalonSettings');
+      const branchCandidates = isPrimarySalonBranchId(normalizedSalonBranch)
+        ? [normalizedSalonBranch, 'branch_sal_calicut', 'main']
+        : [normalizedSalonBranch, reqBranchId];
+      salonFallback = await SalonSettingsModel.findOne({
+        tenantId: { $in: targetIds },
+        branchId: { $in: Array.from(new Set(branchCandidates)) }
+      }).lean();
+
+      if (reqBranchId !== 'all') {
+        const { default: DentalBranch } = await import('./models/dental/DentalBranch');
+        dentalBranch = await DentalBranch.findOne({
+          tenantId: tenantIdStr,
+          branchId: reqBranchId,
+          isActive: true
+        }).lean();
+      }
     } catch {}
+
+    const primaryBranchDoc = activeVert === 'dental' ? (dentalBranch || salonFallback) : (salonFallback || dentalBranch);
+    const secondaryBranchDoc = activeVert === 'dental' ? salonFallback : dentalBranch;
+
+    const effectiveBusinessHours =
+      (salonFallback?.businessHours?.start ? salonFallback.businessHours : null) ||
+      tenant.settings?.businessHours || {
+        start: '09:00',
+        end: '20:00',
+        timezone: 'Asia/Kolkata'
+      };
+
+    const effectiveWeeklyOffDays = isSpecificBranch
+      ? Array.isArray(salonFallback?.weeklyOffDays)
+        ? salonFallback.weeklyOffDays
+        : tenant.settings?.weeklyOffDays || []
+      : (salonFallback?.weeklyOffDays?.length ? salonFallback.weeklyOffDays : tenant.settings?.weeklyOffDays) || [];
+
+    const effectiveHolidays = isSpecificBranch
+      ? Array.isArray(salonFallback?.holidays)
+        ? salonFallback.holidays
+        : tenant.settings?.holidays || []
+      : (salonFallback?.holidays?.length ? salonFallback.holidays : tenant.settings?.holidays) || [];
+
+    const effectiveUpiVpa = isSpecificBranch
+      ? primaryBranchDoc?.upiVpa || secondaryBranchDoc?.upiVpa || tenant.paymentGateways?.upiDirect?.vpa || ''
+      : primaryBranchDoc?.upiVpa || secondaryBranchDoc?.upiVpa || tenant.paymentGateways?.upiDirect?.vpa || '';
+
+    const effectivePayeeName = isSpecificBranch
+      ? primaryBranchDoc?.payeeName || primaryBranchDoc?.branchName || primaryBranchDoc?.legalEntityName || primaryBranchDoc?.name || secondaryBranchDoc?.branchName || tenant.paymentGateways?.upiDirect?.payeeName || tenant.name
+      : tenant.paymentGateways?.upiDirect?.payeeName || primaryBranchDoc?.payeeName || primaryBranchDoc?.branchName || tenant.name;
+
+    const effectiveGstin = isSpecificBranch
+      ? primaryBranchDoc?.gstin ?? secondaryBranchDoc?.gstin ?? tenant.invoicing?.gstin ?? ''
+      : primaryBranchDoc?.gstin || secondaryBranchDoc?.gstin || tenant.invoicing?.gstin || '';
+
+    const effectiveLegalName = isSpecificBranch
+      ? primaryBranchDoc?.legalEntityName || primaryBranchDoc?.branchName || primaryBranchDoc?.name || secondaryBranchDoc?.branchName || tenant.invoicing?.legalName || tenant.name
+      : tenant.invoicing?.legalName || primaryBranchDoc?.branchName || primaryBranchDoc?.legalEntityName || tenant.name;
+
+    const effectiveAddress = isSpecificBranch
+      ? primaryBranchDoc?.address || secondaryBranchDoc?.address || tenant.invoicing?.address || ''
+      : tenant.invoicing?.address || primaryBranchDoc?.address || secondaryBranchDoc?.address || '';
+
+    const effectivePhone = isSpecificBranch
+      ? primaryBranchDoc?.phone || secondaryBranchDoc?.phone || tenant.invoicing?.phone || ''
+      : tenant.invoicing?.phone || primaryBranchDoc?.phone || secondaryBranchDoc?.phone || '';
+
+    const effectiveEmail = isSpecificBranch
+      ? primaryBranchDoc?.email || secondaryBranchDoc?.email || tenant.invoicing?.email || ''
+      : tenant.invoicing?.email || primaryBranchDoc?.email || secondaryBranchDoc?.email || '';
 
     return res.status(200).json({
       settings: {
@@ -964,15 +1037,20 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         humanTakeoverMuteMinutes: tenant.settings?.humanTakeoverMuteMinutes ?? 45,
         afterHoursAutoReplyEnabled: Boolean(tenant.settings?.afterHoursAutoReplyEnabled),
         afterHoursMessage: tenant.settings?.afterHoursMessage || '',
-        weeklyOffDays: tenant.settings?.weeklyOffDays || [],
-        holidays: tenant.settings?.holidays || [],
-        defaultSlotDurationMinutes: tenant.settings?.defaultSlotDurationMinutes ?? 30,
-        defaultCapacityCount: tenant.settings?.defaultCapacityCount ?? 3,
-        businessHours: tenant.settings?.businessHours || {
-          start: '09:00',
-          end: '20:00',
-          timezone: 'Asia/Kolkata'
-        }
+        twoFactorEnabled: tenant.settings?.twoFactorEnabled ?? true,
+        supportAccessAllowed: Boolean(tenant.settings?.supportAccessAllowed),
+        weeklyOffDays: effectiveWeeklyOffDays,
+        holidays: effectiveHolidays,
+        defaultSlotDurationMinutes:
+          salonFallback?.defaultSlotDurationMinutes ??
+          tenant.settings?.defaultSlotDurationMinutes ??
+          30,
+        defaultCapacityCount:
+          salonFallback?.defaultCapacityCount ??
+          dentalBranch?.chairsCount ??
+          tenant.settings?.defaultCapacityCount ??
+          3,
+        businessHours: effectiveBusinessHours
       },
       aiConfig: {
         enabled: tenant.aiConfig?.enabled ?? true,
@@ -988,8 +1066,8 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       paymentGateways: {
         upiDirect: {
           enabled: tenant.paymentGateways?.upiDirect?.enabled ?? true,
-          vpa: tenant.paymentGateways?.upiDirect?.vpa || salonFallback?.upiVpa || '',
-          payeeName: tenant.paymentGateways?.upiDirect?.payeeName || salonFallback?.branchName || tenant.name
+          vpa: effectiveUpiVpa,
+          payeeName: effectivePayeeName
         },
         razorpay: {
           enabled: Boolean(tenant.paymentGateways?.razorpay?.enabled),
@@ -1001,11 +1079,11 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         }
       },
       invoicing: {
-        gstin: tenant.invoicing?.gstin !== undefined && tenant.invoicing?.gstin !== '' ? tenant.invoicing.gstin : (salonFallback?.gstin || ''),
-        legalName: tenant.invoicing?.legalName || salonFallback?.branchName || tenant.name,
-        address: tenant.invoicing?.address || salonFallback?.address || '',
-        phone: tenant.invoicing?.phone || salonFallback?.phone || '',
-        email: tenant.invoicing?.email || salonFallback?.email || '',
+        gstin: effectiveGstin,
+        legalName: effectiveLegalName,
+        address: effectiveAddress,
+        phone: effectivePhone,
+        email: effectiveEmail,
         invoicePrefix: tenant.invoicing?.invoicePrefix || 'TH-INV',
         defaultTaxRate: tenant.invoicing?.defaultTaxRate ?? 18,
         receiptFooterText: tenant.invoicing?.receiptFooterText || ''
@@ -1029,6 +1107,30 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     }
 
     const { settings, aiConfig, paymentGateways, invoicing, branchId } = req.body || {};
+    const normalizedReqBranch =
+      typeof branchId === 'string' && branchId.trim() && branchId !== 'all'
+        ? normalizeSalonBranchId(branchId.trim())
+        : 'main';
+    const isPrimaryBranch = !branchId || branchId === 'all' || isPrimarySalonBranchId(normalizedReqBranch);
+
+    let dentalPrimaryCheck: any = null;
+    if (!isPrimaryBranch && branchId && branchId !== 'all') {
+      try {
+        const { default: DentalBranch } = await import('./models/dental/DentalBranch');
+        dentalPrimaryCheck = await DentalBranch.findOne({
+          tenantId: tenant._id.toString(),
+          branchId: String(branchId)
+        }).select('isPrimary').lean();
+      } catch {}
+    }
+    const updateGlobalBranchDefaults = isPrimaryBranch || Boolean(dentalPrimaryCheck?.isPrimary);
+
+    const normalizedWeeklyOffs = Array.isArray(settings?.weeklyOffDays)
+      ? settings.weeklyOffDays.map((d: any) => Number(d)).filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6)
+      : undefined;
+    const normalizedHolidays = Array.isArray(settings?.holidays)
+      ? normalizeHolidaysInput(settings.holidays)
+      : undefined;
 
     if (settings && typeof settings === 'object') {
       if (settings.slaThresholdMinutes !== undefined) tenant.settings.slaThresholdMinutes = Number(settings.slaThresholdMinutes);
@@ -1042,26 +1144,32 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       if (settings.afterHoursMessage !== undefined) {
         tenant.settings.afterHoursMessage = String(settings.afterHoursMessage).slice(0, 1000);
       }
-      if (Array.isArray(settings.weeklyOffDays)) {
-        tenant.settings.weeklyOffDays = settings.weeklyOffDays
-          .map((d: any) => Number(d))
-          .filter((d: number) => Number.isInteger(d) && d >= 0 && d <= 6);
+      if (settings.twoFactorEnabled !== undefined) {
+        tenant.settings.twoFactorEnabled = Boolean(settings.twoFactorEnabled);
       }
-      if (Array.isArray(settings.holidays)) {
-        tenant.settings.holidays = normalizeHolidaysInput(settings.holidays);
+      if (settings.supportAccessAllowed !== undefined) {
+        tenant.settings.supportAccessAllowed = Boolean(settings.supportAccessAllowed);
       }
-      if (settings.defaultSlotDurationMinutes !== undefined) {
-        tenant.settings.defaultSlotDurationMinutes = Math.max(10, Math.min(240, Number(settings.defaultSlotDurationMinutes) || 30));
-      }
-      if (settings.defaultCapacityCount !== undefined) {
-        tenant.settings.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
-      }
-      if (settings.businessHours && typeof settings.businessHours === 'object') {
-        tenant.settings.businessHours = {
-          start: String(settings.businessHours.start || tenant.settings.businessHours?.start || '09:00'),
-          end: String(settings.businessHours.end || tenant.settings.businessHours?.end || '20:00'),
-          timezone: String(settings.businessHours.timezone || tenant.settings.businessHours?.timezone || 'Asia/Kolkata')
-        };
+      if (updateGlobalBranchDefaults) {
+        if (normalizedWeeklyOffs !== undefined) {
+          tenant.settings.weeklyOffDays = normalizedWeeklyOffs;
+        }
+        if (normalizedHolidays !== undefined) {
+          tenant.settings.holidays = normalizedHolidays;
+        }
+        if (settings.defaultSlotDurationMinutes !== undefined) {
+          tenant.settings.defaultSlotDurationMinutes = Math.max(10, Math.min(240, Number(settings.defaultSlotDurationMinutes) || 30));
+        }
+        if (settings.defaultCapacityCount !== undefined) {
+          tenant.settings.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
+        }
+        if (settings.businessHours && typeof settings.businessHours === 'object') {
+          tenant.settings.businessHours = {
+            start: String(settings.businessHours.start || tenant.settings.businessHours?.start || '09:00'),
+            end: String(settings.businessHours.end || tenant.settings.businessHours?.end || '20:00'),
+            timezone: String(settings.businessHours.timezone || tenant.settings.businessHours?.timezone || 'Asia/Kolkata')
+          };
+        }
       }
     }
 
@@ -1078,9 +1186,9 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       if (aiConfig.enabled !== undefined) tenant.aiConfig.enabled = Boolean(aiConfig.enabled);
       if (aiConfig.provider !== undefined) tenant.aiConfig.provider = aiConfig.provider;
       if (aiConfig.model !== undefined) tenant.aiConfig.model = String(aiConfig.model);
-      if (aiConfig.customEndpoint !== undefined) tenant.aiConfig.customEndpoint = String(aiConfig.customEndpoint);
+      if (aiConfig.customEndpoint !== undefined) tenant.aiConfig.customEndpoint = String(aiConfig.customEndpoint).trim();
       if (aiConfig.customApiKey && !String(aiConfig.customApiKey).startsWith('••')) {
-        tenant.aiConfig.customApiKey = String(aiConfig.customApiKey);
+        tenant.aiConfig.customApiKey = String(aiConfig.customApiKey).trim();
       }
       if (aiConfig.systemPromptOverride !== undefined) {
         tenant.aiConfig.systemPromptOverride = String(aiConfig.systemPromptOverride);
@@ -1097,9 +1205,11 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       if (paymentGateways.upiDirect) {
         tenant.paymentGateways.upiDirect = {
           enabled: paymentGateways.upiDirect.enabled ?? tenant.paymentGateways.upiDirect?.enabled ?? true,
-          vpa: paymentGateways.upiDirect.vpa !== undefined ? String(paymentGateways.upiDirect.vpa).trim() : tenant.paymentGateways.upiDirect?.vpa,
+          vpa: updateGlobalBranchDefaults && paymentGateways.upiDirect.vpa !== undefined
+            ? String(paymentGateways.upiDirect.vpa).trim()
+            : tenant.paymentGateways.upiDirect?.vpa,
           payeeName:
-            paymentGateways.upiDirect.payeeName !== undefined
+            updateGlobalBranchDefaults && paymentGateways.upiDirect.payeeName !== undefined
               ? String(paymentGateways.upiDirect.payeeName).trim()
               : tenant.paymentGateways.upiDirect?.payeeName
         };
@@ -1125,11 +1235,11 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
 
     if (invoicing && typeof invoicing === 'object') {
       tenant.invoicing = {
-        gstin: invoicing.gstin !== undefined ? String(invoicing.gstin).trim().toUpperCase() : tenant.invoicing?.gstin,
-        legalName: invoicing.legalName !== undefined ? String(invoicing.legalName).trim() : tenant.invoicing?.legalName,
-        address: invoicing.address !== undefined ? String(invoicing.address).trim() : tenant.invoicing?.address,
-        phone: invoicing.phone !== undefined ? String(invoicing.phone).trim() : tenant.invoicing?.phone,
-        email: invoicing.email !== undefined ? String(invoicing.email).trim() : tenant.invoicing?.email,
+        gstin: updateGlobalBranchDefaults && invoicing.gstin !== undefined ? String(invoicing.gstin).trim().toUpperCase() : tenant.invoicing?.gstin,
+        legalName: updateGlobalBranchDefaults && invoicing.legalName !== undefined ? String(invoicing.legalName).trim() : tenant.invoicing?.legalName,
+        address: updateGlobalBranchDefaults && invoicing.address !== undefined ? String(invoicing.address).trim() : tenant.invoicing?.address,
+        phone: updateGlobalBranchDefaults && invoicing.phone !== undefined ? String(invoicing.phone).trim() : tenant.invoicing?.phone,
+        email: updateGlobalBranchDefaults && invoicing.email !== undefined ? String(invoicing.email).trim() : tenant.invoicing?.email,
         invoicePrefix: invoicing.invoicePrefix !== undefined ? String(invoicing.invoicePrefix).trim().toUpperCase() : tenant.invoicing?.invoicePrefix,
         defaultTaxRate: invoicing.defaultTaxRate !== undefined ? Number(invoicing.defaultTaxRate) : tenant.invoicing?.defaultTaxRate,
         receiptFooterText: invoicing.receiptFooterText !== undefined ? String(invoicing.receiptFooterText).trim() : tenant.invoicing?.receiptFooterText
@@ -1139,16 +1249,19 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     await tenant.save();
     await invalidateTenantCache(tenant);
 
-    // Optional branch/vertical settings sync so Salon & Dental schedules see changes immediately
+    // Optional branch/vertical settings sync so Salon & Dental schedules keep per-branch isolation
     const tenantIdStr = tenant._id.toString();
     try {
       const { default: DentalBranch } = await import('./models/dental/DentalBranch');
 
-      if (branchId && (invoicing || paymentGateways?.upiDirect || settings)) {
+      if (branchId && branchId !== 'all' && (invoicing || paymentGateways?.upiDirect || settings)) {
         const branchUpdate: Record<string, any> = {};
-        if (invoicing?.gstin !== undefined) branchUpdate.gstin = invoicing.gstin;
-        if (invoicing?.legalName !== undefined) branchUpdate.legalEntityName = invoicing.legalName;
-        if (paymentGateways?.upiDirect?.vpa !== undefined) branchUpdate.upiVpa = paymentGateways.upiDirect.vpa;
+        if (invoicing?.gstin !== undefined) branchUpdate.gstin = String(invoicing.gstin).trim().toUpperCase();
+        if (invoicing?.legalName !== undefined) branchUpdate.legalEntityName = String(invoicing.legalName).trim();
+        if (invoicing?.address !== undefined) branchUpdate.address = String(invoicing.address).trim();
+        if (invoicing?.phone !== undefined) branchUpdate.phone = String(invoicing.phone).trim();
+        if (invoicing?.email !== undefined) branchUpdate.email = String(invoicing.email).trim();
+        if (paymentGateways?.upiDirect?.vpa !== undefined) branchUpdate.upiVpa = String(paymentGateways.upiDirect.vpa).trim();
         if (settings?.defaultCapacityCount !== undefined) branchUpdate.chairsCount = Number(settings.defaultCapacityCount);
         if (settings?.businessHours) {
           branchUpdate.workingHours = `${settings.businessHours.start} - ${settings.businessHours.end}`;
@@ -1166,10 +1279,13 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         invoicing?.email !== undefined ||
         paymentGateways?.upiDirect?.vpa !== undefined ||
         paymentGateways?.upiDirect?.payeeName !== undefined ||
-        settings?.weeklyOffDays !== undefined ||
-        settings?.holidays !== undefined
+        normalizedWeeklyOffs !== undefined ||
+        normalizedHolidays !== undefined ||
+        settings?.businessHours !== undefined ||
+        settings?.defaultSlotDurationMinutes !== undefined ||
+        settings?.defaultCapacityCount !== undefined
       ) {
-        const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : String(branchId);
+        const effectiveSalonBranch = !branchId || branchId === 'all' ? 'main' : normalizedReqBranch;
         const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
         for (const tid of targetIds) {
           const salonSettingsDoc = await getOrCreateSalonSettings(tid, effectiveSalonBranch);
@@ -1179,15 +1295,31 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
           } else if (paymentGateways?.upiDirect?.payeeName !== undefined && String(paymentGateways.upiDirect.payeeName).trim()) {
             salonSettingsDoc.branchName = String(paymentGateways.upiDirect.payeeName).trim();
           }
+          if (paymentGateways?.upiDirect?.payeeName !== undefined) {
+            salonSettingsDoc.payeeName = String(paymentGateways.upiDirect.payeeName).trim();
+          }
           if (invoicing?.address !== undefined) salonSettingsDoc.address = String(invoicing.address).trim();
           if (invoicing?.phone !== undefined) (salonSettingsDoc as any).phone = String(invoicing.phone).trim();
           if (invoicing?.email !== undefined) (salonSettingsDoc as any).email = String(invoicing.email).trim();
           if (paymentGateways?.upiDirect?.vpa !== undefined) salonSettingsDoc.upiVpa = String(paymentGateways.upiDirect.vpa).trim();
-          if (Array.isArray(settings?.weeklyOffDays)) {
-            salonSettingsDoc.weeklyOffDays = tenant.settings.weeklyOffDays || [];
+          if (normalizedWeeklyOffs !== undefined) {
+            salonSettingsDoc.weeklyOffDays = normalizedWeeklyOffs;
           }
-          if (Array.isArray(settings?.holidays)) {
-            salonSettingsDoc.holidays = tenant.settings.holidays || [];
+          if (normalizedHolidays !== undefined) {
+            salonSettingsDoc.holidays = normalizedHolidays;
+          }
+          if (settings?.businessHours && typeof settings.businessHours === 'object') {
+            salonSettingsDoc.businessHours = {
+              start: String(settings.businessHours.start || salonSettingsDoc.businessHours?.start || '09:00'),
+              end: String(settings.businessHours.end || salonSettingsDoc.businessHours?.end || '20:00'),
+              timezone: String(settings.businessHours.timezone || salonSettingsDoc.businessHours?.timezone || 'Asia/Kolkata')
+            };
+          }
+          if (settings?.defaultSlotDurationMinutes !== undefined) {
+            salonSettingsDoc.defaultSlotDurationMinutes = Math.max(10, Math.min(240, Number(settings.defaultSlotDurationMinutes) || 30));
+          }
+          if (settings?.defaultCapacityCount !== undefined) {
+            salonSettingsDoc.defaultCapacityCount = Math.max(1, Math.min(50, Number(settings.defaultCapacityCount) || 3));
           }
           await salonSettingsDoc.save();
         }

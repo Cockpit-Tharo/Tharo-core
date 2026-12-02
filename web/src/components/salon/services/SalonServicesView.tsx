@@ -1022,7 +1022,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   placeholder="Search treatments"
                   compact={filterController.isSearchCompact}
                   enableSlashShortcut={false}
-                  className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
+                  className="flex-1 min-w-0 max-w-[320px]"
                 />
               )}
             </div>
@@ -1076,7 +1076,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
 
           {/* Service Catalog View (Grid Cards or Sticky Content-Hugging Table) */}
           {filteredServices.length === 0 ? (
-            <div className="flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+            <div className="flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs">
               <Scissors className="w-8 h-8 text-slate-400 mb-2" />
               <h3 className="text-sm font-bold text-slate-700 dark:text-slate-300">
                 No services found
@@ -1128,11 +1128,11 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             </div>
           ) : viewMode === 'table' ? (
             <div className="@container lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
-              <div className="h-fit max-h-full flex flex-col bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+              <div className="h-fit max-h-full flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
                 <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
-                    <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                      <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
+                    <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                      <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
                         <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Treatment</th>
                         <th className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Category</th>
                         <th className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle whitespace-nowrap">Duration</th>
@@ -1140,12 +1140,12 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         <th className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">Actions</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                    <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                       {paginatedServices.map(srv => (
                           <tr
                             key={`tbl_${srv._id}`}
                             onClick={() => handleOpenDirectBook(srv)}
-                            className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition cursor-pointer"
+                            className="hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition cursor-pointer"
                           >
                             <td className="py-2.5 px-3 @[960px]:px-4 text-left align-middle">
                               <div className="font-semibold text-slate-900 dark:text-white break-words leading-snug">
@@ -1166,13 +1166,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <span className="font-semibold text-slate-600 dark:text-slate-300">Duration:</span> {srv.durationMinutes} mins
                               </div>
                             </td>
-                            <td className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-teal-700 dark:text-teal-400 font-medium break-words leading-snug">
+                            <td className="hidden @[620px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-600 dark:text-zinc-400 font-medium break-words leading-snug">
                               {srv.category}
                             </td>
-                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-600 dark:text-slate-300 tabular-nums">
+                            <td className="hidden @[720px]:table-cell py-2.5 px-2.5 @[960px]:px-4 text-center align-middle text-slate-600 dark:text-zinc-300 tabular-nums">
                               {srv.durationMinutes} mins
                             </td>
-                            <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-bold text-slate-950 dark:text-white tabular-nums">
+                            <td className="py-2.5 px-2.5 @[960px]:px-4 text-center align-middle font-bold text-slate-950 dark:text-zinc-100 tabular-nums">
                               ₹{srv.price.toLocaleString('en-IN')}
                             </td>
                             <td className="py-2.5 pl-2 pr-3 @[960px]:px-4 text-center align-middle">
@@ -1183,7 +1183,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDirectBook(srv)}
-                                  className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
+                                  className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] inline-flex items-center gap-1 transition cursor-pointer"
                                   title={`Book ${srv.name}`}
                                 >
                                   <Calendar className="w-3 h-3 shrink-0" />
@@ -1200,7 +1200,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEdit(srv)}
-                                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                   title="Edit Service"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
@@ -1222,18 +1222,18 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                 </div>
 
                 {/* Mobile Table List Rows */}
-                <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+                <div className="md:hidden divide-y divide-slate-100 dark:divide-white/[0.06]">
                   {paginatedServices.map(srv => (
                     <div
                       key={`mob_tbl_${srv._id}`}
                       onClick={() => handleOpenDirectBook(srv)}
-                      className="p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition"
+                      className="p-3.5 flex items-center justify-between gap-3 cursor-pointer hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition"
                     >
                       <div className="min-w-0 flex-1">
-                        <div className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                           {srv.category}
                         </div>
-                        <div className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                        <div className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
                           {srv.name}
                         </div>
                         <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
@@ -1241,13 +1241,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0" onClick={e => e.stopPropagation()}>
-                        <span className="text-sm font-bold text-slate-900 dark:text-white tabular-nums">
+                        <span className="text-sm font-bold text-slate-900 dark:text-zinc-100 tabular-nums">
                           ₹{srv.price.toLocaleString('en-IN')}
                         </span>
                         <button
                           type="button"
                           onClick={() => handleOpenDirectBook(srv)}
-                          className="px-2.5 py-1 rounded-lg bg-teal-600 hover:bg-teal-700 text-white font-semibold text-[11px] cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-[11px] cursor-pointer"
                         >
                           Book
                         </button>
@@ -1265,13 +1265,13 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     <div
                       key={srv._id}
                       onClick={() => handleOpenDirectBook(srv)}
-                      className={`p-4 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs hover:shadow-xs hover:border-teal-500/50 hover:bg-teal-50/10 dark:hover:bg-teal-950/5 transition duration-200 flex flex-col justify-between group h-full min-h-[168px] min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
+                      className={`p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs hover:shadow-xs hover:border-teal-500/50 hover:bg-teal-50/10 dark:hover:bg-teal-950/5 transition duration-200 flex flex-col justify-between group h-full min-h-[168px] min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       {/* Card Header & Description */}
                       <div className="space-y-1.5">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 flex-1">
-                            <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-400 block whitespace-normal break-words leading-snug">
+                            <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 block whitespace-normal break-words leading-snug">
                               {srv.category}
                             </span>
                     <h3
@@ -1297,7 +1297,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                         e.stopPropagation();
                         handleOpenEdit(srv);
                       }}
-                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                      className="p-1 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition"
                       title="Edit Service"
                     >
                       <Edit2 className="w-3.5 h-3.5" />
@@ -1325,14 +1325,14 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
               </div>
 
               {/* Price, Duration & Direct Book Action Footer */}
-              <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-1 text-slate-500 dark:text-slate-400 text-[11px] font-medium whitespace-nowrap shrink-0 tabular-nums">
-                  <Clock className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+              <div className="pt-3 mt-3 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1 text-slate-500 dark:text-zinc-400 text-[11px] font-medium whitespace-nowrap shrink-0 tabular-nums">
+                  <Clock className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 shrink-0" />
                   <span>{srv.durationMinutes} mins</span>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
-                  <div className="text-base font-bold text-slate-950 dark:text-white tabular-nums whitespace-nowrap leading-none">
+                  <div className="text-base font-bold text-slate-950 dark:text-zinc-100 tabular-nums whitespace-nowrap leading-none">
                     ₹{srv.price}
                   </div>
 
@@ -1343,7 +1343,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                       e.stopPropagation();
                       handleOpenDirectBook(srv);
                     }}
-                    className="px-2.5 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white font-semibold text-xs flex items-center gap-1.5 shadow-2xs hover:shadow-xs transition cursor-pointer shrink-0"
+                    className="px-2.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white/[0.08] dark:hover:bg-white/[0.14] border border-transparent dark:border-white/[0.12] text-white dark:text-zinc-100 font-semibold text-xs flex items-center gap-1.5 shadow-2xs hover:shadow-xs transition cursor-pointer shrink-0"
                     title={`Directly book ${srv.name}`}
                   >
                     <Calendar className="w-3.5 h-3.5 shrink-0" />

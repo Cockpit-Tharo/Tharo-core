@@ -23,6 +23,22 @@ interface NormalizedPoint {
 
 type Stroke = NormalizedPoint[];
 
+/**
+ * Strictly detects mobile phones and tablets (including iPadOS Safari, which reports MacIntel).
+ * Desktop browsers (macOS, Windows, Linux) return false so e-sign never opens on desktops.
+ */
+export function isPhoneOrTabletDevice(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const isMobileOrTabletUa =
+    /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini|Mobile|Tablet/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const hasCoarsePointer = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const isTouchViewport =
+    window.innerWidth <= 1180 && (navigator.maxTouchPoints > 0 || hasCoarsePointer);
+  return isMobileOrTabletUa || (hasCoarsePointer && isTouchViewport);
+}
+
 export interface SalonLandscapeSignaturePadProps {
   /** Current signature data URL (data:image/png;base64,...) or empty string */
   value: string;
@@ -40,6 +56,8 @@ export interface SalonLandscapeSignaturePadProps {
   compact?: boolean;
   /** Disable interaction */
   disabled?: boolean;
+  /** Optional desktop fallback UI (e.g. Send WhatsApp Link / QR button) */
+  desktopFallbackAction?: React.ReactNode;
 }
 
 const INK_COLOR = '#0f172a';
@@ -113,11 +131,13 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
   onChange,
   signerName,
   formTitle = 'Digital Consent Signature',
-  helperText = 'Opens horizontally on your phone for a natural, full-width signature',
+  helperText = 'Opens in landscape mode on your phone or tablet for a full-width signature',
   required = true,
   compact = false,
   disabled = false,
+  desktopFallbackAction,
 }) => {
+  const [canSignOnDevice, setCanSignOnDevice] = useState<boolean>(() => isPhoneOrTabletDevice());
   const [isStudioOpen, setIsStudioOpen] = useState(false);
   const [strokes, setStrokes] = useState<Stroke[]>([]);
   const [viewport, setViewport] = useState<{ w: number; h: number }>({ w: 1024, h: 768 });
@@ -129,6 +149,17 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
   const strokesRef = useRef<Stroke[]>([]);
   const logicalSizeRef = useRef<{ w: number; h: number }>({ w: 640, h: 240 });
 
+  useEffect(() => {
+    const syncDeviceEligibility = () => {
+      const eligible = isPhoneOrTabletDevice();
+      setCanSignOnDevice(eligible);
+      if (!eligible) setIsStudioOpen(false);
+    };
+    syncDeviceEligibility();
+    window.addEventListener('resize', syncDeviceEligibility);
+    return () => window.removeEventListener('resize', syncDeviceEligibility);
+  }, []);
+
   // Sync ref with state
   useEffect(() => {
     strokesRef.current = strokes;
@@ -136,7 +167,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
 
   // Measure live viewport whenever studio is open
   useEffect(() => {
-    if (!isStudioOpen) return;
+    if (!isStudioOpen || !canSignOnDevice) return;
 
     const updateViewport = () => {
       const vv = window.visualViewport;
@@ -156,13 +187,13 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
     document.body.style.overflow = 'hidden';
     document.documentElement.style.overscrollBehavior = 'none';
 
-    // Best-effort native landscape lock (silently ignored on iOS Safari / desktop)
+    // Best-effort native landscape lock (silently ignored on iOS Safari)
     const orientationApi = window.screen?.orientation as
       | (ScreenOrientation & { lock?: (orientation: string) => Promise<void>; unlock?: () => void })
       | undefined;
-    if (orientationApi?.lock && window.innerWidth < 900) {
+    if (orientationApi?.lock) {
       orientationApi.lock('landscape').catch(() => {
-        // Fallback 90° rotated landscape canvas handles portrait-locked phones automatically
+        // Fallback 90° rotated landscape canvas handles portrait-locked phones/tablets automatically
       });
     }
 
@@ -178,7 +209,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
         // Ignore unlock errors on unsupported browsers
       }
     };
-  }, [isStudioOpen]);
+  }, [isStudioOpen, canSignOnDevice]);
 
   // Close on Escape
   useEffect(() => {
@@ -193,8 +224,8 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [isStudioOpen]);
 
-  // On portrait phones/tablets (<900px wide & taller than wide), rotate studio 90° CW so it fills horizontally
-  const isRotated90 = viewport.h > viewport.w && viewport.w < 900;
+  // Any portrait phone/tablet rotates 90° CW so signing is strictly landscape-only
+  const isRotated90 = viewport.h > viewport.w;
 
   // Resize canvas to crisp high-DPI buffer and redraw all strokes cleanly
   const syncCanvasBuffer = useCallback(() => {
@@ -202,7 +233,6 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
     const wrap = canvasWrapRef.current;
     if (!canvas || !wrap) return;
 
-    // clientWidth/clientHeight reflect unrotated CSS layout dimensions inside the flex container
     const cssW = Math.max(200, Math.floor(wrap.clientWidth));
     const cssH = Math.max(120, Math.floor(wrap.clientHeight));
     const dpr = Math.min(window.devicePixelRatio || 1, 3);
@@ -218,23 +248,23 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
   }, []);
 
   useLayoutEffect(() => {
-    if (!isStudioOpen) return;
+    if (!isStudioOpen || !canSignOnDevice) return;
     const rafId = requestAnimationFrame(() => {
       syncCanvasBuffer();
     });
     return () => cancelAnimationFrame(rafId);
-  }, [isStudioOpen, viewport, isRotated90, syncCanvasBuffer]);
+  }, [isStudioOpen, canSignOnDevice, viewport, isRotated90, syncCanvasBuffer]);
 
   // Redraw whenever strokes state changes (undo / clear)
   useEffect(() => {
-    if (!isStudioOpen) return;
+    if (!isStudioOpen || !canSignOnDevice) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     const { w, h } = logicalSizeRef.current;
     renderStrokes(ctx, strokes, w, h);
-  }, [strokes, isStudioOpen]);
+  }, [strokes, isStudioOpen, canSignOnDevice]);
 
   // Convert viewport pointer coordinates into normalized [0..1] upright landscape coordinates
   const getNormalizedPoint = useCallback(
@@ -248,9 +278,6 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
       let ny: number;
 
       if (isRotated90) {
-        // Container is rotated +90deg CW:
-        // local +x (left->right) maps to viewport +Y (top->bottom)
-        // local +y (top->bottom) maps to viewport -X (right->left)
         nx = (clientY - rect.top) / rect.height;
         ny = (rect.right - clientX) / rect.width;
       } else {
@@ -294,7 +321,6 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
 
     const stroke = currentStrokeRef.current;
     const prev = stroke[stroke.length - 1];
-    // Skip jittery sub-pixel duplicates
     if (prev && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 0.0018) return;
 
     stroke.push(pt);
@@ -323,7 +349,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
   };
 
   const handleOpenStudio = () => {
-    if (disabled) return;
+    if (disabled || !canSignOnDevice) return;
     setStrokes([]);
     currentStrokeRef.current = [];
     setIsStudioOpen(true);
@@ -354,8 +380,9 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
     year: 'numeric',
   });
 
+  // Never render e-sign studio on desktops
   const studioPortal =
-    isStudioOpen && typeof document !== 'undefined'
+    isStudioOpen && canSignOnDevice && typeof document !== 'undefined'
       ? createPortal(
           <div
             role="dialog"
@@ -379,20 +406,13 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                       position: 'fixed',
                       inset: 0,
                       display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      padding: viewport.w >= 768 ? '24px' : '0px',
+                      alignItems: 'stretch',
+                      justifyContent: 'stretch',
                     }
               }
               className="flex flex-col"
             >
-              <div
-                className={`flex flex-col bg-[#f8fafc] text-slate-900 overflow-hidden ${
-                  isRotated90 || viewport.w < 768
-                    ? 'w-full h-full'
-                    : 'w-full max-w-4xl h-[min(520px,86vh)] rounded-3xl border border-slate-200/80 shadow-2xl'
-                }`}
-              >
+              <div className="flex flex-col w-full h-full bg-[#f8fafc] text-slate-900 overflow-hidden">
                 {/* Studio Top Bar */}
                 <div className="px-4 py-2.5 bg-white border-b border-slate-200/85 flex items-center justify-between gap-3 shrink-0">
                   <div className="flex items-center gap-2.5 min-w-0">
@@ -406,7 +426,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                         </h3>
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-50 border border-teal-200/80 text-[10px] font-semibold text-teal-700 shrink-0">
                           <RotateCw className="w-2.5 h-2.5" />
-                          <span>Landscape Sign</span>
+                          <span>Landscape Mode Only</span>
                         </span>
                       </div>
                       <p className="text-[11px] text-slate-500 truncate">
@@ -433,7 +453,6 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
                     ref={canvasWrapRef}
                     className="relative flex-1 min-h-0 w-full rounded-2xl bg-white border-2 border-slate-200/90 shadow-inner overflow-hidden"
                   >
-                    {/* Subtle signature baseline */}
                     <div className="pointer-events-none absolute inset-x-8 bottom-[24%] border-b border-dashed border-slate-300 flex items-end justify-between pb-1">
                       <span className="text-lg font-light text-slate-300 leading-none">×</span>
                       <span className="text-[10px] font-medium text-slate-400 tracking-wide">
@@ -528,7 +547,7 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
           )}
         </div>
 
-        {hasSavedImage && !disabled && (
+        {hasSavedImage && !disabled && canSignOnDevice && (
           <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
@@ -551,9 +570,9 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
         )}
       </div>
 
-      {/* Preview / Launch Card */}
+      {/* Preview / Launch Card / Desktop Phone-Only Gate */}
       {hasSavedImage ? (
-        <div className="rounded-xl border border-emerald-200/90 dark:border-emerald-800/70 bg-white dark:bg-slate-950 p-3 space-y-2">
+        <div className="rounded-xl border border-emerald-200/90 dark:border-emerald-800/70 bg-white dark:bg-[#0e0f14] p-3 space-y-2">
           <div className="flex items-center justify-center min-h-[76px] py-1 bg-white rounded-lg border border-slate-100">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
@@ -573,6 +592,21 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
             </span>
           </div>
         </div>
+      ) : !canSignOnDevice ? (
+        <div className="w-full rounded-xl border border-amber-200/90 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30 p-3.5 space-y-2.5 text-center">
+          <div className="w-9 h-9 rounded-xl bg-white dark:bg-amber-900/50 border border-amber-200 dark:border-amber-700 text-amber-700 dark:text-amber-300 flex items-center justify-center mx-auto">
+            <Smartphone className="w-4 h-4 -rotate-90" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-xs font-bold text-slate-900 dark:text-white">
+              Phone or Tablet Required for E-Sign
+            </div>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+              E-signature is disabled on desktop computers. Open the form link on a phone or tablet to sign in landscape mode only.
+            </p>
+          </div>
+          {desktopFallbackAction && <div className="pt-0.5">{desktopFallbackAction}</div>}
+        </div>
       ) : (
         <button
           type="button"
@@ -585,10 +619,10 @@ export const SalonLandscapeSignaturePad: React.FC<SalonLandscapeSignaturePadProp
           </div>
           <div className="space-y-0.5">
             <div className="text-xs font-bold text-slate-900 dark:text-white">
-              Tap to Sign Horizontally
+              Tap to Sign in Landscape Mode
             </div>
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Opens full-screen landscape pad right on your phone
+              Opens horizontal signing pad on your phone or tablet
             </div>
           </div>
         </button>

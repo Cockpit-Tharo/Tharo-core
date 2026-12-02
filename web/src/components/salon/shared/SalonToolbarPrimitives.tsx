@@ -401,6 +401,7 @@ interface SalonToolbarBarProps {
   children: React.ReactNode;
   className?: string;
   compact?: boolean;
+  compactThreshold?: number;
   nowrap?: boolean;
   onWidthChange?: (width: number) => void;
 }
@@ -413,6 +414,7 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
   children,
   className = '',
   compact,
+  compactThreshold = 680,
   nowrap = false,
   onWidthChange,
 }) => {
@@ -443,7 +445,7 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
   }, []);
 
   const isBarCompact = Boolean(
-    compact ?? (layout.isToolbarCompact || (measuredWidth > 0 && measuredWidth < 680))
+    compact ?? (layout.isToolbarCompact || (measuredWidth > 0 && measuredWidth < compactThreshold))
   );
 
   return (
@@ -545,7 +547,7 @@ export const SalonToolbarSearch: React.FC<SalonToolbarSearchProps> = ({
       className={`group/search relative flex items-center h-8 rounded-xl salon-tahoe-search-well transition-all duration-150 min-w-0 ${
         isCompact
           ? 'w-44 @[520px]:w-56 max-w-full shrink'
-          : className || 'flex-1 min-w-[135px] sm:min-w-[175px] @[640px]:min-w-[210px] max-w-[320px]'
+          : className || 'flex-1 min-w-0 max-w-[320px]'
       }`}
     >
       <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 group-hover/search:text-slate-600 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-hover/search:text-zinc-300 dark:group-focus-within/search:text-zinc-200 pointer-events-none transition-colors duration-150" />
@@ -868,20 +870,20 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                           viewToggle.onChange(opt.value);
                           setIsOpen(false);
                         }}
-                        className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
+                        className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                           active
-                            ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300'
-                            : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
+                            ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
+                            : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
                         }`}
                       >
                         <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                          <span className="shrink-0 text-slate-500 dark:text-zinc-400">
+                          <span className="shrink-0 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950">
                             {opt.icon}
                           </span>
                           <span className="truncate">{opt.label}</span>
                         </span>
                         {active && (
-                          <Check className="w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300" />
+                          <Check className="w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                         )}
                       </button>
                     );
@@ -896,20 +898,20 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                           viewToggle.onChange('atlas');
                           setIsOpen(false);
                         }}
-                        className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
+                        className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                           viewToggle.value === 'atlas'
-                            ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300'
-                            : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
+                            ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
+                            : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
                         }`}
                       >
                         <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                          <span className="shrink-0 text-slate-500 dark:text-zinc-400">
+                          <span className="shrink-0 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950">
                             <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
                           </span>
                           <span className="truncate">Atlas Zoom View</span>
                         </span>
                         {viewToggle.value === 'atlas' && (
-                          <Check className="w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300" />
+                          <Check className="w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                         )}
                       </button>
                     )}
@@ -929,14 +931,14 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                     item.onClick();
                     setIsOpen(false);
                   }}
-                  className={`w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     item.isActive
-                      ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300'
-                      : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06]'
+                      ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
+                      : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
                   }`}
                 >
                   <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                    <span className="shrink-0 text-slate-500 dark:text-zinc-400">
+                    <span className="shrink-0 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950">
                       {item.icon}
                     </span>
                     <span className="truncate">{item.title || item.label}</span>
@@ -1006,8 +1008,8 @@ export const SalonFilterPopover: React.FC<SalonFilterPopoverProps> = ({
         aria-haspopup="dialog"
         className={`h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer inline-flex items-center gap-1.5 shrink-0 ${
           isOpen || activeCount > 0
-            ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 shadow-2xs'
-            : 'bg-white dark:bg-[#0f172a] text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+            ? 'bg-slate-100 dark:bg-white/[0.1] text-slate-900 dark:text-white border-slate-300 dark:border-white/20 shadow-2xs'
+            : 'bg-white dark:bg-[#14161c]/95 text-slate-700 dark:text-zinc-200 border-slate-200 dark:border-white/[0.1] hover:bg-slate-50 dark:hover:bg-white/[0.08]'
         }`}
       >
         <Funnel className="w-3.5 h-3.5 text-slate-600 dark:text-slate-300 shrink-0" />
@@ -1086,7 +1088,7 @@ export const SalonToolbarPrimaryButton: React.FC<SalonToolbarPrimaryButtonProps>
       className={`h-8 ${
         isCompact && icon ? 'w-8 px-0' : isCompact ? 'min-w-[32px] px-2.5' : 'px-3'
       } rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white text-xs font-semibold inline-flex items-center justify-center shadow-2xs transition-colors duration-150 cursor-pointer shrink-0 disabled:opacity-50 disabled:cursor-not-allowed ${
-        isActive ? 'ring-2 ring-teal-500/35 ring-offset-1 dark:ring-offset-[#0f172a]' : ''
+        isActive ? 'ring-2 ring-teal-500/35 ring-offset-1 dark:ring-offset-[#14161c]' : ''
       } ${className}`}
     >
       {icon}

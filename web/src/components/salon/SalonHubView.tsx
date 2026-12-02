@@ -1308,7 +1308,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
           {/* Unified Header Date Stepper + Picker (replaces schedule-level date stepper) */}
           <div className="flex items-center gap-1.5">
-            <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] text-xs font-semibold text-slate-700 dark:text-slate-300 shadow-2xs">
+            <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl border border-slate-200/80 dark:border-white/[0.09] bg-white dark:bg-[#14161c]/95 text-xs font-semibold text-slate-700 dark:text-zinc-200 shadow-2xs">
               <button
                 type="button"
                 onClick={() => handleShiftHeaderDate('prev')}
@@ -1320,7 +1320,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     : 'Previous Day'
                 }
                 aria-label="Previous date"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
@@ -1334,7 +1334,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 leadingIcon={
                   <CalendarDays className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0 hidden sm:block pointer-events-none" />
                 }
-                className="px-1.5 py-0.5 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800/70 bg-transparent text-xs font-semibold tabular-nums text-slate-800 dark:text-slate-200 transition cursor-pointer"
+                className="px-1.5 py-0.5 rounded-lg hover:bg-slate-50 dark:hover:bg-white/[0.06] bg-transparent text-xs font-semibold tabular-nums text-slate-800 dark:text-zinc-100 transition cursor-pointer"
               />
 
               <button
@@ -1348,7 +1348,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     : 'Next Day'
                 }
                 aria-label="Next date"
-                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer shrink-0"
+                className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
@@ -1390,9 +1390,9 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 aria-label={widgetTooltipLabel}
                 className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition shrink-0 ${
                   !tabHasKpiWidgets
-                    ? 'border-slate-200/75 dark:border-slate-800/70 bg-slate-100/75 dark:bg-slate-900/40 text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
+                    ? 'border-slate-200/75 dark:border-white/[0.06] bg-slate-100/75 dark:bg-white/[0.03] text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
                     : showKpiWidgets
-                    ? 'border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer'
+                    ? 'border-slate-200/80 dark:border-white/[0.09] bg-white dark:bg-[#14161c]/95 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-zinc-200 cursor-pointer'
                     : 'border-slate-300 dark:border-white/20 bg-slate-100/90 dark:bg-white/[0.08] hover:bg-slate-200/70 dark:hover:bg-white/[0.12] text-slate-800 dark:text-zinc-100 cursor-pointer'
                 }`}
               >
@@ -1487,7 +1487,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setIsGoogleConfigOpen(false)}
-                      className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-slate-800 transition"
+                      className="w-7 h-7 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/[0.08] transition"
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -1525,7 +1525,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             }
                           }}
                           placeholder="Paste link here (e.g. https://maps.app.goo.gl/... or https://g.page/r/...)"
-                          className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+                          className="flex-1 px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
                         />
                         <button
                           type="button"
@@ -1561,7 +1561,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                         value={googleReviewUrl}
                         onChange={(e) => setGoogleReviewUrl(e.target.value)}
                         placeholder="https://g.page/r/your-salon/review or https://search.google.com/local/writereview?placeid=..."
-                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
+                        className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-[#181920] border border-slate-200 dark:border-white/[0.09] text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-slate-400"
                       />
                       <p className="text-[11px] text-slate-500 dark:text-slate-400">
                         Automatically included in completed-visit Thank You &amp; Review WhatsApp messages.
@@ -1586,7 +1586,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                         </div>
 
                         <div className="grid grid-cols-3 gap-2 pt-1 text-center">
-                          <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-emerald-200/60 dark:border-emerald-800/60">
+                          <div className="p-2 rounded-lg bg-white/80 dark:bg-[#181920]/85 border border-emerald-200/60 dark:border-emerald-800/60">
                             <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">
                               Business
                             </div>
@@ -1595,7 +1595,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-emerald-200/60 dark:border-emerald-800/60">
+                          <div className="p-2 rounded-lg bg-white/80 dark:bg-[#181920]/85 border border-emerald-200/60 dark:border-emerald-800/60">
                             <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">
                               Live Rating
                             </div>
@@ -1605,7 +1605,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                             </div>
                           </div>
 
-                          <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-900/80 border border-emerald-200/60 dark:border-emerald-800/60">
+                          <div className="p-2 rounded-lg bg-white/80 dark:bg-[#181920]/85 border border-emerald-200/60 dark:border-emerald-800/60">
                             <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 uppercase">
                               Total Reviews
                             </div>
@@ -1619,11 +1619,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   </div>
 
                   {/* Modal Footer */}
-                  <div className="p-4 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 bg-slate-50/50 dark:bg-slate-900/30 shrink-0">
+                  <div className="p-4 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-2 bg-slate-50/50 dark:bg-white/[0.04] shrink-0">
                     <button
                       type="button"
                       onClick={() => setIsGoogleConfigOpen(false)}
-                      className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                      className="px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -1821,7 +1821,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           currentSubTab !== 'waitlist' &&
           currentSubTab !== 'loyalty' &&
           currentSubTab !== 'forms' && (
-          <div className="flex-1 flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-2xs">
+          <div className="flex-1 flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs">
             <div className="w-14 h-14 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4 shadow-2xs">
               <Scissors className="w-7 h-7" />
             </div>
@@ -1834,7 +1834,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             <button
               type="button"
               onClick={() => onSubTabChange?.('dashboard')}
-              className="mt-4 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition shadow-2xs cursor-pointer"
+              className="mt-4 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-[#22242c] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition shadow-2xs cursor-pointer"
             >
               Return to Dashboard
             </button>

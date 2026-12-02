@@ -10,6 +10,7 @@ import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
 import { SalonTimePicker } from '../shared/SalonTimePicker';
 import { SalonPagedFormBlock } from '../shared/SalonPagedForm';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { CheckCircle2, FileSearch, FileText, Plus, Upload, X } from 'lucide-react';
 import {
   BLOOD_GROUP_OPTIONS,
@@ -990,30 +991,32 @@ export function buildSalonStaffFormBlocks(params: {
               className={`${SLATE_INPUT_CLASS} px-2 tabular-nums`}
             />
           </div>
-          <label
+          <div
             data-tahoe-tooltip="Mandatory for salons with 20+ staff"
-            className="h-9 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+            onClick={() => setFormData((p) => ({ ...p, epfEnabled: !p.epfEnabled }))}
+            className="h-9 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer select-none"
           >
             <span>EPF</span>
-            <input
-              type="checkbox"
+            <TahoeSwitch
               checked={formData.epfEnabled}
-              onChange={(e) => setFormData((p) => ({ ...p, epfEnabled: e.target.checked }))}
-              className="accent-teal-600 rounded"
+              onChange={(next) => setFormData((p) => ({ ...p, epfEnabled: next }))}
+              label="Enable EPF statutory deduction"
+              size="mini"
             />
-          </label>
-          <label
+          </div>
+          <div
             data-tahoe-tooltip="Applicable if Gross ≤ ₹21,000 (10+ staff)"
-            className="h-9 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-1.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer"
+            onClick={() => setFormData((p) => ({ ...p, esicEnabled: !p.esicEnabled }))}
+            className="h-9 px-2.5 rounded-xl bg-white/80 dark:bg-white/[0.06] border border-slate-200/85 dark:border-white/10 flex items-center justify-between gap-2 text-[11px] font-semibold text-slate-700 dark:text-slate-300 cursor-pointer select-none"
           >
             <span>ESIC</span>
-            <input
-              type="checkbox"
+            <TahoeSwitch
               checked={formData.esicEnabled}
-              onChange={(e) => setFormData((p) => ({ ...p, esicEnabled: e.target.checked }))}
-              className="accent-teal-600 rounded"
+              onChange={(next) => setFormData((p) => ({ ...p, esicEnabled: next }))}
+              label="Enable ESIC statutory deduction"
+              size="mini"
             />
-          </label>
+          </div>
         </div>
       ),
     },

@@ -6,6 +6,7 @@ import { Tenant } from '@/types';
 import { DentalInventoryItem, DentalService } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { BulkCsvImporterModal } from '../migration/BulkCsvImporterModal';
 import {
   DENTAL_INPUT_CLASS,
@@ -922,25 +923,31 @@ export const DentalServicesView: React.FC<DentalServicesViewProps> = ({
       id: 'service-flags',
       content: (
         <div className="flex flex-col gap-2.5 pt-1">
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={formData.isActive}
-              onChange={e => setFormData({ ...formData, isActive: e.target.checked })}
-              className={DENTAL_CHECKBOX_CLASS}
-            />
+          <div
+            onClick={() => setFormData({ ...formData, isActive: !formData.isActive })}
+            className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer select-none"
+          >
             <span>Active in clinic booking menu</span>
-          </label>
-
-          <label className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={formData.isPopular}
-              onChange={e => setFormData({ ...formData, isPopular: e.target.checked })}
-              className={DENTAL_CHECKBOX_CLASS}
+            <TahoeSwitch
+              checked={formData.isActive}
+              onChange={(next) => setFormData({ ...formData, isActive: next })}
+              label="Active in clinic booking menu"
+              size="mini"
             />
+          </div>
+
+          <div
+            onClick={() => setFormData({ ...formData, isPopular: !formData.isPopular })}
+            className="flex items-center justify-between gap-2 text-xs font-medium text-slate-700 dark:text-zinc-300 cursor-pointer select-none"
+          >
             <span>Highlight as popular treatment</span>
-          </label>
+            <TahoeSwitch
+              checked={formData.isPopular}
+              onChange={(next) => setFormData({ ...formData, isPopular: next })}
+              label="Highlight as popular treatment"
+              size="mini"
+            />
+          </div>
         </div>
       )
     }

@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   SalonAdaptiveFilterDrawer,
   SalonFilterDisclosureSection,
@@ -194,15 +195,15 @@ const MOVEMENT_BADGE_MAP: Record<SalonStockMovement['type'], { label: string; cl
   },
   pos_sale: {
     label: 'POS Sale',
-    cls: 'bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border-slate-300 dark:border-slate-700'
+    cls: 'bg-slate-100 dark:bg-[#22242c] text-slate-800 dark:text-slate-200 border-slate-300 dark:border-white/[0.12]'
   },
   deduct: {
     label: 'Deduction',
-    cls: 'bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+    cls: 'bg-slate-50 dark:bg-[#181920] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/[0.12]'
   },
   audit: {
     label: 'Audit Set',
-    cls: 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+    cls: 'bg-slate-100 dark:bg-[#22242c] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/[0.12]'
   }
 };
 
@@ -213,9 +214,9 @@ const getStockVisualState = (stockLevel: number, lowStockThreshold: number) => {
       tier: 'out' as const,
       label: 'Out of stock',
       shortLabel: 'Out',
-      textCls: 'text-rose-600 dark:text-rose-400',
+      textCls: 'text-rose-600 dark:text-rose-300',
       badgeCls:
-        'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60 font-semibold',
+        'bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-500/[0.1] dark:text-rose-300 dark:border-rose-500/25 font-semibold',
       barCls: 'bg-rose-500'
     };
   }
@@ -224,9 +225,9 @@ const getStockVisualState = (stockLevel: number, lowStockThreshold: number) => {
       tier: 'low' as const,
       label: 'Low stock',
       shortLabel: 'Low',
-      textCls: 'text-amber-600 dark:text-amber-400',
+      textCls: 'text-amber-600 dark:text-amber-300/85',
       badgeCls:
-        'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60 font-semibold',
+        'bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-white/[0.05] dark:text-amber-300/85 dark:border-white/[0.1] font-semibold',
       barCls: 'bg-amber-500'
     };
   }
@@ -234,10 +235,10 @@ const getStockVisualState = (stockLevel: number, lowStockThreshold: number) => {
     tier: 'healthy' as const,
     label: 'In stock',
     shortLabel: 'Healthy',
-    textCls: 'text-teal-700 dark:text-teal-300',
+    textCls: 'text-teal-700 dark:text-zinc-300',
     badgeCls:
-      'bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800/60 font-semibold',
-    barCls: 'bg-teal-600 dark:bg-teal-500'
+      'bg-teal-50 text-teal-700 border-teal-200/80 dark:bg-white/[0.05] dark:text-zinc-300 dark:border-white/[0.1] font-semibold',
+    barCls: 'bg-teal-600 dark:bg-zinc-400'
   };
 };
 
@@ -2894,7 +2895,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             }
                           }}
                           aria-label="Filter specific date"
-                          className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                          className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
                         />
                       </div>
                     </div>
@@ -2953,7 +2954,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               }
                             }}
                             aria-label="Filter range start date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
                           />
                         </div>
                         <div className="space-y-1">
@@ -2974,7 +2975,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               }
                             }}
                             aria-label="Filter range end date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
                           />
                         </div>
                       </div>
@@ -3139,7 +3140,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       className={`group/search relative flex items-center h-8 rounded-xl salon-tahoe-search-well transition-all duration-150 min-w-0 ${
                         filterController.isSearchCompact
                           ? 'w-44 @[520px]:w-56 max-w-full shrink'
-                          : 'flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]'
+                          : 'flex-1 min-w-0 max-w-[320px]'
                       }`}
                     >
                       <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 group-hover/search:text-slate-600 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-hover/search:text-zinc-300 dark:group-focus-within/search:text-zinc-200 pointer-events-none transition-colors duration-150" />
@@ -3445,9 +3446,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           role="menuitem"
                           disabled={products.length === 0}
                           onClick={() => handleOpenAdjustModal()}
-                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                          className="group w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
                         >
-                          <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                          <RotateCcw className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                           <span>Adjust / Restock Stock</span>
                         </button>
 
@@ -3463,10 +3464,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
                             setIsBulkThresholdModalOpen(true);
                           }}
-                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                          className="group w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
                           title="Set low stock alert limits for all products, retail, or selected"
                         >
-                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                           <span>Set Low Stock Limit</span>
                         </button>
 
@@ -3475,10 +3476,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           role="menuitem"
                           disabled={products.length === 0 || actionLoading}
                           onClick={handleRunAutoRestockCheck}
-                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                          className="group w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
                           title="Evaluate all auto-restock rules and replenish low items"
                         >
-                          <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <Zap className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                           <span>Run Auto-Restock Check</span>
                         </button>
 
@@ -3487,9 +3488,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           role="menuitem"
                           disabled={products.length === 0}
                           onClick={handleExportCSV}
-                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
+                          className="group w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2.5 disabled:opacity-40 cursor-pointer transition-colors"
                         >
-                          <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400" />
+                          <Download className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                           <span>Export Inventory CSV</span>
                         </button>
 
@@ -3497,9 +3498,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           type="button"
                           role="menuitem"
                           onClick={handleOpenCategorySettings}
-                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 cursor-pointer transition-colors"
+                          className="group w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2.5 cursor-pointer transition-colors"
                         >
-                          <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <Tag className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                           <span>Channels &amp; Categories</span>
                         </button>
 
@@ -3510,9 +3511,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             setIsHeaderMenuOpen(false);
                             handleOpenAddCategoryModal();
                           }}
-                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2.5 cursor-pointer transition-colors"
+                          className="group w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2.5 cursor-pointer transition-colors"
                         >
-                          <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <Plus className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                           <span>Add New Category</span>
                         </button>
 
@@ -3521,13 +3522,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           type="button"
                           role="menuitem"
                           onClick={handleToggleSound}
-                          className="w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between cursor-pointer transition-colors"
+                          className="group w-full px-2.5 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center justify-between cursor-pointer transition-colors"
                         >
                           <span className="flex items-center gap-2">
                             {isSoundEnabled ? (
-                              <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                              <Volume2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                             ) : (
-                              <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                              <VolumeX className="w-3.5 h-3.5 text-slate-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                             )}
                             <span>Sound Cues</span>
                           </span>
@@ -3659,14 +3660,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
             {/* ── INVENTORY CATALOG ── */}
             {isLoading ? (
-              <div className="p-10 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col items-center justify-center text-center">
+              <div className="p-10 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs flex flex-col items-center justify-center text-center">
                 <RefreshCw className="w-6 h-6 text-slate-500 animate-spin mb-2.5" />
                 <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">
                   <span className="salon-active-shimmer">Loading inventory catalog...</span>
                 </p>
               </div>
             ) : filteredProducts.length === 0 ? (
-              <div className="p-10 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs flex flex-col items-center justify-center text-center">
+              <div className="p-10 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs flex flex-col items-center justify-center text-center">
                 <Package className="w-8 h-8 text-slate-300 dark:text-slate-600 mb-2.5" />
                 <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
                   {products.length === 0 ? 'No inventory records found' : 'No matching products'}
@@ -3699,7 +3700,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         setDateFilterMode('all');
                         setSelectedFyQuarter('full');
                       }}
-                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-semibold border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.08] cursor-pointer"
                     >
                       Reset Filters
                     </button>
@@ -3793,7 +3794,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             setSelectedProductIds([]);
                           }
                         }}
-                        className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                        className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-white/20 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
                       />
                       <span>
                         {selectedProductIds.length > 0
@@ -3823,7 +3824,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             setBulkThresholdScope('selected');
                             setIsBulkThresholdModalOpen(true);
                           }}
-                          className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 cursor-pointer"
+                          className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-slate-100 dark:bg-[#22242c] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-white/[0.12] cursor-pointer"
                         >
                           Restock
                         </button>
@@ -3852,8 +3853,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         key={p._id}
                         onClick={() => handleOpenInspector(p, 'overview')}
                         className={`p-3.5 rounded-2xl transition cursor-pointer space-y-3 ${isSelected
-                          ? 'border border-slate-400 dark:border-slate-600 bg-slate-50/80 dark:bg-slate-850 shadow-xs'
-                          : 'border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-[#0f172a] shadow-2xs active:bg-slate-50 dark:active:bg-slate-800/50'
+                          ? 'border border-slate-400 dark:border-white/20 bg-slate-50/80 dark:bg-[#1c1e26] shadow-xs'
+                          : 'border border-slate-200/80 dark:border-white/[0.09] bg-white dark:bg-[#14161c]/95 shadow-2xs active:bg-slate-50 dark:active:bg-slate-800/50'
                           }`}
                       >
                         {/* Top Zone: Product Identity (Left) + Price & Channel (Right) */}
@@ -3873,7 +3874,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                       prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
                                     );
                                   }}
-                                  className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                  className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-white/20 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
                                 />
                               </div>
                             </label>
@@ -3943,7 +3944,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         </div>
 
                         {/* Bottom Zone: Stock Health Meter (Left) + Unboxed Stepper & Quick Restock (Right) */}
-                        <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-3">
+                        <div className="pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-3">
                           <div className="min-w-0 flex-1 space-y-1.5">
                             <div className="flex items-center justify-between gap-2 text-[11px]">
                               <span className={`font-extrabold ${stockState.textCls}`}>
@@ -3952,7 +3953,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </span>
                               <span className="text-[10px] text-slate-400 shrink-0">Min {p.lowStockThreshold}</span>
                             </div>
-                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                            <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-[#22242c] overflow-hidden">
                               <div
                                 className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
                                 style={{ width: `${Math.max(6, stockPercentage)}%` }}
@@ -3963,7 +3964,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           {/* Adjustable Restock Button (No Container / Box) */}
                           <div className="flex items-center gap-1 shrink-0" onClick={(e) => e.stopPropagation()}>
                             {/* Neutral / Uncolored Container Button with Split Adjust - Fixed Uniform Width */}
-                            <div className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
+                            <div className="inline-flex items-center w-[84px] h-8 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] shadow-2xs hover:border-slate-400 dark:hover:border-white/25 transition overflow-hidden shrink-0">
                               <button
                                 type="button"
                                 onClick={(e) => handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e)}
@@ -3973,11 +3974,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 <Plus className="w-3 h-3 text-teal-600 dark:text-teal-400 shrink-0" />
                                 <span>{p.autoRestockQuantity || 5}</span>
                               </button>
-                              <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+                              <div className="h-4 w-px bg-slate-200 dark:bg-[#2a2c36] shrink-0" />
                               <button
                                 type="button"
                                 onClick={(e) => handleOpenBatchModal(p, e)}
-                                className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
+                                className="w-[28px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.12] cursor-pointer transition flex items-center justify-center shrink-0"
                                 title="Adjust set restock limit or schedule date"
                                 aria-label="Adjust restock batch limit"
                               >
@@ -3993,11 +3994,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                 {/* ── DESKTOP TABLE VIEW (md+): Content-hugging card, stationary header, internal row scroll ── */}
                 {viewMode === 'table' ? (
-                  <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+                  <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
                     <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left border-collapse">
-                        <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                          <tr className="bg-slate-50/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                          <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-200/80 dark:border-white/[0.09] text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                             <th className={`${isAnyModalActive ? 'w-10' : 'w-11 sm:w-12'} p-0 text-center select-none`}>
                               <label
                                 className={`flex items-center justify-center w-full h-full min-h-[44px] py-2.5 ${isAnyModalActive ? 'px-1.5' : 'px-2.5'} cursor-pointer group/thchk`}
@@ -4018,7 +4019,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                         setSelectedProductIds([]);
                                       }
                                     }}
-                                    className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                    className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-white/20 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
                                   />
                                 </div>
                               </label>
@@ -4031,7 +4032,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             <th className={`py-2.5 ${isAnyModalActive ? 'px-2 w-10' : 'pl-2 pr-3 @[960px]:px-4 w-12'} text-center align-middle`} />
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-xs">
+                        <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-xs">
                           {paginatedProducts.map((p) => {
                             const stockState = getStockVisualState(p.stockLevel, p.lowStockThreshold);
                             const isOutOfStock = stockState.tier === 'out';
@@ -4045,7 +4046,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               <tr
                                 key={p._id}
                                 onClick={() => handleOpenInspector(p, 'overview')}
-                                className={`hover:bg-slate-50/90 dark:hover:bg-slate-800/40 transition cursor-pointer ${selectedProductIds.includes(p._id) ? 'bg-slate-50/70 dark:bg-slate-800/40' : ''
+                                className={`hover:bg-slate-50/90 dark:hover:bg-white/[0.04] transition cursor-pointer ${selectedProductIds.includes(p._id) ? 'bg-slate-50/70 dark:bg-white/[0.06]' : ''
                                   }`}
                               >
                                 <td
@@ -4065,7 +4066,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                             prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
                                           );
                                         }}
-                                        className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                        className="w-4 h-4 rounded text-slate-900 border-slate-300 dark:border-white/20 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
                                       />
                                     </div>
                                   </label>
@@ -4152,7 +4153,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                     </span>
                                     <span className="text-[10px] text-slate-400">Min {p.lowStockThreshold}</span>
                                   </div>
-                                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                                  <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-[#22242c] overflow-hidden">
                                     <div
                                       className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
                                       style={{ width: `${Math.max(5, stockPercentage)}%` }}
@@ -4215,8 +4216,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                       aria-expanded={isMenuOpen}
                                       aria-haspopup="menu"
                                       className={`p-1.5 rounded-lg transition cursor-pointer ${isMenuOpen
-                                        ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white ring-1 ring-teal-600/40'
-                                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800'
+                                        ? 'bg-slate-100 dark:bg-[#22242c] text-slate-900 dark:text-white ring-1 ring-teal-600/40'
+                                        : 'text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08]'
                                         }`}
                                       title="Product Actions"
                                     >
@@ -4245,9 +4246,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                               setOpenRowMenuId(null);
                                               handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e);
                                             }}
-                                            className="flex-1 px-2.5 py-2 rounded-xl font-medium text-slate-900 dark:text-white bg-slate-900/[0.05] dark:bg-white/[0.08] hover:bg-slate-900/[0.09] dark:hover:bg-white/[0.13] flex items-center gap-2 cursor-pointer transition-colors"
+                                            className="group flex-1 px-2.5 py-2 rounded-xl font-medium text-slate-900 dark:text-white bg-slate-900/[0.05] dark:bg-white/[0.08] hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2 cursor-pointer transition-colors"
                                           >
-                                            <PlusCircle className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                                            <PlusCircle className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                             <span>Restock (+{p.autoRestockQuantity || 5})</span>
                                           </button>
                                           <button
@@ -4257,7 +4258,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                               setOpenRowMenuId(null);
                                               handleOpenBatchModal(p, e);
                                             }}
-                                            className="p-2 rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.06] text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.08] dark:hover:bg-white/[0.12] cursor-pointer transition-colors shrink-0"
+                                            className="p-2 rounded-xl bg-slate-900/[0.04] dark:bg-white/[0.06] text-slate-500 hover:text-slate-950 dark:text-zinc-400 dark:hover:text-slate-950 hover:bg-[#80ef80] dark:hover:bg-[#80ef80] cursor-pointer transition-colors shrink-0"
                                             title="Adjust set restock limit"
                                           >
                                             <SlidersHorizontal className="w-3.5 h-3.5" />
@@ -4271,9 +4272,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                             e.stopPropagation();
                                             handleOpenInspector(p, 'overview');
                                           }}
-                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                          className="group w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2 cursor-pointer transition-colors"
                                         >
-                                          <Package className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <Package className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                           <span>Product Workspace</span>
                                         </button>
                                         {onNavigateToPOS && p.category === 'Retail' && (
@@ -4286,22 +4287,22 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                               setOpenRowMenuId(null);
                                               onNavigateToPOS(p);
                                             }}
-                                            className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center justify-between disabled:opacity-40 cursor-pointer transition-colors"
+                                            className="group w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center justify-between disabled:opacity-40 cursor-pointer transition-colors"
                                           >
                                             <span className="flex items-center gap-2">
-                                              <ShoppingBag className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                              <ShoppingBag className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                               <span>Sell in POS</span>
                                             </span>
-                                            <ArrowUpRight className="w-3 h-3 text-slate-400" />
+                                            <ArrowUpRight className="w-3 h-3 text-slate-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                           </button>
                                         )}
                                         <button
                                           type="button"
                                           role="menuitem"
                                           onClick={(e) => handleOpenAdjustModal(p, e)}
-                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                          className="group w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2 cursor-pointer transition-colors"
                                         >
-                                          <RotateCcw className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <RotateCcw className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                           <span>Restock / Adjust</span>
                                         </button>
                                         <button
@@ -4311,18 +4312,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                             e.stopPropagation();
                                             handleOpenInspector(p, 'history');
                                           }}
-                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                          className="group w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2 cursor-pointer transition-colors"
                                         >
-                                          <History className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <History className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                           <span>Stock History</span>
                                         </button>
                                         <button
                                           type="button"
                                           role="menuitem"
                                           onClick={(e) => handleOpenEditModal(p, e)}
-                                          className="w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 cursor-pointer transition-colors"
+                                          className="group w-full px-2.5 py-2 rounded-xl font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2 cursor-pointer transition-colors"
                                         >
-                                          <Edit2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <Edit2 className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                           <span>Edit Details</span>
                                         </button>
                                         <div className="my-1 border-t border-slate-200/70 dark:border-white/10" />
@@ -4337,10 +4338,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                             setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
                                             setIsBulkThresholdModalOpen(true);
                                           }}
-                                          className="w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.04] dark:hover:bg-white/[0.06] flex items-center gap-2 disabled:opacity-40 cursor-pointer transition-colors"
+                                          className="group w-full px-2.5 py-2 rounded-xl text-left font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950 flex items-center gap-2 disabled:opacity-40 cursor-pointer transition-colors"
                                           title="Set low stock alert limits for all products, retail, or selected"
                                         >
-                                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400" />
+                                          <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
                                           <span>Set Low Stock Limit</span>
                                         </button>
                                         <button
@@ -4382,9 +4383,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           <div
                             key={p._id}
                             onClick={() => handleOpenInspector(p, 'overview')}
-                            className={`p-4 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs transition flex flex-col justify-between cursor-pointer space-y-3 ${isInspectorMatch
+                            className={`p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border shadow-2xs transition flex flex-col justify-between cursor-pointer space-y-3 ${isInspectorMatch
                               ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                              : 'border-slate-200/80 dark:border-slate-800 hover:border-slate-400/60'
+                              : 'border-slate-200/80 dark:border-white/[0.09] hover:border-slate-400/60'
                               } ${highlightedProductId === p._id ? 'salon-atlas-target-ring' : ''}`}
                           >
                             <div>
@@ -4442,14 +4443,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                            <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-white/[0.08]">
                               <div className="flex items-center justify-between text-[11px]">
                                 <span className={`font-extrabold ${stockState.textCls}`}>
                                   {p.stockLevel} units
                                 </span>
                                 <span className="text-[10px] text-slate-400">Min {p.lowStockThreshold}</span>
                               </div>
-                              <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                              <div className="w-full h-1.5 rounded-full bg-slate-100 dark:bg-[#22242c] overflow-hidden">
                                 <div
                                   className={`h-full rounded-full transition-all duration-300 ${stockState.barCls}`}
                                   style={{ width: `${Math.max(6, stockPercentage)}%` }}
@@ -4461,7 +4462,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 className="pt-1 flex items-center justify-end gap-1.5"
                               >
                                 <div className="flex items-center gap-1">
-                                  <div className="inline-flex items-center w-[72px] h-7 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600 transition overflow-hidden shrink-0">
+                                  <div className="inline-flex items-center w-[72px] h-7 rounded-lg border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] shadow-2xs hover:border-slate-400 dark:hover:border-white/25 transition overflow-hidden shrink-0">
                                     <button
                                       type="button"
                                       onClick={(e) => handleInlineStockAdjust(p, p.autoRestockQuantity || 5, e)}
@@ -4471,11 +4472,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                       <Plus className="w-2.5 h-2.5 text-teal-600 dark:text-teal-400 shrink-0" />
                                       <span>{p.autoRestockQuantity || 5}</span>
                                     </button>
-                                    <div className="h-3.5 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+                                    <div className="h-3.5 w-px bg-slate-200 dark:bg-[#2a2c36] shrink-0" />
                                     <button
                                       type="button"
                                       onClick={(e) => handleOpenBatchModal(p, e)}
-                                      className="w-[22px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer transition flex items-center justify-center shrink-0"
+                                      className="w-[22px] h-full text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/[0.12] cursor-pointer transition flex items-center justify-center shrink-0"
                                       title="Adjust set restock limit"
                                     >
                                       <SlidersHorizontal className="w-2.5 h-2.5" />
@@ -4484,7 +4485,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={(e) => handleOpenAdjustModal(p, e)}
-                                    className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200 dark:border-slate-700 transition cursor-pointer"
+                                    className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] border border-slate-200 dark:border-white/[0.12] transition cursor-pointer"
                                     title="Custom Adjustment"
                                   >
                                     <RotateCcw className="w-3.5 h-3.5" />
@@ -4520,7 +4521,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 className="w-full rounded-t-[24px] rounded-b-none bg-white/96 dark:bg-[#14151a]/96 backdrop-blur-xl border-t border-slate-200/90 dark:border-white/15 shadow-2xl p-3 pb-[calc(env(safe-area-inset-bottom)+1.5rem)] text-xs space-y-1 animate-in slide-in-from-bottom duration-200"
               >
                 <div className="flex justify-center pt-1 pb-3">
-                  <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700" />
+                  <span className="w-10 h-1 rounded-full bg-slate-300 dark:bg-[#2a2c36]" />
                 </div>
 
                 <button
@@ -4530,13 +4531,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     setIsHeaderMenuOpen(false);
                     handleOpenAdjustModal();
                   }}
-                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] flex items-center gap-3 disabled:opacity-40 cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4 text-slate-500" />
                   <span>Adjust / Restock Stock</span>
                 </button>
 
-                <div className="my-1 border-t border-slate-100 dark:border-slate-800" />
+                <div className="my-1 border-t border-slate-100 dark:border-white/[0.09]" />
 
                 <button
                   type="button"
@@ -4547,7 +4548,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     setBulkThresholdScope(selectedProductIds.length > 0 ? 'selected' : 'all');
                     setIsBulkThresholdModalOpen(true);
                   }}
-                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] flex items-center gap-3 disabled:opacity-40 cursor-pointer"
                 >
                   <SlidersHorizontal className="w-4 h-4 text-slate-500" />
                   <span>Set Low Stock Limit</span>
@@ -4560,7 +4561,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     setIsHeaderMenuOpen(false);
                     handleRunAutoRestockCheck();
                   }}
-                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] flex items-center gap-3 disabled:opacity-40 cursor-pointer"
                 >
                   <Zap className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                   <span>Run Auto-Restock Check</span>
@@ -4573,7 +4574,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     setIsHeaderMenuOpen(false);
                     handleExportCSV();
                   }}
-                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 disabled:opacity-40 cursor-pointer"
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] flex items-center gap-3 disabled:opacity-40 cursor-pointer"
                 >
                   <Download className="w-4 h-4 text-slate-500" />
                   <span>Export Inventory CSV</span>
@@ -4585,7 +4586,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     setIsHeaderMenuOpen(false);
                     handleOpenCategorySettings();
                   }}
-                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-3 cursor-pointer"
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] flex items-center gap-3 cursor-pointer"
                 >
                   <Tag className="w-4 h-4 text-teal-600 dark:text-teal-400" />
                   <span>Channels &amp; Categories</span>
@@ -4594,7 +4595,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 <button
                   type="button"
                   onClick={handleToggleSound}
-                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-between cursor-pointer"
+                  className="w-full px-3 py-3 rounded-xl text-left font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] flex items-center justify-between cursor-pointer"
                 >
                   <span className="flex items-center gap-3">
                     {isSoundEnabled ? (
@@ -4606,7 +4607,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                   </span>
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${isSoundEnabled
                     ? 'bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border border-teal-200/80 dark:border-teal-800/80'
-                    : 'bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200 dark:border-slate-700'
+                    : 'bg-slate-100 dark:bg-[#22242c] text-slate-500 border border-slate-200 dark:border-white/[0.12]'
                     }`}>
                     {isSoundEnabled ? 'ON' : 'OFF'}
                   </span>
@@ -4746,12 +4747,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 </div>
                               </div>
 
-                              <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                              <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] p-0.5 shadow-2xs shrink-0">
                                 <button
                                   type="button"
                                   onClick={(e) => handleInlineStockAdjust(inspectProduct, -1, e)}
                                   disabled={inspectProduct.stockLevel <= 0}
-                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-25 transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
+                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.12] disabled:opacity-25 transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
                                   aria-label="Decrease stock"
                                 >
                                   −
@@ -4762,7 +4763,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 <button
                                   type="button"
                                   onClick={(e) => handleInlineStockAdjust(inspectProduct, 1, e)}
-                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
+                                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer font-bold text-sm sm:text-base active:scale-90 transition-transform duration-75"
                                   aria-label="Increase stock"
                                 >
                                   +
@@ -4771,7 +4772,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             </div>
 
                             <div className="space-y-1 sm:space-y-1.5">
-                              <div className="w-full h-1.5 sm:h-2 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                              <div className="w-full h-1.5 sm:h-2 rounded-full bg-slate-200/70 dark:bg-[#22242c] overflow-hidden">
                                 <div
                                   className={`h-full rounded-full transition-all duration-300 ${inspectStockState.barCls}`}
                                   style={{ width: `${Math.max(6, inspectBarPct)}%` }}
@@ -4852,14 +4853,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               onClick={() =>
                                 handleToggleAutoRestock(inspectProduct, !inspectProduct.autoRestockEnabled)
                               }
-                              className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-2xs transition cursor-pointer text-center"
+                              className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl font-bold text-[11px] sm:text-xs border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-800 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.12] shadow-2xs transition cursor-pointer text-center"
                             >
                               {inspectProduct.autoRestockEnabled ? 'Switch to Manual' : 'Enable Auto'}
                             </button>
                             <button
                               type="button"
                               onClick={(e) => handleOpenBatchModal(inspectProduct, e)}
-                              className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 shadow-2xs text-[11px] sm:text-xs font-semibold cursor-pointer flex items-center justify-center gap-1 transition"
+                              className="flex-1 sm:flex-initial h-7 sm:h-8 px-2 sm:px-3 rounded-lg sm:rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.12] shadow-2xs text-[11px] sm:text-xs font-semibold cursor-pointer flex items-center justify-center gap-1 transition"
                               title="Configure batch size & auto-restock schedule"
                             >
                               <SlidersHorizontal className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500" />
@@ -4887,7 +4888,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             return (
                               <div
                                 key={`${entry.date}_${idx}`}
-                                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/70 dark:border-slate-800 flex items-start justify-between gap-3 text-xs"
+                                className="p-3 rounded-xl bg-slate-50 dark:bg-[#181920]/70 border border-slate-200/70 dark:border-white/[0.09] flex items-start justify-between gap-3 text-xs"
                               >
                                 <div className="min-w-0 space-y-1">
                                   <div className="flex items-center gap-1.5 flex-wrap">
@@ -4939,7 +4940,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             setInspectProduct(null);
                             onNavigateToPOS(target);
                           }}
-                          className="w-full h-8 sm:h-9 px-3 sm:px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-40 text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs transition"
+                          className="w-full h-8 sm:h-9 px-3 sm:px-4 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] hover:bg-slate-50 dark:hover:bg-white/[0.12] disabled:opacity-40 text-slate-900 dark:text-white text-xs font-bold flex items-center justify-center gap-1.5 sm:gap-2 cursor-pointer shadow-2xs transition"
                         >
                           <ShoppingBag className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-slate-600 dark:text-slate-300" />
                           <span>Sell in POS Billing</span>
@@ -4953,7 +4954,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             const target = inspectProduct;
                             handleInlineStockAdjust(target, target.autoRestockQuantity || 5, e);
                           }}
-                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-900 dark:text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shadow-2xs cursor-pointer transition"
+                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] hover:bg-slate-50 dark:hover:bg-white/[0.12] text-slate-900 dark:text-white text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1 sm:gap-1.5 shadow-2xs cursor-pointer transition"
                         >
                           <PlusCircle className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-600 dark:text-slate-400 shrink-0" />
                           <span className="tabular-nums">Restock (+{inspectProduct.autoRestockQuantity || 5})</span>
@@ -4966,7 +4967,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             setInspectProduct(null);
                             handleOpenAdjustModal(target, e);
                           }}
-                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition"
+                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] hover:bg-slate-50 dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition"
                         >
                           <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
                           <span>Custom Adjust</span>
@@ -4979,7 +4980,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             setInspectProduct(null);
                             handleOpenEditModal(target, e);
                           }}
-                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition"
+                          className="h-8 sm:h-9 px-2 sm:px-3 rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] hover:bg-slate-50 dark:hover:bg-white/[0.12] text-slate-800 dark:text-slate-200 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer shadow-2xs transition"
                         >
                           <Edit2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-slate-500 shrink-0" />
                           <span>Edit SKU</span>
@@ -5306,12 +5307,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </div>
                             </div>
 
-                            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold shrink-0">
+                            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-200/70 dark:bg-[#22242c] text-[11px] font-semibold shrink-0">
                               <button
                                 type="button"
                                 onClick={() => setProductForm({ ...productForm, autoRestockEnabled: false })}
                                 className={`px-2.5 py-1 rounded-lg transition cursor-pointer ${!productForm.autoRestockEnabled
-                                  ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                                  ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white shadow-2xs font-bold'
                                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
                                   }`}
                               >
@@ -5599,7 +5600,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </span>
                             </div>
 
-                            <div className="w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-slate-800 overflow-hidden">
+                            <div className="w-full h-1.5 rounded-full bg-slate-200/70 dark:bg-[#22242c] overflow-hidden">
                               <div
                                 className={`h-full rounded-full transition-all duration-300 ${adjustTargetProduct.stockLevel <= 0
                                   ? 'bg-rose-500'
@@ -5613,7 +5614,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               />
                             </div>
 
-                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-slate-800 text-[11px]">
+                            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/70 dark:border-white/[0.09] text-[11px]">
                               <button
                                 type="button"
                                 onClick={() => handleToggleAutoRestock(adjustTargetProduct, !adjustTargetProduct.autoRestockEnabled)}
@@ -5627,7 +5628,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   setAdjustMode('add');
                                   setAdjustQuantity(adjustTargetProduct.autoRestockQuantity || 5);
                                 }}
-                                className="px-2.5 py-1 rounded-lg font-bold border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums"
+                                className="px-2.5 py-1 rounded-lg font-bold border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-800 dark:text-slate-200 cursor-pointer tabular-nums"
                               >
                                 Apply +{adjustTargetProduct.autoRestockQuantity || 5}
                               </button>
@@ -5650,8 +5651,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   setAdjustReason('Shipment Received / PO Restock');
                                 }}
                                 className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${adjustMode === 'add'
-                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-[#22242c] text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-[#181920] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-white/[0.09]'
                                   }`}
                               >
                                 <PlusCircle className="w-4 h-4" />
@@ -5666,8 +5667,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   setRecordPurchaseExpense(false);
                                 }}
                                 className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${adjustMode === 'subtract'
-                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-[#22242c] text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-[#181920] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-white/[0.09]'
                                   }`}
                               >
                                 <MinusCircle className="w-4 h-4" />
@@ -5682,8 +5683,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   setRecordPurchaseExpense(false);
                                 }}
                                 className={`p-2 rounded-xl text-xs font-bold transition flex flex-col items-center gap-1 cursor-pointer border ${adjustMode === 'set'
-                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                  : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-400 border-slate-200 dark:border-slate-800'
+                                  ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-[#22242c] text-slate-900 dark:text-white'
+                                  : 'bg-white dark:bg-[#181920] text-slate-600 dark:text-slate-400 border-slate-200 dark:border-white/[0.09]'
                                   }`}
                               >
                                 <Boxes className="w-4 h-4" />
@@ -5709,8 +5710,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                       type="button"
                                       onClick={() => setAdjustQuantity(qtyPreset)}
                                       className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition cursor-pointer tabular-nums ${adjustQuantity === qtyPreset
-                                        ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                                        : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700'
+                                        ? 'border-2 border-slate-800 dark:border-white bg-slate-100 dark:bg-[#22242c] text-slate-900 dark:text-white'
+                                        : 'bg-white dark:bg-[#22242c] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-white/[0.12]'
                                         }`}
                                     >
                                       {adjustMode === 'add' ? `+${qtyPreset}` : `-${qtyPreset}`}
@@ -5720,11 +5721,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               )}
                             </div>
 
-                            <div className="flex items-center h-11 rounded-2xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 overflow-hidden">
+                            <div className="flex items-center h-11 rounded-2xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#181920] overflow-hidden">
                               <button
                                 type="button"
                                 onClick={() => setAdjustQuantity((prev) => Math.max(0, prev - 1))}
-                                className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
+                                className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer text-lg font-bold"
                                 aria-label="Decrease quantity"
                               >
                                 −
@@ -5740,7 +5741,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setAdjustQuantity((prev) => prev + 1)}
-                                className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer text-lg font-bold"
+                                className="w-11 h-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] cursor-pointer text-lg font-bold"
                                 aria-label="Increase quantity"
                               >
                                 +
@@ -5799,12 +5800,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                       </span>
                                     </div>
                                   </div>
-                                  <div
-                                    className={`w-9 h-5 rounded-full transition-colors p-0.5 flex items-center shrink-0 ${recordPurchaseExpense ? 'bg-slate-900 dark:bg-white justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
-                                      }`}
-                                  >
-                                    <div className="w-4 h-4 rounded-full bg-white dark:bg-slate-900 shadow-2xs" />
-                                  </div>
+                                  <TahoeSwitch
+                                    checked={recordPurchaseExpense}
+                                    onChange={setRecordPurchaseExpense}
+                                    label="Record Purchase in Expenses"
+                                    size="mini"
+                                  />
                                 </div>
 
                                 {recordPurchaseExpense && (
@@ -5916,12 +5917,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
                             Mode
                           </span>
-                          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 text-[11px] font-semibold">
+                          <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-[#22242c] text-[11px] font-semibold">
                             <button
                               type="button"
                               onClick={() => setBatchModalAuto(false)}
                               className={`px-2.5 py-1 rounded-md transition cursor-pointer border ${!batchModalAuto
-                                ? 'border-slate-800 dark:border-white bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white shadow-2xs font-bold'
+                                ? 'border-slate-800 dark:border-white bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white shadow-2xs font-bold'
                                 : 'border-transparent text-slate-600 dark:text-slate-400'
                                 }`}
                             >
@@ -5931,7 +5932,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               type="button"
                               onClick={() => setBatchModalAuto(true)}
                               className={`px-2.5 py-1 rounded-md transition cursor-pointer flex items-center gap-1 border ${batchModalAuto
-                                ? 'border-slate-800 dark:border-white bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs font-bold'
+                                ? 'border-slate-800 dark:border-white bg-white dark:bg-[#22242c] text-slate-900 dark:text-white shadow-2xs font-bold'
                                 : 'border-transparent text-slate-600 dark:text-slate-400'
                                 }`}
                             >
@@ -5960,11 +5961,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </p>
                             </div>
 
-                            <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                            <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] p-0.5 shadow-2xs shrink-0">
                               <button
                                 type="button"
                                 onClick={() => setBatchModalThreshold((prev) => Math.max(0, prev - 1))}
-                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer font-bold text-sm"
                                 aria-label="Decrease low stock threshold"
                               >
                                 −
@@ -5979,7 +5980,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setBatchModalThreshold((prev) => prev + 1)}
-                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer font-bold text-sm"
                                 aria-label="Increase low stock threshold"
                               >
                                 +
@@ -6012,11 +6013,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               </p>
                             </div>
 
-                            <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 p-0.5 shadow-2xs shrink-0">
+                            <div className="inline-flex items-center rounded-xl border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#22242c] p-0.5 shadow-2xs shrink-0">
                               <button
                                 type="button"
                                 onClick={() => setBatchModalQty((prev) => Math.max(1, prev - 1))}
-                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer font-bold text-sm"
                                 aria-label="Decrease batch quantity"
                               >
                                 −
@@ -6031,7 +6032,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setBatchModalQty((prev) => prev + 1)}
-                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-700 transition cursor-pointer font-bold text-sm"
+                                className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.12] transition cursor-pointer font-bold text-sm"
                                 aria-label="Increase batch quantity"
                               >
                                 +
@@ -6047,8 +6048,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 type="button"
                                 onClick={() => setBatchModalQty(preset)}
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer tabular-nums ${batchModalQty === preset
-                                  ? 'border-slate-800 dark:border-white bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-bold shadow-2xs'
-                                  : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                                  ? 'border-slate-800 dark:border-white bg-slate-100 dark:bg-[#22242c] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                  : 'border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-600 dark:text-slate-400 hover:border-slate-400'
                                   }`}
                               >
                                 +{preset}
@@ -6147,7 +6148,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <div className="flex flex-col flex-initial min-h-0 max-h-full overflow-hidden">
                 {/* Header: Mode Switch Tabs (Left) + Close Button (Right) */}
                 <div className="px-4 py-2.5 shrink-0 flex items-center justify-between gap-3">
-                  <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-semibold">
+                  <div className="inline-flex p-0.5 rounded-xl bg-slate-100 dark:bg-[#22242c] text-xs font-semibold">
                     <button
                       type="button"
                       onClick={() => {
@@ -6156,7 +6157,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         playInventorySound('toggle', isSoundEnabled);
                       }}
                       className={`py-1.5 px-3 rounded-lg transition text-center cursor-pointer flex items-center gap-1.5 ${bulkModalTab === 'threshold'
-                        ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
+                        ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
                         : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
@@ -6171,7 +6172,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                         playInventorySound('toggle', isSoundEnabled);
                       }}
                       className={`py-1.5 px-3 rounded-lg transition text-center cursor-pointer flex items-center gap-1.5 ${bulkModalTab === 'batch'
-                        ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
+                        ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs border border-teal-700 dark:border-teal-500'
                         : 'text-slate-500 hover:text-slate-900 dark:hover:text-white'
                         }`}
                     >
@@ -6198,18 +6199,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 <div className="p-4 space-y-3 flex-1 flex flex-col min-h-0 overflow-y-auto overscroll-contain scrollbar-none">
                   {/* TAB 1: LOW STOCK LIMIT (Exact approved 2-row layout) */}
                   {bulkModalTab === 'threshold' ? (
-                    <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 space-y-2 shrink-0">
+                    <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-[#181920]/60 border border-slate-200/80 dark:border-white/[0.09] space-y-2 shrink-0">
                       {/* Row 1: Target Scope Selector */}
                       <div className="flex items-center justify-between gap-2 flex-wrap">
                         <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                           Apply To
                         </span>
-                        <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 text-xs font-semibold">
+                        <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-[#22242c] text-xs font-semibold">
                           <button
                             type="button"
                             onClick={() => setBulkThresholdScope('all')}
                             className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'all'
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                               }`}
                           >
@@ -6219,7 +6220,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             type="button"
                             onClick={() => setBulkThresholdScope('retail')}
                             className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'retail'
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                               }`}
                           >
@@ -6229,7 +6230,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             type="button"
                             onClick={() => setBulkThresholdScope('backbar')}
                             className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'backbar'
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                               }`}
                           >
@@ -6239,7 +6240,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             type="button"
                             onClick={() => setBulkThresholdScope('selected')}
                             className={`py-1 px-2.5 rounded-md transition cursor-pointer text-center ${bulkThresholdScope === 'selected'
-                              ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                              ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs'
                               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                               }`}
                           >
@@ -6249,16 +6250,16 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                       </div>
 
                       {/* Row 2: Value Stepper + Quick Presets */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-200/60 dark:border-slate-800">
+                      <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-200/60 dark:border-white/[0.09]">
                         <div className="flex items-center gap-2">
                           <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                             Alert Limit
                           </span>
-                          <div className="inline-flex items-center h-7 w-28 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs overflow-hidden shrink-0">
+                          <div className="inline-flex items-center h-7 w-28 rounded-lg border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#181920] shadow-2xs overflow-hidden shrink-0">
                             <button
                               type="button"
                               onClick={() => setBulkThresholdValue((prev) => Math.max(0, prev - 1))}
-                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
                               aria-label="Decrease"
                             >
                               −
@@ -6274,7 +6275,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setBulkThresholdValue((prev) => prev + 1)}
-                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
                               aria-label="Increase"
                             >
                               +
@@ -6293,7 +6294,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               onClick={() => setBulkThresholdValue(preset)}
                               className={`px-2 py-0.5 rounded-md text-[11px] font-bold border transition cursor-pointer ${bulkThresholdValue === preset
                                 ? 'border-slate-800 dark:border-white bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-2xs'
-                                : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:border-slate-400'
+                                : 'border-slate-200 dark:border-white/[0.12] bg-white dark:bg-[#22242c] text-slate-600 dark:text-slate-400 hover:border-slate-400'
                                 }`}
                             >
                               {preset}
@@ -6304,18 +6305,18 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     </div>
                   ) : (
                     /* TAB 2: RESTOCK BATCH (Ultra-compact row: Batch & Date side-by-side, presets removed, Apply To & Auto Restock in 3-dot) */
-                    <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-slate-900/50 border border-slate-200/80 dark:border-slate-800 shrink-0">
+                    <div className="p-3 rounded-xl bg-slate-50/80 dark:bg-[#181920]/60 border border-slate-200/80 dark:border-white/[0.09] shrink-0">
                       <div className="flex items-center justify-between gap-2.5 flex-wrap">
                         {/* Left: Restock Batch Stepper (Presets removed!) */}
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                             Batch
                           </span>
-                          <div className="inline-flex items-center h-7 w-26 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-2xs overflow-hidden shrink-0">
+                          <div className="inline-flex items-center h-7 w-26 rounded-lg border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#181920] shadow-2xs overflow-hidden shrink-0">
                             <button
                               type="button"
                               onClick={() => setBulkRestockBatchValue((prev) => Math.max(1, prev - 1))}
-                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
                               aria-label="Decrease"
                             >
                               −
@@ -6331,7 +6332,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             <button
                               type="button"
                               onClick={() => setBulkRestockBatchValue((prev) => prev + 1)}
-                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
+                              className="w-7 h-full flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] active:scale-95 transition cursor-pointer font-bold select-none shrink-0"
                               aria-label="Increase"
                             >
                               +
@@ -6345,12 +6346,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           <span className="text-[11px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-wider">
                             Date
                           </span>
-                          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800 text-xs font-semibold">
+                          <div className="inline-flex p-0.5 rounded-lg bg-slate-200/60 dark:bg-[#22242c] text-xs font-semibold">
                             <button
                               type="button"
                               onClick={() => { setBulkDateAction('keep'); setBulkRestockDate(''); }}
                               className={`py-0.5 px-2 rounded-md transition cursor-pointer ${bulkDateAction === 'keep'
-                                ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs'
                                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                             >
@@ -6367,7 +6368,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 }
                               }}
                               className={`py-0.5 px-2 rounded-md transition cursor-pointer flex items-center gap-1 ${bulkDateAction === 'set'
-                                ? 'bg-white dark:bg-[#0f172a] text-slate-900 dark:text-white font-bold shadow-2xs'
+                                ? 'bg-white dark:bg-[#14161c]/95 text-slate-900 dark:text-white font-bold shadow-2xs'
                                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                             >
@@ -6378,7 +6379,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               type="button"
                               onClick={() => { setBulkDateAction('clear'); setBulkRestockDate(''); }}
                               className={`py-0.5 px-2 rounded-md transition cursor-pointer ${bulkDateAction === 'clear'
-                                ? 'bg-white dark:bg-[#0f172a] text-rose-600 font-bold shadow-2xs'
+                                ? 'bg-white dark:bg-[#14161c]/95 text-rose-600 font-bold shadow-2xs'
                                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                             >
@@ -6389,7 +6390,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             <SalonDatePicker
                               value={bulkRestockDate}
                               onChange={(e) => setBulkRestockDate(e.target.value)}
-                              className="h-7 px-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] tabular-nums text-slate-800 dark:text-slate-200 focus:outline-none shadow-2xs cursor-pointer"
+                              className="h-7 px-2 rounded-lg border border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#181920] text-[11px] tabular-nums text-slate-800 dark:text-slate-200 focus:outline-none shadow-2xs cursor-pointer"
                             />
                           )}
                         </div>
@@ -6407,7 +6408,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             }}
                             className={`h-7 px-2.5 rounded-lg border transition cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${isBatchMoreOpen || bulkAutoRestockToggle !== 'keep' || bulkThresholdScope !== 'all'
                               ? 'border-teal-500/80 bg-teal-50/70 dark:bg-teal-950/50 text-teal-800 dark:text-teal-300 shadow-2xs font-bold'
-                              : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                              : 'border-slate-300 dark:border-white/[0.12] bg-white dark:bg-[#181920] text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/[0.08]'
                               }`}
                             title="Configure Apply Scope & Auto Restock trigger"
                           >
@@ -6582,7 +6583,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                   {/* 2. PRODUCT CHECKLIST (WHEN SCOPE IS 'SELECTED') */}
                   {bulkThresholdScope === 'selected' && (
-                    <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 animate-in fade-in duration-150">
+                    <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] animate-in fade-in duration-150">
                       <div className="flex items-center justify-between gap-2 shrink-0">
                         <span className="text-xs font-bold text-slate-800 dark:text-slate-200">
                           Pick Products ({selectedProductIds.length} of {products.length})
@@ -6648,8 +6649,8 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               <label
                                 key={p._id}
                                 className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition select-none touch-manipulation ${isChecked
-                                  ? 'bg-slate-100/90 dark:bg-slate-800/90 border-slate-400 dark:border-slate-500 shadow-2xs'
-                                  : 'bg-white dark:bg-[#0f172a] border-slate-200/80 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                                  ? 'bg-slate-100/90 dark:bg-[#22242c]/90 border-slate-400 dark:border-white/25 shadow-2xs'
+                                  : 'bg-white dark:bg-[#14161c]/95 border-slate-200/80 dark:border-white/[0.09] hover:bg-slate-50 dark:hover:bg-white/[0.04]'
                                   }`}
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
@@ -6662,7 +6663,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                           prev.includes(p._id) ? prev.filter((id) => id !== p._id) : [...prev, p._id]
                                         )
                                       }
-                                      className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-slate-600 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
+                                      className="w-4 h-4 rounded text-slate-900 dark:text-white border-slate-300 dark:border-white/20 focus:ring-0 cursor-pointer accent-slate-900 dark:accent-slate-100"
                                     />
                                   </div>
                                   <div className="min-w-0">
@@ -6675,13 +6676,13 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   </div>
                                 </div>
                                 <div className="flex items-center gap-2 shrink-0 ml-2">
-                                  <span className="text-[11px] tabular-nums font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                                  <span className="text-[11px] tabular-nums font-medium px-2 py-0.5 rounded bg-slate-100 dark:bg-[#22242c] text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-white/[0.12]">
                                     {bulkModalTab === 'threshold'
                                       ? `Min: ${p.lowStockThreshold}`
                                       : `Batch: +${p.autoRestockQuantity || 5}`}
                                   </span>
                                   {bulkModalTab === 'batch' && p.autoRestockDate && (
-                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                                    <span className="inline-flex items-center gap-1 text-[10px] font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-[#22242c] px-1.5 py-0.5 rounded border border-slate-200 dark:border-white/[0.12]">
                                       <Calendar className="w-3 h-3 text-slate-500" />
                                       <span>{new Date(p.autoRestockDate).toLocaleDateString('en-IN', { month: 'short', day: 'numeric' })}</span>
                                     </span>
@@ -6696,7 +6697,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                   {/* 3. PRODUCT PREVIEW (WHEN SCOPE IS 'ALL', 'RETAIL', OR 'BACKBAR') */}
                   {bulkThresholdScope !== 'selected' && (
-                    <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800 animate-in fade-in duration-150">
+                    <div className="flex-1 flex flex-col min-h-0 space-y-2 p-3 rounded-xl bg-slate-50/70 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] animate-in fade-in duration-150">
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-bold text-slate-800 dark:text-slate-200">
                           Products to Update ({
@@ -6727,7 +6728,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           .map((p) => (
                             <div
                               key={p._id}
-                              className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#0f172a] border border-slate-200/70 dark:border-slate-800 text-xs"
+                              className="flex items-center justify-between p-2 rounded-xl bg-white dark:bg-[#14161c]/95 border border-slate-200/70 dark:border-white/[0.09] text-xs"
                             >
                               <div className="min-w-0 flex-1">
                                 <span className="font-semibold text-slate-800 dark:text-slate-200 block truncate">
@@ -6737,7 +6738,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   {p.sku} • {p.category}
                                 </span>
                               </div>
-                              <span className="text-[11px] tabular-nums px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 border border-slate-200/60 dark:border-slate-700/60 shrink-0 ml-2">
+                              <span className="text-[11px] tabular-nums px-2 py-0.5 rounded bg-slate-100 dark:bg-[#22242c] text-slate-500 border border-slate-200/60 dark:border-white/[0.10] shrink-0 ml-2">
                                 Current: {bulkModalTab === 'threshold' ? `Min ${p.lowStockThreshold}` : `+${p.autoRestockQuantity || 5}`}
                               </span>
                             </div>
@@ -6764,7 +6765,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     type="button"
                     onClick={bulkModalTab === 'threshold' ? handleApplyBulkThreshold : handleApplyBulkRestockBatch}
                     disabled={actionLoading || (bulkThresholdScope === 'selected' && selectedProductIds.length === 0)}
-                    className="px-4 py-2 rounded-xl text-xs font-bold border border-teal-500 dark:border-teal-400 bg-white dark:bg-[#0f172a] text-teal-700 dark:text-teal-300 hover:bg-teal-50/60 dark:hover:bg-teal-950/40 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
+                    className="px-4 py-2 rounded-xl text-xs font-bold border border-teal-500 dark:border-teal-400 bg-white dark:bg-[#14161c]/95 text-teal-700 dark:text-teal-300 hover:bg-teal-50/60 dark:hover:bg-teal-950/40 shadow-2xs active:scale-[0.98] transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
                   >
                     {actionLoading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />}
                     <span>
@@ -6970,9 +6971,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                             <span className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400 block mb-1.5">
                               Live Tab Preview
                             </span>
-                            <div className="inline-flex items-center rounded-xl bg-slate-200/70 dark:bg-slate-800 p-0.5 text-[11px] font-semibold">
+                            <div className="inline-flex items-center rounded-xl bg-slate-200/70 dark:bg-[#22242c] p-0.5 text-[11px] font-semibold">
                               <span className="px-2.5 py-1 text-slate-500">All (16)</span>
-                              <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs font-bold">
+                              <span className="px-2.5 py-1 rounded-lg bg-white dark:bg-[#181920] text-slate-900 dark:text-white shadow-2xs font-bold">
                                 {channelForm.retailLabel.trim() || 'Retail'} (10)
                               </span>
                               <span className="px-2.5 py-1 text-slate-500">
@@ -7037,10 +7038,10 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                               return (
                                 <div
                                   key={cat}
-                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-2xs"
+                                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold bg-white dark:bg-[#22242c] text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-white/[0.12] shadow-2xs"
                                 >
                                   <span>{cat}</span>
-                                  <span className="text-[10px] tabular-nums px-1 rounded-md bg-slate-100 dark:bg-slate-700 text-slate-500 dark:text-slate-400">
+                                  <span className="text-[10px] tabular-nums px-1 rounded-md bg-slate-100 dark:bg-[#2a2c36] text-slate-500 dark:text-slate-400">
                                     {itemCount}
                                   </span>
                                   <button
@@ -7143,7 +7144,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 onClick={() => handleApplyPresetCategory(preset)}
                                 className={`text-[11px] px-2 py-0.5 rounded-lg border transition cursor-pointer ${newCategoryModalName.toLowerCase() === preset.toLowerCase()
                                   ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-300 dark:border-emerald-700 text-[#008069] dark:text-emerald-300 font-bold'
-                                  : 'bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400'
+                                  : 'bg-slate-50 dark:bg-[#181920] border-slate-200 dark:border-white/[0.09] text-slate-600 dark:text-slate-400'
                                   }`}
                               >
                                 {preset}
@@ -7234,14 +7235,14 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                 </div>
                               )}
                             </div>
-                            <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-[11px] font-medium shrink-0">
+                            <div className="flex items-center gap-0.5 p-0.5 rounded-xl bg-slate-100 dark:bg-[#22242c] text-[11px] font-medium shrink-0">
                               {(['all', 'matched', 'selected'] as const).map((tab) => (
                                 <button
                                   key={tab}
                                   type="button"
                                   onClick={() => setCategoryModalFilterTab(tab)}
                                   className={`px-2 py-1 rounded-lg capitalize cursor-pointer ${categoryModalFilterTab === tab
-                                    ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-white font-bold shadow-2xs'
+                                    ? 'bg-white dark:bg-[#2a2c36] text-slate-900 dark:text-white font-bold shadow-2xs'
                                     : 'text-slate-500'
                                     }`}
                                 >
@@ -7256,7 +7257,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     {
                       id: 'cat-product-list',
                       content: (
-                        <div className="max-h-44 overflow-y-auto space-y-1 p-1 rounded-xl bg-slate-50/60 dark:bg-slate-900/40 border border-slate-200/80 dark:border-slate-800">
+                        <div className="max-h-44 overflow-y-auto space-y-1 p-1 rounded-xl bg-slate-50/60 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09]">
                           {modalFilteredProducts.length === 0 ? (
                             <div className="py-5 text-center text-xs text-slate-400">No products match your search.</div>
                           ) : (
@@ -7268,12 +7269,12 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                                   onClick={() => handleToggleProductSelection(p._id)}
                                   className={`p-2 rounded-xl border transition cursor-pointer flex items-center justify-between gap-2 ${isChecked
                                     ? 'bg-emerald-50/60 dark:bg-emerald-950/30 border-emerald-300 dark:border-emerald-800'
-                                    : 'bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
+                                    : 'bg-white dark:bg-[#181920] border-slate-200/80 dark:border-white/[0.09]'
                                     }`}
                                 >
                                   <div className="flex items-center gap-2 min-w-0">
                                     <div
-                                      className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${isChecked ? 'bg-[#008069] border-[#008069] text-white' : 'border-slate-300 dark:border-slate-600'
+                                      className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${isChecked ? 'bg-[#008069] border-[#008069] text-white' : 'border-slate-300 dark:border-white/20'
                                         }`}
                                     >
                                       {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
@@ -7301,11 +7302,11 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
         {/* ── FLOATING SELECTION BAR (When Products Selected via Checkboxes) - Refined Minimal & Professional ── */}
         {selectedProductIds.length > 0 && !isAnyModalActive && isMounted && typeof document !== 'undefined' && createPortal(
           <div
-            className="fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#0f172a]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-slate-800 animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] font-sans"
+            className="fixed bottom-[74px] sm:bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 py-1.5 sm:py-2 rounded-2xl bg-white/95 dark:bg-[#14161c]/95 text-slate-800 dark:text-slate-100 shadow-2xl shadow-slate-900/15 dark:shadow-black/60 border border-slate-200/90 dark:border-white/[0.09] animate-in slide-in-from-bottom duration-150 backdrop-blur-md max-w-[calc(100vw-1.5rem)] font-sans"
           >
             {/* Selected Count */}
             <div className="flex items-center gap-1.5 pl-0.5 shrink-0">
-              <span className="px-2 py-0.5 rounded-lg text-xs font-bold tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-700">
+              <span className="px-2 py-0.5 rounded-lg text-xs font-bold tabular-nums bg-slate-100 dark:bg-[#22242c] text-slate-900 dark:text-white border border-slate-200/80 dark:border-white/[0.12]">
                 {selectedProductIds.length}
               </span>
               <span className="hidden sm:inline text-xs font-semibold text-slate-600 dark:text-slate-300">
@@ -7313,7 +7314,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               </span>
             </div>
 
-            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+            <div className="h-4 w-px bg-slate-200 dark:bg-[#2a2c36] shrink-0" />
 
             {/* Action 1: Set Low Stock Limit */}
             <button
@@ -7344,7 +7345,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 setIsBulkThresholdModalOpen(true);
                 playInventorySound('open', isSoundEnabled);
               }}
-              className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
+              className="h-7 sm:h-8 px-2 sm:px-3 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-100 bg-slate-100 dark:bg-[#22242c] hover:bg-slate-200 dark:hover:bg-white/[0.12] border border-slate-300 dark:border-white/[0.12] active:scale-95 transition cursor-pointer flex items-center gap-1 sm:gap-1.5 shadow-2xs shrink-0"
               title="Set restock batch size for selected products"
             >
               <Boxes className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
@@ -7366,7 +7367,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
               <span className="hidden sm:inline">Delete</span>
             </button>
 
-            <div className="h-4 w-px bg-slate-200 dark:bg-slate-700 shrink-0" />
+            <div className="h-4 w-px bg-slate-200 dark:bg-[#2a2c36] shrink-0" />
 
             {/* Dismiss / Clear Selection */}
             <button
@@ -7375,7 +7376,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                 setSelectedProductIds([]);
                 playInventorySound('close', isSoundEnabled);
               }}
-              className="w-7 h-7 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition flex items-center justify-center cursor-pointer shrink-0"
+              className="w-7 h-7 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition flex items-center justify-center cursor-pointer shrink-0"
               title="Clear selection"
               aria-label="Clear selection"
             >

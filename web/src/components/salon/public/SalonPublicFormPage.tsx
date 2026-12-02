@@ -1,23 +1,32 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
   CheckCircle2,
   ClipboardCheck,
+  Copy,
   Loader2,
   AlertTriangle,
   Scissors,
   ShieldCheck,
+  Smartphone,
 } from 'lucide-react';
 import { SalonSelect } from '../shared/SalonSelect';
 import { SalonDatePicker } from '../shared/SalonDatePicker';
+import { SalonQrSvg } from '../shared/SalonQrSvg';
 import {
   SalonValidationError,
   SalonValidationPopover,
   validateSalonFormContainer,
 } from '../shared/SalonValidationPopover';
-import { SalonLandscapeSignaturePad } from '../forms/SalonLandscapeSignaturePad';
+import {
+  isPhoneOrTabletDevice,
+  SalonLandscapeSignaturePad,
+} from '../forms/SalonLandscapeSignaturePad';
 
 interface FormFieldDef {
   id: string;
@@ -65,6 +74,13 @@ export const SalonPublicFormPage: React.FC = () => {
   const tenantSlug = searchParams.get('tenant') || '';
   const targetId = idParam || templateParam;
 
+  const [isMobileOrTablet, setIsMobileOrTablet] = useState<boolean>(() => isPhoneOrTabletDevice());
+  const [currentUrl, setCurrentUrl] = useState('');
+  const [copiedDesktopUrl, setCopiedDesktopUrl] = useState(false);
+
+  const [step, setStep] = useState<'review' | 'sign'>('review');
+  const reviewFormRef = useRef<HTMLFormElement | null>(null);
+
   const [loading, setLoading] = useState(() => Boolean(targetId));
   const [errorMsg, setErrorMsg] = useState<string | null>(() =>
     targetId ? null : 'No consultation form identifier was provided in this link.'
@@ -88,6 +104,16 @@ export const SalonPublicFormPage: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [submittedRecord, setSubmittedRecord] = useState<SubmissionPayload | null>(null);
   const [validationError, setValidationError] = useState<SalonValidationError | null>(null);
+
+  useEffect(() => {
+    const syncDevice = () => {
+      setIsMobileOrTablet(isPhoneOrTabletDevice());
+      setCurrentUrl(window.location.href);
+    };
+    syncDevice();
+    window.addEventListener('resize', syncDevice);
+    return () => window.removeEventListener('resize', syncDevice);
+  }, []);
 
   useEffect(() => {
     if (!targetId) return;
@@ -160,7 +186,7 @@ export const SalonPublicFormPage: React.FC = () => {
         },
       ];
 
-  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+  const handleProceedToSign = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     const err = validateSalonFormContainer(e.currentTarget);
     if (err) {
@@ -169,7 +195,6 @@ export const SalonPublicFormPage: React.FC = () => {
       return;
     }
 
-    // Explicitly validate required boolean/radio/checkbox/date fields that don't use native required inputs
     for (const field of fields) {
       if (!field.required) continue;
       const val = answers[field.id];
@@ -190,12 +215,27 @@ export const SalonPublicFormPage: React.FC = () => {
       }
     }
 
+    setValidationError(null);
+    setErrorMsg(null);
+    setStep('sign');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleFinalSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (!isMobileOrTablet) {
+      setErrorMsg('Please open this link on a phone or tablet and sign in landscape mode.');
+      return;
+    }
+    if (!agreed) {
+      setErrorMsg('Please confirm the consent agreement checkbox before submitting.');
+      return;
+    }
     if (!signatureData || !signatureData.startsWith('data:image/')) {
-      setErrorMsg('Please tap the horizontal signature box below and sign with your finger before submitting.');
+      setErrorMsg('Please tap the landscape signature pad below and sign with your finger.');
       return;
     }
 
-    setValidationError(null);
     setSubmitting(true);
     setErrorMsg(null);
 
@@ -299,229 +339,337 @@ export const SalonPublicFormPage: React.FC = () => {
     );
   }
 
+  // Strictly block desktop browsers from signing — instruct user to open link on phone/tablet
+  if (!isMobileOrTablet) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl bg-white border border-slate-200/85 p-7 shadow-sm text-center space-y-5">
+          <div className="w-12 h-12 rounded-2xl bg-teal-50 border border-teal-200/80 text-teal-700 flex items-center justify-center mx-auto">
+            <Smartphone className="w-6 h-6 -rotate-90" />
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-semibold text-teal-700">{salonName}</p>
+            <h1 className="text-lg font-bold text-slate-900">Open on Phone to Sign</h1>
+            <p className="text-xs text-slate-600 leading-relaxed">
+              This digital intake &amp; consent form for <strong>{activeTitle}</strong> only opens on a mobile phone or tablet, where you can review and sign in <strong>landscape mode</strong>.
+            </p>
+          </div>
+
+          {currentUrl && (
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 flex flex-col items-center gap-3">
+              <div className="p-2.5 bg-white rounded-xl border border-slate-200 shadow-2xs">
+                <SalonQrSvg value={currentUrl} size={164} />
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Scan with your phone camera to open &amp; sign horizontally
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(currentUrl);
+                  setCopiedDesktopUrl(true);
+                  setTimeout(() => setCopiedDesktopUrl(false), 3000);
+                }}
+                className="w-full h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+              >
+                {copiedDesktopUrl ? (
+                  <>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Link Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>Copy Link for Phone</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  const flaggedCount = fields.filter((f) => f.isAllergyTrigger && answers[f.id] === true).length;
+
   return (
-    <div className="min-h-screen bg-slate-50 py-6 sm:py-8 px-4 sm:px-6">
+    <div className="min-h-screen bg-slate-50 py-5 px-4 sm:px-6">
       <div className="max-w-lg mx-auto rounded-2xl border border-slate-200/85 bg-white shadow-sm overflow-hidden">
-        <div className="px-5 sm:px-6 py-5 border-b border-slate-100 flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
-            <Scissors className="w-5 h-5" />
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+              <Scissors className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-teal-700 break-words">{salonName}</p>
+              <h1 className="text-base font-bold text-slate-900 leading-snug break-words">{activeTitle}</h1>
+            </div>
           </div>
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-teal-700 break-words">{salonName}</p>
-            <h1 className="text-base font-bold text-slate-900 leading-snug break-words">{activeTitle}</h1>
-          </div>
+
+          <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 text-[11px] font-bold tabular-nums shrink-0">
+            {step === 'review' ? 'Step 1 of 2' : 'Step 2 of 2'}
+          </span>
         </div>
 
-        <form noValidate onSubmit={handleSubmit} className="p-5 sm:p-6 space-y-5">
-          {template?.description && (
-            <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
-              {template.description}
-            </p>
-          )}
+        {/* Step 1: Review & Fill Consultation Details */}
+        {step === 'review' ? (
+          <form ref={reviewFormRef} noValidate onSubmit={handleProceedToSign} className="p-5 space-y-4">
+            {template?.description && (
+              <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 rounded-xl p-3.5 border border-slate-200/70">
+                {template.description}
+              </p>
+            )}
 
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium flex items-start gap-2">
-              <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Full Name *</label>
-              <input
-                type="text"
-                required
-                readOnly={mode === 'submission' && Boolean(submission?.clientName)}
-                value={clientName}
-                onChange={(e) => setClientName(e.target.value)}
-                placeholder="Your full name"
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1.5">WhatsApp Phone *</label>
-              <input
-                type="tel"
-                required
-                data-salon-phone="true"
-                readOnly={mode === 'submission' && Boolean(submission?.clientPhone)}
-                value={clientPhone}
-                onChange={(e) => setClientPhone(e.target.value)}
-                placeholder="+91 98200 11223"
-                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Address (optional)</label>
-            <input
-              type="email"
-              value={clientEmail}
-              onChange={(e) => setClientEmail(e.target.value)}
-              placeholder="name@email.com"
-              className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
-            />
-          </div>
-
-          {template?.requiresPatchTest && (
-            <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-              <div className="flex items-center gap-2 text-amber-800 text-xs font-semibold">
-                <ShieldCheck className="w-4 h-4 shrink-0 text-amber-600" />
-                <span>48-Hour Skin Patch Test Date</span>
+            {errorMsg && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
               </div>
-              <SalonDatePicker
-                value={patchTestDate}
-                onChange={(e) => setPatchTestDate(e.target.value)}
-                align="right"
-                className="px-3 py-1.5 text-xs rounded-xl border border-amber-300 bg-white text-slate-900 tabular-nums cursor-pointer"
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">Full Name *</label>
+                <input
+                  type="text"
+                  required
+                  readOnly={mode === 'submission' && Boolean(submission?.clientName)}
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder="Your full name"
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1.5">WhatsApp Phone *</label>
+                <input
+                  type="tel"
+                  required
+                  data-salon-phone="true"
+                  readOnly={mode === 'submission' && Boolean(submission?.clientPhone)}
+                  value={clientPhone}
+                  onChange={(e) => setClientPhone(e.target.value)}
+                  placeholder="+91 98200 11223"
+                  className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 tabular-nums focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600 read-only:bg-slate-50"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Email Address (optional)</label>
+              <input
+                type="email"
+                value={clientEmail}
+                onChange={(e) => setClientEmail(e.target.value)}
+                placeholder="name@email.com"
+                className="w-full h-10 px-3.5 rounded-xl border border-slate-200 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
               />
             </div>
-          )}
 
-          <div className="space-y-3 pt-1">
-            {fields.map((field) => (
-              <div
-                key={field.id}
-                className={`p-3.5 rounded-xl border space-y-2 transition ${
-                  field.isAllergyTrigger && answers[field.id] === true
-                    ? 'border-rose-200 bg-rose-50/60'
-                    : 'border-slate-200/80 bg-slate-50/70'
-                }`}
-              >
-                <div>
-                  <label className="block text-xs font-semibold text-slate-800 leading-snug">
-                    {field.label}
-                    {field.required ? <span className="text-rose-500 ml-0.5">*</span> : ''}
-                  </label>
-                  {field.helpText && (
-                    <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{field.helpText}</p>
+            {template?.requiresPatchTest && (
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2 text-amber-800 text-xs font-semibold">
+                  <ShieldCheck className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span>48-Hour Skin Patch Test Date</span>
+                </div>
+                <SalonDatePicker
+                  value={patchTestDate}
+                  onChange={(e) => setPatchTestDate(e.target.value)}
+                  align="right"
+                  className="px-3 py-1.5 text-xs rounded-xl border border-amber-300 bg-white text-slate-900 tabular-nums cursor-pointer"
+                />
+              </div>
+            )}
+
+            <div className="space-y-3 pt-1">
+              {fields.map((field) => (
+                <div
+                  key={field.id}
+                  className={`p-3.5 rounded-xl border space-y-2 transition ${
+                    field.isAllergyTrigger && answers[field.id] === true
+                      ? 'border-rose-200 bg-rose-50/60'
+                      : 'border-slate-200/80 bg-slate-50/70'
+                  }`}
+                >
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-800 leading-snug">
+                      {field.label}
+                      {field.required ? <span className="text-rose-500 ml-0.5">*</span> : ''}
+                    </label>
+                    {field.helpText && (
+                      <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">{field.helpText}</p>
+                    )}
+                  </div>
+
+                  {field.type === 'boolean' && (
+                    <div className="flex items-center gap-2">
+                      {[
+                        { label: 'Yes', val: true },
+                        { label: 'No', val: false },
+                      ].map((opt) => (
+                        <button
+                          key={opt.label}
+                          type="button"
+                          onClick={() => {
+                            setAnswers((prev) => ({ ...prev, [field.id]: opt.val }));
+                            if (errorMsg) setErrorMsg(null);
+                          }}
+                          className={`px-4 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                            answers[field.id] === opt.val
+                              ? opt.val && field.isAllergyTrigger
+                                ? 'bg-rose-600 border-rose-600 text-white'
+                                : 'bg-teal-700 border-teal-700 text-white'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {field.type === 'checkbox' && (
+                    <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(answers[field.id])}
+                        onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.checked }))}
+                        className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
+                      />
+                      <span>I confirm / Yes</span>
+                    </label>
+                  )}
+
+                  {field.type === 'radio' && (
+                    <div className="flex flex-wrap gap-2">
+                      {(field.options || []).map((opt) => (
+                        <button
+                          key={opt}
+                          type="button"
+                          onClick={() => setAnswers((prev) => ({ ...prev, [field.id]: opt }))}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                            answers[field.id] === opt
+                              ? 'bg-teal-700 border-teal-700 text-white'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          {opt}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {field.type === 'select' && (
+                    <SalonSelect
+                      required={field.required}
+                      value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
+                      onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                    >
+                      <option value="">Select an option</option>
+                      {(field.options || []).map((opt) => (
+                        <option key={opt} value={opt}>
+                          {opt}
+                        </option>
+                      ))}
+                    </SalonSelect>
+                  )}
+
+                  {field.type === 'date' && (
+                    <SalonDatePicker
+                      value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
+                      onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                      placeholder="Select date"
+                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 tabular-nums cursor-pointer"
+                    />
+                  )}
+
+                  {field.type === 'textarea' && (
+                    <textarea
+                      rows={2}
+                      required={field.required}
+                      value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
+                      onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                      placeholder="Enter details"
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                    />
+                  )}
+
+                  {field.type === 'text' && (
+                    <input
+                      type="text"
+                      required={field.required}
+                      value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
+                      onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
+                      placeholder="Enter response"
+                      className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
+                    />
                   )}
                 </div>
+              ))}
+            </div>
 
-                {field.type === 'boolean' && (
-                  <div className="flex items-center gap-2">
-                    {[
-                      { label: 'Yes', val: true },
-                      { label: 'No', val: false },
-                    ].map((opt) => (
-                      <button
-                        key={opt.label}
-                        type="button"
-                        onClick={() => {
-                          setAnswers((prev) => ({ ...prev, [field.id]: opt.val }));
-                          if (errorMsg) setErrorMsg(null);
-                        }}
-                        className={`px-4 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                          answers[field.id] === opt.val
-                            ? opt.val && field.isAllergyTrigger
-                              ? 'bg-rose-600 border-rose-600 text-white'
-                              : 'bg-teal-700 border-teal-700 text-white'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1.5">Additional Notes</label>
+              <textarea
+                rows={2}
+                value={notes}
+                onChange={(e) => setNotes(e.target.value)}
+                placeholder="Share allergies, medication, or comfort preferences"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full h-11 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <span>Next: Sign in Landscape</span>
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          </form>
+        ) : (
+          /* Step 2: Landscape E-Sign & Final Submit */
+          <form noValidate onSubmit={handleFinalSubmit} className="p-5 space-y-5">
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900">Review Summary</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorMsg(null);
+                    setStep('review');
+                  }}
+                  className="text-xs font-semibold text-teal-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Edit Details</span>
+                </button>
+              </div>
+              <div className="text-xs text-slate-600 space-y-0.5">
+                <div>
+                  <span className="text-slate-400">Client:</span>{' '}
+                  <strong className="text-slate-800">{clientName}</strong> ·{' '}
+                  <span className="tabular-nums">{clientPhone}</span>
+                </div>
+                {flaggedCount > 0 && (
+                  <div className="text-rose-700 font-semibold">
+                    {flaggedCount} sensitivity / allergy precaution declared
                   </div>
-                )}
-
-                {field.type === 'checkbox' && (
-                  <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={Boolean(answers[field.id])}
-                      onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.checked }))}
-                      className="rounded border-slate-300 text-teal-700 focus:ring-teal-600"
-                    />
-                    <span>I confirm / Yes</span>
-                  </label>
-                )}
-
-                {field.type === 'radio' && (
-                  <div className="flex flex-wrap gap-2">
-                    {(field.options || []).map((opt) => (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => setAnswers((prev) => ({ ...prev, [field.id]: opt }))}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition cursor-pointer ${
-                          answers[field.id] === opt
-                            ? 'bg-teal-700 border-teal-700 text-white'
-                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        {opt}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {field.type === 'select' && (
-                  <SalonSelect
-                    required={field.required}
-                    value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
-                    className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
-                  >
-                    <option value="">Select an option</option>
-                    {(field.options || []).map((opt) => (
-                      <option key={opt} value={opt}>
-                        {opt}
-                      </option>
-                    ))}
-                  </SalonSelect>
-                )}
-
-                {field.type === 'date' && (
-                  <SalonDatePicker
-                    value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
-                    placeholder="Select date"
-                    className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900 tabular-nums cursor-pointer"
-                  />
-                )}
-
-                {field.type === 'textarea' && (
-                  <textarea
-                    rows={2}
-                    required={field.required}
-                    value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
-                    placeholder="Enter details"
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
-                  />
-                )}
-
-                {field.type === 'text' && (
-                  <input
-                    type="text"
-                    required={field.required}
-                    value={typeof answers[field.id] === 'string' ? (answers[field.id] as string) : ''}
-                    onChange={(e) => setAnswers((prev) => ({ ...prev, [field.id]: e.target.value }))}
-                    placeholder="Enter response"
-                    className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs text-slate-900"
-                  />
                 )}
               </div>
-            ))}
-          </div>
+            </div>
 
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">Additional Notes</label>
-            <textarea
-              rows={2}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Share allergies, medication, or comfort preferences"
-              className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-xs text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-600/25 focus:border-teal-600"
-            />
-          </div>
+            {errorMsg && (
+              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 font-medium flex items-start gap-2">
+                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
 
-          {/* Horizontal Phone E-Signature Pad */}
-          <div className="space-y-3 pt-1">
             <SalonLandscapeSignaturePad
               value={signatureData}
               onChange={(next) => {
@@ -538,7 +686,10 @@ export const SalonPublicFormPage: React.FC = () => {
                 type="checkbox"
                 required
                 checked={agreed}
-                onChange={(e) => setAgreed(e.target.checked)}
+                onChange={(e) => {
+                  setAgreed(e.target.checked);
+                  if (errorMsg) setErrorMsg(null);
+                }}
                 data-field-label="Consent Agreement"
                 className="mt-0.5 rounded border-slate-300 text-teal-700 focus:ring-teal-600"
               />
@@ -546,17 +697,30 @@ export const SalonPublicFormPage: React.FC = () => {
                 I confirm that the health and allergy information provided above is accurate and consent to my scheduled salon service.
               </span>
             </label>
-          </div>
 
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full h-11 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-          >
-            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
-            <span>{submitting ? 'Submitting' : 'Submit Consultation Form'}</span>
-          </button>
-        </form>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setErrorMsg(null);
+                  setStep('review');
+                }}
+                className="h-11 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                <span>Back</span>
+              </button>
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex-1 h-11 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-bold shadow-xs transition flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <ClipboardCheck className="w-4 h-4" />}
+                <span>{submitting ? 'Submitting' : 'Submit Consultation Form'}</span>
+              </button>
+            </div>
+          </form>
+        )}
       </div>
 
       <SalonValidationPopover

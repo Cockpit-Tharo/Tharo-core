@@ -38,6 +38,7 @@ import { IndustryVerticalId } from '@/config/verticals/types';
 import { SettingsSectionId } from '@/components/profile/UserProfileModal';
 import { OS_CATALOG, OS_SWITCH_ORDER } from './FloatingNavRail';
 import { UtilityPanelType } from './UtilityRail';
+import { TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
 import styles from './TahoeShell.module.css';
 
 type SettingsSubmenuId = 'modules' | 'branches' | 'os' | 'demo' | 'language' | null;
@@ -527,33 +528,23 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                         ))}
                         {isSuperAdmin && (activeVertical === 'developer_os' || activeVertical === 'broker_os') && (
                           <div className="border-t border-slate-200/70 dark:border-white/10 pt-1.5 mt-1">
-                            <div className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400 dark:text-zinc-500">
+                            <div className="px-2 pb-1 text-[11px] font-semibold text-slate-400 dark:text-zinc-500">
                               Studio Modules ({activeVertical === 'developer_os' ? 'Developer OS' : 'Channel Partner OS'})
                             </div>
-                            <button
-                              type="button"
-                              onClick={() => toggleVastuModule(activeVertical)}
+                            <div
                               data-testid="toggle-vastuflow-visibility-btn"
-                              className="w-full flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 text-left transition-colors cursor-pointer"
+                              className="px-2.5 py-2 rounded-xl hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors"
                             >
-                              <div className="min-w-0 flex-1">
-                                <div className="text-[12.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
-                                  Floor Plan Studio
-                                </div>
-                                <div className="text-[11px] text-slate-500 dark:text-zinc-400 truncate">
-                                  Check Vastu and draw layouts
-                                </div>
-                              </div>
-                              <span
-                                className={`inline-flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-                                  vastuEnabledByOs[activeVertical]
-                                    ? 'bg-[#008069] justify-end'
-                                    : 'bg-slate-300 dark:bg-zinc-700 justify-start'
-                                }`}
-                              >
-                                <span className="h-4 w-4 rounded-full bg-white shadow-xs" />
-                              </span>
-                            </button>
+                              <TahoeSwitchRow
+                                checked={Boolean(vastuEnabledByOs[activeVertical])}
+                                onChange={() => toggleVastuModule(activeVertical)}
+                                title="Floor Plan Studio"
+                                description="Check Vastu and draw layouts"
+                                ariaLabel="Toggle Floor Plan Studio"
+                                size="mini"
+                                accent="emerald"
+                              />
+                            </div>
                             <button
                               type="button"
                               onClick={() => {
@@ -605,7 +596,7 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
 
                         {!isSuperAdmin ? (
                           <div className="px-2.5 py-2 rounded-xl bg-slate-900/5 dark:bg-white/6 text-slate-600 dark:text-zinc-300 text-[11px] leading-snug">
-                            Branch switching is restricted to Super Admin accounts. Showing your assigned clinic location.
+                            Branch switching is restricted to Super Admin accounts. Showing your assigned {terminology.orgLabel.toLowerCase()} location.
                           </div>
                         ) : demoPlan === 'BASIC' ? (
                           <div className="px-2.5 py-2 rounded-xl bg-amber-500/10 text-amber-800 dark:text-amber-300 text-[11px] leading-snug">
@@ -704,22 +695,26 @@ export const UtilitySidePanels: React.FC<UtilitySidePanelsProps> = ({
                           </button>
                         </div>
 
-                        <div className="relative">
-                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 dark:text-zinc-500" />
+                        <div className="group/search relative flex items-center h-8 rounded-xl salon-tahoe-search-well transition-all duration-150">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 group-hover/search:text-slate-600 group-focus-within/search:text-slate-700 dark:text-zinc-400 dark:group-hover/search:text-zinc-300 dark:group-focus-within/search:text-zinc-200 pointer-events-none transition-colors duration-150" />
                           <input
                             type="text"
                             value={osSearchQuery}
                             onChange={(e) => setOsSearchQuery(e.target.value)}
-                            placeholder="Filter operating system..."
-                            className="w-full pl-8 pr-7 py-1.5 rounded-xl bg-slate-900/4 dark:bg-white/6 border border-slate-200/80 dark:border-white/10 text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                            placeholder="Filter operating system"
+                            aria-label="Filter operating system"
+                            className={`w-full h-full bg-transparent pl-8 ${
+                              osSearchQuery ? 'pr-7' : 'pr-2.5'
+                            } text-xs text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none`}
                           />
                           {osSearchQuery && (
                             <button
                               type="button"
                               onClick={() => setOsSearchQuery('')}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-white cursor-pointer"
+                              aria-label="Clear search"
+                              className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-slate-200/80 dark:bg-white/15 flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-zinc-300 dark:hover:text-white transition cursor-pointer"
                             >
-                              <X className="w-3 h-3" />
+                              <X className="w-2.5 h-2.5" />
                             </button>
                           )}
                         </div>

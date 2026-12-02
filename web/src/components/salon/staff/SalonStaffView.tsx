@@ -1163,7 +1163,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             value={selectedDate}
                             onValueChange={(val) => val && setSelectedDate(val)}
                             aria-label="Filter specific attendance date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px] font-medium text-slate-800 dark:text-slate-200 shadow-2xs"
                           />
                         </div>
                       )}
@@ -1205,14 +1205,14 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             max={rangeEndIso || undefined}
                             onValueChange={(v) => v && setRangeStartIso(v)}
                             aria-label="From date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px]"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px]"
                           />
                           <SalonDatePicker
                             value={rangeEndIso}
                             min={rangeStartIso || undefined}
                             onValueChange={(v) => v && setRangeEndIso(v)}
                             aria-label="To date"
-                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-slate-900/75 text-[12px]"
+                            className="w-full h-8 px-2.5 rounded-xl border border-slate-200/80 dark:border-white/10 bg-white/90 dark:bg-[#181920]/80 text-[12px]"
                           />
                         </div>
                       )}
@@ -1456,7 +1456,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
 
           {/* Center Main Area */}
           <div className="flex-1 min-w-0 space-y-3 lg:space-y-0 lg:flex lg:flex-col lg:min-h-0 lg:overflow-hidden lg:gap-3 @container">
-            <SalonToolbarBar className="shrink-0">
+            <SalonToolbarBar compactThreshold={840} className="shrink-0">
               <div className="flex items-center gap-2 min-w-0 flex-1">
                 {!filterController.isInlineDocked && (
                   <SalonFiltersToggleButton
@@ -1492,7 +1492,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     }
                     enableSlashShortcut={false}
                     compact={filterController.isSearchCompact}
-                    className="flex-1 min-w-[135px] @[520px]:min-w-[175px] @[760px]:min-w-[210px] max-w-[320px]"
+                    className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
               </div>
@@ -1569,7 +1569,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     <span className="salon-active-shimmer">Loading staff roster</span>
                   </div>
                 ) : filteredStaff.length === 0 ? (
-                  <div className="p-12 text-center bg-white dark:bg-[#0f172a] rounded-2xl border border-slate-200/80 dark:border-slate-800">
+                  <div className="p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09]">
                     <Users className="w-8 h-8 mx-auto text-slate-300 dark:text-slate-600 mb-2" />
                     <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">
                       No staff match the active filters
@@ -1618,11 +1618,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     />
                   </div>
                 ) : rosterViewMode === 'table' ? (
-                  <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+                  <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
                     <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
-                        <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                          <tr className="border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
+                        <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                          <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
                             <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist &amp; Contact</th>
                             <th className="hidden @[640px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Role &amp; Credentials</th>
                             <th className="hidden @[860px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Station &amp; Shift</th>
@@ -1632,7 +1632,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Actions</th>
                           </tr>
                         </thead>
-                        <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                        <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06]">
                           {paginatedStaff.map((st) => {
                             const isPresent = st.status === 'available' || st.status === 'in_chair';
                             const floorMeta = getFloorStatusDisplay(st.status);
@@ -1648,7 +1648,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 className={`cursor-pointer transition ${
                                   isSelected
                                     ? 'bg-teal-50/50 dark:bg-teal-950/20'
-                                    : 'hover:bg-slate-50/70 dark:hover:bg-slate-800/40'
+                                    : 'hover:bg-slate-50/70 dark:hover:bg-white/[0.04]'
                                 }`}
                               >
                                 <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
@@ -1664,7 +1664,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       />
                                     ) : (
                                       <div
-                                        className={`w-8 h-8 rounded-lg ${getStaffAvatarBg(st.avatarColor)} text-white font-bold text-[11px] flex items-center justify-center shrink-0`}
+                                        className={`w-8 h-8 rounded-lg ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-[11px] flex items-center justify-center shrink-0`}
                                       >
                                         {st.name
                                           .split(' ')
@@ -1697,26 +1697,26 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   </div>
                                 </td>
                                 <td className="hidden @[640px]:table-cell px-2.5 py-2.5 text-center align-middle">
-                                  <div className="font-medium text-teal-700 dark:text-teal-400 whitespace-normal break-words leading-snug">
+                                  <div className="font-medium text-slate-700 dark:text-zinc-300 whitespace-normal break-words leading-snug">
                                     {st.role}
                                   </div>
-                                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 whitespace-normal break-words leading-snug mt-0.5">
+                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug mt-0.5">
                                     {st.employmentType || 'Full-Time'} · {st.experience?.totalYears ?? 2} yrs exp
                                   </div>
                                 </td>
                                 <td className="hidden @[860px]:table-cell px-2.5 py-2.5 text-center align-middle tabular-nums">
-                                  <div className="font-semibold text-slate-800 dark:text-slate-200">
+                                  <div className="font-semibold text-slate-800 dark:text-zinc-200">
                                     {st.chairNumber}
                                   </div>
-                                  <div className="text-[10.5px] text-slate-500 dark:text-slate-400 mt-0.5">
+                                  <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5">
                                     {st.shiftHours?.start || '09:30'}–{st.shiftHours?.end || '19:30'} · Off: {st.weeklyOffDay || 'Wednesday'}
                                   </div>
                                 </td>
                                 <td className="hidden @[980px]:table-cell px-2.5 py-2.5 text-center align-middle tabular-nums">
-                                  <div className="font-bold text-slate-900 dark:text-white">
+                                  <div className="font-bold text-slate-900 dark:text-zinc-200">
                                     ₹{Number(st.salaryBase || 0).toLocaleString('en-IN')}
                                   </div>
-                                  <div className="text-[10.5px] font-semibold text-teal-700 dark:text-teal-400 mt-0.5">
+                                  <div className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">
                                     {formatStaffCommissionSummary(st)}
                                   </div>
                                 </td>
@@ -1724,8 +1724,8 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   <div
                                     className={`text-[11px] font-semibold ${
                                       kycOk
-                                        ? 'text-emerald-700 dark:text-emerald-400'
-                                        : 'text-amber-700 dark:text-amber-400'
+                                        ? 'text-emerald-700 dark:text-zinc-300'
+                                        : 'text-amber-700 dark:text-amber-300/85'
                                     }`}
                                   >
                                     {kycOk ? 'KYC Verified' : 'KYC Pending'}
@@ -1755,7 +1755,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       onClick={() => handleOpenDossier(st)}
                                       data-tahoe-tooltip="View Staff Dossier"
                                       aria-label={`View dossier for ${st.name}`}
-                                      className="p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                                      className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                     >
                                       <ListChecks className="w-3.5 h-3.5" />
                                     </button>
@@ -1763,7 +1763,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClockOut(st._id, st.name)}
-                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-800/60 hover:bg-rose-100 transition cursor-pointer"
+                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                       >
                                         Clock Out
                                       </button>
@@ -1771,7 +1771,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClockIn(st._id, st.name)}
-                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60 hover:bg-emerald-100 transition cursor-pointer"
+                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                       >
                                         Clock In
                                       </button>
@@ -1781,7 +1781,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       onClick={() => handleOpenEdit(st)}
                                       data-tahoe-tooltip="Edit Profile"
                                       aria-label={`Edit ${st.name}`}
-                                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                                      className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                     >
                                       <Edit2 className="w-3.5 h-3.5" />
                                     </button>
@@ -1820,10 +1820,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <div
                             key={st._id}
                             onClick={() => handleOpenDossier(st)}
-                            className={`p-3.5 rounded-2xl bg-white dark:bg-[#0f172a] border shadow-2xs flex flex-col justify-between gap-3 transition cursor-pointer ${
+                            className={`p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border shadow-2xs flex flex-col justify-between gap-3 transition cursor-pointer ${
                               isSelected
                                 ? 'border-teal-600/80 ring-1 ring-teal-600/20 dark:border-teal-500/80'
-                                : 'border-slate-200/80 dark:border-slate-800 hover:border-teal-500/35'
+                                : 'border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/35'
                             } ${highlightedStaffId === st._id ? 'salon-atlas-target-ring' : ''}`}
                           >
                             <div>
@@ -1840,7 +1840,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                     />
                                   ) : (
                                     <div
-                                      className={`w-10 h-10 rounded-xl ${getStaffAvatarBg(st.avatarColor)} text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs`}
+                                      className={`w-10 h-10 rounded-xl ${getStaffAvatarBg(st.avatarColor)} text-white dark:text-zinc-200 font-bold text-xs flex items-center justify-center shrink-0 shadow-2xs`}
                                     >
                                       {st.name
                                         .split(' ')
@@ -1850,10 +1850,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                     </div>
                                   )}
                                   <div className="min-w-0">
-                                    <h3 className="text-xs font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
+                                    <h3 className="text-xs font-bold text-slate-900 dark:text-zinc-100 whitespace-normal break-words leading-snug">
                                       {st.name}
                                     </h3>
-                                    <div className="text-[11px] font-medium text-teal-600 dark:text-teal-400 whitespace-normal break-words leading-snug">
+                                    <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 whitespace-normal break-words leading-snug">
                                       {st.role}
                                     </div>
                                   </div>
@@ -1869,7 +1869,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 </span>
                               </div>
 
-                              <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] bg-slate-50/75 dark:bg-slate-900/60 p-2.5 rounded-xl border border-slate-200/60 dark:border-slate-800 tabular-nums">
+                              <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] bg-slate-50/75 dark:bg-[#181920]/70 p-2.5 rounded-xl border border-slate-200/60 dark:border-white/[0.09] tabular-nums">
                                 <div>
                                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Station &amp; Off</span>
                                   <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words block">
@@ -1889,16 +1889,16 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">KYC &amp; Leaves</span>
+                                  <span className="text-slate-500 dark:text-zinc-400 block text-[10.5px] font-semibold">KYC &amp; Leaves</span>
                                   <span
                                     className={`font-semibold ${
-                                      kycOk ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'
+                                      kycOk ? 'text-emerald-700 dark:text-zinc-300' : 'text-amber-700 dark:text-amber-300/85'
                                     }`}
                                   >
                                     {kycOk ? 'KYC OK' : 'Pending'} · EL {earnedLeft}/CL {casualLeft}
                                   </span>
                                 </div>
-                                <div className="col-span-2 flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-slate-800 text-[10.5px]">
+                                <div className="col-span-2 flex items-center justify-between pt-1 border-t border-slate-200/60 dark:border-white/[0.09] text-[10.5px]">
                                   <span className="text-slate-500 flex items-center gap-1">
                                     <Phone className="w-3 h-3 text-slate-400" />
                                     <span>{st.phone}</span>
@@ -1914,7 +1914,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   {st.specialties.slice(0, 4).map((spec, i) => (
                                     <span
                                       key={i}
-                                      className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400"
+                                      className="text-[10px] px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-[#22242c] text-slate-600 dark:text-slate-400"
                                     >
                                       {spec}
                                     </span>
@@ -1924,7 +1924,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                             </div>
 
                             <div
-                              className="mt-auto pt-2.5 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-1.5"
+                              className="mt-auto pt-2.5 border-t border-slate-100 dark:border-white/[0.08] flex items-center justify-between gap-1.5"
                               onClick={(e) => e.stopPropagation()}
                             >
                               <div className="flex items-center gap-1">
@@ -1932,7 +1932,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleClockOut(st._id, st.name)}
-                                    className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-800/60 hover:bg-rose-100 transition cursor-pointer"
+                                    className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-300 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                   >
                                     Clock Out
                                   </button>
@@ -1940,7 +1940,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => handleClockIn(st._id, st.name)}
-                                    className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60 hover:bg-emerald-100 transition cursor-pointer"
+                                    className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-50 dark:bg-white/[0.06] text-slate-700 dark:text-zinc-200 border border-slate-200 dark:border-white/[0.12] hover:bg-slate-100 dark:hover:bg-white/[0.11] transition cursor-pointer"
                                   >
                                     Clock In
                                   </button>
@@ -1953,7 +1953,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   onClick={() => handleOpenDossier(st)}
                                   data-tahoe-tooltip="View Staff Dossier"
                                   aria-label={`View dossier for ${st.name}`}
-                                  className="p-1.5 rounded-lg text-teal-700 dark:text-teal-400 hover:bg-teal-50 dark:hover:bg-teal-950/50 transition cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <ListChecks className="w-3.5 h-3.5" />
                                 </button>
@@ -1962,7 +1962,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                   onClick={() => handleOpenEdit(st)}
                                   data-tahoe-tooltip="Edit Profile"
                                   aria-label={`Edit ${st.name}`}
-                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                                 >
                                   <Edit2 className="w-3.5 h-3.5" />
                                 </button>
@@ -1990,11 +1990,11 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             {/* TAB 2: ATTENDANCE, SHIFTS & LEAVE LEDGER */}
             {activeTab === 'attendance' && (
               <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-                <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#0f172a] border border-slate-200/80 dark:border-slate-800 shadow-2xs overflow-hidden">
+                <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
                   <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
-                      <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-slate-900/95 backdrop-blur-sm">
-                        <tr className="border-b border-slate-100 dark:border-slate-800/80 text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
+                      <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                        <tr className="border-b border-slate-100 dark:border-white/[0.08] text-slate-500 dark:text-slate-400 text-[11px] font-semibold">
                           <th className="px-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Stylist &amp; Role</th>
                           <th className="hidden @[560px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Date &amp; Shift</th>
                           <th className="hidden @[680px]:table-cell px-2.5 py-2.5 text-center align-middle whitespace-nowrap">Check-In</th>
@@ -2004,7 +2004,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <th className="pl-2 pr-3 @[960px]:px-4 py-2.5 text-center align-middle whitespace-nowrap">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-slate-700 dark:text-slate-300">
+                      <tbody className="divide-y divide-slate-100 dark:divide-white/[0.06] text-slate-700 dark:text-slate-300">
                         {filteredAttendance.length === 0 ? (
                           <tr>
                             <td colSpan={7} className="px-4 py-10 text-center text-xs text-slate-400">
@@ -2044,7 +2044,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                               <tr
                                 key={rec._id}
                                 onClick={() => handleOpenAttendanceInspector(rec)}
-                                className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition cursor-pointer"
+                                className="hover:bg-slate-50/70 dark:hover:bg-white/[0.04] transition cursor-pointer"
                               >
                                 <td className="px-3 @[960px]:px-4 py-2.5 text-left align-middle">
                                   <div className="font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
@@ -2146,7 +2146,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                       <button
                                         type="button"
                                         onClick={() => handleClockOut(rec.staffId, rec.staffName, rec.date)}
-                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-rose-950/50 transition cursor-pointer"
+                                        className="px-2 py-1 rounded-lg text-[10.5px] font-semibold bg-slate-100 hover:bg-rose-50 text-slate-700 hover:text-rose-700 dark:bg-[#22242c] dark:text-slate-300 dark:hover:bg-rose-950/50 transition cursor-pointer"
                                       >
                                         Clock Out
                                       </button>

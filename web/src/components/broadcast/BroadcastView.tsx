@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Tenant, MetaTemplate } from '@/types';
 import { apiClient } from '@/lib/api';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import { useBranch } from '@/context/BranchContext';
 import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
@@ -1533,15 +1534,19 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                   </div>
 
                   <div className="flex flex-col justify-end">
-                    <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer py-1.5">
-                      <input
-                        type="checkbox"
-                        checked={quietHoursEnabled}
-                        onChange={(e) => setQuietHoursEnabled(e.target.checked)}
-                        className="rounded border-slate-300 text-[#008069]"
-                      />
+                    <div
+                      onClick={() => setQuietHoursEnabled(!quietHoursEnabled)}
+                      className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none py-1.5"
+                    >
                       <span>Quiet Hours Guard (9 PM - 8 AM)</span>
-                    </label>
+                      <TahoeSwitch
+                        checked={quietHoursEnabled}
+                        onChange={setQuietHoursEnabled}
+                        label="Quiet Hours Guard (9 PM - 8 AM)"
+                        size="mini"
+                        accent="emerald"
+                      />
+                    </div>
                   </div>
                 </div>
 

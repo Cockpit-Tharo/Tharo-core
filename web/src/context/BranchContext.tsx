@@ -309,6 +309,32 @@ function getStoredStaffForVertical(verticalId: IndustryVerticalId): DentalStaff[
   return getDefaultStaffForVertical(verticalId, isStoredNoDataTier(verticalId) ? 'no_data' : undefined);
 }
 
+function buildFallbackPermissionsForRole(
+  roleId: string,
+  modules: string[]
+): Record<string, Record<string, boolean>> {
+  const perms: Record<string, Record<string, boolean>> = {};
+  const isAdmin = roleId.includes('super_admin') || roleId.includes('managing_director');
+  const isManager = roleId.includes('manager') || roleId.includes('director');
+  modules.forEach((mod, idx) => {
+    const lower = mod.toLowerCase();
+    const isAdminOnly =
+      lower.includes('audit') ||
+      lower.includes('system') ||
+      lower.includes('integration') ||
+      lower.includes('backup') ||
+      lower.includes('branch');
+    if (isAdmin) {
+      perms[mod] = { View: true, Create: true, Edit: true, Delete: true, Approve: true, Export: true, Manage: true };
+    } else if (isManager && !isAdminOnly) {
+      perms[mod] = { View: true, Create: true, Edit: true, Delete: false, Approve: true, Export: true, Manage: false };
+    } else if (idx < 6 && !isAdminOnly) {
+      perms[mod] = { View: true, Create: idx < 4, Edit: idx < 4, Delete: false, Approve: false, Export: false, Manage: false };
+    }
+  });
+  return perms;
+}
+
 function getDefaultRolesForVertical(verticalId: IndustryVerticalId, size?: DemoDatasetSize): DentalRole[] {
   if (size === 'no_data') return [];
   const cfg = getVerticalConfig(verticalId);
@@ -320,7 +346,7 @@ function getDefaultRolesForVertical(verticalId: IndustryVerticalId, size?: DemoD
     roleScope: r.roleScope,
     branchScope: r.branchScope,
     assignedCount: r.assignedCount,
-    permissions: {},
+    permissions: r.permissions || buildFallbackPermissionsForRole(r.roleId, cfg.permissionModules),
     additionalPrivileges: r.additionalPrivileges || [],
     isSystemDefault: r.isSystemDefault,
     isActive: true

@@ -34,17 +34,45 @@ interface CalendarTimeAxisProps {
   hours: number[];
   hourHeightPx?: number;
   headerLabel?: string;
+  showNowIndicator?: boolean;
   className?: string;
 }
 
 /**
  * Sticky left vertical time axis rendered with tabular numerals (zero monospaced fonts).
+ * Optionally anchors the macOS/Apple Calendar live HH:MM capsule pill along the axis edge.
  */
 export const CalendarTimeAxis: React.FC<CalendarTimeAxisProps> = ({
   hours,
   hourHeightPx = HOUR_ROW_HEIGHT_PX,
+  showNowIndicator = false,
   className = ''
 }) => {
+  const [nowMinutes, setNowMinutes] = useState<number>(() => {
+    const now = new Date();
+    return now.getHours() * 60 + now.getMinutes();
+  });
+
+  useEffect(() => {
+    if (!showNowIndicator) return;
+    const timer = window.setInterval(() => {
+      const now = new Date();
+      setNowMinutes(now.getHours() * 60 + now.getMinutes());
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [showNowIndicator]);
+
+  const startHour = hours[0] ?? 8;
+  const endHour = hours[hours.length - 1] ?? 19;
+  const gridStartMin = startHour * 60;
+  const gridEndMin = (endHour + 1) * 60;
+  const showNowPill =
+    showNowIndicator && nowMinutes >= gridStartMin && nowMinutes <= gridEndMin;
+  const nowTopPx = ((nowMinutes - gridStartMin) / 60) * hourHeightPx;
+  const nowLabel = `${String(Math.floor(nowMinutes / 60)).padStart(2, '0')}:${String(
+    nowMinutes % 60
+  ).padStart(2, '0')}`;
+
   return (
     <div
       className={`sticky left-0 z-20 w-[68px] shrink-0 border-r border-slate-200/80 dark:border-white/10 bg-slate-50 dark:bg-[#121216] select-none ${className}`}
@@ -67,6 +95,18 @@ export const CalendarTimeAxis: React.FC<CalendarTimeAxisProps> = ({
           </div>
         );
       })}
+
+      {showNowPill && (
+        <div
+          aria-hidden="true"
+          style={{ top: `${nowTopPx}px` }}
+          className="pointer-events-none absolute right-1 z-30 -translate-y-1/2 flex items-center"
+        >
+          <span className="px-1.5 py-0.5 rounded-full bg-[#80ef80] dark:bg-[#a8f5a8] text-slate-950 text-[10.5px] font-semibold tabular-nums leading-none ring-2 ring-slate-50 dark:ring-[#121216] shadow-[0_1px_4px_rgba(128,239,128,0.35)]">
+            {nowLabel}
+          </span>
+        </div>
+      )}
     </div>
   );
 };
@@ -82,6 +122,7 @@ interface CalendarProportionalColumnProps<T> {
   getQuarterSlotState?: (hour: number, minuteOffset: number) => CalendarQuarterSlotState;
   renderEvent: (layout: TimedEventLayout<T>) => React.ReactNode;
   isToday?: boolean;
+  showNowDot?: boolean;
   isClosedOverlay?: React.ReactNode;
   closedTimeWindow?: { fromMin: number; toMin: number; label?: string };
   compactLabels?: boolean;
@@ -103,6 +144,7 @@ export function CalendarProportionalColumn<T>({
   getQuarterSlotState,
   renderEvent,
   isToday = false,
+  showNowDot = false,
   isClosedOverlay,
   closedTimeWindow,
   compactLabels = false,
@@ -172,6 +214,8 @@ export function CalendarProportionalColumn<T>({
         const hourHasEvents = layouts.some(
           l => l.startMin < hourEndMin && l.endMin > hourStartMin
         );
+        const needleNearTop =
+          showNowNeedle && nowMinutes >= hourStartMin && nowMinutes < hourStartMin + 22;
         const hourStr = String(hour).padStart(2, '0');
 
         return (
@@ -183,8 +227,11 @@ export function CalendarProportionalColumn<T>({
             {!hourHasEvents && !isClosedOverlay && (
               <div
                 aria-hidden="true"
-                style={{ height: `${quarterHeightPx}px` }}
-                className="pointer-events-none absolute top-0 left-1 right-1 flex items-center justify-center opacity-100 group-hover/hour:opacity-0 transition-opacity duration-100"
+                style={{
+                  top: `${needleNearTop ? quarterHeightPx * 2 : 0}px`,
+                  height: `${quarterHeightPx}px`,
+                }}
+                className="pointer-events-none absolute left-1 right-1 flex items-center justify-center opacity-100 group-hover/hour:opacity-0 transition-opacity duration-100"
               >
                 <span className="text-[11px] font-medium text-slate-400 dark:text-slate-500 tabular-nums flex items-center gap-1 truncate max-w-full">
                   <Plus className="w-3 h-3 shrink-0" />
@@ -259,8 +306,10 @@ export function CalendarProportionalColumn<T>({
           style={{ top: `${nowTopPx}px` }}
           className="pointer-events-none absolute left-0 right-0 z-[8] flex items-center -translate-y-1/2"
         >
-          <span className="w-2 h-2 rounded-xs bg-teal-600 dark:bg-teal-400 -ml-1 shrink-0" />
-          <div className="h-[1.5px] flex-1 bg-teal-600 dark:bg-teal-400" />
+          {showNowDot && (
+            <span className="w-2 h-2 rounded-full bg-[#80ef80] dark:bg-[#a8f5a8] shrink-0 shadow-[0_0_0_1px_rgba(255,255,255,0.65)] dark:shadow-[0_0_0_1px_rgba(18,18,22,0.85)]" />
+          )}
+          <div className="h-[2px] flex-1 bg-[#80ef80] dark:bg-[#a8f5a8]/90" />
         </div>
       )}
 

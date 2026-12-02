@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { MotionConfig, motion } from 'framer-motion';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   ArrowRight,
   Check,
@@ -191,30 +192,20 @@ export const SuggestionsView: React.FC<SuggestionsViewProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              role="switch"
-              aria-checked={autoSurfaceAfterActions}
+            <div
               onClick={toggleAutoSurfaceAfterActions}
               title="Automatically show the next-step guide after completing key workspace actions"
-              className="h-9 px-3 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-2.5 transition-colors cursor-pointer bg-white dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-[#24242b]"
+              className="h-9 px-3 rounded-xl text-[12.5px] font-medium inline-flex items-center gap-2.5 transition-colors cursor-pointer select-none bg-white dark:bg-[#1c1c22] text-slate-700 dark:text-zinc-200 border border-slate-200/90 dark:border-white/[0.08] hover:bg-slate-50 dark:hover:bg-[#24242b]"
             >
               <span>Auto-Surface After Actions</span>
-              <span
-                aria-hidden="true"
-                className={`relative w-8 h-[18px] rounded-full transition-colors ${
-                  autoSurfaceAfterActions
-                    ? 'bg-[#008069] dark:bg-[#00a884]'
-                    : 'bg-slate-300 dark:bg-zinc-600'
-                }`}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-white shadow-xs transition-transform ${
-                    autoSurfaceAfterActions ? 'translate-x-3.5' : 'translate-x-0'
-                  }`}
-                />
-              </span>
-            </button>
+              <TahoeSwitch
+                checked={autoSurfaceAfterActions}
+                onChange={toggleAutoSurfaceAfterActions}
+                label="Auto-Surface After Actions"
+                size="mini"
+                accent="emerald"
+              />
+            </div>
 
             <button
               type="button"

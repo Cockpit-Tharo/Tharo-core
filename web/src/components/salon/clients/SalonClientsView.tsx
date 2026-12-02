@@ -1698,7 +1698,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                     placeholder="Search name, phone, formula"
                     compact={filterController.isSearchCompact}
                     enableSlashShortcut={false}
-                    className="flex-1 min-w-[140px] @[520px]:min-w-[180px] @[760px]:min-w-[210px] max-w-[320px]"
+                    className="flex-1 min-w-0 max-w-[320px]"
                   />
                 )}
               </div>

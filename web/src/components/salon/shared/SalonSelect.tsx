@@ -124,7 +124,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   children,
   className = '',
   menuClassName = '',
-  hoverHighlightTone = 'default',
+  hoverHighlightTone,
   disabled = false,
   required = false,
   title,
@@ -138,6 +138,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   );
   const [isOpen, setIsOpen] = useState(false);
   const [isDark, setIsDark] = useState(false);
+  const [autoMintScope, setAutoMintScope] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState<number>(-1);
   const [menuPosition, setMenuPosition] = useState<{
     top?: number;
@@ -319,6 +320,9 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
     [controlled, onChange, onValueChange]
   );
 
+  const effectiveHoverTone: 'default' | 'mint' =
+    hoverHighlightTone ?? (autoMintScope ? 'mint' : 'default');
+
   const openMenu = useCallback(
     (fromKeyboard = false) => {
       if (disabled || options.length === 0) return;
@@ -326,9 +330,23 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
         triggerRef.current?.closest('.dark') ||
         (typeof document !== 'undefined' && document.documentElement.classList.contains('dark'))
       );
+      const inMintScope = Boolean(
+        triggerRef.current?.closest(
+          '#salon-os-workspace, [aria-label="Workspace Settings"], [aria-label="Personal Profile"], [data-salon-mint-selects="true"]'
+        ) ||
+          (typeof window !== 'undefined' &&
+            (window.localStorage.getItem('tharo_active_vertical') === 'salon' ||
+              window.location.pathname.startsWith('/book') ||
+              window.location.pathname.startsWith('/pay/salon') ||
+              window.location.pathname.startsWith('/forms') ||
+              window.location.pathname.startsWith('/consent') ||
+              window.location.pathname.startsWith('/p/')))
+      );
+      const resolvedTone = hoverHighlightTone ?? (inMintScope ? 'mint' : 'default');
       setIsDark(darkDetected);
+      setAutoMintScope(inMintScope);
       setHighlightedIdx(
-        fromKeyboard || hoverHighlightTone === 'default'
+        fromKeyboard || resolvedTone === 'default'
           ? selectedIndex >= 0
             ? selectedIndex
             : 0
@@ -547,7 +565,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                 className={`w-full flex items-start justify-between gap-3 px-2.5 py-2 rounded-xl text-xs leading-snug text-left transition-colors select-none ${
                   option.disabled
                     ? 'opacity-40 cursor-not-allowed text-slate-400 dark:text-zinc-500'
-                    : hoverHighlightTone === 'mint'
+                    : effectiveHoverTone === 'mint'
                     ? isHighlighted
                       ? `bg-[#80ef80] text-slate-950 ${isSelected ? 'font-semibold' : 'font-medium'} cursor-pointer`
                       : isSelected
@@ -564,7 +582,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
                 {isSelected && (
                   <Check
                     className={`w-3.5 h-3.5 mt-[1px] shrink-0 ${
-                      hoverHighlightTone === 'mint' && isHighlighted
+                      effectiveHoverTone === 'mint' && isHighlighted
                         ? 'text-slate-950'
                         : 'text-slate-900 dark:text-white'
                     }`}

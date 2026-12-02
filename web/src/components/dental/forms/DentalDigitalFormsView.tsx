@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Image from 'next/image';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { Tenant } from '@/types';
 import { DentalConsentForm, DentalPatientEMR } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
@@ -984,15 +985,12 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
           {
             id: 'consent-whatsapp-dispatch',
             content: (
-              <label className="flex items-center gap-2.5 p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] cursor-pointer select-none text-xs">
-                <input
-                  type="checkbox"
-                  checked={newFormData.sendWhatsApp}
-                  onChange={e =>
-                    setNewFormData({ ...newFormData, sendWhatsApp: e.target.checked })
-                  }
-                  className={DENTAL_CHECKBOX_CLASS}
-                />
+              <div
+                onClick={() =>
+                  setNewFormData({ ...newFormData, sendWhatsApp: !newFormData.sendWhatsApp })
+                }
+                className="flex items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/[0.08] cursor-pointer select-none text-xs"
+              >
                 <div className="min-w-0">
                   <span className="font-semibold text-slate-900 dark:text-zinc-100 text-xs block">
                     Dispatch WhatsApp Notification
@@ -1002,7 +1000,14 @@ export const DentalDigitalFormsView: React.FC<DentalDigitalFormsViewProps> = ({
                     {newFormData.patientPhone || 'patient WhatsApp number'}
                   </span>
                 </div>
-              </label>
+                <TahoeSwitch
+                  checked={newFormData.sendWhatsApp}
+                  onChange={(next) => setNewFormData({ ...newFormData, sendWhatsApp: next })}
+                  label="Dispatch WhatsApp Notification"
+                  size="mini"
+                  accent="emerald"
+                />
+              </div>
             )
           }
         ]

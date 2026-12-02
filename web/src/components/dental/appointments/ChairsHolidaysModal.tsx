@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { MotionConfig, motion, AnimatePresence } from 'framer-motion';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import {
   X,
   Plus,
@@ -744,17 +745,22 @@ export const ChairsHolidaysModal: React.FC<ChairsHolidaysModalProps> = ({
                           ]}
                         />
                       ) : (
-                        <label className="flex items-center gap-2 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={holidayForm.isRecurringAnnual}
-                            onChange={e =>
-                              setHolidayForm({ ...holidayForm, isRecurringAnnual: e.target.checked })
-                            }
-                            className={DENTAL_CHECKBOX_CLASS}
-                          />
+                        <div
+                          onClick={() =>
+                            setHolidayForm({ ...holidayForm, isRecurringAnnual: !holidayForm.isRecurringAnnual })
+                          }
+                          className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none"
+                        >
                           <span>Repeat annually on this date</span>
-                        </label>
+                          <TahoeSwitch
+                            checked={holidayForm.isRecurringAnnual}
+                            onChange={(next) =>
+                              setHolidayForm({ ...holidayForm, isRecurringAnnual: next })
+                            }
+                            label="Repeat annually on this date"
+                            size="mini"
+                          />
+                        </div>
                       )}
                     </div>
                     <div className="flex items-center justify-end gap-2">

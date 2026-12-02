@@ -6,6 +6,7 @@ import { Tenant } from '@/types';
 import { DentalInventoryItem } from '@/types/dental';
 import { useBranch } from '@/context/BranchContext';
 import { apiClient } from '@/lib/api';
+import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { BulkCsvImporterModal } from '../migration/BulkCsvImporterModal';
 import {
   DENTAL_INPUT_CLASS,
@@ -1013,12 +1014,24 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
       id: 'inv-item-pos',
       content: (
         <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 space-y-2.5">
-          <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer select-none">
-            <input
-              type="checkbox"
+          <div
+            onClick={() => {
+              const checked = !formData.isSellable;
+              setFormData({
+                ...formData,
+                isSellable: checked,
+                sellingPrice:
+                  checked && formData.sellingPrice <= 0
+                    ? formData.costPerUnit
+                    : formData.sellingPrice
+              });
+            }}
+            className="flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer select-none"
+          >
+            <span>Sellable at POS (Retail / Pharmacy)</span>
+            <TahoeSwitch
               checked={formData.isSellable}
-              onChange={e => {
-                const checked = e.target.checked;
+              onChange={(checked) =>
                 setFormData({
                   ...formData,
                   isSellable: checked,
@@ -1026,12 +1039,12 @@ export const DentalInventoryView: React.FC<DentalInventoryViewProps> = ({
                     checked && formData.sellingPrice <= 0
                       ? formData.costPerUnit
                       : formData.sellingPrice
-                });
-              }}
-              className={DENTAL_CHECKBOX_CLASS}
+                })
+              }
+              label="Sellable at POS (Retail / Pharmacy)"
+              size="mini"
             />
-            <span>Sellable at POS (Retail / Pharmacy)</span>
-          </label>
+          </div>
 
           {formData.isSellable && (
             <div>

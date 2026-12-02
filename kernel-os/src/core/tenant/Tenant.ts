@@ -86,6 +86,8 @@ export interface ITenant extends Document {
     }>;
     defaultSlotDurationMinutes?: number;
     defaultCapacityCount?: number;
+    twoFactorEnabled?: boolean;
+    supportAccessAllowed?: boolean;
     businessHours: {
       start: string; // "09:00"
       end: string;   // "20:00"
@@ -312,6 +314,8 @@ const TenantSchema = new Schema<ITenant>({
     ],
     defaultSlotDurationMinutes: { type: Number, default: 30 },
     defaultCapacityCount: { type: Number, default: 3 },
+    twoFactorEnabled: { type: Boolean, default: true },
+    supportAccessAllowed: { type: Boolean, default: false },
     businessHours: {
       start: { type: String, default: '09:00' },
       end: { type: String, default: '20:00' },

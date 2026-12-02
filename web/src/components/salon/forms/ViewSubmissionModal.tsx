@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   X,
   FileCheck2,
@@ -11,6 +11,8 @@ import {
   ShieldCheck,
   Scissors,
   RefreshCw,
+  Copy,
+  Check,
 } from 'lucide-react';
 import { SalonFormSubmission, SalonFormTemplate } from '@/types/salon';
 import { apiClient } from '@/lib/api';
@@ -61,10 +63,46 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
   onSendWhatsApp,
   onStatusChange,
 }) => {
+  const [syncedOverride, setSyncedOverride] = useState<{
+    id: string;
+    sub: SalonFormSubmission;
+  } | null>(null);
   const [isSendingCopy, setIsSendingCopy] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [nowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    let cancelled = false;
+    apiClient<{ success: boolean; submission: SalonFormSubmission }>(
+      `/api/salon/forms/submissions/${submission._id}`
+    )
+      .then((res) => {
+        if (!cancelled && res?.success && res.submission) {
+          setSyncedOverride({ id: submission._id, sub: res.submission });
+          if (
+            res.submission.status !== submission.status ||
+            res.submission.signatureData !== submission.signatureData
+          ) {
+            onStatusChange?.(res.submission);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+    // Only sync fresh state on mount / submission ID switch
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submission._id]);
+
+  const activeSub =
+    syncedOverride &&
+    syncedOverride.id === submission._id &&
+    (Boolean(syncedOverride.sub.signatureData) || !submission.signatureData)
+      ? syncedOverride.sub
+      : submission;
 
   const fieldMetaMap = useMemo(() => {
     const map = new Map<string, { label: string; isAllergyTrigger?: boolean }>();
@@ -77,18 +115,36 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
   }, [template]);
 
   const isExpired = Boolean(
-    submission.expiresAt && new Date(submission.expiresAt).getTime() < nowMs
+    activeSub.expiresAt && new Date(activeSub.expiresAt).getTime() < nowMs
   );
 
-  const handlePrint = () => {
+  const handlePrint = async () => {
+    // Sync freshest record first so a just-signed phone signature always prints
+    let subToPrint = activeSub;
+    try {
+      const fresh = await apiClient<{ success: boolean; submission: SalonFormSubmission }>(
+        `/api/salon/forms/submissions/${activeSub._id}`
+      );
+      if (fresh?.success && fresh.submission) {
+        subToPrint = fresh.submission;
+        setSyncedOverride({ id: fresh.submission._id, sub: fresh.submission });
+        if (
+          fresh.submission.status !== activeSub.status ||
+          fresh.submission.signatureData !== activeSub.signatureData
+        ) {
+          onStatusChange?.(fresh.submission);
+        }
+      }
+    } catch {}
+
     const win = window.open('', '_blank', 'width=820,height=920');
     if (!win) {
       window.print();
       return;
     }
 
-    const answerRows = submission.answers && Object.keys(submission.answers).length > 0
-      ? Object.entries(submission.answers)
+    const answerRows = subToPrint.answers && Object.keys(subToPrint.answers).length > 0
+      ? Object.entries(subToPrint.answers)
           .map(([key, val], idx) => {
             const label = fieldMetaMap.get(key)?.label || humanizeFieldKey(key);
             const displayVal =
@@ -96,22 +152,24 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
             return `<tr><td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;color:#334155;">${idx + 1}. ${escapeHtml(label)}</td><td style="padding:8px 10px;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;color:#0f172a;">${escapeHtml(displayVal)}</td></tr>`;
           })
           .join('')
-      : `<tr><td colspan="2" style="padding:12px;color:#64748b;text-align:center;">Standard consent declarations acknowledged by client.</td></tr>`;
+      : `<tr><td colspan="2" style="padding:12px;color:#64748b;text-align:center;">${subToPrint.status === 'pending' ? 'Awaiting client responses via phone link.' : 'Standard consent declarations acknowledged by client.'}</td></tr>`;
 
-    const signatureBlock = submission.signatureData?.startsWith('data:image/')
-      ? `<img src="${submission.signatureData}" alt="Client Signature" style="max-height:96px;max-width:100%;object-fit:contain;" />`
-      : `<div style="font-family:Georgia,serif;font-style:italic;font-size:20px;font-weight:700;color:#0f766e;">${escapeHtml(submission.signatureData || submission.clientName || 'Client Verified')}</div>`;
+    const signatureBlock = subToPrint.signatureData?.startsWith('data:image/')
+      ? `<img id="sig-img" src="${subToPrint.signatureData}" alt="Client Signature" style="display:block;margin:0 auto;max-height:110px;max-width:100%;object-fit:contain;" />`
+      : subToPrint.signatureData
+      ? `<div style="font-family:Georgia,serif;font-style:italic;font-size:20px;font-weight:700;color:#0f766e;">${escapeHtml(subToPrint.signatureData)}</div>`
+      : `<div style="padding:14px 0;font-size:12.5px;color:#64748b;">Awaiting Client E-Signature</div>`;
 
     const allergyBlock =
-      submission.allergyDetails && submission.allergyDetails.length > 0
-        ? `<div style="margin:14px 0;padding:12px 14px;border-radius:10px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;"><strong>Allergy / Sensitivity Declarations:</strong> ${escapeHtml(submission.allergyDetails.join(', '))}</div>`
+      subToPrint.allergyDetails && subToPrint.allergyDetails.length > 0
+        ? `<div style="margin:14px 0;padding:12px 14px;border-radius:10px;background:#fff1f2;border:1px solid #fecdd3;color:#9f1239;"><strong>Allergy / Sensitivity Declarations:</strong> ${escapeHtml(subToPrint.allergyDetails.join(', '))}</div>`
         : '';
 
     win.document.write(`<!doctype html>
 <html>
   <head>
     <meta charset="utf-8" />
-    <title>${escapeHtml(submission.formTitle)} — ${escapeHtml(submission.clientName)}</title>
+    <title>${escapeHtml(subToPrint.formTitle)} — ${escapeHtml(subToPrint.clientName)}</title>
     <style>
       body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #0f172a; margin: 28px; }
       .card { max-width: 720px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 14px; padding: 24px; }
@@ -125,29 +183,39 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid #e2e8f0;padding-bottom:14px;">
         <div>
-          <h1 style="margin:0;font-size:18px;">${escapeHtml(submission.formTitle)}</h1>
+          <h1 style="margin:0;font-size:18px;">${escapeHtml(subToPrint.formTitle)}</h1>
           <div style="font-size:12px;color:#64748b;margin-top:4px;">Official Digital Consultation &amp; Consent Record</div>
         </div>
-        <div style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">
-          ${escapeHtml(submission.status.toUpperCase())}
+        <div style="font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;background:${subToPrint.status === 'pending' ? '#fffbeb' : subToPrint.status === 'flagged' ? '#fff1f2' : '#ecfdf5'};color:${subToPrint.status === 'pending' ? '#b45309' : subToPrint.status === 'flagged' ? '#be123c' : '#047857'};border:1px solid ${subToPrint.status === 'pending' ? '#fde68a' : subToPrint.status === 'flagged' ? '#fecdd3' : '#a7f3d0'};">
+          ${escapeHtml(subToPrint.status.toUpperCase())}
         </div>
       </div>
       ${allergyBlock}
       <div class="grid">
-        <div><div style="color:#64748b;font-size:11px;">Client</div><strong>${escapeHtml(submission.clientName)}</strong><br/>${escapeHtml(submission.clientPhone)}</div>
-        <div><div style="color:#64748b;font-size:11px;">Attending Stylist</div><strong>${escapeHtml(submission.stylistName)}</strong><br/>${escapeHtml(submission.category)}</div>
-        <div><div style="color:#64748b;font-size:11px;">Submitted On</div><strong>${submission.submittedAt ? escapeHtml(new Date(submission.submittedAt).toLocaleString('en-IN')) : 'Pending Signature'}</strong></div>
-        <div><div style="color:#64748b;font-size:11px;">Consent Validity</div><strong>${submission.expiresAt ? escapeHtml(new Date(submission.expiresAt).toLocaleDateString('en-IN')) : '6 Months'}</strong></div>
+        <div><div style="color:#64748b;font-size:11px;">Client</div><strong>${escapeHtml(subToPrint.clientName)}</strong><br/>${escapeHtml(subToPrint.clientPhone)}</div>
+        <div><div style="color:#64748b;font-size:11px;">Attending Stylist</div><strong>${escapeHtml(subToPrint.stylistName)}</strong><br/>${escapeHtml(subToPrint.category)}</div>
+        <div><div style="color:#64748b;font-size:11px;">Submitted On</div><strong>${subToPrint.status !== 'pending' && subToPrint.submittedAt ? escapeHtml(new Date(subToPrint.submittedAt).toLocaleString('en-IN')) : 'Pending Signature'}</strong></div>
+        <div><div style="color:#64748b;font-size:11px;">Consent Validity</div><strong>${subToPrint.expiresAt ? escapeHtml(new Date(subToPrint.expiresAt).toLocaleDateString('en-IN')) : subToPrint.status === 'pending' ? '6 Months from Sign' : '6 Months'}</strong></div>
       </div>
       <h3 style="font-size:13px;margin:16px 0 6px;">Client Declarations</h3>
       <table><tbody>${answerRows}</tbody></table>
-      ${submission.notes ? `<div style="margin-top:14px;padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;"><strong>Notes:</strong> ${escapeHtml(submission.notes)}</div>` : ''}
+      ${subToPrint.notes ? `<div style="margin-top:14px;padding:12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;"><strong>Notes:</strong> ${escapeHtml(subToPrint.notes)}</div>` : ''}
       <div class="sig-box">
-        <div style="font-size:11px;color:#64748b;margin-bottom:8px;text-align:left;">Client E-Signature Verification · Audit #${escapeHtml(submission._id.slice(-8).toUpperCase())}</div>
+        <div style="font-size:11px;color:#64748b;margin-bottom:8px;text-align:left;">Client E-Signature Verification · Audit #${escapeHtml(subToPrint._id.slice(-8).toUpperCase())}</div>
         ${signatureBlock}
       </div>
     </div>
-    <script>window.onload = () => { window.print(); };</script>
+    <script>
+      window.onload = () => {
+        const img = document.getElementById('sig-img');
+        if (img && !img.complete) {
+          img.onload = () => window.print();
+          img.onerror = () => window.print();
+        } else {
+          window.print();
+        }
+      };
+    </script>
   </body>
 </html>`);
     win.document.close();
@@ -158,13 +226,14 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
     setLocalError(null);
     try {
       const res = await apiClient<{ success: boolean; submission: SalonFormSubmission }>(
-        `/api/salon/forms/submissions/${submission._id}/status`,
+        `/api/salon/forms/submissions/${activeSub._id}/status`,
         {
           method: 'PATCH',
           body: JSON.stringify({ status: 'signed' }),
         }
       );
       if (res?.success && res.submission) {
+        setSyncedOverride({ id: res.submission._id, sub: res.submission });
         onStatusChange?.(res.submission);
       }
     } catch (err: unknown) {
@@ -198,20 +267,20 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-sm font-bold text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
-                {submission.formTitle}
+                {activeSub.formTitle}
               </h3>
               <span
                 className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
-                  submission.status === 'signed'
+                  activeSub.status === 'signed'
                     ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-200/80'
-                    : submission.status === 'flagged'
+                    : activeSub.status === 'flagged'
                     ? 'bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border-rose-200/80'
                     : 'bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200/80'
                 }`}
               >
-                {submission.status === 'signed'
+                {activeSub.status === 'signed'
                   ? 'Signed & Verified'
-                  : submission.status === 'flagged'
+                  : activeSub.status === 'flagged'
                   ? 'Allergy Flagged'
                   : 'Pending Signature'}
               </span>
@@ -225,7 +294,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={handlePrint}
+            onClick={() => void handlePrint()}
             className="p-1.5 rounded-lg border border-slate-200/85 dark:border-white/10 bg-white/80 hover:bg-white dark:bg-white/[0.06] dark:hover:bg-white/[0.1] text-slate-600 dark:text-slate-300 transition cursor-pointer"
             title="Print consultation form"
           >
@@ -244,7 +313,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
       {/* Document Content */}
       <div className="p-4 space-y-4 overflow-y-auto overscroll-contain scrollbar-none flex-1 min-h-0">
         {/* Allergy / Sensitivity Alert Banner */}
-        {submission.hasAllergies && (
+        {activeSub.hasAllergies && (
           <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 space-y-1.5">
             <div className="flex items-center gap-2 text-rose-700 dark:text-rose-300 font-bold text-xs">
               <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -254,7 +323,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               Client declared sensitivity / contraindication:
             </p>
             <div className="flex flex-wrap gap-1.5 pt-1">
-              {submission.allergyDetails?.map((a, idx) => (
+              {activeSub.allergyDetails?.map((a, idx) => (
                 <span
                   key={idx}
                   className="text-[10.5px] font-bold px-2 py-0.5 rounded-md bg-white dark:bg-rose-900/60 text-rose-800 dark:text-rose-200 border border-rose-300 dark:border-rose-700"
@@ -267,14 +336,14 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
         )}
 
         {/* Reviewed Allergy Precautions History (preserved even after approval) */}
-        {!submission.hasAllergies && submission.allergyDetails && submission.allergyDetails.length > 0 && (
+        {!activeSub.hasAllergies && activeSub.allergyDetails && activeSub.allergyDetails.length > 0 && (
           <div className="p-3.5 rounded-xl bg-amber-50/70 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/70 space-y-1.5">
             <div className="flex items-center gap-2 text-amber-800 dark:text-amber-300 font-bold text-xs">
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>Reviewed Sensitivity Precautions</span>
             </div>
             <div className="flex flex-wrap gap-1.5">
-              {submission.allergyDetails.map((a, idx) => (
+              {activeSub.allergyDetails.map((a, idx) => (
                 <span
                   key={idx}
                   className="text-[10.5px] font-semibold px-2 py-0.5 rounded-md bg-white dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 border border-amber-300/70 dark:border-amber-700"
@@ -291,37 +360,37 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           <div className="min-w-0">
             <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Client Name</div>
             <div className="font-bold text-slate-900 dark:text-white mt-0.5 whitespace-normal break-words">
-              {submission.clientName}
+              {activeSub.clientName}
             </div>
             <div className="text-[11px] text-slate-500 tabular-nums mt-0.5 break-all">
-              {submission.clientPhone}
+              {activeSub.clientPhone}
             </div>
           </div>
 
           <div className="min-w-0">
             <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Attending Stylist</div>
             <div className="font-bold text-slate-900 dark:text-white mt-0.5 whitespace-normal break-words">
-              {submission.stylistName}
+              {activeSub.stylistName}
             </div>
             <div className="text-[11px] text-teal-600 font-semibold mt-0.5 whitespace-normal break-words">
-              {submission.category}
+              {activeSub.category}
             </div>
           </div>
 
           <div className="min-w-0">
             <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">
-              {submission.status === 'pending' ? 'Status' : 'Submitted On'}
+              {activeSub.status === 'pending' ? 'Status' : 'Submitted On'}
             </div>
             <div className="font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
-              {submission.status === 'pending'
+              {activeSub.status === 'pending'
                 ? 'Awaiting Client'
-                : submission.submittedAt
-                ? new Date(submission.submittedAt).toLocaleDateString('en-IN')
+                : activeSub.submittedAt
+                ? new Date(activeSub.submittedAt).toLocaleDateString('en-IN')
                 : 'Today'}
             </div>
-            {submission.status !== 'pending' && submission.submittedAt && (
+            {activeSub.status !== 'pending' && activeSub.submittedAt && (
               <div className="text-[11px] text-slate-500 tabular-nums mt-0.5">
-                {new Date(submission.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {new Date(activeSub.submittedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
               </div>
             )}
           </div>
@@ -330,30 +399,30 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
             <div className="text-[10.5px] font-semibold text-slate-500 dark:text-slate-400">Consent Validity</div>
             <div
               className={`font-bold mt-0.5 ${
-                submission.status === 'pending'
+                activeSub.status === 'pending'
                   ? 'text-amber-600 dark:text-amber-400'
                   : isExpired
                   ? 'text-rose-600 dark:text-rose-400'
                   : 'text-emerald-600 dark:text-emerald-400'
               }`}
             >
-              {submission.status === 'pending'
+              {activeSub.status === 'pending'
                 ? 'Not Signed Yet'
                 : isExpired
                 ? 'Expired — Re-sign Needed'
                 : 'Valid (6 Months)'}
             </div>
-            {submission.expiresAt && (
+            {activeSub.expiresAt && (
               <div className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
                 {isExpired ? 'Expired: ' : 'Expires: '}
-                {new Date(submission.expiresAt).toLocaleDateString('en-IN')}
+                {new Date(activeSub.expiresAt).toLocaleDateString('en-IN')}
               </div>
             )}
           </div>
         </div>
 
         {/* Patch Test Info */}
-        {submission.patchTestDate && (
+        {activeSub.patchTestDate && (
           <div className="p-3 rounded-xl bg-teal-50/60 dark:bg-teal-950/40 border border-teal-200/80 dark:border-teal-800/80 flex items-center justify-between gap-2 text-xs">
             <div className="flex items-center gap-2 min-w-0">
               <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
@@ -361,7 +430,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                 48-Hour Skin Patch Test:
               </span>
               <span className="tabular-nums text-slate-600 dark:text-slate-400">
-                {submission.patchTestDate}
+                {activeSub.patchTestDate}
               </span>
             </div>
             <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-teal-100 dark:bg-teal-900/60 text-teal-800 dark:text-teal-300 shrink-0">
@@ -377,8 +446,8 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           </h4>
 
           <div className="divide-y divide-slate-100 dark:divide-white/5 rounded-xl border border-slate-200/80 dark:border-white/10 overflow-hidden bg-white/80 dark:bg-white/[0.04]">
-            {submission.answers && Object.keys(submission.answers).length > 0 ? (
-              Object.entries(submission.answers).map(([key, val], idx) => {
+            {activeSub.answers && Object.keys(activeSub.answers).length > 0 ? (
+              Object.entries(activeSub.answers).map(([key, val], idx) => {
                 const meta = fieldMetaMap.get(key);
                 const isAllergyYes = Boolean(meta?.isAllergyTrigger && val === true);
                 return (
@@ -400,7 +469,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
                             {isAllergyYes ? 'YES (Sensitivity)' : 'YES'}
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                          <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#22242c] text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-white/[0.12]">
                             NO
                           </span>
                         )
@@ -413,7 +482,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               })
             ) : (
               <div className="p-4 text-center text-xs text-slate-400">
-                {submission.status === 'pending'
+                {activeSub.status === 'pending'
                   ? 'Awaiting client response via secure mobile link.'
                   : 'Standard consent declarations acknowledged and agreed by client.'}
               </div>
@@ -422,14 +491,14 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
         </div>
 
         {/* Stylist Formulation Notes */}
-        {submission.notes && (
+        {activeSub.notes && (
           <div className="p-3.5 rounded-xl bg-white/75 dark:bg-white/[0.05] border border-slate-200/80 dark:border-white/10 space-y-1 text-xs">
             <div className="font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
               <Scissors className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
               <span>Stylist Technical Formula &amp; Floor Notes</span>
             </div>
             <p className="text-slate-600 dark:text-slate-400 text-[11.5px] leading-relaxed whitespace-normal break-words">
-              {submission.notes}
+              {activeSub.notes}
             </p>
           </div>
         )}
@@ -440,7 +509,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
             <span className="font-bold text-slate-900 dark:text-white">
               Client E-Signature Verification
             </span>
-            {submission.signatureData ? (
+            {activeSub.signatureData ? (
               <span className="text-[10.5px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1 shrink-0">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>Verified Consent Stamp</span>
@@ -453,27 +522,42 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
           </div>
 
           <div className="p-3 rounded-lg bg-white border border-slate-200/85 flex items-center justify-center min-h-[88px]">
-            {submission.signatureData?.startsWith('data:image') ? (
+            {activeSub.signatureData?.startsWith('data:image') ? (
               /* eslint-disable-next-line @next/next/no-img-element */
               <img
-                src={submission.signatureData}
+                src={activeSub.signatureData}
                 alt="Client Signature"
                 className="max-h-20 max-w-full object-contain"
               />
-            ) : submission.signatureData ? (
+            ) : activeSub.signatureData ? (
               <div className="font-serif italic text-base font-bold text-teal-800">
-                {submission.signatureData}
+                {activeSub.signatureData}
               </div>
             ) : (
-              <div className="text-xs text-slate-400">
-                Client has not signed this consultation link yet
+              <div className="text-xs text-slate-400 text-center space-y-2">
+                <div>Client has not signed on their phone yet</div>
+                {typeof window !== 'undefined' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const url = `${window.location.origin}/forms/fill?id=${activeSub._id}`;
+                      navigator.clipboard.writeText(url);
+                      setCopiedLink(true);
+                      setTimeout(() => setCopiedLink(false), 3000);
+                    }}
+                    className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[11px] font-semibold text-teal-700 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {copiedLink ? <Check className="w-3 h-3 text-emerald-600" /> : <Copy className="w-3 h-3" />}
+                    <span>{copiedLink ? 'Phone Link Copied' : 'Copy Phone Signing Link'}</span>
+                  </button>
+                )}
               </div>
             )}
           </div>
 
           <div className="grid grid-cols-2 gap-2 text-[10px] text-slate-400 tabular-nums">
-            <div className="truncate">Device: {formatCaptureDevice(submission.device)}</div>
-            <div className="text-right">Audit ID: #{submission._id.slice(-8).toUpperCase()}</div>
+            <div className="truncate">Device: {formatCaptureDevice(activeSub.device)}</div>
+            <div className="text-right">Audit ID: #{activeSub._id.slice(-8).toUpperCase()}</div>
           </div>
         </div>
 
@@ -491,7 +575,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
         </div>
 
         <div className="flex items-center gap-2">
-          {submission.status !== 'signed' && (
+          {activeSub.status === 'flagged' && Boolean(activeSub.signatureData) && (
             <button
               type="button"
               disabled={isUpdatingStatus}
@@ -503,7 +587,7 @@ export const ViewSubmissionModal: React.FC<ViewSubmissionModalProps> = ({
               ) : (
                 <CheckCircle2 className="w-3.5 h-3.5" />
               )}
-              <span>{submission.status === 'flagged' ? 'Resolve & Approve' : 'Mark Signed'}</span>
+              <span>Resolve &amp; Approve</span>
             </button>
           )}
 

@@ -112,7 +112,7 @@ const SalonFormSubmissionSchema = new Schema<ISalonFormSubmission>(
       default: 'signed',
       index: true
     },
-    submittedAt: { type: Date, default: Date.now },
+    submittedAt: { type: Date },
     expiresAt: { type: Date },
     hasAllergies: { type: Boolean, default: false, index: true },
     allergyDetails: [{ type: String }],

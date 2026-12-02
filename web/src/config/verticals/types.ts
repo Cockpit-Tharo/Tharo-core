@@ -44,6 +44,7 @@ export interface VerticalRoleDefinition {
   branchScope: 'All Branches' | 'Assigned Branch';
   assignedCount: number;
   isSystemDefault: boolean;
+  permissions?: Record<string, Record<string, boolean>>;
   additionalPrivileges: string[];
 }
 
