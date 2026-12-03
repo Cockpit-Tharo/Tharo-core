@@ -5,7 +5,8 @@ import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, MotionConfig, useDragControls } from 'framer-motion';
 import {
   notifyFloatingInspectorOpened,
-  useAdaptiveWorkspaceLayout
+  useAdaptiveWorkspaceLayout,
+  WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
 
 export const SALON_INSPECTOR_SPRING = {
@@ -32,6 +33,7 @@ interface SalonSplitInspectorProps {
   ariaLabel?: string;
   size?: SalonInspectorSize;
   surface?: SalonInspectorSurface;
+  workspaceId?: WorkspaceId;
   widthClassName?: string;
   heightClassName?: string;
   children: React.ReactNode;
@@ -52,6 +54,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
   ariaLabel = 'Inspector Panel',
   size = 'standard',
   surface = 'default',
+  workspaceId = 'salon-os-workspace',
   widthClassName,
   heightClassName = 'max-h-full',
   children,
@@ -65,7 +68,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
     workspaceEl,
     isMounted,
     rightInspectorMode,
-  } = useAdaptiveWorkspaceLayout('salon-os-workspace', {
+  } = useAdaptiveWorkspaceLayout(workspaceId, {
     isRightInspectorOpen: isOpen,
   });
 
@@ -102,9 +105,9 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
 
   useEffect(() => {
     if (isOpen && rightInspectorMode === 'floating') {
-      notifyFloatingInspectorOpened('salon-os-workspace');
+      notifyFloatingInspectorOpened(workspaceId);
     }
-  }, [isOpen, rightInspectorMode]);
+  }, [isOpen, rightInspectorMode, workspaceId]);
 
   // MODE 1: Spacious desktop docked split
   if (rightInspectorMode === 'docked') {
@@ -180,7 +183,7 @@ export const SalonSplitInspector: React.FC<SalonSplitInspectorProps> = ({
     }
     const overlayTarget =
       workspaceEl ||
-      document.getElementById('salon-os-workspace') ||
+      document.getElementById(workspaceId) ||
       document.getElementById('tharo-bento-viewport') ||
       document.body;
 

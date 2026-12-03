@@ -265,32 +265,56 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
         : lowerTime.includes('evening')
         ? '17:30'
         : '10:00';
-      const matchedSvc = serviceCatalog.find(
-        s => s.name.toLowerCase() === (entry.serviceName || '').toLowerCase()
-      ) || serviceCatalog[0];
+      const datePart =
+        entry.requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(entry.requestedDate)
+          ? entry.requestedDate
+          : new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const [hh, mm] = startTime.split(':').map((n) => parseInt(n, 10));
+      const scheduledDt = new Date(`${datePart}T00:00:00`);
+      if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
+        scheduledDt.setHours(hh, mm, 0, 0);
+      }
+
+      const matchedSvc =
+        serviceCatalog.find(
+          (s) =>
+            (entry.serviceId && s._id === entry.serviceId) ||
+            s.name.toLowerCase() === (entry.serviceName || '').toLowerCase()
+        ) || serviceCatalog[0];
+
+      const prefersAnyStylist = !entry.stylistName || entry.stylistName.toLowerCase().includes('any');
       const matchedStylist =
-        stylistCatalog.find(s => s.name.toLowerCase() === (entry.stylistName || '').toLowerCase()) ||
+        (!prefersAnyStylist &&
+          stylistCatalog.find(
+            (s) =>
+              (entry.stylistId && s._id === entry.stylistId) ||
+              s.name.toLowerCase() === entry.stylistName.toLowerCase()
+          )) ||
+        stylistCatalog.find((s) => s.isActive && s.status !== 'off_duty') ||
         stylistCatalog[0];
+
+      const resolvedStylistName =
+        !prefersAnyStylist && entry.stylistName
+          ? entry.stylistName
+          : matchedStylist?.name || 'Senior Stylist';
 
       const apptRes = await apiClient<{ success: boolean; appointment?: { _id: string } }>(
         '/api/salon/appointments',
         {
           method: 'POST',
           body: JSON.stringify({
+            clientId: entry.clientId,
             clientName: entry.clientName,
             clientPhone: entry.clientPhone,
+            serviceId: entry.serviceId || matchedSvc?._id,
             serviceName: entry.serviceName || matchedSvc?.name || 'Salon Consultation',
-            serviceId: matchedSvc?._id,
-            servicePrice: matchedSvc?.price ?? 0,
+            serviceCategory: matchedSvc?.category,
+            price: matchedSvc?.price ?? 0,
             durationMinutes: matchedSvc?.durationMinutes ?? 45,
             stylistId: matchedStylist?._id,
-            stylistName:
-              entry.stylistName && !entry.stylistName.toLowerCase().includes('any')
-                ? entry.stylistName
-                : matchedStylist?.name || 'Senior Stylist',
-            appointmentDate: entry.requestedDate,
-            startTime,
-            status: 'Confirmed',
+            stylistName: resolvedStylistName,
+            scheduledTime: scheduledDt.toISOString(),
+            source: 'waitlist',
             notes: entry.notes ? `From Waitlist: ${entry.notes}` : 'Converted from Standby Waitlist',
           })
         }
@@ -303,7 +327,7 @@ export const SalonWaitlistView: React.FC<SalonWaitlistViewProps> = ({
           bookedAppointmentId: apptRes?.appointment?._id,
         })
       });
-      showNotice(`Booked ${entry.clientName} for ${entry.requestedDate} at ${startTime}`, 'success');
+      showNotice(`Booked ${entry.clientName} for ${datePart} at ${startTime}`, 'success');
       fetchWaitlist();
       window.dispatchEvent(new CustomEvent('salon-data-updated'));
     } catch (err: any) {

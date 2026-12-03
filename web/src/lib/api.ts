@@ -76,6 +76,8 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
   let token = await getAuthToken();
   const tenantId = getStoredTenantId();
 
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+
   const buildHeaders = (authToken: string): Record<string, string> => {
     const activeVertical =
       typeof window !== 'undefined'
@@ -86,7 +88,7 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
         ? localStorage.getItem('tharo_active_branch_id') || ''
         : '';
     return {
-      'Content-Type': 'application/json',
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       'x-active-vertical': activeVertical,
       ...(activeBranchId ? { 'x-branch-id': activeBranchId } : {}),
       ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),

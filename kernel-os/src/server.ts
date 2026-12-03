@@ -5,12 +5,15 @@ import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
 import rateLimit from 'express-rate-limit';
 import mongoose from 'mongoose';
-import path from 'path';
+import path from 'node:path';
+import fs from 'node:fs';
+import multer from 'multer';
 
 // Core Engine Webhook, Queue & Messaging
 import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook } from './core/webhook/webhookRouter';
 import { handleCronDispatch } from './core/queue/dispatchEngine';
 import { sendWhatsAppSmartMessage } from './core/messaging/smartInterceptor';
+import { uploadDirectBufferToR2 } from './core/media/r2StorageService';
 import { handleReviewRedirectProxy } from './connectors/reputation/reviewConnector';
 import {
   syncAllTenantsTemplates,
@@ -268,6 +271,193 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
     await releaseLock(conversationLockKey, lockToken);
   }
 });
+
+// ── 18B. WHATSAPP VOICE MESSAGE UPLOAD & DISPATCH (24H OPEN WINDOW ONLY) ─────
+const WHATSAPP_AUDIO_MIME_TO_EXT: Record<string, string> = {
+  'audio/ogg': 'ogg',
+  'audio/opus': 'ogg',
+  'audio/mp4': 'm4a',
+  'audio/x-m4a': 'm4a',
+  'audio/mpeg': 'mp3',
+  'audio/aac': 'aac',
+  'audio/amr': 'amr',
+  'audio/webm': 'webm',
+  'video/webm': 'webm',
+  'audio/wav': 'wav',
+};
+
+const WHATSAPP_EXT_TO_AUDIO_MIME: Record<string, string> = {
+  '.ogg': 'audio/ogg',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.mp3': 'audio/mpeg',
+  '.aac': 'audio/aac',
+  '.amr': 'audio/amr',
+  '.webm': 'audio/webm',
+  '.wav': 'audio/wav',
+};
+
+const voiceNoteUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 16 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    const baseMime = String(file.mimetype || '').split(';')[0].trim().toLowerCase();
+    if (baseMime.startsWith('audio/') || baseMime === 'video/webm') {
+      cb(null, true);
+    } else {
+      cb(new Error('Unsupported voice note audio format.'));
+    }
+  },
+});
+
+app.get('/api/messages/media/:filename', (req, res) => {
+  try {
+    const safeFilename = path.basename(String(req.params.filename || ''));
+    if (!safeFilename || safeFilename === '.' || safeFilename === '..') {
+      return res.status(404).json({ error: 'Audio file not found.' });
+    }
+    const uploadsDir = path.resolve(process.cwd(), 'uploads', 'whatsapp-media');
+    const resolvedPath = path.resolve(uploadsDir, safeFilename);
+    if (!resolvedPath.startsWith(uploadsDir + path.sep) || !fs.existsSync(resolvedPath) || !fs.statSync(resolvedPath).isFile()) {
+      return res.status(404).json({ error: 'Audio file not found.' });
+    }
+    const ext = path.extname(safeFilename).toLowerCase();
+    const contentType = WHATSAPP_EXT_TO_AUDIO_MIME[ext] || 'application/octet-stream';
+    res.setHeader('Content-Type', contentType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.sendFile(resolvedPath);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to read voice note.' });
+  }
+});
+
+app.post(
+  '/api/messages/send-voice',
+  messageLimiter,
+  tenantApiLimiter,
+  requireAuth,
+  requireActiveBilling,
+  voiceNoteUpload.single('audio'),
+  async (req, res) => {
+    if (req.user?.role === 'VIEWER') {
+      return res.status(403).json({ error: 'Access denied: Read-only accounts cannot send messages.' });
+    }
+
+    const bodyTenantId = typeof req.body?.tenantId === 'string' && req.body.tenantId.trim()
+      ? req.body.tenantId.trim()
+      : req.user!.tenantId;
+
+    if (req.user!.role !== 'SUPER_ADMIN') {
+      const candidateIds = [
+        bodyTenantId,
+        req.query?.tenantId,
+        req.headers?.['x-tenant-id'],
+        req.headers?.['tenant-id'],
+      ].filter(Boolean);
+      if (candidateIds.some((id) => id !== req.user!.tenantId) || bodyTenantId !== req.user!.tenantId) {
+        return res.status(403).json({
+          error: 'Access denied: You cannot access or modify resources belonging to another tenant.',
+          code: 'TENANT_ACCESS_DENIED',
+        });
+      }
+    }
+
+    if (!req.file || !req.file.buffer || req.file.buffer.length === 0) {
+      return res.status(400).json({ error: 'No recorded audio file provided.' });
+    }
+
+    const customerId = String(req.body?.customerId || '').trim();
+    if (!customerId) {
+      return res.status(400).json({ error: 'Customer ID is required to send a voice message.' });
+    }
+
+    const customer = await Customer.findOne({ _id: customerId, tenantId: bodyTenantId });
+    if (!customer) {
+      return res.status(404).json({ error: 'Customer not found.' });
+    }
+    if (customer.optOut) {
+      return res.status(400).json({ error: 'Cannot send voice message: Contact has opted out or is blocked.' });
+    }
+
+    const lastRecvMs = customer.lastMessageReceivedAt
+      ? new Date(customer.lastMessageReceivedAt).getTime()
+      : 0;
+    const isWindowOpen = Boolean(lastRecvMs && Date.now() - lastRecvMs < 24 * 60 * 60 * 1000);
+    if (!isWindowOpen) {
+      return res.status(400).json({
+        error: 'Cannot send voice message: 24-hour customer care window is closed.',
+      });
+    }
+
+    const conversationLockKey = `lock:dispatch:${bodyTenantId}:${customerId}`;
+    const lockToken = await acquireLock(conversationLockKey, 3);
+    if (!lockToken) {
+      return res.status(409).json({
+        error: 'CONCURRENT_DISPATCH',
+        message: 'Another team member is currently dispatching a message to this customer. Please wait a moment.',
+      });
+    }
+
+    try {
+      const rawBaseMime = String(req.file.mimetype || 'audio/ogg').split(';')[0].trim().toLowerCase();
+      const normalizedMime = rawBaseMime === 'video/webm' ? 'audio/webm' : rawBaseMime;
+      const ext = WHATSAPP_AUDIO_MIME_TO_EXT[normalizedMime] || 'ogg';
+      const safeFileName = `voice_${customerId}_${Date.now()}.${ext}`;
+      const durationSec = Math.max(0, Number(req.body?.durationSeconds) || 0);
+      const mins = Math.floor(durationSec / 60);
+      const secs = Math.floor(durationSec % 60);
+      const durationLabel = durationSec > 0 ? `${mins}:${secs.toString().padStart(2, '0')}` : '';
+
+      let parsedReplyTo: any;
+      if (typeof req.body?.replyTo === 'string' && req.body.replyTo.trim()) {
+        try {
+          parsedReplyTo = JSON.parse(req.body.replyTo);
+        } catch {
+          parsedReplyTo = undefined;
+        }
+      }
+
+      const mediaUrl = await uploadDirectBufferToR2(
+        bodyTenantId,
+        safeFileName,
+        req.file.buffer,
+        normalizedMime,
+        {
+          r2Subdir: 'voice-notes',
+          localSubdir: 'whatsapp-media',
+          localUrlPrefix: '/api/messages/media',
+        }
+      );
+
+      const result = await sendWhatsAppSmartMessage({
+        tenantId: bodyTenantId,
+        customerId,
+        channelId: typeof req.body?.channelId === 'string' ? req.body.channelId : undefined,
+        mediaType: 'audio',
+        mediaUrl,
+        mediaBuffer: req.file.buffer,
+        mimeType: normalizedMime,
+        fileName: safeFileName,
+        customText: durationLabel ? `Voice message (${durationLabel})` : 'Voice message',
+        replyToMessageId: typeof req.body?.replyToMessageId === 'string' ? req.body.replyToMessageId : undefined,
+        replyTo: parsedReplyTo,
+        userRole: req.user?.role,
+      });
+
+      return res.status(200).json({
+        ...result,
+        mediaUrl,
+        mimeType: normalizedMime,
+        durationSeconds: durationSec,
+      });
+    } catch (err: any) {
+      const status = err.status || 400;
+      return res.status(status).json({ error: err.message || 'Failed to send voice message.' });
+    } finally {
+      await releaseLock(conversationLockKey, lockToken);
+    }
+  }
+);
 
 // ── 15. TENANT METADATA & VERTICAL ENGINE CONFIGURATION ───────────────────────
 app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {

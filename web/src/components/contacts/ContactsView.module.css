@@ -1,6 +1,6 @@
 /* macOS 26 Tahoe (Golden Gate) Optical Liquid Glass Surfaces — Contacts Directory */
 
-.trayGlassLight {
+.trayGlass {
   background: rgba(246, 248, 250, 0.72);
   backdrop-filter: blur(28px) saturate(165%);
   -webkit-backdrop-filter: blur(28px) saturate(165%);
@@ -10,17 +10,16 @@
     0 12px 32px rgba(15, 23, 42, 0.06);
 }
 
-.trayGlassDark {
-  background: rgba(24, 24, 28, 0.72);
-  backdrop-filter: blur(28px) saturate(165%);
-  -webkit-backdrop-filter: blur(28px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+:global(.dark) .trayGlass {
+  color-scheme: dark;
+  background: rgba(20, 21, 26, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 16px 36px rgba(0, 0, 0, 0.36);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 16px 36px rgba(0, 0, 0, 0.42);
 }
 
-.panelGlassLight {
+.panelGlass {
   background: rgba(255, 255, 255, 0.78);
   backdrop-filter: blur(24px) saturate(160%);
   -webkit-backdrop-filter: blur(24px) saturate(160%);
@@ -30,43 +29,42 @@
     0 8px 24px rgba(15, 23, 42, 0.05);
 }
 
-.panelGlassDark {
-  background: rgba(28, 28, 32, 0.78);
-  backdrop-filter: blur(24px) saturate(160%);
-  -webkit-backdrop-filter: blur(24px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+:global(.dark) .panelGlass {
+  color-scheme: dark;
+  background: rgba(24, 25, 30, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 12px 32px rgba(0, 0, 0, 0.32);
+    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    0 12px 32px rgba(0, 0, 0, 0.38);
 }
 
-.segmentedTrackLight {
+.segmentedTrack {
   background: rgba(15, 23, 42, 0.055);
   border: 1px solid rgba(15, 23, 42, 0.06);
   box-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-.segmentedTrackDark {
+:global(.dark) .segmentedTrack {
   background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.25);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
 }
 
-.activeSegmentLight {
+.activeSegment {
   background: rgba(255, 255, 255, 0.96);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 1),
     0 2px 6px rgba(15, 23, 42, 0.08);
 }
 
-.activeSegmentDark {
-  background: rgba(255, 255, 255, 0.14);
+:global(.dark) .activeSegment {
+  background: rgba(255, 255, 255, 0.15);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.22),
     0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
-.specularPillLight {
+.specularPill {
   background: rgba(255, 255, 255, 0.78);
   backdrop-filter: blur(18px) saturate(165%);
   -webkit-backdrop-filter: blur(18px) saturate(165%);
@@ -76,19 +74,31 @@
     0 4px 12px rgba(15, 23, 42, 0.05);
 }
 
-.specularPillDark {
-  background: rgba(40, 42, 46, 0.78);
-  backdrop-filter: blur(18px) saturate(165%);
-  -webkit-backdrop-filter: blur(18px) saturate(165%);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+:global(.dark) .specularPill {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.13);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 6px 16px rgba(0, 0, 0, 0.28);
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.specularPillButton:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(15, 23, 42, 0.14);
+}
+
+:global(.dark) .specularPillButton:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+  border-color: rgba(255, 255, 255, 0.2);
 }
 
 .scrollViewport {
   scrollbar-width: thin;
   scrollbar-color: rgba(148, 163, 184, 0.35) transparent;
+}
+
+:global(.dark) .scrollViewport {
+  scrollbar-color: rgba(255, 255, 255, 0.18) transparent;
 }
 
 .stationaryAction {
@@ -100,32 +110,38 @@
 }
 
 @supports not (backdrop-filter: blur(2px)) {
-  .trayGlassLight,
-  .panelGlassLight,
-  .specularPillLight {
+  .trayGlass,
+  .panelGlass,
+  .specularPill {
     background: rgba(255, 255, 255, 0.96);
   }
-  .trayGlassDark,
-  .panelGlassDark,
-  .specularPillDark {
-    background: rgba(28, 28, 32, 0.96);
+  :global(.dark) .trayGlass {
+    background: rgba(20, 21, 26, 0.96);
+  }
+  :global(.dark) .panelGlass {
+    background: rgba(24, 25, 30, 0.96);
+  }
+  :global(.dark) .specularPill {
+    background: rgba(36, 37, 44, 0.96);
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  .trayGlassLight,
-  .panelGlassLight,
-  .specularPillLight {
+  .trayGlass,
+  .panelGlass,
+  .specularPill {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
     background: #ffffff;
   }
-  .trayGlassDark,
-  .panelGlassDark,
-  .specularPillDark {
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    background: #1c1c20;
+  :global(.dark) .trayGlass {
+    background: #14151a;
+  }
+  :global(.dark) .panelGlass {
+    background: #18191e;
+  }
+  :global(.dark) .specularPill {
+    background: #23242b;
   }
 }
 

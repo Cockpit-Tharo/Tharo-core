@@ -20,31 +20,43 @@
   background-clip: padding-box;
 }
 
-/* Crisp Tahoe Porcelain Surface (Light Mode) — 4-Edge Specular Bevel */
+/* Crisp Tahoe Porcelain Surface with Whisper-Light Cashfree Silk Gradient (Light Mode) */
 .matteLight {
-  background-color: rgba(255, 255, 255, 0.96);
-  border: 1px solid rgba(15, 23, 42, 0.08);
+  background-color: rgba(255, 255, 255, 0.94);
+  background-image:
+    radial-gradient(125% 95% at 4% 0%, rgba(167, 162, 224, 0.14) 0%, transparent 56%),
+    radial-gradient(100% 85% at 98% 100%, rgba(191, 219, 254, 0.14) 0%, transparent 54%),
+    linear-gradient(148deg, rgba(255, 255, 255, 0.96) 0%, rgba(247, 246, 255, 0.92) 55%, rgba(252, 248, 253, 0.94) 100%);
+  border: 1px solid rgba(105, 51, 211, 0.085);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 1),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
+    inset 1px 0 0 0 rgba(255, 255, 255, 0.78),
     inset 0 -1px 0 0 rgba(15, 23, 42, 0.04),
     0 2px 6px -1px rgba(15, 23, 42, 0.03),
-    0 10px 24px -12px rgba(15, 23, 42, 0.075);
+    0 10px 24px -12px rgba(79, 70, 229, 0.08);
 }
 
 .matteLight:hover {
   background-color: #ffffff;
-  border-color: rgba(15, 23, 42, 0.13);
+  background-image:
+    radial-gradient(125% 95% at 4% 0%, rgba(167, 162, 224, 0.18) 0%, transparent 58%),
+    radial-gradient(100% 85% at 98% 100%, rgba(191, 219, 254, 0.18) 0%, transparent 56%),
+    linear-gradient(148deg, #ffffff 0%, rgba(246, 245, 255, 0.96) 55%, rgba(253, 249, 254, 0.98) 100%);
+  border-color: rgba(105, 51, 211, 0.145);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 1),
     0 4px 10px -2px rgba(15, 23, 42, 0.05),
-    0 14px 30px -12px rgba(15, 23, 42, 0.105);
+    0 14px 30px -12px rgba(79, 70, 229, 0.12);
 }
 
-/* Crisp Neutral Obsidian Surface (Dark Mode) — Zero Blue/Purple Cast */
+/* Crisp Neutral Obsidian Surface with Velvety Aurora Sheen (Dark Mode) */
 .matteDark {
   background-color: #15161b;
-  border: 1px solid rgba(255, 255, 255, 0.09);
+  background-image:
+    radial-gradient(115% 88% at 6% 0%, rgba(139, 92, 246, 0.095) 0%, transparent 56%),
+    radial-gradient(95% 80% at 96% 100%, rgba(56, 189, 248, 0.055) 0%, transparent 54%),
+    linear-gradient(152deg, rgba(28, 28, 38, 0.94) 0%, rgba(21, 22, 27, 0.96) 60%, rgba(23, 21, 30, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.095);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.15),
     inset 1px 0 0 0 rgba(255, 255, 255, 0.075),
@@ -54,7 +66,11 @@
 
 .matteDark:hover {
   background-color: #191b22;
-  border-color: rgba(255, 255, 255, 0.145);
+  background-image:
+    radial-gradient(115% 88% at 6% 0%, rgba(139, 92, 246, 0.13) 0%, transparent 58%),
+    radial-gradient(95% 80% at 96% 100%, rgba(56, 189, 248, 0.075) 0%, transparent 56%),
+    linear-gradient(152deg, rgba(32, 32, 44, 0.96) 0%, rgba(24, 25, 31, 0.98) 60%, rgba(26, 24, 34, 0.98) 100%);
+  border-color: rgba(196, 181, 253, 0.2);
   box-shadow:
     inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
     inset 1px 0 0 0 rgba(255, 255, 255, 0.1),
@@ -102,14 +118,14 @@
 
 .spotlightTeal,
 .spotlightEmerald {
-  background-color: #0f766e;
+  background-color: #4338ca;
   background-image:
-    radial-gradient(88% 82% at 88% 12%, rgba(52, 211, 153, 0.3) 0%, transparent 56%),
-    linear-gradient(142deg, #0d9488 0%, #0f766e 52%, #115e59 100%);
+    radial-gradient(88% 82% at 88% 12%, rgba(165, 180, 252, 0.34) 0%, transparent 56%),
+    linear-gradient(142deg, #4f46e5 0%, #4338ca 52%, #312e81 100%);
   border: 1px solid rgba(255, 255, 255, 0.22);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 14px 32px -12px rgba(13, 148, 136, 0.4);
+    0 14px 32px -12px rgba(79, 70, 229, 0.42);
   color: #ffffff;
 }
 
@@ -181,7 +197,28 @@
   );
 }
 
-/* 60fps Harmonized Salon Sub-Module KPI Cards (Zero Heavy Blur / Zero Clashing Background Washes) */
+/* Scoped Salon OS Workspace Cashfree-Inspired Ambient Canvas (Zero Green, Dual Light/Dark) */
+.salonCashfreeCanvas {
+  background-color: #fbfaff;
+  background-image:
+    radial-gradient(64% 52% at 4% 2%, rgba(124, 92, 246, 0.082) 0%, rgba(167, 162, 224, 0.048) 34%, transparent 66%),
+    radial-gradient(58% 48% at 96% 4%, rgba(96, 165, 250, 0.072) 0%, rgba(191, 219, 254, 0.036) 36%, transparent 66%),
+    radial-gradient(56% 48% at 92% 96%, rgba(244, 114, 182, 0.052) 0%, rgba(251, 191, 36, 0.024) 38%, transparent 68%),
+    radial-gradient(54% 46% at 8% 92%, rgba(129, 140, 248, 0.056) 0%, transparent 64%),
+    linear-gradient(155deg, #fdfcff 0%, #f7f6ff 48%, #fbf8fc 100%);
+}
+
+:global(.dark) .salonCashfreeCanvas {
+  background-color: #0c0c0f;
+  background-image:
+    radial-gradient(60% 48% at 6% 2%, rgba(105, 51, 211, 0.145) 0%, rgba(139, 92, 246, 0.052) 32%, transparent 64%),
+    radial-gradient(54% 46% at 94% 4%, rgba(56, 189, 248, 0.088) 0%, rgba(99, 102, 241, 0.036) 34%, transparent 64%),
+    radial-gradient(52% 44% at 90% 96%, rgba(236, 72, 153, 0.072) 0%, rgba(244, 114, 182, 0.024) 36%, transparent 64%),
+    radial-gradient(50% 44% at 8% 94%, rgba(99, 102, 241, 0.078) 0%, transparent 62%),
+    linear-gradient(155deg, #0d0d13 0%, #0c0c0f 52%, #0e0c11 100%);
+}
+
+/* 60fps Harmonized Salon Sub-Module KPI Cards — Light Cashfree Pastel Silk (Zero Green Gradients) */
 .kpiToneNeutral,
 .kpiToneMint,
 .kpiToneTeal,
@@ -193,12 +230,53 @@
 .kpiToneRose,
 .kpiToneCoral,
 .kpiToneAmber {
-  background-color: rgba(255, 255, 255, 0.96);
-  border-color: rgba(15, 23, 42, 0.08);
+  background-color: rgba(255, 255, 255, 0.94);
+  border-color: rgba(105, 51, 211, 0.09);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
     0 1px 3px rgba(15, 23, 42, 0.03),
-    0 6px 16px -10px rgba(15, 23, 42, 0.07);
+    0 6px 16px -10px rgba(79, 70, 229, 0.08);
+}
+
+.kpiToneNeutral,
+.kpiToneMint,
+.kpiToneTeal {
+  background-image:
+    radial-gradient(110% 95% at 100% 0%, rgba(167, 162, 224, 0.15) 0%, transparent 60%),
+    linear-gradient(142deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 246, 254, 0.94) 100%);
+  border-color: rgba(99, 102, 241, 0.16);
+}
+
+.kpiToneBlue,
+.kpiToneSky {
+  background-image:
+    radial-gradient(110% 95% at 100% 0%, rgba(147, 197, 253, 0.18) 0%, transparent 60%),
+    linear-gradient(142deg, rgba(255, 255, 255, 0.96) 0%, rgba(242, 247, 255, 0.94) 100%);
+  border-color: rgba(59, 130, 246, 0.17);
+}
+
+.kpiTonePurple,
+.kpiToneIndigo {
+  background-image:
+    radial-gradient(110% 95% at 100% 0%, rgba(196, 181, 253, 0.2) 0%, transparent 60%),
+    linear-gradient(142deg, rgba(255, 255, 255, 0.96) 0%, rgba(247, 244, 255, 0.94) 100%);
+  border-color: rgba(124, 58, 237, 0.18);
+}
+
+.kpiTonePink,
+.kpiToneRose,
+.kpiToneCoral {
+  background-image:
+    radial-gradient(110% 95% at 100% 0%, rgba(251, 207, 232, 0.22) 0%, transparent 60%),
+    linear-gradient(142deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 245, 249, 0.94) 100%);
+  border-color: rgba(236, 72, 153, 0.17);
+}
+
+.kpiToneAmber {
+  background-image:
+    radial-gradient(110% 95% at 100% 0%, rgba(253, 230, 138, 0.22) 0%, transparent 60%),
+    linear-gradient(142deg, rgba(255, 255, 255, 0.96) 0%, rgba(255, 249, 241, 0.94) 100%);
+  border-color: rgba(217, 119, 6, 0.17);
 }
 
 :global(.dark) .kpiToneNeutral,
@@ -213,28 +291,52 @@
 :global(.dark) .kpiToneCoral,
 :global(.dark) .kpiToneAmber {
   background-color: #15161b;
-  border-color: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.095);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.13),
     0 6px 18px -8px rgba(0, 0, 0, 0.48);
 }
 
-/* Subtle Domain-Matched Hairline Edge Accents */
-.kpiToneBlue { border-color: rgba(37, 99, 235, 0.18); }
-.kpiTonePurple, .kpiToneIndigo { border-color: rgba(124, 58, 237, 0.18); }
-.kpiTonePink { border-color: rgba(219, 39, 119, 0.18); }
-.kpiToneTeal, .kpiToneMint { border-color: rgba(13, 148, 136, 0.18); }
-.kpiToneSky { border-color: rgba(2, 132, 199, 0.18); }
-.kpiToneCoral, .kpiToneRose { border-color: rgba(225, 29, 72, 0.20); }
-.kpiToneAmber { border-color: rgba(217, 119, 6, 0.20); }
+:global(.dark) .kpiToneNeutral,
+:global(.dark) .kpiToneMint,
+:global(.dark) .kpiToneTeal {
+  background-image:
+    radial-gradient(105% 90% at 100% 0%, rgba(129, 140, 248, 0.105) 0%, transparent 58%),
+    linear-gradient(148deg, rgba(25, 25, 34, 0.95) 0%, rgba(21, 22, 27, 0.97) 100%);
+  border-color: rgba(129, 140, 248, 0.18);
+}
 
-:global(.dark) .kpiToneBlue { border-color: rgba(56, 189, 248, 0.20); }
-:global(.dark) .kpiTonePurple, :global(.dark) .kpiToneIndigo { border-color: rgba(167, 139, 250, 0.20); }
-:global(.dark) .kpiTonePink { border-color: rgba(244, 114, 182, 0.20); }
-:global(.dark) .kpiToneTeal, :global(.dark) .kpiToneMint { border-color: rgba(52, 211, 153, 0.20); }
-:global(.dark) .kpiToneSky { border-color: rgba(56, 189, 248, 0.20); }
-:global(.dark) .kpiToneCoral, :global(.dark) .kpiToneRose { border-color: rgba(251, 113, 133, 0.22); }
-:global(.dark) .kpiToneAmber { border-color: rgba(251, 191, 36, 0.20); }
+:global(.dark) .kpiToneBlue,
+:global(.dark) .kpiToneSky {
+  background-image:
+    radial-gradient(105% 90% at 100% 0%, rgba(56, 189, 248, 0.1) 0%, transparent 58%),
+    linear-gradient(148deg, rgba(22, 26, 36, 0.95) 0%, rgba(21, 22, 27, 0.97) 100%);
+  border-color: rgba(56, 189, 248, 0.19);
+}
+
+:global(.dark) .kpiTonePurple,
+:global(.dark) .kpiToneIndigo {
+  background-image:
+    radial-gradient(105% 90% at 100% 0%, rgba(167, 139, 250, 0.115) 0%, transparent 58%),
+    linear-gradient(148deg, rgba(28, 24, 38, 0.95) 0%, rgba(21, 22, 27, 0.97) 100%);
+  border-color: rgba(167, 139, 250, 0.2);
+}
+
+:global(.dark) .kpiTonePink,
+:global(.dark) .kpiToneRose,
+:global(.dark) .kpiToneCoral {
+  background-image:
+    radial-gradient(105% 90% at 100% 0%, rgba(244, 114, 182, 0.095) 0%, transparent 58%),
+    linear-gradient(148deg, rgba(31, 23, 30, 0.95) 0%, rgba(21, 22, 27, 0.97) 100%);
+  border-color: rgba(244, 114, 182, 0.2);
+}
+
+:global(.dark) .kpiToneAmber {
+  background-image:
+    radial-gradient(105% 90% at 100% 0%, rgba(251, 191, 36, 0.085) 0%, transparent 58%),
+    linear-gradient(148deg, rgba(30, 26, 23, 0.95) 0%, rgba(21, 22, 27, 0.97) 100%);
+  border-color: rgba(251, 191, 36, 0.19);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .salonBentoSurface {

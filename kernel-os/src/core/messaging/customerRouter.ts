@@ -7,6 +7,7 @@ import { stringify as csvStringify } from 'csv-stringify/sync';
 import Customer from './Customer';
 import User from '../auth/User';
 import Message from './Message';
+import CallRecord from '../../models/telephony/CallRecord';
 import { requireAuth, requireRole } from '../auth/authMiddleware';
 import { enforceTenantScope, extractTenantCandidates } from '../auth/enforceTenantScope';
 import { broadcastRealtimeEvent } from '../events/pusherService';
@@ -18,6 +19,10 @@ import { checkWhatsAppNumberExists } from './numberVerifier';
 import { triggerWorkflowsForEvent } from '../automation/workflowEngine';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
 import { syncCustomerToDeveloperDatabase } from '../real_estate/developerClientSyncService';
+import {
+  buildCustomerOperationalAnalyticsMap,
+  formatInrCurrency,
+} from './customerAnalyticsEnricher';
 
 const router = Router();
 
@@ -235,22 +240,64 @@ router.get('/', async (req: Request, res: Response) => {
       Customer.countDocuments(query)
     ]);
 
-    // Attach last message preview for each customer (for chat list display)
+    // Attach last message preview and trailing inbound unreadCount for each customer
     const customerIds = customers.map((c: any) => c._id);
-    const lastMessages = await Message.aggregate([
-      { $match: { customerId: { $in: customerIds }, tenantId: new mongoose.Types.ObjectId(tenantId), isDeleted: { $ne: true }, isInternalNote: { $ne: true } } },
-      { $sort: { createdAt: -1 } },
-      { $group: { _id: '$customerId', content: { $first: '$content' }, direction: { $first: '$direction' }, createdAt: { $first: '$createdAt' }, isInternalNote: { $first: '$isInternalNote' } } }
-    ]);
+    const tenantObjId = new mongoose.Types.ObjectId(tenantId);
+    const [lastMessages, recentDirs] = customerIds.length
+      ? await Promise.all([
+          Message.aggregate([
+            {
+              $match: {
+                customerId: { $in: customerIds },
+                tenantId: tenantObjId,
+                isDeleted: { $ne: true },
+                isInternalNote: { $ne: true },
+              },
+            },
+            { $sort: { createdAt: -1 } },
+            {
+              $group: {
+                _id: '$customerId',
+                content: { $first: '$content' },
+                direction: { $first: '$direction' },
+                createdAt: { $first: '$createdAt' },
+                isInternalNote: { $first: '$isInternalNote' },
+              },
+            },
+          ]),
+          Message.find({
+            customerId: { $in: customerIds },
+            tenantId: tenantObjId,
+            isDeleted: { $ne: true },
+            isInternalNote: { $ne: true },
+          })
+            .select('customerId direction createdAt')
+            .sort({ createdAt: -1 })
+            .lean(),
+        ])
+      : [[], []];
 
     const lastMsgMap: Record<string, { content: string; direction: string; createdAt: string }> = {};
     for (const lm of lastMessages) {
       lastMsgMap[lm._id.toString()] = { content: lm.content, direction: lm.direction, createdAt: lm.createdAt };
     }
 
+    const unreadCountMap: Record<string, number> = {};
+    const closedCountSet = new Set<string>();
+    for (const msg of recentDirs as any[]) {
+      const cid = String(msg.customerId);
+      if (closedCountSet.has(cid)) continue;
+      if (msg.direction === 'inbound') {
+        unreadCountMap[cid] = (unreadCountMap[cid] || 0) + 1;
+      } else {
+        closedCountSet.add(cid);
+      }
+    }
+
     const enriched = customers.map((c: any) => ({
       ...c,
-      lastMessagePreview: lastMsgMap[c._id.toString()] || null
+      unreadCount: unreadCountMap[c._id.toString()] || 0,
+      lastMessagePreview: lastMsgMap[c._id.toString()] || null,
     }));
 
     return res.status(200).json({ customers: enriched, total, page, limit });
@@ -1285,7 +1332,18 @@ router.post('/import', async (req: Request, res: Response) => {
   }
 });
 
-// ── 7. GET /api/customers/export :  Export to CSV ─────────────────────────────
+function normalizeCustomFields(raw: unknown): Record<string, any> {
+  if (!raw) return {};
+  if (raw instanceof Map) {
+    return Object.fromEntries(Array.from(raw.entries()));
+  }
+  if (typeof raw === 'object') {
+    return { ...(raw as Record<string, any>) };
+  }
+  return {};
+}
+
+// ── 7. GET /api/customers/export/csv : Enriched Directory & CRM Export ──────
 router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
@@ -1294,7 +1352,11 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
   }
 
   try {
-    const query: any = { tenantId: new mongoose.Types.ObjectId(tenantId), isDeleted: { $ne: true } };
+    const tId = new mongoose.Types.ObjectId(tenantId);
+    const query: any = { tenantId: tId, isDeleted: { $ne: true } };
+    if (req.query.customerId && mongoose.Types.ObjectId.isValid(String(req.query.customerId))) {
+      query._id = new mongoose.Types.ObjectId(String(req.query.customerId));
+    }
     if (req.query.leadStage) query.leadStage = req.query.leadStage;
     if (req.query.chatStatus) query.chatStatus = req.query.chatStatus;
     if (req.query.tag && req.query.tag !== 'all') query.tags = req.query.tag;
@@ -1305,23 +1367,318 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
       query.$or = [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }];
     }
 
-    const customers = await Customer.find(query).sort({ createdAt: -1 }).lean();
+    const customers = await Customer.find(query)
+      .populate('assignedTo', 'name email')
+      .sort({ createdAt: -1 })
+      .lean();
 
-    const rows = customers.map(c => ({
-      Phone: c.phone,
-      Name: c.name,
-      Email: c.email || '',
-      Status: c.chatStatus,
-      Labels: (c.tags || []).join('; '),
-      OptOut: c.optOut ? 'YES' : 'NO',
-      LastInteraction: c.lastInteraction ? new Date(c.lastInteraction).toISOString() : '',
-      CreatedAt: new Date(c.createdAt).toISOString()
-    }));
+    const customerIds = customers.map((c) => c._id);
+    const verticalHint =
+      typeof req.query.vertical === 'string'
+        ? req.query.vertical
+        : typeof req.headers['x-active-vertical'] === 'string'
+        ? req.headers['x-active-vertical']
+        : undefined;
 
-    const csvContent = csvStringify(rows, { header: true });
+    const [callStats, msgStats, analyticsMap] = customerIds.length
+      ? await Promise.all([
+          CallRecord.aggregate([
+            { $match: { tenantId: tId, customerId: { $in: customerIds } } },
+            { $sort: { createdAt: -1 } },
+            {
+              $group: {
+                _id: '$customerId',
+                callCount: { $sum: 1 },
+                latestSummary: { $first: '$summary' },
+                latestOutcome: { $first: '$outcome' },
+                latestSentiment: { $first: '$sentiment' },
+                latestCallAt: { $first: '$createdAt' },
+              },
+            },
+          ]),
+          Message.aggregate([
+            { $match: { tenantId: tId, customerId: { $in: customerIds }, isDeleted: { $ne: true } } },
+            { $sort: { createdAt: -1 } },
+            {
+              $group: {
+                _id: '$customerId',
+                messageCount: { $sum: 1 },
+                latestMessage: { $first: '$content' },
+                latestDirection: { $first: '$direction' },
+              },
+            },
+          ]),
+          buildCustomerOperationalAnalyticsMap(tenantId, customers, verticalHint),
+        ])
+      : [[], [], new Map()];
 
-    res.setHeader('Content-Type', 'text/csv');
+    const callByCustomer = new Map(callStats.map((item: any) => [String(item._id), item]));
+    const msgByCustomer = new Map(msgStats.map((item: any) => [String(item._id), item]));
+
+    const rows = customers.map((c: any) => {
+      const cf = normalizeCustomFields(c.customFields);
+      const calls = callByCustomer.get(String(c._id));
+      const msgs = msgByCustomer.get(String(c._id));
+      const op = analyticsMap.get(String(c._id));
+      const assignedObj = c.assignedTo && typeof c.assignedTo === 'object' ? c.assignedTo : null;
+      const customExtra = Object.entries(cf)
+        .filter(([k]) => !['budgetRange', 'assignedStaffName', 'source', 'batchName', 'interestedProject'].includes(k))
+        .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v ?? '')}`)
+        .join(' | ');
+
+      return {
+        CustomerId: String(c._id),
+        Name: c.name || '',
+        WhatsAppName: c.whatsappName || '',
+        Phone: c.phone || '',
+        Email: c.email || '',
+        Status: c.chatStatus || '',
+        LeadStage: c.leadStage || '',
+        ClientSegment: op?.loyaltyAndProfile.segment || '',
+        MembershipTier: op?.loyaltyAndProfile.membershipTier || 'None',
+        LoyaltyPoints: op?.loyaltyAndProfile.loyaltyPoints ?? 0,
+        WalletBalanceINR: op?.loyaltyAndProfile.walletBalance ?? 0,
+        LifetimeSpendLTV: op?.ltvFormatted || cf.budgetRange || formatInrCurrency(0),
+        LTVSource: op?.ltvSource || 'none',
+        TotalAppointments: op?.appointments.total ?? 0,
+        CompletedVisits: op?.loyaltyAndProfile.totalVisits ?? 0,
+        UpcomingAppointments: op?.appointments.upcoming ?? 0,
+        CancelledOrNoShow: op?.appointments.cancelledOrNoShow ?? 0,
+        LastAppointmentDate: op?.appointments.lastAppointmentAt || '',
+        LastServiceOrVisit: op?.appointments.lastService || '',
+        NextUpcomingAppointment: op?.appointments.nextAppointmentAt || '',
+        NextScheduledService: op?.appointments.nextService || '',
+        InvoicesTotal: op?.billing.invoicesCount ?? 0,
+        PaidInvoicesCount: op?.billing.paidCount ?? 0,
+        TotalPaidAmountINR: op?.billing.totalPaidAmount ?? 0,
+        PendingInvoicesCount: op?.billing.pendingCount ?? 0,
+        PendingDueAmountINR: op?.billing.pendingDueAmount ?? 0,
+        PreferredPaymentMethod: op?.billing.preferredPaymentMethod || '',
+        LastPaymentDate: op?.billing.lastPaymentAt || '',
+        ActivePackages: op?.loyaltyAndProfile.activePackages.join('; ') || '',
+        ConsentFormsCount: op?.loyaltyAndProfile.formsCount ?? 0,
+        SignedFormsCount: op?.loyaltyAndProfile.signedFormsCount ?? 0,
+        AllergiesAndPatchAlerts: op?.loyaltyAndProfile.allergiesOrAlerts || '',
+        WaitlistCount: op?.loyaltyAndProfile.waitlistCount ?? 0,
+        TreatmentNotes: op?.loyaltyAndProfile.treatmentNotes || '',
+        ChatQueue: c.chatQueue || '',
+        ChannelLabel: c.channelLabel || '',
+        Labels: (c.tags || []).join('; '),
+        PreferredStaff: op?.loyaltyAndProfile.preferredStaff || cf.assignedStaffName || assignedObj?.name || '',
+        SourceChannel: cf.source || '',
+        BatchName: cf.batchName || '',
+        InterestedServiceOrProject: cf.interestedProject || '',
+        OptOut: c.optOut ? 'YES' : 'NO',
+        SLABreached: c.slaBreached ? 'YES' : 'NO',
+        MessageCount: msgs?.messageCount || 0,
+        LatestMessageSummary: msgs?.latestMessage ? String(msgs.latestMessage).replace(/\s+/g, ' ').slice(0, 160) : '',
+        CallCount: calls?.callCount || 0,
+        LatestCallSummary: calls?.latestSummary ? String(calls.latestSummary).replace(/\s+/g, ' ') : '',
+        LatestCallOutcome: calls?.latestOutcome || '',
+        LatestCallSentiment: calls?.latestSentiment || '',
+        CustomFields: customExtra,
+        LastMessageReceivedAt: c.lastMessageReceivedAt ? new Date(c.lastMessageReceivedAt).toISOString() : '',
+        LastMessageSentAt: c.lastMessageSentAt ? new Date(c.lastMessageSentAt).toISOString() : '',
+        LastInteraction: c.lastInteraction ? new Date(c.lastInteraction).toISOString() : '',
+        CreatedAt: c.createdAt ? new Date(c.createdAt).toISOString() : '',
+      };
+    });
+
+    const csvContent = '\uFEFF' + csvStringify(rows, { header: true });
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="customers_${Date.now()}.csv"`);
+    return res.status(200).send(csvContent);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 7b. GET /api/customers/:id/export : Full Single-Client Dossier (Profile + CRM + Calls + Webhook Messages) ──
+router.get('/:id/export', async (req: Request, res: Response) => {
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid customer ID.' });
+    }
+    const tId = new mongoose.Types.ObjectId(tenantId);
+    const cId = new mongoose.Types.ObjectId(req.params.id);
+
+    const customer: any = await Customer.findOne({ _id: cId, tenantId: tId, isDeleted: { $ne: true } })
+      .populate('assignedTo', 'name email')
+      .lean();
+    if (!customer) {
+      return res.status(404).json({ error: 'Customer not found.' });
+    }
+
+    const verticalHint =
+      typeof req.query.vertical === 'string'
+        ? req.query.vertical
+        : typeof req.headers['x-active-vertical'] === 'string'
+        ? req.headers['x-active-vertical']
+        : undefined;
+
+    const [calls, messages, analyticsMap] = await Promise.all([
+      CallRecord.find({
+        tenantId: tId,
+        $or: [{ customerId: cId }, { phone: customer.phone }],
+      })
+        .sort({ createdAt: -1 })
+        .lean(),
+      Message.find({
+        tenantId: tId,
+        customerId: cId,
+        isDeleted: { $ne: true },
+      })
+        .sort({ createdAt: 1 })
+        .lean(),
+      buildCustomerOperationalAnalyticsMap(tenantId, [customer], verticalHint),
+    ]);
+
+    const cf = normalizeCustomFields(customer.customFields);
+    const assignedObj = customer.assignedTo && typeof customer.assignedTo === 'object' ? customer.assignedTo : null;
+    const analytics = analyticsMap.get(String(customer._id)) || null;
+
+    if (String(req.query.format || '').toLowerCase() === 'json') {
+      return res.status(200).json({
+        customer: {
+          ...customer,
+          customFields: cf,
+        },
+        analytics,
+        calls,
+        messages,
+      });
+    }
+
+    const lines: string[][] = [
+      ['SECTION', 'FIELD / TIMESTAMP', 'VALUE / DIRECTION', 'DETAILS / STATUS', 'METADATA / MEDIA / TRANSCRIPT'],
+      ['CLIENT PROFILE', 'Customer ID', String(customer._id), customer.chatStatus || '', ''],
+      ['CLIENT PROFILE', 'Name', customer.name || '', customer.whatsappName ? `WhatsApp: ${customer.whatsappName}` : '', ''],
+      ['CLIENT PROFILE', 'Phone', customer.phone || '', customer.channelLabel || '', ''],
+      ['CLIENT PROFILE', 'Email', customer.email || '', '', ''],
+      ['CLIENT PROFILE', 'Segment & Status', `Status: ${customer.chatStatus || 'open'}`, `Stage: ${customer.leadStage || 'new_lead'} | Queue: ${customer.chatQueue || 'General'}`, `SLA Breached: ${customer.slaBreached ? 'YES' : 'NO'} | OptOut: ${customer.optOut ? 'YES' : 'NO'}`],
+      ['CLIENT PROFILE', 'Labels / Tags', (customer.tags || []).join(', ') || 'None', '', ''],
+      ['CLIENT PROFILE', 'Created At', customer.createdAt ? new Date(customer.createdAt).toISOString() : '', `Last Interaction: ${customer.lastInteraction ? new Date(customer.lastInteraction).toISOString() : 'N/A'}`, `24h Last Inbound: ${customer.lastMessageReceivedAt ? new Date(customer.lastMessageReceivedAt).toISOString() : 'Closed'}`],
+      ['CRM INSIGHTS', 'Lifetime Spend / LTV', analytics?.ltvFormatted || String(cf.budgetRange || formatInrCurrency(0)), `Source: ${analytics?.ltvSource || 'none'} | Preferred Staff: ${analytics?.loyaltyAndProfile.preferredStaff || cf.assignedStaffName || assignedObj?.name || 'N/A'}`, `Acquisition: ${cf.source || 'Direct'}${cf.batchName ? ` | Batch: ${cf.batchName}` : ''}`],
+    ];
+
+    if (analytics) {
+      lines.push([
+        'LOYALTY & RETENTION',
+        'Membership & Balance',
+        `Segment: ${analytics.loyaltyAndProfile.segment || 'N/A'} | Tier: ${analytics.loyaltyAndProfile.membershipTier}`,
+        `Loyalty Points: ${analytics.loyaltyAndProfile.loyaltyPoints} | Wallet: ${formatInrCurrency(analytics.loyaltyAndProfile.walletBalance)}`,
+        `Packages: ${analytics.loyaltyAndProfile.activePackages.join('; ') || 'None'} | Total Visits: ${analytics.loyaltyAndProfile.totalVisits}`,
+      ]);
+      lines.push([
+        'APPOINTMENTS SUMMARY',
+        'Visits Breakdown',
+        `Total: ${analytics.appointments.total} | Completed: ${analytics.appointments.completed}`,
+        `Upcoming: ${analytics.appointments.upcoming} | Cancelled/No-Show: ${analytics.appointments.cancelledOrNoShow}`,
+        `Last: ${analytics.appointments.lastService || 'N/A'} (${analytics.appointments.lastAppointmentAt || 'N/A'}) | Next: ${analytics.appointments.nextService || 'N/A'} (${analytics.appointments.nextAppointmentAt || 'N/A'})`,
+      ]);
+      lines.push([
+        'BILLING SUMMARY',
+        'Invoices & Dues',
+        `Paid Invoices: ${analytics.billing.paidCount}/${analytics.billing.invoicesCount} (${formatInrCurrency(analytics.billing.totalPaidAmount)})`,
+        `Pending Invoices: ${analytics.billing.pendingCount} (${formatInrCurrency(analytics.billing.pendingDueAmount)} due) | Refunded: ${formatInrCurrency(analytics.billing.refundedAmount)}`,
+        `Preferred Method: ${analytics.billing.preferredPaymentMethod || 'N/A'} | Last Payment: ${analytics.billing.lastPaymentAt || 'N/A'}`,
+      ]);
+      if (
+        analytics.loyaltyAndProfile.formsCount > 0 ||
+        analytics.loyaltyAndProfile.allergiesOrAlerts ||
+        analytics.loyaltyAndProfile.waitlistCount > 0 ||
+        analytics.loyaltyAndProfile.treatmentNotes
+      ) {
+        lines.push([
+          'COMPLIANCE & NOTES',
+          'Forms, Allergies & Waitlist',
+          `Consent Forms: ${analytics.loyaltyAndProfile.signedFormsCount}/${analytics.loyaltyAndProfile.formsCount} signed | Waitlist: ${analytics.loyaltyAndProfile.waitlistCount}`,
+          `Allergies/Patch Alerts: ${analytics.loyaltyAndProfile.allergiesOrAlerts || 'None'}`,
+          `Notes: ${analytics.loyaltyAndProfile.treatmentNotes || 'None'}${analytics.loyaltyAndProfile.waitlistSummary ? ` || Waitlist: ${analytics.loyaltyAndProfile.waitlistSummary}` : ''}`,
+        ]);
+      }
+      for (const appt of analytics.appointments.recent) {
+        lines.push([
+          'APPOINTMENT RECORD',
+          appt.date || '',
+          `${appt.serviceName} (${appt.status})`,
+          `Staff: ${appt.staffName || 'N/A'} | Price: ${formatInrCurrency(appt.price)}`,
+          '',
+        ]);
+      }
+      for (const inv of analytics.billing.recent) {
+        lines.push([
+          'INVOICE / PAYMENT',
+          inv.date || inv.invoiceId,
+          `${inv.invoiceId} · ${formatInrCurrency(inv.amount)} (${inv.status})`,
+          `Paid: ${formatInrCurrency(inv.paidAmount)} | Due: ${formatInrCurrency(inv.pendingAmount)} | Method: ${inv.paymentMethod || 'N/A'}`,
+          inv.itemsSummary || '',
+        ]);
+      }
+    }
+
+    for (const [key, val] of Object.entries(cf)) {
+      if (['budgetRange', 'assignedStaffName', 'source', 'batchName'].includes(key)) continue;
+      lines.push([
+        'CUSTOM FIELD',
+        key,
+        typeof val === 'object' ? JSON.stringify(val) : String(val ?? ''),
+        '',
+        '',
+      ]);
+    }
+
+    lines.push([
+      'SUMMARY',
+      'Overview',
+      `Messages: ${messages.length} | Calls: ${calls.length}`,
+      calls[0]?.summary ? `Latest Call: ${calls[0].summary}` : 'No calls recorded',
+      messages.length > 0
+        ? `Latest Msg (${messages[messages.length - 1].direction}): ${String(messages[messages.length - 1].content || '').slice(0, 180)}`
+        : 'No messages recorded',
+    ]);
+
+    for (const call of calls as any[]) {
+      lines.push([
+        'CALL & SUMMARY',
+        call.createdAt ? new Date(call.createdAt).toISOString() : '',
+        `${call.mode || 'manual'} (${call.direction || 'outbound'}) · ${call.outcome || call.status || ''}`,
+        `Duration: ${call.durationSeconds || 0}s | Sentiment: ${call.sentiment || 'neutral'} | Agent: ${call.agentName || 'Staff'}`,
+        `Summary: ${call.summary || ''}${call.transcript ? ` || Transcript: ${call.transcript}` : ''}${call.recordingUrl ? ` || Audio: ${call.recordingUrl}` : ''}`,
+      ]);
+    }
+
+    for (const m of messages as any[]) {
+      const metaParts = [
+        m.isInternalNote ? 'Internal Team Note' : '',
+        m.whatsappMessageId ? `wamid: ${m.whatsappMessageId}` : '',
+        m.mediaUrl ? `Media: ${m.mediaUrl}` : '',
+        m.fileName ? `File: ${m.fileName}` : '',
+        m.transcription ? `Transcription: ${m.transcription}` : '',
+        m.errorDetails ? `Error: ${m.errorDetails}` : '',
+      ].filter(Boolean);
+
+      lines.push([
+        m.isInternalNote ? 'INTERNAL NOTE' : 'CHAT MESSAGE',
+        m.createdAt ? new Date(m.createdAt).toISOString() : '',
+        `${m.direction || 'outbound'} (${m.senderName || m.senderType || ''})`,
+        `${m.messageType || 'text'} · ${m.status || ''}`,
+        `${m.content || ''}${metaParts.length > 0 ? ` || ${metaParts.join(' | ')}` : ''}`,
+      ]);
+    }
+
+    const safeName = String(customer.name || customer.phone || 'client').replace(/[^a-z0-9_-]+/gi, '_');
+    const csvContent = '\uFEFF' + csvStringify(lines);
+
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}_full_dossier_${Date.now()}.csv"`);
     return res.status(200).send(csvContent);
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

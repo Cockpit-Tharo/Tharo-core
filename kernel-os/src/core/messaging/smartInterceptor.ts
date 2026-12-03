@@ -1,4 +1,5 @@
 import axios from 'axios';
+import FormData from 'form-data';
 import mongoose from 'mongoose';
 import Tenant, { ITenant, IWhatsAppChannel } from '../tenant/Tenant';
 import Customer, { ICustomer } from './Customer';
@@ -68,7 +69,11 @@ export interface ISendMessageOptions {
   templateParams?: string[];
   customText?: string;
   mediaUrl?: string;
-  mediaType?: 'image' | 'video' | 'document';
+  mediaId?: string;
+  mimeType?: string;
+  fileName?: string;
+  mediaBuffer?: Buffer;
+  mediaType?: 'image' | 'video' | 'document' | 'audio';
   interactive?: IInteractivePayload;
   replyToMessageId?: string;
   replyTo?: {
@@ -303,6 +308,10 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     templateParams = [],
     customText,
     mediaUrl,
+    mediaId,
+    mimeType,
+    fileName,
+    mediaBuffer,
     mediaType = 'image',
     interactive,
     replyToMessageId
@@ -537,17 +546,59 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   }
 
-  if (!payload.type && sendAsFreeForm && (resolvedText || mediaUrl)) {
-    // ── SENDING AS FREE-FORM PLAIN TEXT IN OPEN 24H WINDOW (₹0 META COST) ───
+  let resolvedMediaId = mediaId;
+
+  if (!payload.type && sendAsFreeForm && (resolvedText || mediaUrl || resolvedMediaId || mediaBuffer)) {
+    // ── SENDING AS FREE-FORM PLAIN TEXT OR MEDIA IN OPEN 24H WINDOW (₹0 META COST) ───
     const textWithMenu =
       menuOptions.length > 0 && resolvedText
         ? formatNumberedPlainTextMenu(resolvedText, menuOptions)
         : resolvedText || '';
 
+    const isSimulatedChannel =
+      !channel.accessToken || channel.accessToken.includes('Demo') || channel.accessToken.startsWith('mock_');
     const isPublicMediaUrl = Boolean(
       mediaUrl && /^https:\/\/(?!(localhost|127\.0\.0\.1|0\.0\.0\.0)(:|\/|$))/i.test(mediaUrl)
     );
-    if (mediaUrl && isPublicMediaUrl) {
+
+    if (mediaType === 'audio' && (mediaUrl || resolvedMediaId || mediaBuffer)) {
+      // Meta Graph API requires audio payload with { id } or { link } and strictly forbids `caption`
+      if (!isSimulatedChannel && !resolvedMediaId && mediaBuffer) {
+        const baseMime = (mimeType || 'audio/ogg').split(';')[0].trim().toLowerCase();
+        const formData = new FormData();
+        formData.append('messaging_product', 'whatsapp');
+        formData.append('type', baseMime);
+        formData.append('file', mediaBuffer, {
+          filename: fileName || `voice-note.${baseMime.includes('mp4') ? 'm4a' : 'ogg'}`,
+          contentType: baseMime
+        });
+        const uploadRes = await executeWithMetaBackoff(() =>
+          axios.post(`${GRAPH_URL}/${channel.phoneNumberId}/media`, formData, {
+            headers: {
+              Authorization: `Bearer ${channel.accessToken}`,
+              ...formData.getHeaders()
+            },
+            timeout: 15000
+          })
+        );
+        resolvedMediaId = uploadRes.data?.id;
+      }
+
+      if (resolvedMediaId) {
+        payload.type = 'audio';
+        payload.audio = { id: resolvedMediaId };
+      } else if (mediaUrl && isPublicMediaUrl) {
+        payload.type = 'audio';
+        payload.audio = { link: mediaUrl };
+      } else if (isSimulatedChannel && mediaUrl) {
+        payload.type = 'audio';
+        payload.audio = { link: mediaUrl };
+      } else {
+        throw new Error('Cannot dispatch voice message on live Meta WhatsApp without an uploaded media ID or public HTTPS audio URL.');
+      }
+
+      finalContent = textWithMenu || '[Voice message]';
+    } else if (mediaUrl && isPublicMediaUrl) {
       payload.type = mediaType;
       payload[mediaType] = {
         link: mediaUrl,
@@ -698,7 +749,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     messageType: interactive && !convertButtonToPlainMenu
       ? 'interactive'
       : sendAsFreeForm
-      ? mediaUrl && payload.type !== 'text'
+      ? (mediaUrl || resolvedMediaId) && payload.type !== 'text'
         ? mediaType
         : 'text'
       : 'template',
@@ -710,6 +761,9 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     status: 'sent',
     content: finalContent,
     mediaUrl,
+    mediaId: resolvedMediaId,
+    mimeType,
+    fileName,
     whatsappMessageId: wamid,
     contextMessageId: options.replyToMessageId || options.replyTo?.messageId,
     replyTo: options.replyTo

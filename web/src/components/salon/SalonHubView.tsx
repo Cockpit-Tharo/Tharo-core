@@ -18,6 +18,7 @@ import {
   resolveSalonActorIdentity,
 } from '@/lib/salonDashboardGreeting';
 import { DashboardWidgetGrid } from '@/components/widgets/DashboardWidgetGrid';
+import bentoStyles from '@/components/widgets/SalonBento.module.css';
 import {
   CalendarDays,
   CreditCard,
@@ -1232,14 +1233,14 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   return (
     <div
       data-tahoe-tooltip-scope="true"
-      className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-transparent text-slate-900 dark:text-zinc-100 font-sans"
+      className={`flex-1 flex flex-col h-full min-w-0 overflow-hidden ${bentoStyles.salonCashfreeCanvas} text-slate-900 dark:text-zinc-100 font-sans`}
     >
       <TahoeDelegatedTooltips />
       {/* ── UNIFIED SALON ACTION HEADER BAR (Greetings take top header slot on Dashboard) ── */}
       <header
         className={`px-3 sm:px-6 ${
           currentSubTab === 'dashboard' ? 'py-3 sm:py-3.5' : 'py-2.5'
-        } bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0`}
+        } bg-white/68 dark:bg-[#121216]/72 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0`}
       >
         {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
         <div className="min-w-0 flex-1 py-0.5">

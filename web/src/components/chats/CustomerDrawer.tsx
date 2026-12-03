@@ -69,6 +69,7 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   const [campaignHistory, setCampaignHistory] = useState<Array<{ id: string; campaignName: string; templateName: string; status: string; executedAt: string }>>([]);
   const [isEnrollingWorkflow, setIsEnrollingWorkflow] = useState(false);
   const [callHistory, setCallHistory] = useState<CallRecord[]>([]);
+  const [liveAnalytics, setLiveAnalytics] = useState<any>(null);
   const [expandedCallIds, setExpandedCallIds] = useState<Record<string, boolean>>({});
   const [callModalState, setCallModalState] = useState<{ open: boolean; mode: 'twilio' | 'manual' }>({
     open: false,
@@ -92,8 +93,25 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
     let active = true;
     fetchCallHistory();
 
+    const fetchDossierAnalytics = () => {
+      if (!customer._id) return;
+      const qs = tenant?.id
+        ? `?tenantId=${encodeURIComponent(tenant.id)}&format=json`
+        : '?format=json';
+      apiClient<{ analytics?: any }>(`/api/customers/${customer._id}/export${qs}`)
+        .then((res) => {
+          if (active && res?.analytics) setLiveAnalytics(res.analytics);
+        })
+        .catch(() => {});
+    };
+
+    fetchDossierAnalytics();
+
     const onMetaUpdate = () => {
-      if (active) fetchCallHistory();
+      if (active) {
+        fetchCallHistory();
+        fetchDossierAnalytics();
+      }
     };
     window.addEventListener('tharo:metadata_updated', onMetaUpdate);
 
@@ -223,19 +241,21 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
     setIsQuickActionLoading(true);
     setQuickPaymentNotice(null);
     try {
-      const res = await apiClient<string>('/api/customers/export/csv');
+      const qs = tenant?.id ? `?tenantId=${encodeURIComponent(tenant.id)}` : '';
+      const res = await apiClient<string>(`/api/customers/${customer._id}/export${qs}`);
       const csvContent = typeof res === 'string' ? res : (res as any)?.csvContent || '';
-      const blob = new Blob([csvContent], { type: 'text/csv' });
+      const safeName = (customer.name || customer.phone || 'client').replace(/[^a-z0-9_-]+/gi, '_');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `customer_${customer.phone}_${Date.now()}.csv`;
+      a.download = `${safeName}_full_dossier_${Date.now()}.csv`;
       a.click();
       window.URL.revokeObjectURL(url);
-      setQuickPaymentNotice('Customer CSV exported.');
+      setQuickPaymentNotice('Full client profile, summary & chat exported.');
       setTimeout(() => setQuickPaymentNotice(null), 3000);
     } catch (err: any) {
-      setQuickPaymentNotice(err.message || 'CSV Export failed');
+      setQuickPaymentNotice(err.message || 'Client Export failed');
       setTimeout(() => setQuickPaymentNotice(null), 3000);
     } finally {
       setIsQuickActionLoading(false);
@@ -384,18 +404,60 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
             <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
               <span className="text-slate-500 dark:text-slate-400">{verticalProfile.ltvLabel}:</span>
               <span className="font-semibold text-slate-900 dark:text-white tabular-nums">
-                {customer.customFields?.budgetRange || verticalProfile.sampleLtv}
+                {liveAnalytics?.ltvFormatted || customer.customFields?.budgetRange || '₹0.00'}
               </span>
             </div>
+
+            {liveAnalytics && (
+              <>
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+                  <span className="text-slate-500 dark:text-slate-400">Appointments:</span>
+                  <span className="font-medium text-slate-900 dark:text-white tabular-nums">
+                    {liveAnalytics.appointments?.total ?? 0} total · {liveAnalytics.loyaltyAndProfile?.totalVisits ?? 0} visits · {liveAnalytics.appointments?.upcoming ?? 0} upcoming
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+                  <span className="text-slate-500 dark:text-slate-400">Invoices &amp; Dues:</span>
+                  <span className="font-medium text-slate-900 dark:text-white tabular-nums">
+                    {liveAnalytics.billing?.paidCount ?? 0} paid (₹{Number(liveAnalytics.billing?.totalPaidAmount || 0).toLocaleString('en-IN')})
+                    {Number(liveAnalytics.billing?.pendingDueAmount || 0) > 0
+                      ? ` · ₹${Number(liveAnalytics.billing.pendingDueAmount).toLocaleString('en-IN')} due`
+                      : ''}
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
+                  <span className="text-slate-500 dark:text-slate-400">Loyalty &amp; Tier:</span>
+                  <span className="font-medium text-slate-900 dark:text-white tabular-nums">
+                    {liveAnalytics.loyaltyAndProfile?.membershipTier || 'None'} · {liveAnalytics.loyaltyAndProfile?.loyaltyPoints ?? 0} pts
+                    {Number(liveAnalytics.loyaltyAndProfile?.walletBalance || 0) > 0
+                      ? ` · ₹${Number(liveAnalytics.loyaltyAndProfile.walletBalance).toLocaleString('en-IN')} wallet`
+                      : ''}
+                  </span>
+                </div>
+
+                {Array.isArray(liveAnalytics.loyaltyAndProfile?.activePackages) &&
+                  liveAnalytics.loyaltyAndProfile.activePackages.length > 0 && (
+                    <div className="flex justify-between gap-2 py-1 border-b border-slate-100 dark:border-white/5">
+                      <span className="text-slate-500 dark:text-slate-400 shrink-0">Packages:</span>
+                      <span className="font-medium text-[#008069] dark:text-emerald-400 text-right truncate max-w-[185px]">
+                        {liveAnalytics.loyaltyAndProfile.activePackages.join(', ')}
+                      </span>
+                    </div>
+                  )}
+              </>
+            )}
 
             <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5">
               <span className="text-slate-500 dark:text-slate-400">{verticalProfile.staffRoleLabel}:</span>
               <span className="font-semibold text-[#008069] dark:text-emerald-400">
-                {customer.customFields?.assignedStaffName ||
+                {liveAnalytics?.loyaltyAndProfile?.preferredStaff ||
+                  customer.customFields?.assignedStaffName ||
                   (typeof customer.assignedTo === 'object' && customer.assignedTo?.name
                     ? customer.assignedTo.name
                     : '') ||
-                  verticalProfile.sampleStaffName}
+                  'Unassigned'}
               </span>
             </div>
 

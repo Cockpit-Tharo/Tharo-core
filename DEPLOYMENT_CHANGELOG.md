@@ -4237,6 +4237,39 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 156. WhatsApp Suite Liquid Glass Upgrade, Voice Notes & Emoji Keyboard, Multi-Contact & Full-Dossier DB Export, Contacts Tahoe Refactor & Salon Waitlist Fix
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch
+* **Date**: 03 December 2026
+* **What was added / modified**:
+  * **WhatsApp Chats — macOS 26 Tahoe Liquid Glass, Wallpapers & Keyboard Ergonomics (`web/src/components/chats/ChatsView.tsx`, `ChatsView.module.css`, `web/src/app/globals.css`)**:
+    * Floated the thread header (`absolute top-0 inset-x-0 z-20`) and composer dock (`absolute bottom-0 inset-x-0 z-20`) directly over the full-height scrolling message stream (`pt-[72px] pb-[92px]`) so bubbles refract behind both bars as you scroll.
+    * Tuned `.salon-liquid-glass`, `.floatingHeader*`, `.floatingComposer*`, and `.specularPill*` to true Tahoe translucent glass (`rgba(255,255,255,0.72)` light / `rgba(26,26,30,0.64)` dark, `blur(30px–32px) saturate(190–195%)`) with top-left directional specular inset bevels.
+    * Scoped Salon-only Light (`384245360_1796283608944519.png`) and Dark (`7bbbf95e-e332-4528-b88e-520c55f0f9ec.png`) seamless doodle wallpapers to Salon Chats.
+    * Added WhatsApp-style row menus (`ChevronDown`), `Close Chat` / `Open Chat` persistence (`didUserCloseChatRef` + `MessageSquare` icon), `Escape` layered dismissal (exiting selection modes -> `Client Details` drawer -> active chat), connected Stage-2 `DispatchTemplateForm` (`variant="popover"`) on `Send Template >` hover (`SalonSelect.tsx` `menuZIndex={295}` + `onOpenChange`), and per-chat read/unread state (`tharo_chat_read_state`) with `Mark as unread` / `Mark as read` + backend-computed `unreadCount` pills.
+  * **Voice Messages (24h Window Open) & Phone-Style Emoji Keyboard (`ChatsView.tsx`, `WhatsAppEmojiPicker.tsx`, `kernel-os/src/server.ts`, `smartInterceptor.ts`, `web/src/lib/api.ts`)**:
+    * Added `WhatsAppEmojiPicker.tsx` inside an anchored `TahoeAnchoredPopover` with keyword search, categories (`Recent`, `Smileys`, `Gestures`, `Salon`, `Hearts`, `Booking`), `localStorage` recents, and cursor-aware insertion.
+    * Added `Mic` voice-note recording (morphing to `Send` when text is typed) via `MediaRecorder` (`audio/ogg;codecs=opus` / `audio/mp4` / `audio/mpeg` / `audio/webm` fallback), inline `<audio controls>` bubble playback, `FormData` support in `apiClient`, and `POST /api/messages/send-voice` + `GET /api/messages/media/:filename` + Meta `/media` audio dispatch in `sendWhatsAppSmartMessage`.
+  * **Live Database-Connected Exports, Multi-Contact Selection & `Client Details` Sync (`kernel-os/src/core/messaging/customerAnalyticsEnricher.ts`, `customerRouter.ts`, `CustomerDrawer.tsx`, `ChatsView.tsx`)**:
+    * Added `buildCustomerOperationalAnalyticsMap` joining `Customer` records across vertical MongoDB collections (`SalonClient`, `SalonAppointment`, `SalonInvoice`, `SalonWaitlist`, `SalonFormSubmission`, `DentalAppointment`, `DentalInvoice`, `DentalConsentForm`, `RealEstateLead`, `RealEstateDeal`, `RealEstateSiteVisit`) to compute real LTV, paid vs. pending invoices, visit/appointment breakdowns, loyalty points/tier/wallet, active packages, consent forms, and allergy/patch alerts.
+    * Wired live analytics into `GET /api/customers/export/csv`, `GET /api/customers/:id/export` (JSON & CSV dossier), `CustomerDrawer`, and `ChatsView`'s unified `Export` menu (`Select chats to export` multi-select morph + `Export all chats`).
+    * Fixed message selection bar placement inside Column 2 with visible `×`, `N selected`, `Escape` / empty-area deselect, and removed the redundant header select button.
+  * **Meta WhatsApp `STOP` / `START` Webhook Compliance (`kernel-os/src/core/webhook/webhookRouter.ts`)**:
+    * Upgraded inbound `evaluateWhatsAppOptKeyword` to match exact opt-out (`STOP`, `STOP ALL`, `UNSUBSCRIBE`, `OPT OUT`, button payloads) and opt-in (`START`, `UNSTOP`, `SUBSCRIBE`) commands without false-matching normal sentences, dispatching a one-time compliance confirmation, logging `WHATSAPP_OPT_OUT` / `WHATSAPP_OPT_IN` in `systemLogService`, broadcasting `customer:updated`, and muting automated replies after `STOP`.
+  * **Contacts Tahoe Refactor & Salon Waitlist Fix (`ContactsView.tsx`, `ContactsView.module.css`, `ContactsModals.tsx`, `SalonSplitInspector.tsx`, `SalonToolbarPrimitives.tsx`, `useAdaptiveWorkspaceLayout.ts`, `SalonWaitlistView.tsx`, `SalonHubView.tsx`, `SalonBento.module.css`)**:
+    * Migrated Contacts to macOS 26 Tahoe layout (`SalonToolbarBar`, `SalonAdaptiveFilterDrawer`, `SalonSplitInspector`, `SalonSelect`) and fixed broken `dark:${styles.*}` class interpolations.
+    * Fixed Salon Waitlist `Book` action missing `scheduledTime` ISO + `price` + `source: 'waitlist'`.
+    * Scoped Salon Bento non-green pastel gradients exclusively to Salon OS.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit` -> **passed (`exit code 0`, `0` errors)**.
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack + TypeScript) -> **passed (`exit code 0`, `0` errors)**.
+* **Why it was added**:
+  * Brings native macOS 26 Tahoe WhatsApp ergonomics (refractive Liquid Glass, voice notes, emoji keyboard, connected template dispatch, accurate unread counts, and instant `Escape` navigation), connects client exports & CRM drawers to live transactional database metrics, and enforces strict `STOP`/`START` WhatsApp compliance.
+* **Decision Rationale**:
+  * Computing operational LTV, appointment counts, and invoice dues server-side in a batch MongoDB enricher keeps single-chat, multi-contact, and directory exports 100% consistent without N+1 queries, while overlaying Column 2's header and composer over the scroll container unlocks genuine real-time `backdrop-filter` refraction across light and dark modes.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

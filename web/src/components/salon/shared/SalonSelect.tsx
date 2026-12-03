@@ -27,6 +27,8 @@ export interface SalonSelectProps {
   children?: React.ReactNode;
   className?: string;
   menuClassName?: string;
+  menuZIndex?: number;
+  onOpenChange?: (open: boolean) => void;
   hoverHighlightTone?: 'default' | 'mint';
   disabled?: boolean;
   required?: boolean;
@@ -124,6 +126,8 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
   children,
   className = '',
   menuClassName = '',
+  menuZIndex,
+  onOpenChange,
   hoverHighlightTone,
   disabled = false,
   required = false,
@@ -305,6 +309,10 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
       activeEl.scrollIntoView({ block: 'nearest' });
     }
   }, [isOpen, highlightedIdx, selectedIndex]);
+
+  useEffect(() => {
+    onOpenChange?.(isOpen);
+  }, [isOpen, onOpenChange]);
 
   const commitSelection = useCallback(
     (opt: SalonSelectOption) => {
@@ -514,6 +522,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
         <div
           ref={menuRef}
           role="listbox"
+          data-tahoe-popover-child="true"
           aria-label={ariaLabel || title || 'Options'}
           style={{
             position: 'fixed',
@@ -526,6 +535,7 @@ export const SalonSelect: React.FC<SalonSelectProps> = ({
             minWidth: `${menuPosition.minWidth}px`,
             maxWidth: `${menuPosition.maxWidth}px`,
             maxHeight: `${menuPosition.maxHeight}px`,
+            ...(menuZIndex !== undefined ? { zIndex: menuZIndex } : {}),
           }}
           onMouseLeave={() => setHighlightedIdx(-1)}
           className={`z-[220] rounded-2xl p-1.5 overflow-y-auto overscroll-contain ${TAHOE_GLASS_MENU_SURFACE} select-none space-y-0.5 animate-in fade-in zoom-in-95 duration-100 ${menuClassName}`}

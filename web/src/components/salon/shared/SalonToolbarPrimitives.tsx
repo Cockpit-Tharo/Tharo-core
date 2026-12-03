@@ -25,7 +25,8 @@ import {
 } from '@/components/shared/ToolbarCompactContext';
 import {
   FLOATING_INSPECTOR_OPENED_EVENT,
-  useAdaptiveWorkspaceLayout
+  useAdaptiveWorkspaceLayout,
+  WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
 
 export type SalonWorkspaceMode = 'docked' | 'overlay' | 'mobile';
@@ -54,13 +55,16 @@ const SALON_FILTER_RAIL_SPRING = {
  * + Pipo AI state + live table overflow via `useAdaptiveWorkspaceLayout` so Pipo AI,
  * FloatingNavRail, and Right Split Inspectors dynamically switch Left Filters consistently.
  */
-export function useSalonWorkspaceMode(isRightInspectorOpen: boolean = false): {
+export function useSalonWorkspaceMode(
+  isRightInspectorOpen: boolean = false,
+  workspaceId: WorkspaceId = 'salon-os-workspace'
+): {
   mode: SalonWorkspaceMode;
   canvasWidth: number;
   isToolbarCompact: boolean;
   canOverlaysCoexist: boolean;
 } {
-  const layout = useAdaptiveWorkspaceLayout('salon-os-workspace', {
+  const layout = useAdaptiveWorkspaceLayout(workspaceId, {
     isRightInspectorOpen,
   });
 
@@ -75,7 +79,8 @@ export function useSalonWorkspaceMode(isRightInspectorOpen: boolean = false): {
 export function useSalonFilterController(
   storageKey: string,
   defaultOpen: boolean,
-  isRightInspectorOpen: boolean = false
+  isRightInspectorOpen: boolean = false,
+  workspaceId: WorkspaceId = 'salon-os-workspace'
 ) {
   const isDockedOpen = useSyncExternalStore(
     subscribeSalonRailStorage,
@@ -91,7 +96,7 @@ export function useSalonFilterController(
     },
     () => defaultOpen
   );
-  const layout = useAdaptiveWorkspaceLayout('salon-os-workspace', {
+  const layout = useAdaptiveWorkspaceLayout(workspaceId, {
     isRightInspectorOpen,
     isLeftFilterDockedOpen: isDockedOpen,
   });
@@ -114,7 +119,7 @@ export function useSalonFilterController(
     if (typeof window === 'undefined') return;
     const handleFloatingInspectorOpened = (e: Event) => {
       const detail = (e as CustomEvent<{ workspaceId?: string }>).detail;
-      if (detail?.workspaceId === 'salon-os-workspace' && !layout.canOverlaysCoexist) {
+      if (detail?.workspaceId === workspaceId && !layout.canOverlaysCoexist) {
         setIsOverlayOpen(false);
       }
     };
@@ -122,7 +127,7 @@ export function useSalonFilterController(
     return () => {
       window.removeEventListener(FLOATING_INSPECTOR_OPENED_EVENT, handleFloatingInspectorOpened);
     };
-  }, [layout.canOverlaysCoexist]);
+  }, [layout.canOverlaysCoexist, workspaceId]);
 
   const toggleDocked = useCallback(() => {
     const next = !isDockedOpen;
@@ -403,6 +408,7 @@ interface SalonToolbarBarProps {
   compact?: boolean;
   compactThreshold?: number;
   nowrap?: boolean;
+  workspaceId?: WorkspaceId;
   onWidthChange?: (width: number) => void;
 }
 
@@ -416,13 +422,14 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
   compact,
   compactThreshold = 680,
   nowrap = false,
+  workspaceId = 'salon-os-workspace',
   onWidthChange,
 }) => {
   const sanitized = className.replace(/\bflex-wrap\b/g, '').trim();
   const barRef = useRef<HTMLDivElement>(null);
   const onWidthChangeRef = useRef(onWidthChange);
   const [measuredWidth, setMeasuredWidth] = useState<number>(1280);
-  const layout = useAdaptiveWorkspaceLayout('salon-os-workspace');
+  const layout = useAdaptiveWorkspaceLayout(workspaceId);
 
   useEffect(() => {
     onWidthChangeRef.current = onWidthChange;
@@ -604,6 +611,7 @@ interface SalonToolbarIconButtonProps {
   badgeCount?: number;
   title?: string;
   className?: string;
+  buttonRef?: React.Ref<HTMLButtonElement>;
 }
 
 /**
@@ -618,9 +626,11 @@ export const SalonToolbarIconButton: React.FC<SalonToolbarIconButtonProps> = ({
   badgeCount,
   title,
   className = '',
+  buttonRef,
 }) => {
   return (
     <button
+      ref={buttonRef}
       type="button"
       onClick={onClick}
       disabled={disabled}

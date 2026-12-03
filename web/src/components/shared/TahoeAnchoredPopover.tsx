@@ -235,6 +235,7 @@ export const TahoeAnchoredPopover: React.FC<TahoeAnchoredPopoverProps> = ({
       const target = e.target as Node | null;
       if (!target) return;
       if (popoverRef.current?.contains(target)) return;
+      if ((target as HTMLElement)?.closest?.('[data-tahoe-popover-child="true"]')) return;
       if (anchorEl && anchorEl.isConnected && anchorEl.contains(target)) return;
       onClose();
     };

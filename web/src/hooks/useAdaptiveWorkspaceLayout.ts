@@ -6,7 +6,8 @@ export type WorkspaceId =
   | 'dental-os-workspace'
   | 'salon-os-workspace'
   | 'broker-os-workspace'
-  | 'developer-os-workspace';
+  | 'developer-os-workspace'
+  | 'contacts-os-workspace';
 export type RightInspectorMode = 'docked' | 'floating' | 'sheet';
 export type LeftFilterMode = 'docked' | 'overlay' | 'mobile';
 

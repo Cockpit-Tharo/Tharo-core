@@ -66,6 +66,11 @@ export interface Message {
   status: 'received' | 'sent' | 'delivered' | 'read' | 'failed';
   content: string;
   transcription?: string;
+  mediaUrl?: string;
+  mimeType?: string;
+  fileName?: string;
+  errorCode?: number;
+  errorDetails?: string;
   interactiveData?: Record<string, any>;
   whatsappMessageId?: string;
   contextMessageId?: string;

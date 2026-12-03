@@ -33,6 +33,36 @@ import {
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import { triggerWorkflowsForEvent, resumeWaitingWorkflows } from '../automation/workflowEngine';
 import { handleInboundNumericMenuOrSalonReply } from '../messaging/numericMenuHandler';
+
+function evaluateWhatsAppOptKeyword(
+  rawText: string,
+  interactiveData?: any
+): 'opt_out' | 'opt_in' | null {
+  const actionId = String(interactiveData?.actionId || '').trim().toLowerCase();
+  if (['opt_out', 'unsubscribe', 'stop_promotions', 'stop_promos'].includes(actionId)) {
+    return 'opt_out';
+  }
+  if (['opt_in', 'subscribe', 'resubscribe', 'start_promotions'].includes(actionId)) {
+    return 'opt_in';
+  }
+
+  // Strip trailing punctuation/whitespace so "STOP!", "stop.", "Unsubscribe" match
+  // without false-matching normal sentences like "don't stop my booking".
+  const normalized = String(rawText || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?,;:'"]+$/g, '')
+    .replace(/\s+/g, ' ');
+
+  if (!normalized) return null;
+  if (/^(stop|stop all|unsubscribe|opt out|opt-out|optout|cancel promos)$/.test(normalized)) {
+    return 'opt_out';
+  }
+  if (/^(start|unstop|subscribe|resubscribe|re-subscribe)$/.test(normalized)) {
+    return 'opt_in';
+  }
+  return null;
+}
 import { scheduleSalonTemplatesAutoSubmissionForConnectedTenants } from '../templates/templateSyncService';
 import { systemLogService } from '../logging';
 
@@ -607,10 +637,90 @@ export async function processWebhookPayload(payload: any) {
           };
         }
 
-        // Check for STOP opt-out
-        if (content.trim().toUpperCase() === 'STOP') {
+        // Industry-standard STOP / UNSUBSCRIBE opt-out & START / UNSTOP opt-in handling
+        const optAction = evaluateWhatsAppOptKeyword(content, interactiveData);
+        let optTransition: 'opted_out' | 'opted_in' | null = null;
+        if (optAction === 'opt_out' && !customer.optOut) {
+          try {
+            await sendWhatsAppSmartMessage({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              customText:
+                'You have been unsubscribed from WhatsApp updates. Reply START anytime to re-subscribe.',
+              senderRole: 'ai',
+            });
+          } catch (ackErr: any) {
+            console.warn('[Webhook Opt-Out Ack Warning]', ackErr.message);
+          }
+
           customer.optOut = true;
+          customer.slaBreached = false;
+          customer.leadStage = 'unsubscribed';
+          const existingTags = Array.isArray(customer.tags) ? customer.tags : [];
+          if (!existingTags.includes('opt_out')) {
+            customer.tags = [...existingTags, 'opt_out'];
+          }
           await customer.save();
+          optTransition = 'opted_out';
+
+          systemLogService.logInfo(
+            'CHANNELS',
+            'WHATSAPP_OPT_OUT',
+            `Customer ${customer.phone} opted out via "${content.trim()}"`,
+            {
+              tenantId: tenant._id,
+              tenantSlug: tenant.slug,
+              target: { type: 'customer', id: customer._id.toString(), name: customer.name },
+              details: { keyword: content.trim(), phone: customer.phone },
+            }
+          );
+
+          await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
+            customerId: customer._id.toString(),
+            optOut: true,
+            leadStage: customer.leadStage,
+          });
+        } else if (optAction === 'opt_in' && customer.optOut) {
+          customer.optOut = false;
+          customer.chatStatus = 'open';
+          if (customer.leadStage === 'unsubscribed') {
+            customer.leadStage = 're_subscribed';
+          }
+          if (Array.isArray(customer.tags)) {
+            customer.tags = customer.tags.filter((t: string) => t !== 'opt_out');
+          }
+          await customer.save();
+          optTransition = 'opted_in';
+
+          systemLogService.logInfo(
+            'CHANNELS',
+            'WHATSAPP_OPT_IN',
+            `Customer ${customer.phone} re-subscribed via "${content.trim()}"`,
+            {
+              tenantId: tenant._id,
+              tenantSlug: tenant.slug,
+              target: { type: 'customer', id: customer._id.toString(), name: customer.name },
+              details: { keyword: content.trim(), phone: customer.phone },
+            }
+          );
+
+          try {
+            await sendWhatsAppSmartMessage({
+              tenantId: tenant._id.toString(),
+              customerId: customer._id.toString(),
+              customText:
+                'You are now re-subscribed to WhatsApp updates. Reply STOP anytime to opt out.',
+              senderRole: 'ai',
+            });
+          } catch (ackErr: any) {
+            console.warn('[Webhook Opt-In Ack Warning]', ackErr.message);
+          }
+
+          await broadcastRealtimeEvent(tenant._id.toString(), 'customer:updated', {
+            customerId: customer._id.toString(),
+            optOut: false,
+            leadStage: customer.leadStage,
+          });
         }
 
         // Intent Classification & Automatic Tagging
@@ -689,7 +799,10 @@ export async function processWebhookPayload(payload: any) {
         console.log(`[Router] Successfully processed message ${messageObj.id} for Tenant: ${tenant.slug}`);
 
         // 6A. NUMERIC MENU & SALON QUICK-REPLY INTERCEPTOR ("1", "2", "3", "YES", Template Buttons)
-        const isBotMuted = customer.botMutedUntil && new Date(customer.botMutedUntil) > now;
+        const isBotMuted =
+          Boolean(customer.optOut) ||
+          optTransition !== null ||
+          Boolean(customer.botMutedUntil && new Date(customer.botMutedUntil) > now);
         let numericMenuHandled = false;
         if (!isBotMuted && (content || interactiveData?.actionId)) {
           try {
