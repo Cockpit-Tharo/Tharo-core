@@ -4337,6 +4337,26 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 159. Dashboard Upper Bar Balanced Tahoe Frosted Liquid Glass (`backdrop-filter` Compiler Fix) & 5-Shade Emerald Micro-Square Canvas
+* **Author / Contributor**: Ronak Rathod (`rathod006`)
+* **Target Environment**: `develop` Branch
+* **Date**: 04 December 2026
+* **What was added / modified**:
+  * **LightningCSS `backdrop-filter` Preservation & Balanced Frosted Glass Material (`web/src/app/globals.css`)**:
+    * Reordered `-webkit-backdrop-filter` **before** unprefixed `backdrop-filter` on `.salon-tahoe-header`, `.dark .salon-tahoe-header`, nested reset selectors (`:is(.salon-tahoe-header, ...)`), and `@media (prefers-reduced-transparency: reduce), (prefers-contrast: more)` fallbacks so Next.js 16 / Tailwind v4 LightningCSS preserves standard `backdrop-filter` in compiled CSS instead of deduplicating it away (which previously caused Chrome to evaluate `backdropFilter` as `"none"` with `0px` blur).
+    * Styled `.salon-tahoe-header` (`rgba(242, 246, 251, 0.66) !important` light / `rgba(20, 22, 30, 0.68) !important` dark) with `blur(34px) saturate(168%) brightness(1.04) !important`, subtle top specular gradient, `1px` lower edge border, soft depth shadow, and matching layered pill styling for `.salon-tahoe-header .salon-tahoe-track` / `.salon-tahoe-thumb`, while keeping header height, typography, controls, and sub-module headers unchanged.
+  * **5-Shade Tharo Emerald-Teal Micro-Square Canvas (`web/src/app/globals.css`)**:
+    * Updated the `3px` micro-square architectural grid in `.salon-tahoe-canvas` and `.dark .salon-tahoe-canvas` from slate gray to five emerald-teal brand shades (`#86efac`, `#34d399`, `#10b981`, `#008069`, `#065f46` in light mode; dark counterparts `#065f46`–`#6ee7b7` in dark mode).
+* **Verification**:
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack + TypeScript after `540cb0e` pull) -> **passed (`exit code 0`, `10/10` static pages)**.
+  * Verified `.next/static/chunks/*.css` emits both `-webkit-backdrop-filter` and `backdrop-filter:blur(34px)saturate(168%)brightness(1.04)!important`, and verified in headless Chromium that `getComputedStyle` evaluates `backdropFilter: "blur(34px) saturate(1.68) brightness(1.04)"` with high-contrast background text cleanly frosted behind the upper bar.
+* **Why it was added**:
+  * Eliminates the compiler-induced `0px` blur regression where background widget cards and text remained sharp behind the dashboard upper header, delivering true frosted macOS Tahoe Dock diffusion over Tharo's emerald-tinted canvas.
+* **Decision Rationale**:
+  * Placing `-webkit-backdrop-filter` before unprefixed `backdrop-filter` aligns with CSS Modules (`WidgetGlass.module.css`, `TahoeShell.module.css`) so LightningCSS keeps standard `backdrop-filter` across Chromium, Safari, and Firefox while `!important` accessibility overrides ensure `prefers-reduced-transparency` continues to win cleanly.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

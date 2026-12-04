@@ -592,14 +592,14 @@ select:focus-visible,
  * content stays strictly highlighted with zero card colours or gradients.
  * ============================================================================ */
 
-/* Layer 0: Subtle Neutral Architectural Canvas + DoubleTick-Inspired Organic 3px Micro-Square Matrix (Salon OS Only) */
+/* Layer 0: Subtle Neutral Architectural Canvas + DoubleTick-Inspired Organic 3px Micro-Square Matrix (Tharo Emerald-Teal Shades) */
 .salon-tahoe-canvas {
   background-color: #f8f9fb;
   background-image:
     radial-gradient(120% 65% at 50% 0%,
       rgba(255, 255, 255, 0.72) 0%,
       rgba(248, 249, 251, 0) 68%),
-    url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22160%22%20height=%22160%22%20viewBox=%220%200%20160%20160%22%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.05%22%20d=%22M102%206h3v3h-3zM118%206h3v3h-3zM118%2038h3v3h-3zM102%2054h3v3h-3zM150%2054h3v3h-3zM6%2070h3v3h-3zM38%2070h3v3h-3zM6%2086h3v3h-3zM70%2086h3v3h-3zM118%2086h3v3h-3zM38%20102h3v3h-3zM150%20118h3v3h-3zM54%20134h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.11%22%20d=%22M6%2022h3v3h-3zM22%2022h3v3h-3zM38%2022h3v3h-3zM118%2022h3v3h-3zM54%2038h3v3h-3zM70%2038h3v3h-3zM86%2038h3v3h-3zM134%2038h3v3h-3zM6%2054h3v3h-3zM38%2054h3v3h-3zM54%2054h3v3h-3zM54%2070h3v3h-3zM70%2070h3v3h-3zM86%2070h3v3h-3zM102%2070h3v3h-3zM150%2070h3v3h-3zM54%2086h3v3h-3zM86%2086h3v3h-3zM102%2086h3v3h-3zM150%2086h3v3h-3zM54%20102h3v3h-3zM70%20102h3v3h-3zM86%20102h3v3h-3zM102%20102h3v3h-3zM150%20102h3v3h-3zM6%20118h3v3h-3zM38%20118h3v3h-3zM118%20118h3v3h-3zM6%20134h3v3h-3zM22%20134h3v3h-3zM150%20134h3v3h-3zM6%20150h3v3h-3zM70%20150h3v3h-3zM118%20150h3v3h-3zM150%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.18%22%20d=%22M22%206h3v3h-3zM38%206h3v3h-3zM150%206h3v3h-3zM86%2022h3v3h-3zM22%2038h3v3h-3zM150%2038h3v3h-3zM22%2070h3v3h-3zM118%2070h3v3h-3zM134%20102h3v3h-3zM70%20118h3v3h-3zM86%20118h3v3h-3zM102%20118h3v3h-3zM38%20134h3v3h-3zM70%20134h3v3h-3zM86%20134h3v3h-3zM118%20134h3v3h-3zM54%20150h3v3h-3zM102%20150h3v3h-3zM134%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.25%22%20d=%22M6%206h3v3h-3zM54%206h3v3h-3zM86%206h3v3h-3zM134%206h3v3h-3zM54%2022h3v3h-3zM102%2022h3v3h-3zM134%2022h3v3h-3zM150%2022h3v3h-3zM6%2038h3v3h-3zM38%2038h3v3h-3zM102%2038h3v3h-3zM22%2054h3v3h-3zM86%2054h3v3h-3zM118%2054h3v3h-3zM134%2054h3v3h-3zM134%2070h3v3h-3zM22%2086h3v3h-3zM38%2086h3v3h-3zM134%2086h3v3h-3zM22%20102h3v3h-3zM134%20118h3v3h-3zM102%20134h3v3h-3zM134%20134h3v3h-3zM38%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.34%22%20d=%22M70%206h3v3h-3zM70%2022h3v3h-3zM70%2054h3v3h-3zM6%20102h3v3h-3zM118%20102h3v3h-3zM22%20118h3v3h-3zM54%20118h3v3h-3zM22%20150h3v3h-3zM86%20150h3v3h-3z%22/%3E%3C/svg%3E");
+    url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22160%22%20height=%22160%22%20viewBox=%220%200%20160%20160%22%3E%3Cpath%20fill=%22%2386efac%22%20fill-opacity=%220.16%22%20d=%22M102%206h3v3h-3zM118%206h3v3h-3zM118%2038h3v3h-3zM102%2054h3v3h-3zM150%2054h3v3h-3zM6%2070h3v3h-3zM38%2070h3v3h-3zM6%2086h3v3h-3zM70%2086h3v3h-3zM118%2086h3v3h-3zM38%20102h3v3h-3zM150%20118h3v3h-3zM54%20134h3v3h-3z%22/%3E%3Cpath%20fill=%22%2334d399%22%20fill-opacity=%220.14%22%20d=%22M6%2022h3v3h-3zM22%2022h3v3h-3zM38%2022h3v3h-3zM118%2022h3v3h-3zM54%2038h3v3h-3zM70%2038h3v3h-3zM86%2038h3v3h-3zM134%2038h3v3h-3zM6%2054h3v3h-3zM38%2054h3v3h-3zM54%2054h3v3h-3zM54%2070h3v3h-3zM70%2070h3v3h-3zM86%2070h3v3h-3zM102%2070h3v3h-3zM150%2070h3v3h-3zM54%2086h3v3h-3zM86%2086h3v3h-3zM102%2086h3v3h-3zM150%2086h3v3h-3zM54%20102h3v3h-3zM70%20102h3v3h-3zM86%20102h3v3h-3zM102%20102h3v3h-3zM150%20102h3v3h-3zM6%20118h3v3h-3zM38%20118h3v3h-3zM118%20118h3v3h-3zM6%20134h3v3h-3zM22%20134h3v3h-3zM150%20134h3v3h-3zM6%20150h3v3h-3zM70%20150h3v3h-3zM118%20150h3v3h-3zM150%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2310b981%22%20fill-opacity=%220.18%22%20d=%22M22%206h3v3h-3zM38%206h3v3h-3zM150%206h3v3h-3zM86%2022h3v3h-3zM22%2038h3v3h-3zM150%2038h3v3h-3zM22%2070h3v3h-3zM118%2070h3v3h-3zM134%20102h3v3h-3zM70%20118h3v3h-3zM86%20118h3v3h-3zM102%20118h3v3h-3zM38%20134h3v3h-3zM70%20134h3v3h-3zM86%20134h3v3h-3zM118%20134h3v3h-3zM54%20150h3v3h-3zM102%20150h3v3h-3zM134%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%23008069%22%20fill-opacity=%220.21%22%20d=%22M6%206h3v3h-3zM54%206h3v3h-3zM86%206h3v3h-3zM134%206h3v3h-3zM54%2022h3v3h-3zM102%2022h3v3h-3zM134%2022h3v3h-3zM150%2022h3v3h-3zM6%2038h3v3h-3zM38%2038h3v3h-3zM102%2038h3v3h-3zM22%2054h3v3h-3zM86%2054h3v3h-3zM118%2054h3v3h-3zM134%2054h3v3h-3zM134%2070h3v3h-3zM22%2086h3v3h-3zM38%2086h3v3h-3zM134%2086h3v3h-3zM22%20102h3v3h-3zM134%20118h3v3h-3zM102%20134h3v3h-3zM134%20134h3v3h-3zM38%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%23065f46%22%20fill-opacity=%220.27%22%20d=%22M70%206h3v3h-3zM70%2022h3v3h-3zM70%2054h3v3h-3zM6%20102h3v3h-3zM118%20102h3v3h-3zM22%20118h3v3h-3zM54%20118h3v3h-3zM22%20150h3v3h-3zM86%20150h3v3h-3z%22/%3E%3C/svg%3E");
   background-size: 100% 100%, 160px 160px;
   background-repeat: no-repeat, repeat;
   background-position: 0 0, 0 0;
@@ -611,86 +611,82 @@ select:focus-visible,
     radial-gradient(110% 60% at 50% 0%,
       rgba(255, 255, 255, 0.025) 0%,
       rgba(13, 14, 18, 0) 64%),
-    url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22160%22%20height=%22160%22%20viewBox=%220%200%20160%20160%22%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.03%22%20d=%22M102%206h3v3h-3zM118%206h3v3h-3zM118%2038h3v3h-3zM102%2054h3v3h-3zM150%2054h3v3h-3zM6%2070h3v3h-3zM38%2070h3v3h-3zM6%2086h3v3h-3zM70%2086h3v3h-3zM118%2086h3v3h-3zM38%20102h3v3h-3zM150%20118h3v3h-3zM54%20134h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.075%22%20d=%22M6%2022h3v3h-3zM22%2022h3v3h-3zM38%2022h3v3h-3zM118%2022h3v3h-3zM54%2038h3v3h-3zM70%2038h3v3h-3zM86%2038h3v3h-3zM134%2038h3v3h-3zM6%2054h3v3h-3zM38%2054h3v3h-3zM54%2054h3v3h-3zM54%2070h3v3h-3zM70%2070h3v3h-3zM86%2070h3v3h-3zM102%2070h3v3h-3zM150%2070h3v3h-3zM54%2086h3v3h-3zM86%2086h3v3h-3zM102%2086h3v3h-3zM150%2086h3v3h-3zM54%20102h3v3h-3zM70%20102h3v3h-3zM86%20102h3v3h-3zM102%20102h3v3h-3zM150%20102h3v3h-3zM6%20118h3v3h-3zM38%20118h3v3h-3zM118%20118h3v3h-3zM6%20134h3v3h-3zM22%20134h3v3h-3zM150%20134h3v3h-3zM6%20150h3v3h-3zM70%20150h3v3h-3zM118%20150h3v3h-3zM150%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.125%22%20d=%22M22%206h3v3h-3zM38%206h3v3h-3zM150%206h3v3h-3zM86%2022h3v3h-3zM22%2038h3v3h-3zM150%2038h3v3h-3zM22%2070h3v3h-3zM118%2070h3v3h-3zM134%20102h3v3h-3zM70%20118h3v3h-3zM86%20118h3v3h-3zM102%20118h3v3h-3zM38%20134h3v3h-3zM70%20134h3v3h-3zM86%20134h3v3h-3zM118%20134h3v3h-3zM54%20150h3v3h-3zM102%20150h3v3h-3zM134%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.175%22%20d=%22M6%206h3v3h-3zM54%206h3v3h-3zM86%206h3v3h-3zM134%206h3v3h-3zM54%2022h3v3h-3zM102%2022h3v3h-3zM134%2022h3v3h-3zM150%2022h3v3h-3zM6%2038h3v3h-3zM38%2038h3v3h-3zM102%2038h3v3h-3zM22%2054h3v3h-3zM86%2054h3v3h-3zM118%2054h3v3h-3zM134%2054h3v3h-3zM134%2070h3v3h-3zM22%2086h3v3h-3zM38%2086h3v3h-3zM134%2086h3v3h-3zM22%20102h3v3h-3zM134%20118h3v3h-3zM102%20134h3v3h-3zM134%20134h3v3h-3zM38%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2394a3b8%22%20fill-opacity=%220.23%22%20d=%22M70%206h3v3h-3zM70%2022h3v3h-3zM70%2054h3v3h-3zM6%20102h3v3h-3zM118%20102h3v3h-3zM22%20118h3v3h-3zM54%20118h3v3h-3zM22%20150h3v3h-3zM86%20150h3v3h-3z%22/%3E%3C/svg%3E");
+    url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%22160%22%20height=%22160%22%20viewBox=%220%200%20160%20160%22%3E%3Cpath%20fill=%22%23065f46%22%20fill-opacity=%220.12%22%20d=%22M102%206h3v3h-3zM118%206h3v3h-3zM118%2038h3v3h-3zM102%2054h3v3h-3zM150%2054h3v3h-3zM6%2070h3v3h-3zM38%2070h3v3h-3zM6%2086h3v3h-3zM70%2086h3v3h-3zM118%2086h3v3h-3zM38%20102h3v3h-3zM150%20118h3v3h-3zM54%20134h3v3h-3z%22/%3E%3Cpath%20fill=%22%23059669%22%20fill-opacity=%220.12%22%20d=%22M6%2022h3v3h-3zM22%2022h3v3h-3zM38%2022h3v3h-3zM118%2022h3v3h-3zM54%2038h3v3h-3zM70%2038h3v3h-3zM86%2038h3v3h-3zM134%2038h3v3h-3zM6%2054h3v3h-3zM38%2054h3v3h-3zM54%2054h3v3h-3zM54%2070h3v3h-3zM70%2070h3v3h-3zM86%2070h3v3h-3zM102%2070h3v3h-3zM150%2070h3v3h-3zM54%2086h3v3h-3zM86%2086h3v3h-3zM102%2086h3v3h-3zM150%2086h3v3h-3zM54%20102h3v3h-3zM70%20102h3v3h-3zM86%20102h3v3h-3zM102%20102h3v3h-3zM150%20102h3v3h-3zM6%20118h3v3h-3zM38%20118h3v3h-3zM118%20118h3v3h-3zM6%20134h3v3h-3zM22%20134h3v3h-3zM150%20134h3v3h-3zM6%20150h3v3h-3zM70%20150h3v3h-3zM118%20150h3v3h-3zM150%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2300a884%22%20fill-opacity=%220.14%22%20d=%22M22%206h3v3h-3zM38%206h3v3h-3zM150%206h3v3h-3zM86%2022h3v3h-3zM22%2038h3v3h-3zM150%2038h3v3h-3zM22%2070h3v3h-3zM118%2070h3v3h-3zM134%20102h3v3h-3zM70%20118h3v3h-3zM86%20118h3v3h-3zM102%20118h3v3h-3zM38%20134h3v3h-3zM70%20134h3v3h-3zM86%20134h3v3h-3zM118%20134h3v3h-3zM54%20150h3v3h-3zM102%20150h3v3h-3zM134%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%2334d399%22%20fill-opacity=%220.17%22%20d=%22M6%206h3v3h-3zM54%206h3v3h-3zM86%206h3v3h-3zM134%206h3v3h-3zM54%2022h3v3h-3zM102%2022h3v3h-3zM134%2022h3v3h-3zM150%2022h3v3h-3zM6%2038h3v3h-3zM38%2038h3v3h-3zM102%2038h3v3h-3zM22%2054h3v3h-3zM86%2054h3v3h-3zM118%2054h3v3h-3zM134%2054h3v3h-3zM134%2070h3v3h-3zM22%2086h3v3h-3zM38%2086h3v3h-3zM134%2086h3v3h-3zM22%20102h3v3h-3zM134%20118h3v3h-3zM102%20134h3v3h-3zM134%20134h3v3h-3zM38%20150h3v3h-3z%22/%3E%3Cpath%20fill=%22%236ee7b7%22%20fill-opacity=%220.23%22%20d=%22M70%206h3v3h-3zM70%2022h3v3h-3zM70%2054h3v3h-3zM6%20102h3v3h-3zM118%20102h3v3h-3zM22%20118h3v3h-3zM54%20118h3v3h-3zM22%20150h3v3h-3zM86%20150h3v3h-3z%22/%3E%3C/svg%3E");
   background-size: 100% 100%, 160px 160px;
   background-repeat: no-repeat, repeat;
   background-position: 0 0, 0 0;
 }
 
-/* Layer 1: Dashboard-Only Floating Upper Bar (macOS Sequoia Matte Frosted Vibrancy)
- * Sits as a detached overlay OUTSIDE the Dashboard scroll container so Chromium & Safari
- * always composite a thick, milky 48px matte diffusion veil (scrolled widgets melt into
- * soft ambient colour washes with zero sharp text bleed-through). */
+/* Layer 1: Dashboard-Only Upper Bar — genuine macOS Tahoe Dock-style Balanced Frosted Liquid Glass.
+ * NOTE: -webkit-backdrop-filter MUST precede backdrop-filter so LightningCSS (Next.js/Tailwind v4)
+ * preserves unprefixed backdrop-filter for Chromium instead of dropping it during deduplication. */
 .salon-tahoe-header {
-  background-color: transparent;
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.62),
-    0 10px 26px -16px rgba(15, 23, 42, 0.14);
-}
-
-.salon-tahoe-header::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(
+  background-color: rgba(242, 246, 251, 0.66) !important;
+  background-image: linear-gradient(
     180deg,
-    rgba(249, 250, 252, 0.82) 0%,
-    rgba(244, 245, 249, 0.78) 100%
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.02) 48%,
+    rgba(226, 234, 244, 0.08) 100%
   );
-  backdrop-filter: blur(48px) saturate(165%) brightness(1.02);
-  -webkit-backdrop-filter: blur(48px) saturate(165%) brightness(1.02);
-}
-
-.salon-tahoe-header::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 8px;
-  pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    rgba(248, 249, 251, 0.42) 0%,
-    rgba(248, 249, 251, 0) 100%
-  );
+  -webkit-backdrop-filter: blur(34px) saturate(168%) brightness(1.04) !important;
+  backdrop-filter: blur(34px) saturate(168%) brightness(1.04) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.75);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.85),
+    inset 0 -1px 0 rgba(180, 195, 210, 0.16),
+    0 4px 20px rgba(40, 55, 75, 0.06);
 }
 
 .dark .salon-tahoe-header {
-  background-color: transparent;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-    0 12px 30px -14px rgba(0, 0, 0, 0.68);
-}
-
-.dark .salon-tahoe-header::before {
-  background: linear-gradient(
+  background-color: rgba(20, 22, 30, 0.68) !important;
+  background-image: linear-gradient(
     180deg,
-    rgba(24, 25, 31, 0.82) 0%,
-    rgba(18, 19, 24, 0.78) 100%
+    rgba(255, 255, 255, 0.09) 0%,
+    rgba(255, 255, 255, 0.01) 48%,
+    rgba(8, 10, 16, 0.12) 100%
   );
-  backdrop-filter: blur(48px) saturate(165%) brightness(1.04);
-  -webkit-backdrop-filter: blur(48px) saturate(165%) brightness(1.04);
+  -webkit-backdrop-filter: blur(34px) saturate(168%) brightness(1.04) !important;
+  backdrop-filter: blur(34px) saturate(168%) brightness(1.04) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.22),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.32),
+    0 8px 28px rgba(0, 0, 0, 0.42);
 }
 
-.dark .salon-tahoe-header::after {
-  background: linear-gradient(
-    to bottom,
-    rgba(13, 14, 18, 0.48) 0%,
-    rgba(13, 14, 18, 0) 100%
-  );
+/* Header-scoped layered glass for the time-horizon segmented control (Day / Week / ...) */
+.salon-tahoe-header .salon-tahoe-track {
+  background-color: rgba(255, 255, 255, 0.42);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.62),
+    inset 0 1px 2px rgba(30, 50, 75, 0.06);
+}
+
+.salon-tahoe-header .salon-tahoe-thumb {
+  background-color: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 1px 3px rgba(30, 50, 75, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+.dark .salon-tahoe-header .salon-tahoe-track {
+  background-color: rgba(255, 255, 255, 0.08);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+    inset 0 1px 2px rgba(0, 0, 0, 0.28);
+}
+
+.dark .salon-tahoe-header .salon-tahoe-thumb {
+  background-color: rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.22);
 }
 
 /* Prevent Chromium nested backdrop-filter cancellation inside frosted glass containers */
 :is(.salon-tahoe-header, .salon-tahoe-drawer-glass, .salon-tahoe-toolbar)
   :is(.salon-tahoe-track, .salon-tahoe-search-well, .salon-tahoe-search-trigger) {
-  backdrop-filter: none;
   -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 /* Layer 1: macOS 26 Tahoe Liquid Glass Drawers (Filter Drawers & Add/Edit Form Drawers ONLY) */
@@ -931,7 +927,7 @@ select:focus-visible,
     background-color: rgba(28, 28, 34, 0.97);
   }
 
-  .salon-tahoe-header::before,
+  .salon-tahoe-header,
   .salon-tahoe-drawer-glass,
   .salon-tahoe-toolbar,
   .salon-tahoe-table-shell,
@@ -940,13 +936,21 @@ select:focus-visible,
     background-color: rgba(255, 255, 255, 0.96);
   }
 
-  .dark .salon-tahoe-header::before,
+  .salon-tahoe-header {
+    background-color: rgba(255, 255, 255, 0.96) !important;
+  }
+
+  .dark .salon-tahoe-header,
   .dark .salon-tahoe-drawer-glass,
   .dark .salon-tahoe-toolbar,
   .dark .salon-tahoe-table-shell,
   .dark .salon-tahoe-atlas-stack {
     background-image: none;
     background-color: rgba(21, 22, 28, 0.96);
+  }
+
+  .dark .salon-tahoe-header {
+    background-color: rgba(21, 22, 28, 0.96) !important;
   }
 
   .salon-tahoe-track {
@@ -993,7 +997,6 @@ select:focus-visible,
   }
 
   .salon-tahoe-header,
-  .salon-tahoe-header::before,
   .salon-tahoe-drawer-glass,
   .salon-tahoe-toolbar,
   .salon-tahoe-table-shell,
@@ -1003,13 +1006,18 @@ select:focus-visible,
   .salon-tahoe-control-pill {
     background-image: none;
     background-color: #ffffff;
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     border-color: rgba(15, 23, 42, 0.2);
   }
 
+  .salon-tahoe-header {
+    background-color: #ffffff !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
   .dark .salon-tahoe-header,
-  .dark .salon-tahoe-header::before,
   .dark .salon-tahoe-drawer-glass,
   .dark .salon-tahoe-toolbar,
   .dark .salon-tahoe-table-shell,
@@ -1019,17 +1027,23 @@ select:focus-visible,
   .dark .salon-tahoe-control-pill {
     background-image: none;
     background-color: #16171d;
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     border-color: rgba(255, 255, 255, 0.24);
+  }
+
+  .dark .salon-tahoe-header {
+    background-color: #16171d !important;
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
   }
 
   .salon-tahoe-track,
   .salon-tahoe-thumb,
   .salon-tahoe-search-well,
   .salon-tahoe-search-trigger {
-    backdrop-filter: none;
     -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .salon-tahoe-track {
