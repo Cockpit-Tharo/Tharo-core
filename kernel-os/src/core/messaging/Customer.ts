@@ -35,6 +35,7 @@ export interface ICustomer extends Document {
   botMutedUntil?: Date;              // CoEx Human Takeover Lock (45-min snooze)
   lastMessageReceivedAt?: Date;      // Critical for Smart 24-Hour Cost Window
   lastMessageSentAt?: Date;
+  ctwaFreeEntryPointExpiresAt?: Date; // Active 7-day Click-to-WhatsApp Ad free window
   lastInteraction: Date;
   slaBreached: boolean;
   optOut: boolean;                   // Triggered if customer says 'STOP'
@@ -92,6 +93,7 @@ const CustomerSchema = new Schema<ICustomer>({
   botMutedUntil: { type: Date },
   lastMessageReceivedAt: { type: Date },
   lastMessageSentAt: { type: Date },
+  ctwaFreeEntryPointExpiresAt: { type: Date },
   lastInteraction: { type: Date, default: Date.now },
   slaBreached: { type: Boolean, default: false, index: true },
   optOut: { type: Boolean, default: false },

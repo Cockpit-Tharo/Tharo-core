@@ -27,6 +27,78 @@ import { leakyBucketPacer } from '../resilience/rateLimiter';
 import { systemLogService } from '../logging';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+const FREE_SERVICE_MONTHLY_LIMIT = 1000;
+const UTILITY_RATE_INR = 0.115;
+
+export interface ServiceBillingEstimate {
+  billingTier: 'ctwa_7d_free_entry_point' | 'waba_monthly_free_tier' | 'utility_overage';
+  estimatedCostInr: number;
+  freeServiceUsed: number;
+  freeServiceRemaining: number;
+  shouldIncrementFreeCounter: boolean;
+  needsMonthlyReset: boolean;
+}
+
+/**
+ * Evaluates Oct 1, 2026 Meta per-message billing for open-window API replies:
+ * - Active 7-day CTWA free entry-point window -> ₹0
+ * - Within WABA's 1,000 monthly free service messages -> ₹0
+ * - Beyond 1,000/month -> billed at Utility rate (₹0.115)
+ */
+export function evaluateServiceMessageBilling(
+  channel: IWhatsAppChannel,
+  customer: Pick<ICustomer, 'ctwaFreeEntryPointExpiresAt'>,
+  now: Date = new Date()
+): ServiceBillingEstimate {
+  const ctwaActive = Boolean(
+    customer.ctwaFreeEntryPointExpiresAt &&
+      new Date(customer.ctwaFreeEntryPointExpiresAt).getTime() > now.getTime()
+  );
+
+  const resetAt = channel.monthlyFreeServiceResetAt
+    ? new Date(channel.monthlyFreeServiceResetAt)
+    : null;
+  const needsMonthlyReset =
+    !resetAt ||
+    resetAt.getUTCFullYear() !== now.getUTCFullYear() ||
+    resetAt.getUTCMonth() !== now.getUTCMonth();
+
+  const currentUsed = needsMonthlyReset
+    ? 0
+    : Math.max(0, Number(channel.monthlyFreeServiceUsed || 0));
+
+  if (ctwaActive) {
+    return {
+      billingTier: 'ctwa_7d_free_entry_point',
+      estimatedCostInr: 0,
+      freeServiceUsed: currentUsed,
+      freeServiceRemaining: Math.max(0, FREE_SERVICE_MONTHLY_LIMIT - currentUsed),
+      shouldIncrementFreeCounter: false,
+      needsMonthlyReset,
+    };
+  }
+
+  if (currentUsed < FREE_SERVICE_MONTHLY_LIMIT) {
+    const nextUsed = currentUsed + 1;
+    return {
+      billingTier: 'waba_monthly_free_tier',
+      estimatedCostInr: 0,
+      freeServiceUsed: nextUsed,
+      freeServiceRemaining: Math.max(0, FREE_SERVICE_MONTHLY_LIMIT - nextUsed),
+      shouldIncrementFreeCounter: true,
+      needsMonthlyReset,
+    };
+  }
+
+  return {
+    billingTier: 'utility_overage',
+    estimatedCostInr: UTILITY_RATE_INR,
+    freeServiceUsed: currentUsed,
+    freeServiceRemaining: 0,
+    shouldIncrementFreeCounter: false,
+    needsMonthlyReset,
+  };
+}
 
 export interface IInteractiveButton {
   id: string;
@@ -84,6 +156,8 @@ export interface ISendMessageOptions {
   };
   senderRole?: string;
   userRole?: string;
+  senderId?: string;
+  senderName?: string;
   menuContext?: {
     appointmentId?: string;
     workflowKey?: string;
@@ -330,7 +404,7 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
   // 1. Resolve Channel
   let channel: IWhatsAppChannel | undefined;
   if (channelId) {
-    channel = tenant.channels.find(c => c.channelId === channelId);
+    channel = tenant.channels.find(c => c.channelId === channelId || c.phoneNumberId === channelId);
   } else if (customer.lastChannelPhoneNumberId) {
     channel = tenant.channels.find(c => c.phoneNumberId === customer.lastChannelPhoneNumberId);
   }
@@ -356,14 +430,16 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     }
   }
 
-  // 2. Check 24-Hour Active Service Window
+  // 2. Check 24-Hour Active Service Window & Oct 1, 2026 Per-Message Service Quota
+  const now = new Date();
   let isWindowOpen = false;
   if (customer.lastMessageReceivedAt) {
-    const hoursSince = (Date.now() - new Date(customer.lastMessageReceivedAt).getTime()) / (1000 * 60 * 60);
+    const hoursSince = (now.getTime() - new Date(customer.lastMessageReceivedAt).getTime()) / (1000 * 60 * 60);
     if (hoursSince < 24) {
       isWindowOpen = true;
     }
   }
+  const serviceBilling = evaluateServiceMessageBilling(channel, customer, now);
 
   // 3. Smart Interception Routing Rules:
   //    - Window OPEN: send FREE plain-text (and convert interactive quick-reply buttons to a numbered menu).
@@ -745,6 +821,10 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     phoneNumberId: channel.phoneNumberId,
     channelLabel: channel.label,
     senderType: options.senderRole === 'ai' ? 'ai' : 'agent',
+    senderId: options.senderId && mongoose.Types.ObjectId.isValid(options.senderId)
+      ? new mongoose.Types.ObjectId(options.senderId)
+      : undefined,
+    senderName: options.senderName || (options.senderRole === 'ai' ? 'Pipo Assist' : undefined),
     direction: 'outbound',
     messageType: interactive && !convertButtonToPlainMenu
       ? 'interactive'
@@ -769,16 +849,68 @@ export async function sendWhatsAppSmartMessage(options: ISendMessageOptions) {
     replyTo: options.replyTo
   });
 
-  // Template charges are settled directly with Meta Business Manager and tracked via webhook `statuses[].pricing`.
+  // Track per-WABA monthly free-service counter when dispatching inside open 24h window
+  if (sendAsFreeForm) {
+    if (serviceBilling.needsMonthlyReset) {
+      await Tenant.updateOne(
+        { _id: tenant._id, 'channels.phoneNumberId': channel.phoneNumberId },
+        {
+          $set: {
+            'channels.$.monthlyFreeServiceUsed': serviceBilling.shouldIncrementFreeCounter ? 1 : 0,
+            'channels.$.monthlyFreeServiceResetAt': now,
+          },
+        }
+      );
+    } else if (serviceBilling.shouldIncrementFreeCounter) {
+      await Tenant.updateOne(
+        { _id: tenant._id, 'channels.phoneNumberId': channel.phoneNumberId },
+        { $inc: { 'channels.$.monthlyFreeServiceUsed': 1 } }
+      );
+    }
+  }
+
+  // Template and post-1,000 service charges are settled directly with Meta Business Manager and tracked via webhook `statuses[].pricing`.
   customer.lastMessageSentAt = new Date();
   customer.lastInteraction = new Date();
+  customer.lastChannelPhoneNumberId = channel.phoneNumberId;
+  customer.channelLabel = channel.label;
+  if (options.senderRole !== 'ai') {
+    customer.slaBreached = false;
+    if (tenant.aiConfig?.humanProxyEnabled !== false) {
+      const muteMins = Math.max(5, Number(tenant.settings?.humanTakeoverMuteMinutes ?? 45));
+      customer.botMutedUntil = new Date(Date.now() + muteMins * 60 * 1000);
+    }
+  }
   await customer.save();
 
   // 7. Broadcast real-time update
   await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
-    customer: { id: customer._id, name: customer.name, phone: customer.phone },
+    customer: {
+      id: customer._id,
+      name: customer.name,
+      phone: customer.phone,
+      chatStatus: customer.chatStatus,
+      channelLabel: customer.channelLabel,
+      lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+      assignedTo: customer.assignedTo,
+      collaborators: customer.collaborators,
+    },
     message: savedMsg
   });
 
-  return { success: true, wamid, messageId: savedMsg._id.toString(), isFreeForm: sendAsFreeForm };
+  const estimatedCostInr = sendAsFreeForm
+    ? serviceBilling.estimatedCostInr
+    : templateDoc?.category === 'MARKETING'
+    ? 0.78
+    : UTILITY_RATE_INR;
+
+  return {
+    success: true,
+    wamid,
+    messageId: savedMsg._id.toString(),
+    isFreeForm: sendAsFreeForm,
+    billingTier: sendAsFreeForm ? serviceBilling.billingTier : 'template',
+    estimatedCostInr,
+    freeServiceRemaining: serviceBilling.freeServiceRemaining,
+  };
 }

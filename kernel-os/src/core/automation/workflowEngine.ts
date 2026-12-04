@@ -401,11 +401,6 @@ async function advanceWorkflowRun(
         }
 
         case 'send_text': {
-          const text = interpolateText(
-            currentNode.config?.message || currentNode.config?.text || 'Hello {{name}}, thanks for reaching out.',
-            customer,
-            run.variables
-          );
           const lastInboundMs = customer.lastMessageReceivedAt
             ? new Date(customer.lastMessageReceivedAt).getTime()
             : 0;
@@ -423,13 +418,59 @@ async function advanceWorkflowRun(
             });
             stepDetail = `24h window closed — sent fallback template "${fallbackTpl}"`;
           } else {
+            // Coalesce consecutive linear `send_text` nodes into ONE WhatsApp bubble to avoid
+            // multiplying per-message Meta API charges under Oct 2026 per-message billing.
+            const parts: string[] = [
+              interpolateText(
+                currentNode.config?.message || currentNode.config?.text || 'Hello {{name}}, thanks for reaching out.',
+                customer,
+                run.variables
+              ).trim()
+            ];
+            let cursorNode = currentNode;
+            let coalescedCount = 1;
+
+            while (coalescedCount < 6) {
+              const outgoing = workflow.edges.filter((e) => e.source === cursorNode.id);
+              if (outgoing.length !== 1) break;
+              const nextCandidate = workflow.nodes.find((n) => n.id === outgoing[0].target);
+              if (!nextCandidate || nextCandidate.type !== 'send_text') break;
+              if (!windowOpen && String(nextCandidate.config?.fallbackTemplateName || '').trim()) break;
+
+              const nextText = interpolateText(
+                nextCandidate.config?.message || nextCandidate.config?.text || '',
+                customer,
+                run.variables
+              ).trim();
+              if (nextText) parts.push(nextText);
+
+              run.steps.push({
+                nodeId: cursorNode.id,
+                nodeLabel: cursorNode.label,
+                nodeType: cursorNode.type,
+                status: 'executed',
+                detail: 'Coalesced into combined WhatsApp message bubble',
+                durationMs: 0,
+                timestamp: new Date()
+              });
+
+              cursorNode = nextCandidate;
+              coalescedCount += 1;
+              stepsExecuted += 1;
+            }
+
+            currentNode = cursorNode;
+            const coalescedText = parts.filter(Boolean).join('\n\n');
             await sendWhatsAppSmartMessage({
               tenantId: tenant._id.toString(),
               customerId: customer._id.toString(),
               channelId: currentNode.config?.channelId || undefined,
-              customText: text
+              customText: coalescedText
             });
-            stepDetail = `Sent text message: "${text.slice(0, 80)}"`;
+            stepDetail =
+              coalescedCount > 1
+                ? `Sent ${coalescedCount} coalesced text steps as 1 bubble: "${coalescedText.slice(0, 80)}"`
+                : `Sent text message: "${coalescedText.slice(0, 80)}"`;
           }
           break;
         }

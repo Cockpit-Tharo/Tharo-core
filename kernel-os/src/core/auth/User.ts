@@ -14,6 +14,8 @@ export interface IUser extends Document {
   // RBAC
   role: UserRole;
   assignedQueues: string[]; // e.g. ['Support', 'Billing']
+  assignedChannelId?: string;
+  chatVisibilityOverride?: 'inherit' | 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
   
   // Status
   isActive: boolean;
@@ -60,6 +62,12 @@ const UserSchema = new Schema<IUser>({
     default: 'AGENT'
   },
   assignedQueues: [{ type: String }],
+  assignedChannelId: { type: String, trim: true },
+  chatVisibilityOverride: {
+    type: String,
+    enum: ['inherit', 'all_team', 'assigned_and_collaborating', 'assigned_and_unassigned', 'channel_only'],
+    default: 'inherit'
+  },
   
   isActive: { type: Boolean, default: true },
   isOnline: { type: Boolean, default: false },

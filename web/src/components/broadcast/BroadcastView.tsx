@@ -34,6 +34,7 @@ import {
   Send,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Trash2,
   UploadCloud,
   X,
@@ -671,6 +672,15 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const [auditStatusFilter, setAuditStatusFilter] = useState<AuditStatusFilter>('all');
   const [auditPage, setAuditPage] = useState(1);
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const [retargetSegments, setRetargetSegments] = useState<Array<{
+    key: string;
+    label: string;
+    description: string;
+    count: number;
+    customerIds: string[];
+  }>>([]);
+  const [isLoadingRetarget, setIsLoadingRetarget] = useState(false);
+  const [retargetMeta, setRetargetMeta] = useState<{ campaignId: string; campaignName: string; segmentKey: string; segmentLabel: string } | null>(null);
 
   // Anchored Tahoe confirmation popover for destructive campaign cancel
   const [cancelConfirmState, setCancelConfirmState] = useState<{
@@ -685,6 +695,7 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   // ── Composer Studio State ──
   const [campaignTitle, setCampaignTitle] = useState('');
   const [selectedTemplateName, setSelectedTemplateName] = useState('');
+  const [senderSelection, setSenderSelection] = useState<string>('default');
   const [mediaHeaderUrl, setMediaHeaderUrl] = useState('');
   const [paramMappings, setParamMappings] =
     useState<Record<number, ParamMapping>>(DEFAULT_PARAM_MAPPINGS);
@@ -969,10 +980,20 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
         setAuditStatusFilter('all');
         setAuditPage(1);
         setIsLoadingAudit(true);
+        setRetargetSegments([]);
+        setIsLoadingRetarget(true);
       }
       try {
-        const res = await apiClient<CampaignAuditResponse>(`/api/campaigns/${camp._id}/audit`);
+        const [res, retargetRes] = await Promise.all([
+          apiClient<CampaignAuditResponse>(`/api/campaigns/${camp._id}/audit`),
+          silent
+            ? Promise.resolve(null)
+            : apiClient<{ segments?: any[] }>(`/api/campaigns/${camp._id}/retarget-segments`).catch(() => ({ segments: [] })),
+        ]);
         setCampaignAuditData(res);
+        if (retargetRes && Array.isArray(retargetRes.segments)) {
+          setRetargetSegments(retargetRes.segments);
+        }
       } catch (err) {
         if (!silent) {
           pushNotice(extractErrorMessage(err, 'Unable to load campaign delivery audit'), 'error');
@@ -980,11 +1001,29 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
       } finally {
         if (!silent) {
           setIsLoadingAudit(false);
+          setIsLoadingRetarget(false);
         }
       }
     },
     [pushNotice]
   );
+
+  const handleOpenRetargetComposer = (segment: { key: string; label: string; customerIds: string[] }) => {
+    if (!selectedCampaignForAnalytics || segment.customerIds.length === 0) return;
+    setCampaignTitle(`Retarget (${segment.label}): ${selectedCampaignForAnalytics.name}`);
+    setTargetCustomerIds(segment.customerIds);
+    setTargetTags([]);
+    setTargetLeadStages([]);
+    setTargetInactiveDays('');
+    setRetargetMeta({
+      campaignId: selectedCampaignForAnalytics._id,
+      campaignName: selectedCampaignForAnalytics.name,
+      segmentKey: segment.key,
+      segmentLabel: segment.label,
+    });
+    setSelectedCampaignForAnalytics(null);
+    setViewMode('composer');
+  };
 
   // Live 6s status polling when inspecting a running campaign
   const inspectedCampaignId = selectedCampaignForAnalytics?._id || null;
@@ -1301,6 +1340,17 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
 
       const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
       const finalName = campaignTitle.trim() || `Broadcast ${selectedTemplateName}`;
+      const isAdvisorMatched = senderSelection === '__assigned_agent__';
+      const isContactLastLine = senderSelection === '__contact_last__';
+      const resolvedSenderMode = isAdvisorMatched
+        ? 'assigned_agent_channel'
+        : isContactLastLine
+          ? 'contact_last_channel'
+          : 'single_channel';
+      const resolvedChannelPhoneId =
+        senderSelection !== 'default' && !isAdvisorMatched && !isContactLastLine
+          ? senderSelection
+          : undefined;
 
       await apiClient('/api/campaigns', {
         method: 'POST',
@@ -1310,6 +1360,8 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           templateName: selectedTemplateName,
           templateLanguage: currentTemplate?.language || 'en',
           templateParams: paramsArray,
+          senderMode: resolvedSenderMode,
+          ...(resolvedChannelPhoneId ? { channelPhoneNumberId: resolvedChannelPhoneId } : {}),
           mediaHeaderUrl: mediaHeaderUrl.trim() || undefined,
           domainContext: {
             industry: activeDomain,
@@ -1343,9 +1395,11 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
           csvRecipients: csvRecipients.length > 0 ? csvRecipients : undefined,
           scheduledAt: scheduledDateObj.toISOString(),
           timezone: 'Asia/Kolkata',
+          ...(retargetMeta ? { retargetFromCampaignId: retargetMeta.campaignId, retargetSegment: retargetMeta.segmentKey } : {}),
         }),
       });
 
+      setRetargetMeta(null);
       setViewMode('pipeline');
       onRefreshWallet();
       await fetchCampaigns();
@@ -2721,6 +2775,56 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                         );
                       })()}
 
+                      {/* 2.5 Smart Broadcast Retargeting */}
+                      <div className="p-3.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/80 dark:border-white/[0.09] space-y-2.5">
+                        <div>
+                          <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-1.5">
+                            <Sparkles className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                            <span>Smart Retargeting</span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                            Launch follow-ups sliced by read &amp; reply state to cut wasted template spend
+                          </p>
+                        </div>
+
+                        {isLoadingRetarget ? (
+                          <div className="text-[11px] text-slate-400 py-1.5">Analyzing recipient engagement</div>
+                        ) : retargetSegments.length === 0 ? (
+                          <div className="text-[11px] text-slate-400 py-1">No retargetable audience data yet</div>
+                        ) : (
+                          <div className="grid grid-cols-1 gap-1.5">
+                            {retargetSegments
+                              .filter((s) => s.key !== 'not_replied')
+                              .map((seg) => (
+                                <div
+                                  key={seg.key}
+                                  className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between gap-2"
+                                >
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                                      <span>{seg.label}</span>
+                                      <span className="text-[10.5px] font-bold px-1.5 py-0.5 rounded-md bg-white dark:bg-white/10 text-slate-700 dark:text-zinc-200 tabular-nums">
+                                        {seg.count}
+                                      </span>
+                                    </div>
+                                    <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug">
+                                      {seg.description}
+                                    </div>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    disabled={seg.count === 0}
+                                    onClick={() => handleOpenRetargetComposer(seg)}
+                                    className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-white bg-[#0f766e] hover:bg-[#0d655e] disabled:opacity-40 disabled:cursor-not-allowed shrink-0 transition cursor-pointer"
+                                  >
+                                    Retarget
+                                  </button>
+                                </div>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+
                       {/* 3. Recipient Delivery Telemetry Audit */}
                       <div className="space-y-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -3068,6 +3172,68 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
                           </option>
                         ))}
                       </SalonSelect>
+                    )}
+
+                    {(Boolean(tenant?.settings?.multiNumberEnabled) || (tenant?.channels?.length || 0) > 1) && (
+                      <div className="pt-2 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                            Sender WhatsApp Line
+                          </label>
+                          <span className="text-[10.5px] text-slate-500 dark:text-zinc-400">
+                            Cloud API &amp; CoEx
+                          </span>
+                        </div>
+                        <SalonSelect
+                          value={senderSelection}
+                          onValueChange={(val) => {
+                            setSenderSelection(val);
+                            const chosen = (tenant?.channels || []).find(
+                              (ch) => (ch.phoneNumberId || ch.channelId) === val
+                            );
+                            if (chosen?.connectionMode === 'coex') {
+                              setPacingRate((prev) => Math.min(prev, chosen.throughputMps || 15));
+                            }
+                          }}
+                          hoverHighlightTone="default"
+                          aria-label="Select sender WhatsApp line"
+                          className={SELECT_CLASS}
+                        >
+                          <option value="default">
+                            Default Business Number ({defaultChannel?.displayPhoneNumber || 'Primary'})
+                          </option>
+                          {Boolean(tenant?.settings?.leadAssignmentEnabled) && (
+                            <option value="__assigned_agent__">
+                              Match Contact&apos;s Assigned Advisor Number (Multi-Number)
+                            </option>
+                          )}
+                          <option value="__contact_last__">
+                            Reply on Contact&apos;s Last Active Line
+                          </option>
+                          {(tenant?.channels || []).map((ch) => {
+                            const val = ch.phoneNumberId || ch.channelId;
+                            const modeText = ch.connectionMode === 'coex' ? 'CoEx · 15/s' : 'Cloud API';
+                            return (
+                              <option key={ch.channelId} value={val}>
+                                {ch.label} ({ch.displayPhoneNumber}) · {modeText}
+                              </option>
+                            );
+                          })}
+                        </SalonSelect>
+                        {(() => {
+                          const chosen = (tenant?.channels || []).find(
+                            (ch) => (ch.phoneNumberId || ch.channelId) === senderSelection
+                          );
+                          if (chosen?.connectionMode === 'coex') {
+                            return (
+                              <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                                CoEx line selected — throughput is automatically capped at {chosen.throughputMps || 15} msg/sec
+                              </p>
+                            );
+                          }
+                          return null;
+                        })()}
+                      </div>
                     )}
                   </div>
 

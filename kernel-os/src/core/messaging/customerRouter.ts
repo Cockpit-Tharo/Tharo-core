@@ -23,6 +23,11 @@ import {
   buildCustomerOperationalAnalyticsMap,
   formatInrCurrency,
 } from './customerAnalyticsEnricher';
+import {
+  buildVisibilityFilterForUser,
+  canUserViewCustomer,
+  createSystemTimelineEvent,
+} from './leadRoutingService';
 
 const router = Router();
 
@@ -86,7 +91,17 @@ const UpdateCustomerSchema = z.object({
 });
 
 const AssignAgentSchema = z.object({
-  agentId: z.string().nullable() // Null means unassign
+  agentId: z.string().nullable(), // Null means unassign
+  chatQueue: z.string().trim().min(1).max(60).optional()
+});
+
+const CollaboratorsSchema = z.object({
+  collaboratorIds: z.array(z.string().min(1)).max(50)
+});
+
+const BulkAssignSchema = z.object({
+  customerIds: z.array(z.string().min(1)).min(1).max(1000),
+  agentId: z.string().nullable()
 });
 
 const BulkTagsSchema = z.object({
@@ -170,6 +185,18 @@ function normalizeE164Phone(raw: string): string {
   return phone;
 }
 
+async function resolveVisibilityContext(req: Request, tenantId: string) {
+  const [tenant, dbUser] = await Promise.all([
+    Tenant.findById(tenantId).select('channels settings').lean(),
+    req.user?.userId
+      ? User.findById(req.user.userId)
+          .select('_id name role assignedChannelId chatVisibilityOverride assignedQueues')
+          .lean()
+      : Promise.resolve(null),
+  ]);
+  return { tenant, user: dbUser };
+}
+
 async function applyAgentQueueScope(req: Request, query: Record<string, any>, rawQueue?: unknown) {
   if (req.user?.role === 'AGENT' && req.user.assignedQueues === undefined) {
     const dbUser = await User.findById(req.user.userId).select('assignedQueues').lean();
@@ -248,10 +275,31 @@ router.get('/', async (req: Request, res: Response) => {
     if (req.query.leadStage) query.leadStage = req.query.leadStage;
     if (req.query.assignedTo) {
       if (req.query.assignedTo === 'unassigned') {
-        query.assignedTo = { $exists: false };
-      } else {
+        query.$and = [
+          ...(Array.isArray(query.$and) ? query.$and : []),
+          { $or: [{ assignedTo: { $exists: false } }, { assignedTo: null }] }
+        ];
+      } else if (req.query.assignedTo === 'me') {
+        if (req.user?.userId && mongoose.Types.ObjectId.isValid(req.user.userId)) {
+          query.assignedTo = new mongoose.Types.ObjectId(req.user.userId);
+        }
+      } else if (mongoose.Types.ObjectId.isValid(String(req.query.assignedTo))) {
         query.assignedTo = new mongoose.Types.ObjectId(req.query.assignedTo as string);
       }
+    }
+    if (req.query.collaborator && req.query.collaborator !== 'all') {
+      const targetCollab =
+        req.query.collaborator === 'me' ? req.user?.userId : String(req.query.collaborator);
+      if (targetCollab && mongoose.Types.ObjectId.isValid(targetCollab)) {
+        query.collaborators = new mongoose.Types.ObjectId(targetCollab);
+      }
+    }
+    if (
+      typeof req.query.channelPhoneNumberId === 'string' &&
+      req.query.channelPhoneNumberId.trim() &&
+      req.query.channelPhoneNumberId !== 'all'
+    ) {
+      query.lastChannelPhoneNumberId = req.query.channelPhoneNumberId.trim();
     }
     if (req.query.slaBreached === 'true') {
       query.slaBreached = true;
@@ -262,6 +310,11 @@ router.get('/', async (req: Request, res: Response) => {
 
     await applyVerticalCustomerFilter(req, query);
     await applyAgentQueueScope(req, query, req.query.chatQueue);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    if (Object.keys(visFilter).length > 0) {
+      query.$and = [...(Array.isArray(query.$and) ? query.$and : []), visFilter];
+    }
 
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
       const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
@@ -276,7 +329,8 @@ router.get('/', async (req: Request, res: Response) => {
         .sort({ lastInteraction: -1 })
         .skip(skip)
         .limit(limit)
-        .populate('assignedTo', 'name email isOnline')
+        .populate('assignedTo', 'name email isOnline presenceStatus avatarBadge assignedChannelId')
+        .populate('collaborators', 'name email isOnline presenceStatus avatarBadge')
         .lean(),
       Customer.countDocuments(query)
     ]);
@@ -489,6 +543,11 @@ router.get('/summary', async (req: Request, res: Response) => {
     };
     await applyVerticalCustomerFilter(req, baseQuery);
     await applyAgentQueueScope(req, baseQuery);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    if (Object.keys(visFilter).length > 0) {
+      baseQuery.$and = [...(Array.isArray(baseQuery.$and) ? baseQuery.$and : []), visFilter];
+    }
 
     const [facetResult] = await Customer.aggregate([
       { $match: baseQuery },
@@ -621,6 +680,73 @@ router.post('/bulk-tags', async (req: Request, res: Response) => {
   }
 });
 
+// ── 1c2. POST /api/customers/bulk-assign : Bulk Lead Owner Assignment ──────────
+router.post('/bulk-assign', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot assign contacts.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  const parse = BulkAssignSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+
+  try {
+    const validIds = parse.data.customerIds
+      .filter(id => mongoose.Types.ObjectId.isValid(id))
+      .map(id => new mongoose.Types.ObjectId(id));
+
+    if (validIds.length === 0) {
+      return res.status(400).json({ error: 'No valid contact IDs provided.' });
+    }
+
+    let agent: any = null;
+    if (parse.data.agentId) {
+      if (!mongoose.Types.ObjectId.isValid(parse.data.agentId)) {
+        return res.status(400).json({ error: 'Invalid agentId.' });
+      }
+      agent = await User.findOne({ _id: parse.data.agentId, tenantId, isActive: true })
+        .select('_id name email avatarBadge')
+        .lean();
+      if (!agent) {
+        return res.status(404).json({ error: 'Assigned agent does not exist or belongs to another tenant.' });
+      }
+    }
+
+    const query: any = {
+      _id: { $in: validIds },
+      tenantId: new mongoose.Types.ObjectId(tenantId),
+      isDeleted: { $ne: true }
+    };
+    await applyAgentQueueScope(req, query);
+
+    const result = await Customer.updateMany(
+      query,
+      agent ? { $set: { assignedTo: agent._id } } : { $unset: { assignedTo: 1 } }
+    );
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      bulk: true,
+      assignedTo: agent ? { _id: agent._id, id: agent._id, name: agent.name, email: agent.email } : null
+    });
+
+    return res.status(200).json({
+      updatedCount: result.modifiedCount,
+      message: agent
+        ? `Assigned ${result.modifiedCount} contact(s) to ${agent.name}.`
+        : `Unassigned ${result.modifiedCount} contact(s).`
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 // ── 1d. POST /api/customers/bulk-action : Bulk Status / Opt-Out / Delete ──────
 router.post('/bulk-action', async (req: Request, res: Response) => {
   if (req.user?.role === 'VIEWER') {
@@ -719,9 +845,16 @@ router.get('/:id', async (req: Request, res: Response) => {
       _id: req.params.id,
       tenantId,
       isDeleted: { $ne: true }
-    }).populate('assignedTo', 'name email isOnline');
+    })
+      .populate('assignedTo', 'name email isOnline presenceStatus avatarBadge assignedChannelId')
+      .populate('collaborators', 'name email isOnline presenceStatus avatarBadge');
 
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
 
     return res.status(200).json({ customer });
   } catch (err: any) {
@@ -837,6 +970,23 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
       targetCustomerId = String(matchedCustomer._id);
     }
 
+    if (mongoose.Types.ObjectId.isValid(targetCustomerId)) {
+      const scopedCustomer = await Customer.findOne({
+        _id: targetCustomerId,
+        tenantId,
+        isDeleted: { $ne: true },
+      })
+        .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+        .lean();
+      if (!scopedCustomer) {
+        return res.status(404).json({ error: 'Customer not found.' });
+      }
+      const visCtx = await resolveVisibilityContext(req, tenantId);
+      if (!canUserViewCustomer({ user: visCtx.user, tenant: visCtx.tenant, customer: scopedCustomer })) {
+        return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+      }
+    }
+
     const [messages, total] = await Promise.all([
       Message.find({
         customerId: targetCustomerId,
@@ -885,6 +1035,7 @@ router.put('/:id', async (req: Request, res: Response) => {
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
+    const prevStatus = customer.chatStatus;
     const data = parse.data;
     if (data.name !== undefined) customer.name = data.name;
     if (data.phone !== undefined) customer.phone = data.phone;
@@ -904,6 +1055,31 @@ router.put('/:id', async (req: Request, res: Response) => {
     }
 
     await customer.save();
+
+    if (prevStatus !== 'resolved' && customer.chatStatus === 'resolved') {
+      const actor = req.user?.userId
+        ? await User.findById(req.user.userId).select('name').lean()
+        : null;
+      await createSystemTimelineEvent({
+        tenantId,
+        customerId: customer._id,
+        phoneNumberId: customer.lastChannelPhoneNumberId || 'system',
+        channelLabel: customer.channelLabel,
+        content: actor?.name
+          ? `Conversation marked resolved by ${actor.name}`
+          : 'Conversation marked resolved',
+        interactiveData: { kind: 'resolved', actorName: actor?.name },
+        customerSummary: {
+          name: customer.name,
+          phone: customer.phone,
+          chatStatus: customer.chatStatus,
+          channelLabel: customer.channelLabel,
+          lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+          assignedTo: customer.assignedTo,
+          collaborators: customer.collaborators,
+        },
+      });
+    }
 
     // Bi-directional sync: reflect updated Chats/Contacts name, email & tags back to linked Developer Client
     const linkedLeadId = customer.customFields?.get('leadId');
@@ -941,8 +1117,12 @@ router.put('/:id', async (req: Request, res: Response) => {
   }
 });
 
-// ── 4. PUT /api/customers/:id/assign :  Assign to Agent ──────────────────────
-router.put('/:id/assign', async (req: Request, res: Response) => {
+// ── 4. PUT & POST /api/customers/:id/assign : Assign to Agent + Queue ─────────
+async function handleAssignCustomer(req: Request, res: Response) {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot assign chats.' });
+  }
+
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -954,7 +1134,7 @@ router.put('/:id/assign', async (req: Request, res: Response) => {
     return res.status(400).json({ error: parse.error.flatten().fieldErrors });
   }
 
-  const { agentId } = parse.data;
+  const { agentId, chatQueue } = parse.data;
 
   try {
     const customer = await Customer.findOne({
@@ -964,9 +1144,11 @@ router.put('/:id/assign', async (req: Request, res: Response) => {
     });
     if (!customer) return res.status(404).json({ error: 'Customer not found.' });
 
-    let agent = null;
+    const prevAgentId = customer.assignedTo ? customer.assignedTo.toString() : null;
+    let agent: any = null;
     if (agentId) {
-      agent = await User.findOne({ _id: agentId, tenantId, isActive: true });
+      agent = await User.findOne({ _id: agentId, tenantId, isActive: true })
+        .select('_id name email avatarBadge isOnline presenceStatus assignedChannelId');
       if (!agent) {
         return res.status(404).json({ error: 'Assigned agent does not exist or belongs to another tenant.' });
       }
@@ -975,16 +1157,153 @@ router.put('/:id/assign', async (req: Request, res: Response) => {
       customer.assignedTo = undefined;
     }
 
+    if (chatQueue) {
+      customer.chatQueue = chatQueue;
+    }
+
     await customer.save();
+
+    const nextAgentId = agent ? agent._id.toString() : null;
+    if (prevAgentId !== nextAgentId || chatQueue) {
+      const queueSuffix =
+        customer.chatQueue && customer.chatQueue !== 'General' ? ` · ${customer.chatQueue}` : '';
+      const timelineContent = agent
+        ? `Chat assigned to ${agent.name}${queueSuffix}`
+        : 'Conversation unassigned';
+      await createSystemTimelineEvent({
+        tenantId,
+        customerId: customer._id,
+        phoneNumberId: customer.lastChannelPhoneNumberId || 'system',
+        channelLabel: customer.channelLabel,
+        content: timelineContent,
+        interactiveData: {
+          kind: 'assignment',
+          assigneeId: nextAgentId,
+          assigneeName: agent?.name || null,
+          queueName: customer.chatQueue || 'General',
+        },
+        customerSummary: {
+          name: customer.name,
+          phone: customer.phone,
+          chatStatus: customer.chatStatus,
+          channelLabel: customer.channelLabel,
+          lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+          assignedTo: customer.assignedTo,
+          collaborators: customer.collaborators,
+        },
+      });
+    }
+
+    const agentPayload = agent
+      ? {
+          _id: agent._id,
+          id: agent._id,
+          name: agent.name,
+          email: agent.email,
+          avatarBadge: agent.avatarBadge,
+          isOnline: agent.isOnline,
+          presenceStatus: agent.presenceStatus,
+          assignedChannelId: agent.assignedChannelId,
+        }
+      : null;
 
     await broadcastRealtimeEvent(tenantId, 'customer:assigned', {
       customerId: customer._id,
-      assignedTo: agent ? { id: agent._id, name: agent.name, email: agent.email } : null
+      assignedTo: agentPayload,
+      chatQueue: customer.chatQueue,
     });
 
     return res.status(200).json({
       message: agent ? `Conversation assigned to ${agent.name}` : 'Conversation unassigned.',
-      assignedTo: agent ? { id: agent._id, name: agent.name } : null
+      assignedTo: agentPayload,
+      chatQueue: customer.chatQueue,
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+}
+
+router.put('/:id/assign', handleAssignCustomer);
+router.post('/:id/assign', handleAssignCustomer);
+
+// ── 4b. POST /api/customers/:id/collaborators : Update Chat Collaborators ────
+router.post('/:id/collaborators', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot modify collaborators.' });
+  }
+
+  const tenantId = await getTenantId(req, res);
+  if (!tenantId) {
+    if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
+    return;
+  }
+
+  const parse = CollaboratorsSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+
+  try {
+    const customer = await Customer.findOne({
+      _id: req.params.id,
+      tenantId,
+      isDeleted: { $ne: true }
+    });
+    if (!customer) return res.status(404).json({ error: 'Customer not found.' });
+
+    const requestedIds = Array.from(
+      new Set(parse.data.collaboratorIds.filter((id) => mongoose.Types.ObjectId.isValid(id)))
+    );
+
+    const validAgents = requestedIds.length
+      ? await User.find({
+          _id: { $in: requestedIds.map((id) => new mongoose.Types.ObjectId(id)) },
+          tenantId,
+          isActive: true,
+        })
+          .select('_id name email isOnline presenceStatus avatarBadge')
+          .lean()
+      : [];
+
+    customer.collaborators = validAgents.map((a) => a._id as mongoose.Types.ObjectId);
+    await customer.save();
+
+    const populatedCustomer = await Customer.findById(customer._id)
+      .populate('assignedTo', 'name email isOnline presenceStatus avatarBadge assignedChannelId')
+      .populate('collaborators', 'name email isOnline presenceStatus avatarBadge')
+      .lean();
+
+    const namesLabel = validAgents.map((a) => a.name).join(', ');
+    await createSystemTimelineEvent({
+      tenantId,
+      customerId: customer._id,
+      phoneNumberId: customer.lastChannelPhoneNumberId || 'system',
+      channelLabel: customer.channelLabel,
+      content: validAgents.length > 0 ? `Collaborators: ${namesLabel}` : 'Collaborators cleared',
+      interactiveData: {
+        kind: 'collaborators',
+        collaboratorNames: validAgents.map((a) => a.name),
+      },
+      customerSummary: {
+        name: customer.name,
+        phone: customer.phone,
+        chatStatus: customer.chatStatus,
+        channelLabel: customer.channelLabel,
+        lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+        assignedTo: customer.assignedTo,
+        collaborators: customer.collaborators,
+      },
+    });
+
+    await broadcastRealtimeEvent(tenantId, 'customer:updated', {
+      customerId: customer._id,
+      customer: populatedCustomer,
+    });
+
+    return res.status(200).json({
+      message: 'Collaborators updated.',
+      collaborators: validAgents,
+      customer: populatedCustomer,
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -1432,6 +1751,11 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
     }
 
     await applyAgentQueueScope(req, query, req.query.chatQueue);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    if (Object.keys(visFilter).length > 0) {
+      andClauses.push(visFilter);
+    }
 
     if (req.query.leadStage && req.query.leadStage !== 'all') {
       query.leadStage = req.query.leadStage;
@@ -1509,6 +1833,7 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
 
     const customers = await Customer.find(query)
       .populate('assignedTo', 'name email')
+      .populate('collaborators', 'name email')
       .sort({ createdAt: -1 })
       .lean();
 
@@ -2327,6 +2652,7 @@ async function handleContactsQuery(req: Request, res: Response) {
     statuses,
     tags,
     tagMatch = 'any',
+    assignedTo,
     sessionWindow,
     slaBreachedOnly,
     inactiveDays,
@@ -2345,6 +2671,23 @@ async function handleContactsQuery(req: Request, res: Response) {
     const andClauses: any[] = [];
 
     await applyAgentQueueScope(req, query, req.body.queues || req.body.chatQueue);
+    const visCtx = await resolveVisibilityContext(req, tenantId);
+    const visFilter = buildVisibilityFilterForUser({ user: visCtx.user, tenant: visCtx.tenant });
+    if (Object.keys(visFilter).length > 0) {
+      andClauses.push(visFilter);
+    }
+
+    if (assignedTo && assignedTo !== 'all') {
+      if (assignedTo === 'unassigned') {
+        andClauses.push({ $or: [{ assignedTo: { $exists: false } }, { assignedTo: null }] });
+      } else if (assignedTo === 'me') {
+        if (req.user?.userId && mongoose.Types.ObjectId.isValid(req.user.userId)) {
+          query.assignedTo = new mongoose.Types.ObjectId(req.user.userId);
+        }
+      } else if (mongoose.Types.ObjectId.isValid(String(assignedTo))) {
+        query.assignedTo = new mongoose.Types.ObjectId(String(assignedTo));
+      }
+    }
 
     if (Array.isArray(stages) && stages.length > 0 && !stages.includes('all')) {
       query.leadStage = { $in: stages };
@@ -2417,6 +2760,8 @@ async function handleContactsQuery(req: Request, res: Response) {
         .sort(sortSpec)
         .skip(skip)
         .limit(safeLimit)
+        .populate('assignedTo', 'name email isOnline presenceStatus avatarBadge assignedChannelId')
+        .populate('collaborators', 'name email isOnline presenceStatus avatarBadge')
         .lean(),
       Customer.countDocuments(query)
     ]);

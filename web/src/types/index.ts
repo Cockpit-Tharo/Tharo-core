@@ -2,11 +2,25 @@ export type TabType = 'chats' | 'contacts' | 'templates' | 'simulator' | 'calend
 
 export interface Channel {
   channelId: string;
+  phoneNumberId?: string;
   label: string;
   displayPhoneNumber: string;
   qualityRating?: 'GREEN' | 'YELLOW' | 'RED';
   messagingLimitTier?: string;
   isDefault?: boolean;
+  connectionMode?: 'cloud_api' | 'coex';
+  assignedAgentId?: string | null;
+  throughputMps?: number;
+  coexStatus?: 'active' | 'pending_qr' | 'disconnected';
+}
+
+export interface TenantSettings {
+  multiNumberEnabled?: boolean;
+  leadAssignmentEnabled?: boolean;
+  chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
+  autoAssignPolicy?: 'round_robin' | 'manual' | 'skill_based';
+  roundRobinOnlineOnly?: boolean;
+  slaThresholdMinutes?: number;
 }
 
 export interface Tenant {
@@ -18,6 +32,7 @@ export interface Tenant {
   walletBalance: number;
   channelsCount: number;
   channels: Channel[];
+  settings?: TenantSettings;
 }
 
 export interface IntentData {
@@ -42,8 +57,34 @@ export interface Customer {
   optOut?: boolean;
   lastMessageReceivedAt?: string;
   lastInteraction?: string;
+  lastChannelPhoneNumberId?: string;
+  channelLabel?: string;
   customFields?: Record<string, string>;
-  assignedTo?: string | { _id: string; name?: string; email?: string };
+  assignedTo?:
+    | string
+    | {
+        _id: string;
+        id?: string;
+        name?: string;
+        email?: string;
+        isOnline?: boolean;
+        presenceStatus?: string;
+        avatarBadge?: string;
+        assignedChannelId?: string;
+      }
+    | null;
+  collaborators?: Array<
+    | string
+    | {
+        _id: string;
+        id?: string;
+        name: string;
+        email?: string;
+        isOnline?: boolean;
+        presenceStatus?: string;
+        avatarBadge?: string;
+      }
+  >;
   unreadCount?: number;
   lastMessagePreview?: {
     content: string;
@@ -55,11 +96,14 @@ export interface Customer {
 export interface Message {
   _id: string;
   tenantId: string;
-  customerId: string;
+  customerId?: string;
+  groupId?: string;
+  senderPhone?: string;
   phoneNumberId?: string;
   channelLabel?: string;
+  senderId?: string;
   senderName?: string;
-  senderType: 'customer' | 'agent' | 'bot' | 'system';
+  senderType: 'customer' | 'agent' | 'ai' | 'bot' | 'system' | 'coex_mobile_app';
   direction: 'inbound' | 'outbound';
   isInternalNote: boolean;
   messageType: 'text' | 'image' | 'document' | 'audio' | 'video' | 'template' | 'interactive' | 'button';
@@ -84,6 +128,42 @@ export interface Message {
   agentReaction?: string;
   isDeleted?: boolean;
   intentData?: IntentData;
+  createdAt: string;
+}
+
+export interface WhatsAppGroupParticipant {
+  customerId?: string;
+  phone: string;
+  name: string;
+  status: 'invited' | 'joined' | 'left';
+  invitedAt?: string;
+  joinedAt?: string;
+}
+
+export interface WhatsAppGroup {
+  _id: string;
+  tenantId: string;
+  channelId?: string;
+  phoneNumberId: string;
+  channelLabel?: string;
+  metaGroupId: string;
+  subject: string;
+  description?: string;
+  inviteLink?: string;
+  segmentTag?: string;
+  status: 'active' | 'archived' | 'closed';
+  maxParticipants: number;
+  participants: WhatsAppGroupParticipant[];
+  lastMessagePreview?: {
+    content: string;
+    senderName?: string;
+    senderPhone?: string;
+    direction: 'inbound' | 'outbound';
+    createdAt: string;
+  };
+  lastInteraction?: string;
+  lastMessageReceivedAt?: string;
+  unreadCount?: number;
   createdAt: string;
 }
 

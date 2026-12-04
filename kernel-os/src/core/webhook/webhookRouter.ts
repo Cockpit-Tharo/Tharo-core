@@ -3,13 +3,17 @@ import crypto from 'crypto';
 import Tenant, { getTenantByPhoneNumberIdCached } from '../tenant/Tenant';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
+import WhatsAppGroup from '../messaging/WhatsAppGroup';
+import WhatsAppFlow from '../messaging/WhatsAppFlow';
+import ScheduledMessage from '../queue/ScheduledMessage';
+import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import WebhookDeadLetter from './WebhookDeadLetter';
 import { transcribeAudioResilient, transcribeAudioStream } from '../voice/whisperService';
 import { estimateAudioDurationSeconds } from '../voice/sonioxService';
 import { streamMediaToR2 } from '../media/r2StorageService';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { getAdapterForVertical } from '../../adapters';
-import { handleAIAutoReply } from '../ai/aiReplyEngine';
+import { scheduleAIAutoReply } from '../ai/aiReplyEngine';
 import MetaTemplate from '../templates/MetaTemplate';
 import SalonStaff from '../../models/salon/SalonStaff';
 import CallRecord from '../../models/telephony/CallRecord';
@@ -17,6 +21,7 @@ import { analyzeCallTranscript } from '../../connectors/telephony/callProcessor'
 import { appendCallToLeadAndChat } from '../real_estate/developerClientSyncService';
 import { getActiveSession, advanceSessionStep, completeSession } from '../session/sessionService';
 import { classifyMessageIntent } from '../messaging/intentClassifier';
+import { autoAssignInboundLead } from '../messaging/leadRoutingService';
 import { tripCircuitBreaker } from '../resilience/circuitBreaker';
 import { checkAudioTranscriptionRate } from '../resilience/rateLimiter';
 import WalletTransaction from '../wallet/WalletTransaction';
@@ -138,6 +143,43 @@ export async function processWebhookPayload(payload: any) {
       : null;
 
     for (const change of (e.changes || [])) {
+      // ── WHATSAPP CLOUD API GROUP LIFECYCLE & PARTICIPANT WEBHOOKS ───────────
+      if (change.field === 'group_lifecycle_update' || change.field === 'group_participants_update') {
+        const val = change.value || {};
+        const metaGroupId = val.group_id || val.id;
+        if (metaGroupId) {
+          const groupDoc = await WhatsAppGroup.findOne({ metaGroupId: String(metaGroupId) });
+          if (groupDoc) {
+            if (val.invite_link) groupDoc.inviteLink = String(val.invite_link);
+            if (val.subject) groupDoc.subject = String(val.subject);
+
+            const updates = Array.isArray(val.participants) ? val.participants : val.wa_id ? [val] : [];
+            for (const p of updates) {
+              const rawPhone = String(p.wa_id || p.phone || '');
+              if (!rawPhone) continue;
+              const normPhone = rawPhone.startsWith('+') ? rawPhone : `+${rawPhone}`;
+              const action = String(p.action || val.event || '').toLowerCase();
+              const existing = groupDoc.participants.find((item: any) => item.phone === normPhone);
+              if (existing) {
+                existing.status = action.includes('leave') || action.includes('remove') ? 'left' : 'joined';
+                if (existing.status === 'joined' && !existing.joinedAt) existing.joinedAt = new Date();
+              } else if (!action.includes('leave')) {
+                groupDoc.participants.push({
+                  phone: normPhone,
+                  name: p.profile_name || normPhone,
+                  status: 'joined',
+                  joinedAt: new Date(),
+                });
+              }
+            }
+
+            await groupDoc.save();
+            await broadcastRealtimeEvent(groupDoc.tenantId.toString(), 'group:updated', { group: groupDoc });
+          }
+        }
+        continue;
+      }
+
       // ── QUALITY RATING UPDATE WEBHOOK ──────────────────────────────────────
       if (change.field === 'phone_number_quality_update') {
         const val = change.value;
@@ -373,6 +415,40 @@ export async function processWebhookPayload(payload: any) {
               errorCode: updated.errorCode,
               errorDetails: updated.errorDetails
             });
+
+            // Sync broadcast ScheduledMessage & campaign funnel counters for smart retargeting
+            if (['delivered', 'read', 'failed'].includes(newStatus)) {
+              const schedUpdate: Record<string, any> = {
+                deliveryStatus: newStatus,
+                ...(newStatus === 'delivered' ? { deliveredAt: new Date() } : {}),
+                ...(newStatus === 'read' ? { readAt: new Date() } : {}),
+                ...(newStatus === 'failed' && updateFields.errorDetails ? { lastError: updateFields.errorDetails } : {}),
+              };
+              const prevSched = await ScheduledMessage.findOneAndUpdate(
+                { whatsappMessageId: wamid, tenantId: tenant._id, jobType: 'broadcast' },
+                { $set: schedUpdate },
+                { new: false }
+              ).lean();
+              if (prevSched && (prevSched as any).campaignId && (prevSched as any).deliveryStatus !== newStatus) {
+                const incPatch: Record<string, number> = {};
+                if (newStatus === 'delivered' && !['delivered', 'read'].includes((prevSched as any).deliveryStatus || '')) {
+                  incPatch.deliveredCount = 1;
+                } else if (newStatus === 'read' && (prevSched as any).deliveryStatus !== 'read') {
+                  incPatch.readCount = 1;
+                  if ((prevSched as any).deliveryStatus === 'sent' || (prevSched as any).deliveryStatus === 'pending') {
+                    incPatch.deliveredCount = 1;
+                  }
+                } else if (newStatus === 'failed' && (prevSched as any).deliveryStatus !== 'failed') {
+                  incPatch.failedCount = 1;
+                }
+                if (Object.keys(incPatch).length > 0) {
+                  await BroadcastCampaign.updateOne(
+                    { _id: (prevSched as any).campaignId },
+                    { $inc: incPatch }
+                  ).catch(() => {});
+                }
+              }
+            }
           }
         }
       }
@@ -393,7 +469,65 @@ export async function processWebhookPayload(payload: any) {
 
         const now = new Date();
 
+        // 1B. INBOUND WHATSAPP CLOUD API GROUP MESSAGE
+        const inboundGroupId = (messageObj as any).group_id || value.group_id;
+        if (inboundGroupId) {
+          const groupDoc = await WhatsAppGroup.findOne({
+            tenantId: tenant._id,
+            metaGroupId: String(inboundGroupId),
+            isDeleted: { $ne: true },
+          });
+          if (groupDoc) {
+            const senderName =
+              messageObj.profile?.name ||
+              value.contacts?.[0]?.profile?.name ||
+              fromPhone;
+            const bodyText =
+              messageObj.text?.body ||
+              messageObj.caption ||
+              `[${String(messageObj.type || 'message').toUpperCase()}]`;
+
+            const grpMsg = await Message.create({
+              tenantId: tenant._id,
+              groupId: groupDoc._id,
+              phoneNumberId: incomingPhoneNumberId,
+              channelLabel: channel.label,
+              senderType: 'customer',
+              senderName,
+              senderPhone: fromPhone,
+              direction: 'inbound',
+              isInternalNote: false,
+              messageType: messageObj.type === 'text' ? 'text' : 'text',
+              status: 'received',
+              content: bodyText,
+              whatsappMessageId: messageObj.id,
+            });
+
+            groupDoc.lastMessageReceivedAt = now;
+            groupDoc.lastInteraction = now;
+            groupDoc.unreadCount = (groupDoc.unreadCount || 0) + 1;
+            groupDoc.lastMessagePreview = {
+              content: bodyText,
+              senderName,
+              senderPhone: fromPhone,
+              direction: 'inbound',
+              createdAt: now,
+            };
+            await groupDoc.save();
+
+            await broadcastRealtimeEvent(tenant._id.toString(), 'group:message', {
+              groupId: groupDoc._id.toString(),
+              message: grpMsg,
+              group: groupDoc,
+            });
+          }
+          continue;
+        }
+
         // 2. FIND OR UPSERT CUSTOMER IDENTITY
+        const ctwaExpiry = messageObj.referral
+          ? new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
+          : undefined;
         let isFirstInboundCustomer = false;
         let customer = await Customer.findOne({ tenantId: tenant._id, phone: fromPhone });
         if (!customer) {
@@ -407,6 +541,7 @@ export async function processWebhookPayload(payload: any) {
             channelLabel: channel.label,
             lastMessageReceivedAt: now,
             lastInteraction: now,
+            ...(ctwaExpiry ? { ctwaFreeEntryPointExpiresAt: ctwaExpiry } : {}),
             chatStatus: 'open'
           });
         } else {
@@ -414,6 +549,9 @@ export async function processWebhookPayload(payload: any) {
           customer.lastInteraction = now;
           customer.lastChannelPhoneNumberId = incomingPhoneNumberId;
           customer.channelLabel = channel.label;
+          if (ctwaExpiry) {
+            customer.ctwaFreeEntryPointExpiresAt = ctwaExpiry;
+          }
           if (customer.chatStatus === 'resolved' || customer.chatStatus === 'expired') {
             customer.chatStatus = 'open';
           }
@@ -423,8 +561,11 @@ export async function processWebhookPayload(payload: any) {
         // 3. COEX DETECTION (Echo messages sent from official WhatsApp mobile app)
         const isCoExEcho = !!(messageObj as any).is_echo;
         if (isCoExEcho) {
-          console.log(`[CoEx] Outbound echo detected from mobile app for ${fromPhone}. Activating 45-min bot snooze.`);
-          customer.botMutedUntil = new Date(now.getTime() + (tenant.settings.humanTakeoverMuteMinutes || 45) * 60 * 1000);
+          if (tenant.aiConfig?.humanProxyEnabled !== false) {
+            const muteMins = tenant.settings?.humanTakeoverMuteMinutes || 45;
+            console.log(`[CoEx] Outbound echo detected from mobile app for ${fromPhone}. Activating ${muteMins}-min human proxy snooze.`);
+            customer.botMutedUntil = new Date(now.getTime() + muteMins * 60 * 1000);
+          }
           customer.chatStatus = 'open';
           await customer.save();
 
@@ -443,6 +584,11 @@ export async function processWebhookPayload(payload: any) {
           });
           continue;
         }
+
+        // 3.1 AUTO-ASSIGN INBOUND LEAD (Channel Owner / Round-Robin / Skill-Based)
+        await autoAssignInboundLead({ tenant, customer, channel }).catch((err) =>
+          console.error('[Webhook] Auto-assign failed:', err)
+        );
 
         // 3.5 PROCESS INBOUND MESSAGE REACTIONS (WhatsApp Cloud API)
         if (messageObj.type === 'reaction') {
@@ -616,12 +762,42 @@ export async function processWebhookPayload(payload: any) {
             content = '[WhatsApp Flow Completed]';
             try {
               const flowData = JSON.parse(inter.nfm_reply?.response_json || '{}');
+              const flowToken = String(flowData?.flow_token || '');
+              const flowMatch = flowToken.match(/^tharo_flow_([a-f0-9]{24})_/i);
+              const matchedFlowId = flowMatch ? flowMatch[1] : undefined;
+              const summaryPairs = Object.entries(flowData || {})
+                .filter(([k, v]) => k !== 'flow_token' && v !== undefined && v !== null && String(v).trim() !== '')
+                .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${Array.isArray(v) ? v.join(', ') : String(v)}`);
+              if (summaryPairs.length > 0) {
+                content = `[Flow Submission] ${summaryPairs.join(' · ')}`;
+              }
               interactiveData = {
                 actionId: 'flow_submission',
                 actionTitle: 'WhatsApp Flow Completed',
+                flowId: matchedFlowId,
                 flowResponse: flowData,
                 rawPayload: inter
               };
+              if (!customer.customFields) customer.customFields = new Map();
+              for (const [k, v] of Object.entries(flowData || {})) {
+                if (k !== 'flow_token' && v !== undefined && v !== null && String(v).trim() !== '') {
+                  customer.customFields.set(k, v);
+                }
+              }
+              await customer.save();
+              if (matchedFlowId) {
+                await WhatsAppFlow.findOneAndUpdate(
+                  { _id: matchedFlowId, tenantId: tenant._id },
+                  { $inc: { submissionCount: 1 }, $set: { lastSubmissionAt: new Date() } }
+                ).catch(() => {});
+              }
+              await broadcastRealtimeEvent(tenant._id.toString(), 'flow:submitted', {
+                flowId: matchedFlowId,
+                customerId: customer._id.toString(),
+                customerName: customer.name,
+                phone: customer.phone,
+                responses: flowData,
+              });
             } catch {
               interactiveData = { rawPayload: inter };
             }
@@ -791,18 +967,46 @@ export async function processWebhookPayload(payload: any) {
             name: customer.name,
             phone: customer.phone,
             chatStatus: customer.chatStatus,
-            channelLabel: customer.channelLabel
+            channelLabel: customer.channelLabel,
+            lastChannelPhoneNumberId: customer.lastChannelPhoneNumberId,
+            assignedTo: customer.assignedTo,
+            collaborators: customer.collaborators,
           },
           message: savedMsg
         });
 
         console.log(`[Router] Successfully processed message ${messageObj.id} for Tenant: ${tenant.slug}`);
 
+        // Attribute reply to the most recent broadcast campaign received by this customer (7d attribution window)
+        try {
+          const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
+          const recentBroadcast = await ScheduledMessage.findOneAndUpdate(
+            {
+              tenantId: tenant._id,
+              customerId: customer._id,
+              jobType: 'broadcast',
+              status: 'sent',
+              repliedAt: { $exists: false },
+              executedAt: { $gte: sevenDaysAgo },
+            },
+            { $set: { repliedAt: now } },
+            { sort: { executedAt: -1 }, new: true }
+          ).lean();
+          if (recentBroadcast && (recentBroadcast as any).campaignId) {
+            await BroadcastCampaign.updateOne(
+              { _id: (recentBroadcast as any).campaignId },
+              { $inc: { repliedCount: 1 } }
+            ).catch(() => {});
+          }
+        } catch {
+          // Non-fatal retarget attribution
+        }
+
         // 6A. NUMERIC MENU & SALON QUICK-REPLY INTERCEPTOR ("1", "2", "3", "YES", Template Buttons)
         const isBotMuted =
           Boolean(customer.optOut) ||
           optTransition !== null ||
-          Boolean(customer.botMutedUntil && new Date(customer.botMutedUntil) > now);
+          (tenant.aiConfig?.humanProxyEnabled !== false && Boolean(customer.botMutedUntil && new Date(customer.botMutedUntil) > now));
         let numericMenuHandled = false;
         if (!isBotMuted && (content || interactiveData?.actionId)) {
           try {
@@ -1038,15 +1242,14 @@ export async function processWebhookPayload(payload: any) {
           }
         }
 
-        // 8. AUTOMATED AI RECEPTIONIST DISPATCH (Respects CoEx lock, after-hours responder & tenant aiConfig)
+        // 8. AUTOMATED AI RECEPTIONIST DISPATCH (Respects Human Proxy lock, Wait Time debounce & tenant aiConfig)
         if (
           !isBotMuted &&
           !adapterAutoReplied &&
           content &&
           (tenant.aiConfig?.enabled || tenant.settings?.afterHoursAutoReplyEnabled)
         ) {
-          handleAIAutoReply({ tenant, customer, incomingText: content })
-            .catch(aiErr => console.error('[AI Auto-Reply Ingestion Error]', aiErr.message));
+          scheduleAIAutoReply({ tenant, customer, incomingText: content });
         }
       }
     }

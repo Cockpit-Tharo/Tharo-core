@@ -12,6 +12,11 @@ export interface IScheduledMessage extends Document {
   priority: number; // 1 = Highest (Transactional / OTP / Reminders), 10 = Lowest (Bulk Broadcast)
   scheduledAt: Date;
   status: 'pending' | 'processing' | 'sent' | 'failed' | 'cancelled';
+  deliveryStatus?: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
+  whatsappMessageId?: string;
+  deliveredAt?: Date;
+  readAt?: Date;
+  repliedAt?: Date;
 
   payload: {
     templateName?: string;
@@ -61,6 +66,16 @@ const ScheduledMessageSchema = new Schema<IScheduledMessage>({
     default: 'pending',
     index: true
   },
+  deliveryStatus: {
+    type: String,
+    enum: ['pending', 'sent', 'delivered', 'read', 'failed'],
+    default: 'pending',
+    index: true
+  },
+  whatsappMessageId: { type: String, index: true },
+  deliveredAt: { type: Date },
+  readAt: { type: Date },
+  repliedAt: { type: Date },
 
   payload: {
     templateName: { type: String },

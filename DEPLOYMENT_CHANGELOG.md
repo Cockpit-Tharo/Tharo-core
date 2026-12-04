@@ -4311,6 +4311,32 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 158. Opt-In Multi-Number CoEx, Lead Assignment & Role-Based Chat Visibility + Flows, Developer APIs, SLA Alerts, Retargeting, Group AI Summaries & Pipo Controls
+* **Author / Contributor**: Himank Lalani
+* **Target Environment**: `develop` Branch
+* **Date**: 04 December 2026
+* **What was added / modified**:
+  * **Configurable Multi-Number & Business App Co-Existence (CoEx) (`Tenant.ts`, `channelRouter.ts`, `dispatchEngine.ts`, `smartInterceptor.ts`, `TeamRoutingChannelsCard.tsx`, `UserProfileModal.tsx`, `server.ts`)**:
+    * Added opt-in `multiNumberEnabled` switch (OFF by default for single-number clinics/salons; auto-enabled when >1 line exists) and `/api/channels` (`GET`, `POST /manual` with live Graph API v22.0 token verification, `POST /embedded-signup` OAuth/CoEx QR code exchange, `PATCH /:channelId` advisor binding & default selection, `DELETE /:channelId`).
+    * Enforced `15` msg/sec CoEx throughput cap vs `80` msg/sec Cloud API ceiling in `dispatchEngine.ts` leaky-bucket pacer, added Facebook JS SDK CoEx QR launcher + admin role gating + quota display in `TeamRoutingChannelsCard.tsx`, and added a composer **Send via** line selector in `ChatsView.tsx`.
+  * **Opt-In Lead Assignment, Collaborators & Role-Based Chat Visibility (`User.ts`, `agentRouter.ts`, `leadRoutingService.ts`, `webhookRouter.ts`, `customerRouter.ts`, `Message.ts`, `ChatAssignmentControls.tsx`, `ChatsView.tsx`, `CustomerDrawer.tsx`, `ContactsView.tsx`)**:
+    * Added `leadAssignmentEnabled` (OFF by default) and `chatVisibilityMode` (`all_team`, `assigned_and_collaborating`, `assigned_and_unassigned`, `channel_only`) plus per-user `chatVisibilityOverride` and `PATCH /api/agents/:id/routing`.
+    * **`SUPER_ADMIN` and `TENANT_ADMIN` always maintain unrestricted full workspace visibility**; `AGENT` and `VIEWER` accounts are strictly scoped across `GET /api/customers`, `GET /api/customers/:id`, `GET /api/customers/:id/messages`, `GET /api/customers/summary`, `GET /api/customers/export/csv`, `POST /api/customers/contacts-query`, `POST /api/messages/send`, `POST /api/messages/send-voice`, and live `tharo:realtime` SSE pushes.
+    * Built `autoAssignInboundLead` (Channel Owner -> `round_robin` / `skill_based` / `manual` with `roundRobinOnlineOnly`), header Assignee pill (`PR v`) + searchable `COLLABORATORS` checklist popover, inline timeline system pills, outbound sender attribution (`Pipo Assist` / human initials), interactive drawer Owner/Collaborators controls, and Contacts **Owner** filter + **Assign Owner** bulk action.
+  * **Multi-Number & Advisor-Matched Broadcasting (`BroadcastCampaign.ts`, `campaignRouter.ts`, `broadcastService.ts`, `BroadcastView.tsx`)**:
+    * Added `senderMode` (`single_channel`, `assigned_agent_channel`, `contact_last_channel`) resolving per-recipient `ScheduledMessage.channelPhoneNumberId` in `hydrateCampaignQueue`, with conditional **Sender WhatsApp Line** selector and CoEx `15/s` UI pacing clamp in `BroadcastView.tsx`.
+  * **WhatsApp Flows, Public Developer APIs, SLA Alerts, Retargeting, Group AI Summaries & Pipo Controls (`WhatsAppFlow.ts`, `flowRouter.ts`, `WhatsAppGroup.ts`, `groupRouter.ts`, `DeveloperCredential.ts`, `developerApiRouter.ts`, `outboundWebhookService.ts`, `PipoAIDrawer.tsx`, `aiReplyEngine.ts`, `metaBillingService.ts`, `pusherService.ts`)**:
+    * Added interactive WhatsApp Flows builder/dispatch (`WhatsAppFlowsModal.tsx`), `/api/v1` Developer API credentials & HMAC-signed outbound webhooks, SLA breach alerts & escalations, Broadcast Smart Retargeting segments, WhatsApp Group AI summaries, and Pipo AI Context/WaitTime/HumanProxy/Habits/Brain settings with per-mode credit cost badges.
+* **Verification**:
+  * `cd kernel-os && npx tsc --noEmit` -> **passed (`exit code 0`, `0` errors)**.
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack + TypeScript) -> **passed (`exit code 0`, `0` errors, `10/10` static pages)**.
+* **Why it was added**:
+  * Enables multi-agent sales and support teams to run multiple Cloud API and advisor CoEx WhatsApp numbers with automatic lead ownership, in-thread collaborators, advisor-matched broadcasts, and strict non-admin chat visibility isolation—while keeping small single-number clinics and salons completely free of extra UI chrome by default.
+* **Decision Rationale**:
+  * Gating multi-number and assignment chrome behind `Tenant.settings` flags (`multiNumberEnabled`, `leadAssignmentEnabled`, `chatVisibilityMode`) avoids forcing enterprise routing complexity onto small teams, while enforcing `canUserViewCustomer` and `buildVisibilityFilterForUser` centrally in `leadRoutingService.ts` prevents visibility leaks across list, detail, message, export, and SSE surfaces.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

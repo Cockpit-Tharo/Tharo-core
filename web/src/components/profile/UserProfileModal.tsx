@@ -20,6 +20,7 @@ import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
 import { SectionRolesPermissions } from './RolesPermissionsSection';
+import { TeamRoutingChannelsCard } from './TeamRoutingChannelsCard';
 import {
   X,
   User,
@@ -76,7 +77,10 @@ import {
   Sliders,
   Search,
   Filter,
-  CreditCard
+  CreditCard,
+  Brain,
+  BookOpen,
+  Play
 } from 'lucide-react';
 
 export type SettingsSectionId =
@@ -322,8 +326,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     },
     {
       id: 'ai_receptionist',
-      title: 'AI Receptionist & Auto-Reply',
-      subtitle: 'AI toggle, instructions, after-hours responder and human takeover mute duration',
+      title: 'Pipo Brain, Context & Habits',
+      subtitle: 'Context message count, wait time, human proxy toggle, AI habits & pasted knowledge base',
       icon: <Sparkles className="w-5 h-5 text-teal-600 dark:text-teal-400" />,
       iconBg: 'bg-teal-50 dark:bg-teal-950/60 border-teal-200 dark:border-teal-800'
     },
@@ -2050,6 +2054,186 @@ function SectionClinicOrganisation({ tenant }: { tenant: Tenant | null }) {
 // ─────────────────────────────────────────────────────────────────────────────
 function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const {
+    data: settingsData,
+    setData: setSettingsData,
+    saving: savingSla,
+    feedback: slaFeedback,
+    saveSection: saveSlaSection,
+  } = useTenantOperationalSettings(tenant);
+
+  // Developer API Keys state
+  const [apiKeys, setApiKeys] = useState<Array<{ _id: string; name: string; keyPrefix: string; scopes: string[]; lastUsedAt?: string; createdAt: string }>>([]);
+  const [newKeyName, setNewKeyName] = useState('');
+  const [newlyCreatedSecret, setNewlyCreatedSecret] = useState<string | null>(null);
+  const [isCreatingKey, setIsCreatingKey] = useState(false);
+
+  // Outbound Webhooks state
+  const [webhooks, setWebhooks] = useState<Array<{
+    _id: string;
+    name: string;
+    url: string;
+    events: string[];
+    enabled: boolean;
+    lastStatusCode?: number;
+    lastTriggeredAt?: string;
+    lastError?: string;
+    failureCount?: number;
+  }>>([]);
+  const [availableWebhookEvents, setAvailableWebhookEvents] = useState<string[]>([
+    'message:new',
+    'message:status_updated',
+    'customer:sla_breached',
+    'flow:submitted',
+    'group:created',
+    'group:message',
+    'campaign:completed',
+  ]);
+  const [newHookName, setNewHookName] = useState('');
+  const [newHookUrl, setNewHookUrl] = useState('');
+  const [selectedHookEvents, setSelectedHookEvents] = useState<string[]>([
+    'message:new',
+    'customer:sla_breached',
+    'flow:submitted',
+  ]);
+  const [isAddingHook, setIsAddingHook] = useState(false);
+  const [webhookPingFeedback, setWebhookPingFeedback] = useState<Record<string, string>>({});
+
+  // SLA Alerts live monitor state
+  const [slaBreachedCount, setSlaBreachedCount] = useState<number>(0);
+  const [slaBreachedCustomers, setSlaBreachedCustomers] = useState<Array<{ _id: string; name?: string; phone: string; chatQueue?: string; lastMessageReceivedAt?: string }>>([]);
+  const [isScanningSla, setIsScanningSla] = useState(false);
+  const [devError, setDevError] = useState<string | null>(null);
+
+  const loadDeveloperHub = useCallback(async () => {
+    if (!tenant?.id) return;
+    try {
+      const [keysRes, hooksRes, slaRes] = await Promise.all([
+        apiClient<{ keys?: any[] }>(`/api/developer/keys?tenantId=${tenant.id}`).catch(() => ({ keys: [] })),
+        apiClient<{ webhooks?: any[]; availableEvents?: string[] }>(`/api/developer/webhooks?tenantId=${tenant.id}`).catch(() => ({ webhooks: [], availableEvents: [] })),
+        apiClient<{ breachedCount?: number; breachedCustomers?: any[] }>(`/api/developer/sla-alerts?tenantId=${tenant.id}`).catch(() => ({ breachedCount: 0, breachedCustomers: [] })),
+      ]);
+      setApiKeys(Array.isArray(keysRes?.keys) ? keysRes.keys : []);
+      setWebhooks(Array.isArray(hooksRes?.webhooks) ? hooksRes.webhooks : []);
+      if (Array.isArray(hooksRes?.availableEvents) && hooksRes.availableEvents.length > 0) {
+        setAvailableWebhookEvents(hooksRes.availableEvents);
+      }
+      setSlaBreachedCount(Number(slaRes?.breachedCount || 0));
+      setSlaBreachedCustomers(Array.isArray(slaRes?.breachedCustomers) ? slaRes.breachedCustomers : []);
+    } catch {
+      // Ignore background developer hub fetch errors
+    }
+  }, [tenant?.id]);
+
+  useEffect(() => {
+    loadDeveloperHub();
+  }, [loadDeveloperHub]);
+
+  const handleCreateApiKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tenant?.id || !newKeyName.trim()) return;
+    setIsCreatingKey(true);
+    setDevError(null);
+    try {
+      const res = await apiClient<{ apiKey: string; keyRecord: any }>('/api/developer/keys', {
+        method: 'POST',
+        body: JSON.stringify({ tenantId: tenant.id, name: newKeyName.trim() }),
+      });
+      if (res?.apiKey) setNewlyCreatedSecret(res.apiKey);
+      setNewKeyName('');
+      await loadDeveloperHub();
+    } catch (err: any) {
+      setDevError(err?.message || 'Could not create API key');
+    } finally {
+      setIsCreatingKey(false);
+    }
+  };
+
+  const handleRevokeApiKey = async (keyId: string) => {
+    if (!tenant?.id) return;
+    try {
+      await apiClient(`/api/developer/keys/${keyId}?tenantId=${tenant.id}`, { method: 'DELETE' });
+      await loadDeveloperHub();
+    } catch (err: any) {
+      setDevError(err?.message || 'Could not revoke API key');
+    }
+  };
+
+  const handleCreateWebhook = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!tenant?.id || !newHookName.trim() || !newHookUrl.trim()) return;
+    setIsAddingHook(true);
+    setDevError(null);
+    try {
+      await apiClient('/api/developer/webhooks', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: tenant.id,
+          name: newHookName.trim(),
+          url: newHookUrl.trim(),
+          events: selectedHookEvents,
+        }),
+      });
+      setNewHookName('');
+      setNewHookUrl('');
+      await loadDeveloperHub();
+    } catch (err: any) {
+      setDevError(err?.message || 'Could not register outbound webhook');
+    } finally {
+      setIsAddingHook(false);
+    }
+  };
+
+  const handleToggleWebhook = async (hookId: string, nextEnabled: boolean) => {
+    if (!tenant?.id) return;
+    try {
+      await apiClient(`/api/developer/webhooks/${hookId}?tenantId=${tenant.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ enabled: nextEnabled }),
+      });
+      await loadDeveloperHub();
+    } catch {}
+  };
+
+  const handleDeleteWebhook = async (hookId: string) => {
+    if (!tenant?.id) return;
+    try {
+      await apiClient(`/api/developer/webhooks/${hookId}?tenantId=${tenant.id}`, { method: 'DELETE' });
+      await loadDeveloperHub();
+    } catch {}
+  };
+
+  const handleTestWebhook = async (hookId: string) => {
+    if (!tenant?.id) return;
+    setWebhookPingFeedback((prev) => ({ ...prev, [hookId]: 'Sending ping' }));
+    try {
+      const res = await apiClient<{ result?: { ok: boolean; statusCode?: number; durationMs: number; error?: string } }>(
+        `/api/developer/webhooks/${hookId}/test?tenantId=${tenant.id}`,
+        { method: 'POST' }
+      );
+      const r = res?.result;
+      setWebhookPingFeedback((prev) => ({
+        ...prev,
+        [hookId]: r?.ok
+          ? `200 OK · ${r.durationMs}ms`
+          : `Failed (${r?.error || r?.statusCode || 'error'})`,
+      }));
+      await loadDeveloperHub();
+    } catch (err: any) {
+      setWebhookPingFeedback((prev) => ({ ...prev, [hookId]: err?.message || 'Ping failed' }));
+    }
+  };
+
+  const handleRunSlaScan = async () => {
+    if (!tenant?.id) return;
+    setIsScanningSla(true);
+    try {
+      await apiClient(`/api/developer/sla-alerts/scan?tenantId=${tenant.id}`, { method: 'POST' });
+      await loadDeveloperHub();
+    } finally {
+      setIsScanningSla(false);
+    }
+  };
 
   const handleCopy = (val: string, key: string) => {
     navigator.clipboard.writeText(val);
@@ -2058,10 +2242,10 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
   };
 
   const API_REGISTRY = [
-    { name: 'Meta Cloud API Listener', method: 'POST', endpoint: 'https://api.tharo.tech/api/webhook', status: '200 OK • 18ms', purpose: 'Inbound WhatsApp webhook dispatch & status ack' },
-    { name: 'Kernel OS Dental Router', method: 'REST', endpoint: 'https://api.tharo.tech/api/dental/*', status: '200 OK • 12ms', purpose: 'Full EMR, FDI odontogram, billing & schedule CRUD' },
-    { name: 'Pipo Whisper Transcriber', method: 'POST', endpoint: 'https://api.tharo.tech/api/pipo/transcribe', status: '200 OK • 184ms', purpose: 'Zero-typing clinical voice-to-JSON intent engine' },
-    { name: 'Payments Bridge', method: 'POST', endpoint: 'https://api.tharo.tech/api/connectors/payments/*', status: '200 OK • 24ms', purpose: 'Razorpay & UPI dynamic QR invoice reconciliations' }
+    { name: 'Send WhatsApp Message / Template', method: 'POST', endpoint: '/api/v1/messages/send', status: 'API Key', purpose: 'Send 24h replies or Meta templates via X-API-Key' },
+    { name: 'Send Native WhatsApp Flow', method: 'POST', endpoint: '/api/v1/flows/:id/send', status: 'API Key', purpose: 'Dispatch booking or intake Flow directly to a customer' },
+    { name: 'Customers CRM Upsert & Query', method: 'GET / POST', endpoint: '/api/v1/customers', status: 'API Key', purpose: 'Sync contacts, tags, and SLA breach queue' },
+    { name: 'Group AI Summary Digest', method: 'GET', endpoint: '/api/v1/groups/:id/ai-summary', status: 'API Key', purpose: 'Fetch AI topic & action-item summary for any group' }
   ];
 
   return (
@@ -2184,30 +2368,380 @@ function SectionIntegrations({ tenant }: { tenant: Tenant | null }) {
         </div>
       </div>
 
-      {/* Webhook Management */}
+      {/* Outbound Webhooks, Developer API Keys & SLA Breach Alerts */}
+      {devError && (
+        <div className="p-3 rounded-xl bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20 text-xs font-semibold">
+          {devError}
+        </div>
+      )}
+
+      {/* Developer API Keys */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h4 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Key className="w-4 h-4 text-[#008069] dark:text-emerald-400" />
+              <span>Public Developer API Keys (`/api/v1`)</span>
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Authenticate external CRM, ERP, or Zapier requests with <code className="font-mono">X-API-Key</code>
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleCreateApiKey} className="flex flex-col sm:flex-row gap-2">
+          <input
+            type="text"
+            value={newKeyName}
+            onChange={(e) => setNewKeyName(e.target.value)}
+            placeholder="Key label (e.g. Zoho CRM Sync)"
+            className={SETTINGS_FIELD_CLASS}
+            required
+          />
+          <button
+            type="submit"
+            disabled={isCreatingKey}
+            className="px-3.5 py-2 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold shrink-0 disabled:opacity-50 transition cursor-pointer"
+          >
+            {isCreatingKey ? 'Generating' : 'Generate Key'}
+          </button>
+        </form>
+
+        {newlyCreatedSecret && (
+          <div className="p-3 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/40 border border-emerald-300/70 dark:border-emerald-700/60 space-y-1.5 text-xs">
+            <div className="font-semibold text-emerald-900 dark:text-emerald-200">
+              Copy your new secret API key now — it will not be shown again
+            </div>
+            <div className="flex items-center justify-between gap-2 font-mono text-[11px] bg-white/80 dark:bg-black/30 px-2.5 py-1.5 rounded-lg text-slate-900 dark:text-white">
+              <span className="truncate">{newlyCreatedSecret}</span>
+              <button
+                type="button"
+                onClick={() => handleCopy(newlyCreatedSecret, 'new_api_key')}
+                className="flex items-center gap-1 text-[#008069] dark:text-emerald-400 font-semibold shrink-0 cursor-pointer"
+              >
+                {copiedKey === 'new_api_key' ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedKey === 'new_api_key' ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="space-y-1.5">
+          {apiKeys.length === 0 ? (
+            <div className="text-xs text-slate-400 py-1">No active API keys generated yet</div>
+          ) : (
+            apiKeys.map((k) => (
+              <div
+                key={k._id}
+                className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="font-semibold text-slate-900 dark:text-white">{k.name}</div>
+                  <div className="font-mono text-[11px] text-slate-500">
+                    {k.keyPrefix}•••••••• · {k.lastUsedAt ? `Used ${new Date(k.lastUsedAt).toLocaleDateString('en-IN')}` : 'Never used'}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => handleRevokeApiKey(k._id)}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
+                >
+                  Revoke
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Outbound Webhooks Manager */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
+        <div>
+          <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
+            Outbound Webhooks (`X-Tharo-Signature`)
+          </h4>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            Push signed JSON events in real time for inbound messages, SLA breaches, Flow submissions, and group activity
+          </p>
+        </div>
+
+        <form onSubmit={handleCreateWebhook} className="space-y-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input
+              type="text"
+              value={newHookName}
+              onChange={(e) => setNewHookName(e.target.value)}
+              placeholder="Endpoint label (e.g. ERP Lead Hook)"
+              className={SETTINGS_FIELD_CLASS}
+              required
+            />
+            <input
+              type="url"
+              value={newHookUrl}
+              onChange={(e) => setNewHookUrl(e.target.value)}
+              placeholder="https://hooks.yourdomain.com/tharo"
+              className={SETTINGS_FIELD_CLASS}
+              required
+            />
+          </div>
+
+          <div className="flex flex-wrap gap-1.5">
+            {availableWebhookEvents.map((ev) => {
+              const active = selectedHookEvents.includes(ev);
+              return (
+                <button
+                  key={ev}
+                  type="button"
+                  onClick={() =>
+                    setSelectedHookEvents((prev) =>
+                      prev.includes(ev) ? prev.filter((item) => item !== ev) : [...prev, ev]
+                    )
+                  }
+                  className={`px-2 py-1 rounded-lg text-[10.5px] font-mono border transition cursor-pointer ${
+                    active
+                      ? 'bg-[#008069]/12 border-[#008069]/50 text-[#008069] dark:text-emerald-300 font-semibold'
+                      : 'bg-slate-50 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {ev}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={isAddingHook}
+              className="px-3.5 py-2 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 transition cursor-pointer"
+            >
+              {isAddingHook ? 'Adding' : 'Add Outbound Webhook'}
+            </button>
+          </div>
+        </form>
+
+        <div className="space-y-2">
+          {webhooks.length === 0 ? (
+            <div className="text-xs text-slate-400 py-1">No outbound webhooks registered yet</div>
+          ) : (
+            webhooks.map((hook) => (
+              <div
+                key={hook._id}
+                className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 space-y-1.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="font-semibold text-slate-900 dark:text-white flex items-center gap-2">
+                      <span>{hook.name}</span>
+                      {hook.lastStatusCode && (
+                        <span
+                          className={`text-[10px] font-mono px-1.5 py-0.5 rounded tabular-nums ${
+                            hook.lastStatusCode >= 200 && hook.lastStatusCode < 300
+                              ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
+                          }`}
+                        >
+                          HTTP {hook.lastStatusCode}
+                        </span>
+                      )}
+                    </div>
+                    <div className="font-mono text-[11px] text-slate-500 truncate">{hook.url}</div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleTestWebhook(hook._id)}
+                      className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-[#008069] cursor-pointer"
+                    >
+                      Test Ping
+                    </button>
+                    <SettingsSwitch
+                      checked={hook.enabled}
+                      onChange={(next) => handleToggleWebhook(hook._id, next)}
+                      label={`Toggle ${hook.name}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteWebhook(hook._id)}
+                      className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                      aria-label="Delete webhook"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {webhookPingFeedback[hook._id] && (
+                  <div className="text-[11px] font-medium text-[#008069] dark:text-emerald-400 tabular-nums">
+                    {webhookPingFeedback[hook._id]}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* SLA Breach Alerts Configuration & Monitor */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <h4 className="font-extrabold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+              <AlertTriangle className="w-4 h-4 text-amber-500" />
+              <span>SLA Breach Alerts &amp; Escalations</span>
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Alert Notification Center, Outbound Webhooks, and optional WhatsApp escalation when open chats wait too long
+            </p>
+          </div>
+          <SettingsSwitch
+            checked={(settingsData.settings as any).slaAlertsEnabled !== false}
+            onChange={(next) =>
+              setSettingsData((prev) => ({
+                ...prev,
+                settings: { ...prev.settings, slaAlertsEnabled: next } as any,
+              }))
+            }
+            label="Enable SLA Breach Alerts"
+          />
+        </div>
+
+        {slaFeedback && (
+          <div
+            className={`p-2.5 rounded-xl text-xs font-semibold ${
+              slaFeedback.type === 'success'
+                ? 'bg-emerald-500/12 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20'
+                : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/20'
+            }`}
+          >
+            {slaFeedback.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Response SLA Threshold
+            </label>
+            <SalonSelect
+              aria-label="Response SLA Threshold"
+              value={String(settingsData.settings.slaThresholdMinutes || 15)}
+              onValueChange={(val) =>
+                setSettingsData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, slaThresholdMinutes: Number(val) },
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="5">5 minutes</option>
+              <option value="15">15 minutes (Default)</option>
+              <option value="30">30 minutes</option>
+              <option value="60">60 minutes</option>
+              <option value="120">2 hours</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Manager WhatsApp Escalation Phone (Optional)
+            </label>
+            <input
+              type="text"
+              value={(settingsData.settings as any).slaEscalationPhone || ''}
+              onChange={(e) =>
+                setSettingsData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, slaEscalationPhone: e.target.value } as any,
+                }))
+              }
+              placeholder="+9198XXXXXXXX"
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="text-xs text-slate-600 dark:text-slate-300 tabular-nums">
+            Currently breached conversations: <strong className="text-amber-600 dark:text-amber-400">{slaBreachedCount}</strong>
+            {slaBreachedCustomers.length > 0 && (
+              <span className="text-slate-400 ml-1.5">
+                ({slaBreachedCustomers.slice(0, 2).map((c) => c.name || c.phone).join(', ')})
+              </span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRunSlaScan}
+              disabled={isScanningSla}
+              className="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-white/10 hover:bg-slate-200/70 text-xs font-semibold text-slate-700 dark:text-slate-200 transition cursor-pointer"
+            >
+              {isScanningSla ? 'Scanning' : 'Scan SLA Now'}
+            </button>
+            <button
+              type="button"
+              disabled={savingSla}
+              onClick={() =>
+                saveSlaSection(
+                  {
+                    settings: {
+                      slaThresholdMinutes: settingsData.settings.slaThresholdMinutes,
+                      slaAlertsEnabled: (settingsData.settings as any).slaAlertsEnabled !== false,
+                      slaEscalationPhone: (settingsData.settings as any).slaEscalationPhone || '',
+                    },
+                  },
+                  'SLA alert settings saved'
+                )
+              }
+              className="px-3.5 py-1.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold disabled:opacity-50 transition cursor-pointer"
+            >
+              {savingSla ? 'Saving' : 'Save SLA Rules'}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Inbound Meta Webhook Reference */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700/80 shadow-2xs space-y-3">
         <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-          Webhook Listener & Health
+          Inbound Meta Webhook Listener
         </h4>
 
         <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800 flex items-center justify-between text-xs">
           <div>
-            <div className="text-[10px] font-bold text-slate-400 uppercase">Live Webhook Listener URL</div>
+            <div className="text-[10px] font-bold text-slate-400 uppercase">Meta Cloud API Callback URL</div>
             <div className="font-mono font-semibold text-slate-900 dark:text-white mt-0.5">
-              https://api.tharo.tech/api/webhook
+              /api/webhook
             </div>
-            <div className="text-[11px] text-slate-500 mt-1">Subscribed: messages, deliveries, reads, template_status</div>
+            <div className="text-[11px] text-slate-500 mt-1">Subscribed: messages, statuses, nfm_reply flows, groups, template_status</div>
           </div>
           <button
             type="button"
-            onClick={() => handleCopy('https://api.tharo.tech/api/webhook', 'webhook')}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 text-slate-700 dark:text-slate-300 font-bold text-xs"
+            onClick={() => handleCopy(`${typeof window !== 'undefined' ? window.location.origin : ''}/api/webhook`, 'webhook')}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 text-slate-700 dark:text-slate-300 font-bold text-xs cursor-pointer"
           >
             {copiedKey === 'webhook' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
             <span>Copy URL</span>
           </button>
         </div>
       </div>
+
+      {/* Opt-In Team Routing, Chat Visibility & Multi-Number CoEx */}
+      <TeamRoutingChannelsCard
+        tenant={tenant}
+        settings={settingsData.settings}
+        onUpdateSettings={(patch) =>
+          setSettingsData((prev) => ({
+            ...prev,
+            settings: { ...prev.settings, ...patch },
+          }))
+        }
+        onSaveSettings={saveSlaSection}
+        saving={savingSla}
+      />
     </div>
   );
 }
@@ -2893,6 +3427,10 @@ interface TenantOperationalSettingsPayload {
   settings: {
     slaThresholdMinutes: number;
     autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
+    roundRobinOnlineOnly?: boolean;
+    multiNumberEnabled?: boolean;
+    leadAssignmentEnabled?: boolean;
+    chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
     humanTakeoverMuteMinutes: number;
     afterHoursAutoReplyEnabled: boolean;
     afterHoursMessage: string;
@@ -2919,6 +3457,21 @@ interface TenantOperationalSettingsPayload {
     knowledgeBaseText: string;
     temperature: number;
     maxTokens: number;
+    contextMessageCount: number;
+    replyDelaySeconds: number;
+    humanProxyEnabled: boolean;
+    humanProxyDraftOnly: boolean;
+    tonePreset: 'warm_concierge' | 'clinical_professional' | 'consultative_sales' | 'crisp_direct';
+    responseLength: 'short' | 'balanced' | 'detailed';
+    habits: string[];
+    customHabitsText: string;
+    extraKnowledge: Array<{
+      id: string;
+      title: string;
+      category: string;
+      content: string;
+      enabled: boolean;
+    }>;
   };
   paymentGateways: {
     upiDirect: {
@@ -2954,6 +3507,10 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     settings: {
       slaThresholdMinutes: 15,
       autoAssignPolicy: 'round_robin',
+      roundRobinOnlineOnly: false,
+      multiNumberEnabled: false,
+      leadAssignmentEnabled: false,
+      chatVisibilityMode: 'all_team',
       humanTakeoverMuteMinutes: 45,
       afterHoursAutoReplyEnabled: false,
       afterHoursMessage: '',
@@ -2975,7 +3532,16 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       systemPromptOverride: '',
       knowledgeBaseText: '',
       temperature: 0.2,
-      maxTokens: 220
+      maxTokens: 220,
+      contextMessageCount: 6,
+      replyDelaySeconds: 3,
+      humanProxyEnabled: true,
+      humanProxyDraftOnly: false,
+      tonePreset: 'warm_concierge',
+      responseLength: 'short',
+      habits: ['match_language', 'booking_nudge', 'no_unlisted_discounts'],
+      customHabitsText: '',
+      extraKnowledge: []
     },
     paymentGateways: {
       upiDirect: { enabled: true, vpa: '', payeeName: tenant?.name || '' },
@@ -3037,7 +3603,7 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
     };
   }, [tenantSlug, selectedBranchId]);
 
-  const saveSection = async (patch: Record<string, unknown>, successMessage: string) => {
+  const saveSection = async (patch: Record<string, unknown>, successMessage: string): Promise<boolean> => {
     setSaving(true);
     setFeedback(null);
     try {
@@ -3047,12 +3613,15 @@ function useTenantOperationalSettings(tenant: Tenant | null) {
       });
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new Event('salon-data-updated'));
+        window.dispatchEvent(new Event('tharo:metadata_updated'));
       }
       setFeedback({ type: 'success', text: successMessage });
       setTimeout(() => setFeedback(null), 4000);
+      return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Could not save settings';
       setFeedback({ type: 'error', text: msg });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -3079,9 +3648,121 @@ function SettingsSwitch({
 // ─────────────────────────────────────────────────────────────────────────────
 // 7. SECTION: AI RECEPTIONIST & AUTO-REPLY SETTINGS
 // ─────────────────────────────────────────────────────────────────────────────
+const AI_HABIT_OPTIONS: Array<{ id: string; label: string; hint: string }> = [
+  { id: 'match_language', label: 'Match Customer Language', hint: 'Auto-reply in English or Hinglish matching client' },
+  { id: 'use_first_name', label: 'Greet by First Name', hint: 'Address repeat clients warmly by name' },
+  { id: 'max_3_sentences', label: 'Keep Under 3 Sentences', hint: 'Ultra-crisp WhatsApp-friendly messages' },
+  { id: 'booking_nudge', label: 'End With Booking Nudge', hint: 'Invite user to lock a slot or callback' },
+  { id: 'no_unlisted_discounts', label: 'No Unlisted Discounts', hint: 'Escalate custom discount requests to staff' },
+  { id: 'clarify_before_escalate', label: 'Clarify Before Escalating', hint: 'Ask 1 quick question when intent is vague' },
+  { id: 'use_light_emojis', label: 'Light Emojis', hint: 'Warm friendly touch (max 1 emoji)' },
+  { id: 'formal_zero_emojis', label: 'Formal (Zero Emojis)', hint: 'Executive/clinical wording only' }
+];
+
+function getStarterKnowledgeBase(vertical?: string): string {
+  const v = String(vertical || '').toLowerCase();
+  if (v === 'salon') {
+    return `SALON STUDIO KNOWLEDGE BASE:
+- Opening Hours: 10:00 AM - 8:30 PM (Open Tuesday - Sunday, Closed Monday unless festive week).
+- Signature Treatments: Haircut & Blowdry starting ₹999 · Keratin Smoothing starting ₹4,500 · Global Color & Balayage starting ₹5,200 · Bridal Trial ₹3,500.
+- Parking & Arrival: Complimentary valet parking available at front gate. Please arrive 10 mins early for color consultations.
+- Rescheduling Policy: Free rescheduling up to 4 hours prior to slot time.`;
+  }
+  if (v === 'real_estate' || v === 'developer_os' || v === 'broker_os') {
+    return `PROJECT & BROKERAGE KNOWLEDGE BASE:
+- Site Visits: Daily guided walkthroughs from 10:00 AM to 6:30 PM with prior appointment.
+- Documents Required for EOI / Allotment: PAN Card, Aadhaar, and booking cheque/RTGS details.
+- Guardrails: Share only RERA-approved carpet area, floor plans, and official payment schedule slabs.`;
+  }
+  return `CLINIC KNOWLEDGE BASE:
+- Consultation Timings: Mon-Sat 9:30 AM - 8:00 PM.
+- Services & Consultation: Routine Dental Checkup & X-Ray ₹500 · Ultrasonic Scaling & Polishing ₹1,500 · Root Canal starting ₹4,500 · Clear Aligner Scan (Complimentary with consult).
+- Parking & Insurance: Basement visitor parking available. Cashless reimbursement invoices provided for all treatments.`;
+}
+
 function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
-  const { terminology } = useBranch();
+  const { terminology, activeVertical } = useBranch();
   const { data, setData, loading, saving, feedback, saveSection } = useTenantOperationalSettings(tenant);
+
+  // Extra Business Knowledge Draft
+  const [extraTitle, setExtraTitle] = useState('');
+  const [extraCategory, setExtraCategory] = useState('Pricing & Offers');
+  const [extraContent, setExtraContent] = useState('');
+
+  // Live Brain Test Sandbox
+  const [testQuestion, setTestQuestion] = useState('What are your timings, consultation charges, and parking availability?');
+  const [isTestingBrain, setIsTestingBrain] = useState(false);
+  const [testResult, setTestResult] = useState<{ replyText: string; provider: string; model: string; contextMessageCount: number } | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+
+  const handleToggleHabit = (habitId: string) => {
+    setData((prev) => {
+      const current = Array.isArray(prev.aiConfig.habits) ? prev.aiConfig.habits : [];
+      let next = current.includes(habitId)
+        ? current.filter((h) => h !== habitId)
+        : [...current, habitId];
+      // Keep emoji habits mutually exclusive
+      if (habitId === 'formal_zero_emojis' && next.includes('formal_zero_emojis')) {
+        next = next.filter((h) => h !== 'use_light_emojis');
+      } else if (habitId === 'use_light_emojis' && next.includes('use_light_emojis')) {
+        next = next.filter((h) => h !== 'formal_zero_emojis');
+      }
+      return {
+        ...prev,
+        aiConfig: { ...prev.aiConfig, habits: next }
+      };
+    });
+  };
+
+  const handleAddExtraKnowledge = () => {
+    if (!extraTitle.trim() || !extraContent.trim()) return;
+    setData((prev) => ({
+      ...prev,
+      aiConfig: {
+        ...prev.aiConfig,
+        extraKnowledge: [
+          ...(prev.aiConfig.extraKnowledge || []),
+          {
+            id: `kb_${Date.now()}`,
+            title: extraTitle.trim(),
+            category: extraCategory.trim() || 'General',
+            content: extraContent.trim(),
+            enabled: true
+          }
+        ]
+      }
+    }));
+    setExtraTitle('');
+    setExtraContent('');
+  };
+
+  const handleTestAiBrain = async () => {
+    if (!tenant?.slug && !tenant?.id) return;
+    if (!testQuestion.trim()) return;
+    setIsTestingBrain(true);
+    setTestError(null);
+    try {
+      const slug = tenant.slug || tenant.id;
+      const res = await apiClient<{ replyText: string; provider: string; model: string; contextMessageCount: number }>(
+        `/api/tenants/${encodeURIComponent(slug)}/test-ai-brain`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            question: testQuestion.trim(),
+            aiConfig: {
+              ...data.aiConfig,
+              customApiKey: data.aiConfig.customApiKey || undefined
+            }
+          })
+        }
+      );
+      setTestResult(res);
+    } catch (err: any) {
+      setTestError(err?.message || 'Failed to test AI Brain');
+    } finally {
+      setIsTestingBrain(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -3096,7 +3777,16 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
           systemPromptOverride: data.aiConfig.systemPromptOverride,
           knowledgeBaseText: data.aiConfig.knowledgeBaseText,
           temperature: data.aiConfig.temperature,
-          maxTokens: data.aiConfig.maxTokens
+          maxTokens: data.aiConfig.maxTokens,
+          contextMessageCount: data.aiConfig.contextMessageCount,
+          replyDelaySeconds: data.aiConfig.replyDelaySeconds,
+          humanProxyEnabled: data.aiConfig.humanProxyEnabled,
+          humanProxyDraftOnly: data.aiConfig.humanProxyDraftOnly,
+          tonePreset: data.aiConfig.tonePreset,
+          responseLength: data.aiConfig.responseLength,
+          habits: data.aiConfig.habits,
+          customHabitsText: data.aiConfig.customHabitsText,
+          extraKnowledge: data.aiConfig.extraKnowledge
         },
         settings: {
           humanTakeoverMuteMinutes: data.settings.humanTakeoverMuteMinutes,
@@ -3104,7 +3794,7 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
           afterHoursMessage: data.settings.afterHoursMessage
         }
       },
-      'AI Receptionist & auto-reply settings saved'
+      'Pipo context, habits & knowledge base saved'
     );
   };
 
@@ -3122,14 +3812,19 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
         </div>
       )}
 
+      {/* 1. Pipo Context Management, Wait Time & Human Proxy Toggle */}
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-              AI Receptionist & Auto-Reply
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1.5 flex-wrap">
+              <Sparkles className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+              <span>Pipo Context, Wait Time &amp; Human Proxy</span>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/[0.08] text-slate-700 dark:text-zinc-300 tabular-nums">
+                1 Cr / sent AI reply
+              </span>
             </h4>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
-              Automatically answer {terminology.customerLabel.toLowerCase()} WhatsApp messages using your business instructions
+              Control conversation memory depth, reply pacing delay, and human proxy takeover for {terminology.customerLabelPlural.toLowerCase()}
             </p>
           </div>
           <SettingsSwitch
@@ -3139,7 +3834,195 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
           />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Context Message Count
+            </label>
+            <SalonSelect
+              aria-label="Context Message Count"
+              value={String(data.aiConfig.contextMessageCount ?? 6)}
+              disabled={loading}
+              onValueChange={(val) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, contextMessageCount: Number(val) }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="2">Last 2 messages (Minimal)</option>
+              <option value="4">Last 4 messages</option>
+              <option value="6">Last 6 messages (Default)</option>
+              <option value="10">Last 10 messages</option>
+              <option value="15">Last 15 messages</option>
+              <option value="20">Last 20 messages</option>
+              <option value="30">Last 30 messages (Deep memory)</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Wait Time Before Reply
+            </label>
+            <SalonSelect
+              aria-label="Wait Time Before Reply"
+              value={String(data.aiConfig.replyDelaySeconds ?? 3)}
+              disabled={loading}
+              onValueChange={(val) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, replyDelaySeconds: Number(val) }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="0">0s (Instant)</option>
+              <option value="3">3s (Default · Batch rapid texts)</option>
+              <option value="5">5s (Natural pause)</option>
+              <option value="10">10s (Wait for multi-message)</option>
+              <option value="15">15s</option>
+              <option value="30">30s</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Human Proxy Mute Window
+            </label>
+            <SalonSelect
+              aria-label="Human Proxy Mute Window"
+              value={String(data.settings.humanTakeoverMuteMinutes)}
+              disabled={loading || !data.aiConfig.humanProxyEnabled}
+              onValueChange={(val) =>
+                setData((prev) => ({
+                  ...prev,
+                  settings: { ...prev.settings, humanTakeoverMuteMinutes: Number(val) }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="15">15 minutes</option>
+              <option value="30">30 minutes</option>
+              <option value="45">45 minutes (Default)</option>
+              <option value="60">60 minutes</option>
+              <option value="120">120 minutes</option>
+            </SalonSelect>
+          </div>
+        </div>
+
+        {/* Human Proxy Toggles */}
+        <div className="p-3.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] space-y-3">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                <span>Human Proxy Mode (Auto-Pause on Staff Reply)</span>
+                <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-emerald-500/12 text-[#0f766e] dark:text-teal-300 tabular-nums">
+                  0 Cr while paused
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                When enabled, any human message sent from Inbox or WhatsApp Mobile pauses Pipo automatically for the mute window
+              </div>
+            </div>
+            <SettingsSwitch
+              checked={data.aiConfig.humanProxyEnabled !== false}
+              onChange={(val) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, humanProxyEnabled: val }
+                }))
+              }
+              label="Toggle Human Proxy Mode"
+            />
+          </div>
+
+          {data.aiConfig.humanProxyEnabled !== false && (
+            <div className="flex items-center justify-between gap-4 pt-2.5 border-t border-slate-200/70 dark:border-white/[0.08]">
+              <div>
+                <div className="text-xs font-semibold text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+                  <span>Human Approval Draft-Only Mode</span>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-300 tabular-nums">
+                    0 Cr (Draft-only)
+                  </span>
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Save Pipo replies as internal yellow draft notes in chat instead of sending automatically to customers
+                </div>
+              </div>
+              <SettingsSwitch
+                checked={Boolean(data.aiConfig.humanProxyDraftOnly)}
+                onChange={(val) =>
+                  setData((prev) => ({
+                    ...prev,
+                    aiConfig: { ...prev.aiConfig, humanProxyDraftOnly: val }
+                  }))
+                }
+                label="Toggle Human Approval Draft Mode"
+              />
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 2. Configure AI Habits & Personality */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+        <div>
+          <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+            <Sliders className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+            <span>AI Habits &amp; Behavior</span>
+          </h4>
+          <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+            Choose communication habits, tone preset, reply length, and model provider
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Tone Preset
+            </label>
+            <SalonSelect
+              aria-label="Tone Preset"
+              value={data.aiConfig.tonePreset || 'warm_concierge'}
+              disabled={loading}
+              onValueChange={(val) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, tonePreset: val as any }
+                }))
+              }
+              className={SETTINGS_FIELD_CLASS}
+            >
+              <option value="warm_concierge">Warm Concierge</option>
+              <option value="clinical_professional">Clinical Professional</option>
+              <option value="consultative_sales">Consultative Advisor</option>
+              <option value="crisp_direct">Crisp &amp; Direct</option>
+            </SalonSelect>
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Response Length
+            </label>
+            <SalonSegmentedControl
+              layoutId="ai-response-length"
+              ariaLabel="Response Length"
+              value={data.aiConfig.responseLength || 'short'}
+              onChange={(val) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, responseLength: val as any }
+                }))
+              }
+              options={[
+                { value: 'short', label: 'Short' },
+                { value: 'balanced', label: 'Balanced' },
+                { value: 'detailed', label: 'Detailed' }
+              ]}
+            />
+          </div>
+
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
               AI Model Provider
@@ -3163,30 +4046,6 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
               <option value="groq">Groq (Llama 3.3 70B Backup)</option>
               <option value="openai">OpenAI</option>
               <option value="custom">Custom Endpoint</option>
-            </SalonSelect>
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-              Human-Takeover Mute Duration
-            </label>
-            <SalonSelect
-              aria-label="Human-Takeover Mute Duration"
-              value={String(data.settings.humanTakeoverMuteMinutes)}
-              disabled={loading}
-              onValueChange={(val) =>
-                setData((prev) => ({
-                  ...prev,
-                  settings: { ...prev.settings, humanTakeoverMuteMinutes: Number(val) }
-                }))
-              }
-              className={SETTINGS_FIELD_CLASS}
-            >
-              <option value="15">15 minutes</option>
-              <option value="30">30 minutes</option>
-              <option value="45">45 minutes (Default)</option>
-              <option value="60">60 minutes</option>
-              <option value="120">120 minutes</option>
             </SalonSelect>
           </div>
         </div>
@@ -3252,10 +4111,57 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
           </div>
         )}
 
-        <div className="space-y-3 text-xs">
+        {/* Active Habits Selector */}
+        <div className="space-y-2">
+          <div className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+            Active Response Habits
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {AI_HABIT_OPTIONS.map((habit) => {
+              const active = (data.aiConfig.habits || []).includes(habit.id);
+              return (
+                <button
+                  key={habit.id}
+                  type="button"
+                  onClick={() => handleToggleHabit(habit.id)}
+                  title={habit.hint}
+                  className={`px-2.5 py-1.5 rounded-xl text-[11.5px] font-semibold border transition cursor-pointer flex items-center gap-1.5 ${
+                    active
+                      ? 'bg-[#0f766e]/12 dark:bg-teal-500/20 border-[#0f766e]/40 dark:border-teal-400/50 text-[#0f766e] dark:text-teal-300'
+                      : 'bg-slate-50 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-zinc-200'
+                  }`}
+                >
+                  {active && <Check className="w-3 h-3 shrink-0" />}
+                  <span>{habit.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
           <div>
             <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-              Tone &amp; Receptionist Instructions
+              Custom Habits &amp; Do&apos;s / Don&apos;ts
+            </label>
+            <textarea
+              rows={3}
+              disabled={loading}
+              value={data.aiConfig.customHabitsText || ''}
+              onChange={(e) =>
+                setData((prev) => ({
+                  ...prev,
+                  aiConfig: { ...prev.aiConfig, customHabitsText: e.target.value }
+                }))
+              }
+              placeholder="e.g. Always mention free valet parking. Never confirm walk-ins on Mondays without checking Dr. Sharma."
+              className={SETTINGS_FIELD_CLASS}
+            />
+          </div>
+
+          <div>
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
+              Custom System Prompt Override (Optional)
             </label>
             <textarea
               rows={3}
@@ -3267,37 +4173,225 @@ function SectionAIReceptionist({ tenant }: { tenant: Tenant | null }) {
                   aiConfig: { ...prev.aiConfig, systemPromptOverride: e.target.value }
                 }))
               }
-              placeholder={`Keep replies warm, concise, and invite ${terminology.customerLabelPlural.toLowerCase()} to confirm an appointment or callback time`}
-              className={SETTINGS_FIELD_CLASS}
-            />
-          </div>
-
-          <div>
-            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300 block mb-1">
-              Services, Pricing &amp; FAQ Knowledge Base
-            </label>
-            <textarea
-              rows={3}
-              disabled={loading}
-              value={data.aiConfig.knowledgeBaseText}
-              onChange={(e) =>
-                setData((prev) => ({
-                  ...prev,
-                  aiConfig: { ...prev.aiConfig, knowledgeBaseText: e.target.value }
-                }))
-              }
-              placeholder="Paste key consultation fees, parking info, service timings, or offerings for AI answers"
+              placeholder={`Leave blank to use default Tharo persona for ${terminology.customerLabelPlural.toLowerCase()}`}
               className={SETTINGS_FIELD_CLASS}
             />
           </div>
         </div>
       </div>
 
+      {/* 3. AI Brain & Extra Business Knowledge */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-1.5">
+              <Brain className="w-4 h-4 text-[#0f766e] dark:text-teal-400" />
+              <span>AI Brain &amp; Business Knowledge</span>
+            </h4>
+            <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+              Paste your full company handbook/FAQs and add modular business facts Pipo should reference verbatim
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              setData((prev) => ({
+                ...prev,
+                aiConfig: {
+                  ...prev.aiConfig,
+                  knowledgeBaseText: prev.aiConfig.knowledgeBaseText?.trim()
+                    ? `${prev.aiConfig.knowledgeBaseText.trim()}\n\n${getStarterKnowledgeBase(activeVertical)}`
+                    : getStarterKnowledgeBase(activeVertical)
+                }
+              }))
+            }
+            className="px-2.5 py-1.5 rounded-xl bg-slate-100 dark:bg-white/[0.08] hover:bg-slate-200/80 dark:hover:bg-white/[0.14] text-xs font-semibold text-slate-700 dark:text-zinc-200 transition cursor-pointer"
+          >
+            Insert Starter Template
+          </button>
+        </div>
+
+        <div className="space-y-1">
+          <div className="flex items-center justify-between">
+            <label className="text-xs font-semibold text-slate-700 dark:text-zinc-300">
+              Pasted Master Knowledge Base
+            </label>
+            <span className="text-[11px] text-slate-400 tabular-nums">
+              {(data.aiConfig.knowledgeBaseText || '').length.toLocaleString()} / 50,000 chars
+            </span>
+          </div>
+          <textarea
+            rows={5}
+            disabled={loading}
+            value={data.aiConfig.knowledgeBaseText}
+            onChange={(e) =>
+              setData((prev) => ({
+                ...prev,
+                aiConfig: { ...prev.aiConfig, knowledgeBaseText: e.target.value }
+              }))
+            }
+            placeholder="Paste services, pricing slabs, policies, locations, doctor/stylist bios, parking info, and FAQs here"
+            className={SETTINGS_FIELD_CLASS}
+          />
+        </div>
+
+        {/* Modular Extra Business Knowledge Blocks */}
+        <div className="pt-2 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2.5">
+          <div className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5">
+            <BookOpen className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+            <span>Extra Business Knowledge Cards ({(data.aiConfig.extraKnowledge || []).length})</span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 text-xs">
+            <input
+              type="text"
+              value={extraTitle}
+              onChange={(e) => setExtraTitle(e.target.value)}
+              placeholder="Topic title (e.g. Festive Package Rules)"
+              className={`${SETTINGS_FIELD_CLASS} sm:col-span-5`}
+            />
+            <div className="sm:col-span-4">
+              <SalonSelect
+                aria-label="Knowledge Category"
+                value={extraCategory}
+                onValueChange={(val) => setExtraCategory(val)}
+                className={SETTINGS_FIELD_CLASS}
+              >
+                <option value="Pricing & Offers">Pricing &amp; Offers</option>
+                <option value="Policies & Rules">Policies &amp; Rules</option>
+                <option value="Branch & Parking">Branch &amp; Parking</option>
+                <option value="Team & Specialists">Team &amp; Specialists</option>
+                <option value="General">General</option>
+              </SalonSelect>
+            </div>
+            <button
+              type="button"
+              onClick={handleAddExtraKnowledge}
+              disabled={!extraTitle.trim() || !extraContent.trim()}
+              className="sm:col-span-3 h-8 px-3 rounded-xl bg-[#0f766e] hover:bg-[#0d655e] text-white text-xs font-semibold disabled:opacity-40 transition cursor-pointer flex items-center justify-center gap-1"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Fact</span>
+            </button>
+            <textarea
+              rows={2}
+              value={extraContent}
+              onChange={(e) => setExtraContent(e.target.value)}
+              placeholder="Write the exact rule, FAQ answer, or business detail Pipo should know"
+              className={`${SETTINGS_FIELD_CLASS} sm:col-span-12`}
+            />
+          </div>
+
+          {(data.aiConfig.extraKnowledge || []).length > 0 && (
+            <div className="space-y-1.5">
+              {(data.aiConfig.extraKnowledge || []).map((item) => (
+                <div
+                  key={item.id}
+                  className="p-2.5 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/70 dark:border-white/[0.08] flex items-start justify-between gap-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-white">{item.title}</span>
+                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white dark:bg-white/10 text-slate-500 dark:text-zinc-300">
+                        {item.category}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-600 dark:text-zinc-400 mt-0.5 whitespace-pre-wrap break-words">
+                      {item.content}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <SettingsSwitch
+                      checked={item.enabled !== false}
+                      onChange={(next) =>
+                        setData((prev) => ({
+                          ...prev,
+                          aiConfig: {
+                            ...prev.aiConfig,
+                            extraKnowledge: (prev.aiConfig.extraKnowledge || []).map((k) =>
+                              k.id === item.id ? { ...k, enabled: next } : k
+                            )
+                          }
+                        }))
+                      }
+                      label={`Toggle ${item.title}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setData((prev) => ({
+                          ...prev,
+                          aiConfig: {
+                            ...prev.aiConfig,
+                            extraKnowledge: (prev.aiConfig.extraKnowledge || []).filter((k) => k.id !== item.id)
+                          }
+                        }))
+                      }
+                      className="p-1 text-slate-400 hover:text-rose-500 cursor-pointer"
+                      aria-label={`Delete ${item.title}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* Live AI Brain Sandbox Tester */}
+        <div className="pt-3 border-t border-slate-200/70 dark:border-white/[0.08] space-y-2">
+          <div className="text-xs font-semibold text-slate-700 dark:text-zinc-300 flex items-center gap-1.5 flex-wrap">
+            <Play className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400" />
+            <span>Test Pipo Brain &amp; Habits Live</span>
+            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-white/10 text-slate-600 dark:text-zinc-300 tabular-nums">
+              0 Cr (Free Sandbox)
+            </span>
+          </div>
+          <div className="flex flex-col sm:flex-row gap-2">
+            <input
+              type="text"
+              value={testQuestion}
+              onChange={(e) => setTestQuestion(e.target.value)}
+              placeholder="Ask a sample customer question"
+              className={SETTINGS_FIELD_CLASS}
+            />
+            <button
+              type="button"
+              disabled={isTestingBrain || !testQuestion.trim()}
+              onClick={handleTestAiBrain}
+              className="h-8 px-3.5 rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-950 text-xs font-semibold shrink-0 disabled:opacity-50 transition cursor-pointer"
+            >
+              {isTestingBrain ? 'Testing' : 'Test Brain'}
+            </button>
+          </div>
+
+          {testError && (
+            <div className="text-xs text-rose-600 dark:text-rose-400">{testError}</div>
+          )}
+
+          {testResult && (
+            <div className="p-3 rounded-xl bg-emerald-50/75 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-700/40 text-xs space-y-1">
+              <div className="flex items-center justify-between text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 tabular-nums">
+                <span>Pipo Preview ({testResult.provider} · {testResult.model})</span>
+                <span>Context: {testResult.contextMessageCount} msgs</span>
+              </div>
+              <p className="text-slate-800 dark:text-slate-100 whitespace-pre-wrap leading-relaxed">
+                {testResult.replyText}
+              </p>
+            </div>
+          )}
+        </div>
+      </div>
+
       <div className="p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] space-y-3">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h4 className="font-semibold text-sm text-slate-900 dark:text-white">
-              After-Hours Auto-Responder
+            <h4 className="font-semibold text-sm text-slate-900 dark:text-white flex items-center gap-2 flex-wrap">
+              <span>After-Hours Auto-Responder</span>
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-lg bg-emerald-500/12 text-[#0f766e] dark:text-teal-300 tabular-nums">
+                0 Cr (No AI cost)
+              </span>
             </h4>
             <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
               Send a custom reply outside working hours ({data.settings.businessHours.start} to {data.settings.businessHours.end})

@@ -337,6 +337,51 @@ function HomeContent() {
   const notificationManager = useNotificationManager();
   useMobileKeyboardViewport();
 
+  const { pushNotification } = notificationManager;
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onRealtimeAlert = (e: Event) => {
+      const detail = (e as CustomEvent<{ eventName?: string; data?: Record<string, any> }>).detail;
+      if (!detail?.eventName) return;
+      if (detail.eventName === 'customer:sla_breached') {
+        const d = detail.data || {};
+        pushNotification({
+          type: 'sla_breach',
+          title: `SLA Breach (${d.thresholdMinutes || 15}m)`,
+          body: `${d.name || d.phone || 'Customer'} has been waiting ${d.waitMinutes || d.thresholdMinutes || 15}m without a reply in ${d.chatQueue || 'General'}.`,
+          customerId: d.customerId ? String(d.customerId) : undefined,
+          customerName: d.name ? String(d.name) : undefined,
+          phone: d.phone ? String(d.phone) : undefined,
+          priority: 'urgent',
+          actionTab: 'chats',
+        });
+      } else if (detail.eventName === 'flow:submitted') {
+        const d = detail.data || {};
+        pushNotification({
+          type: 'system',
+          title: `WhatsApp Flow Submitted`,
+          body: `${d.customerName || d.phone || 'Customer'} completed "${d.flowName || 'Form'}".`,
+          customerId: d.customerId ? String(d.customerId) : undefined,
+          customerName: d.customerName ? String(d.customerName) : undefined,
+          phone: d.phone ? String(d.phone) : undefined,
+          priority: 'high',
+          actionTab: 'chats',
+        });
+      }
+    };
+    window.addEventListener('tharo:realtime', onRealtimeAlert);
+    const onOpenSettingsSection = (e: Event) => {
+      const sec = (e as CustomEvent<SettingsSectionId>).detail;
+      setSettingsInitialSection(sec || null);
+      setIsSettingsOpen(true);
+    };
+    window.addEventListener('tharo-open-settings-section', onOpenSettingsSection);
+    return () => {
+      window.removeEventListener('tharo:realtime', onRealtimeAlert);
+      window.removeEventListener('tharo-open-settings-section', onOpenSettingsSection);
+    };
+  }, [pushNotification]);
+
   const { syncSalonInventoryAlert } = notificationManager;
   useEffect(() => {
     if (!tenant?.id || activeVertical !== 'salon') return;
@@ -591,6 +636,7 @@ function HomeContent() {
           walletBalance: res.tenant.walletBalance || 0,
           channelsCount: res.tenant.channelsCount || 1,
           channels: res.tenant.channels || [],
+          settings: res.tenant.settings || {},
         });
       }
     } catch (err) {
@@ -600,6 +646,13 @@ function HomeContent() {
 
   useEffect(() => {
     fetchTenantData();
+    const handleMetaRefresh = () => {
+      fetchTenantData(false);
+    };
+    window.addEventListener('tharo:metadata_updated', handleMetaRefresh);
+    return () => {
+      window.removeEventListener('tharo:metadata_updated', handleMetaRefresh);
+    };
   }, []);
 
   const handleSeedDemo = async (options?: { size?: DemoDatasetSize; applyAllOs?: boolean }) => {

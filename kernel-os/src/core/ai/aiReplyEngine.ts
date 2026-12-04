@@ -1,7 +1,8 @@
-import { ITenant } from '../tenant/Tenant';
-import { ICustomer } from '../messaging/Customer';
+import Tenant, { ITenant } from '../tenant/Tenant';
+import Customer, { ICustomer } from '../messaging/Customer';
 import Message from '../messaging/Message';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
+import { broadcastRealtimeEvent } from '../events/pusherService';
 import { getAdapterForVertical } from '../../adapters';
 import RealEstateProject from '../../models/real_estate/RealEstateProject';
 import SalonService from '../../models/salon/SalonService';
@@ -18,8 +19,36 @@ export interface IAIReplyOptions {
   incomingText: string;
 }
 
+export const PIPO_HABIT_INSTRUCTIONS: Record<string, string> = {
+  match_language: 'Match the customer language naturally (English, Hinglish, or regional phrasing) when appropriate.',
+  use_first_name: 'Greet or address the customer warmly by their first name when known.',
+  max_3_sentences: 'Keep every reply ultra-concise (strictly 1 to 3 short sentences).',
+  booking_nudge: 'End with a polite, clear nudge toward booking a consultation, visit, or callback slot.',
+  no_unlisted_discounts: 'Never invent or approve discounts or offers that are not explicitly listed in your knowledge base.',
+  clarify_before_escalate: 'Ask one focused clarifying question before handing off to a human specialist if the request is ambiguous.',
+  use_light_emojis: 'Use at most 1 tasteful contextual emoji where helpful.',
+  formal_zero_emojis: 'Maintain formal executive wording with zero emojis.'
+};
+
+const TONE_PRESET_PROMPTS: Record<string, string> = {
+  warm_concierge: 'Warm, welcoming hospitality & concierge tone.',
+  clinical_professional: 'Calm, reassuring, clinically accurate and professional tone.',
+  consultative_sales: 'Consultative, helpful advisory tone focused on qualifying needs and next steps.',
+  crisp_direct: 'Crisp, direct, zero-fluff executive responses.'
+};
+
 const HIGH_RISK_BUYER_REGEX =
   /\b(\d+\s*%\s*(?:off|discount)|give\s+(?:me\s+)?(?:a\s+)?discount|best\s+discount|negotiate|assured\s+(?:return|roi)|guaranteed\s+(?:roi|return|appreciation)|illegal|litigation|court\s+case|prescribe\s+(?:medicine|antibiotic|painkiller)|diagnosis)\b/i;
+
+// Debounced wait-time queue per tenant+customer so rapid consecutive messages coalesce cleanly
+const pendingAutoReplyTimers = new Map<
+  string,
+  {
+    timer: NodeJS.Timeout;
+    texts: string[];
+    scheduledAtMs: number;
+  }
+>();
 
 function isOutsideBusinessHours(settings?: ITenant['settings']): boolean {
   if (!settings?.businessHours) return false;
@@ -63,7 +92,7 @@ async function buildLiveVerticalCatalogContext(tenant: ITenant): Promise<string>
     if (vertical === 'salon') {
       const services = await SalonService.find({ tenantId: tidStr, isActive: true })
         .select('name category price durationMinutes')
-        .limit(8)
+        .limit(10)
         .lean();
       if (services.length > 0) {
         return `ACTIVE SERVICES:\n${services
@@ -73,7 +102,7 @@ async function buildLiveVerticalCatalogContext(tenant: ITenant): Promise<string>
     } else if (vertical === 'real_estate' || vertical === 'developer_os' || vertical === 'broker_os') {
       const projects = await RealEstateProject.find({ tenantId: tidStr })
         .select('name location configurations startingPrice status reraNumber')
-        .limit(6)
+        .limit(8)
         .lean();
       if (projects.length > 0) {
         return `ACTIVE PROJECTS / MANDATES:\n${projects
@@ -91,15 +120,146 @@ async function buildLiveVerticalCatalogContext(tenant: ITenant): Promise<string>
   return '';
 }
 
+export function buildPipoBrainSystemPrompt(
+  tenant: Pick<ITenant, 'name' | 'vertical' | 'settings' | 'aiConfig'>,
+  catalogContext: string = '',
+  customerName?: string
+): { systemPrompt: string; maxOutputTokens: number; contextMessageCount: number } {
+  const adapter = getAdapterForVertical(tenant.vertical);
+  const aiConfig = tenant.aiConfig;
+  const contextMessageCount = Math.max(1, Math.min(30, Number(aiConfig?.contextMessageCount ?? 6)));
+
+  const lengthMode = aiConfig?.responseLength || 'short';
+  const lengthTokens = lengthMode === 'detailed' ? 420 : lengthMode === 'balanced' ? 300 : 220;
+  const maxOutputTokens = Math.min(500, Math.max(120, Number(aiConfig?.maxTokens || lengthTokens)));
+
+  const businessHoursNotice = tenant.settings?.businessHours
+    ? `Operating Hours: ${tenant.settings.businessHours.start} - ${tenant.settings.businessHours.end} (${tenant.settings.businessHours.timezone}).`
+    : '';
+
+  const toneNote =
+    TONE_PRESET_PROMPTS[aiConfig?.tonePreset || 'warm_concierge'] ||
+    TONE_PRESET_PROMPTS.warm_concierge;
+
+  const activeHabits = Array.isArray(aiConfig?.habits) ? aiConfig.habits : ['match_language', 'booking_nudge', 'no_unlisted_discounts'];
+  const habitLines = activeHabits
+    .map((key) => PIPO_HABIT_INSTRUCTIONS[key] || key)
+    .filter(Boolean)
+    .map((line) => `- ${line}`);
+
+  if (lengthMode === 'short') {
+    habitLines.push('- Keep total answer brief (1–3 sentences).');
+  } else if (lengthMode === 'balanced') {
+    habitLines.push('- Keep total answer clear and structured (3–5 sentences).');
+  } else {
+    habitLines.push('- Provide thorough details when helpful, formatted cleanly.');
+  }
+
+  let systemPrompt =
+    aiConfig?.systemPromptOverride?.trim() ||
+    `You are Pipo, the polite AI assistant for "${tenant.name}" (${adapter.displayName}).
+${businessHoursNotice}
+Tone & Style: ${toneNote}
+${customerName ? `Customer Name: ${customerName}` : ''}
+
+Strict Guardrails:
+- ONLY cite facts, prices, projects, timings, or services present in the BUSINESS KNOWLEDGE BASE, EXTRA BUSINESS KNOWLEDGE, or ACTIVE CATALOG below.
+- STRICTLY FORBIDDEN from offering unauthorized discounts, guaranteeing investment returns/appreciation, inventing unverified RERA/OC/possession dates, or giving medical diagnoses. For those, politely offer to connect a senior specialist.`;
+
+  if (habitLines.length > 0 || aiConfig?.customHabitsText?.trim()) {
+    systemPrompt += `\n\n--- AI HABITS & BEHAVIOR RULES ---\n${habitLines.join('\n')}`;
+    if (aiConfig?.customHabitsText?.trim()) {
+      systemPrompt += `\nCustom Habits:\n${aiConfig.customHabitsText.trim()}`;
+    }
+    systemPrompt += `\n--- END HABITS ---`;
+  }
+
+  if (catalogContext) {
+    systemPrompt += `\n\n--- LIVE CATALOG ---\n${catalogContext}\n--- END CATALOG ---`;
+  }
+
+  if (aiConfig?.knowledgeBaseText?.trim()) {
+    systemPrompt += `\n\n--- BUSINESS KNOWLEDGE BASE & FAQs ---\n${aiConfig.knowledgeBaseText.trim()}\n--- END KNOWLEDGE BASE ---`;
+  }
+
+  const enabledSnippets = Array.isArray(aiConfig?.extraKnowledge)
+    ? aiConfig.extraKnowledge.filter((item) => item && item.enabled !== false && item.content?.trim())
+    : [];
+  if (enabledSnippets.length > 0) {
+    systemPrompt += `\n\n--- EXTRA BUSINESS KNOWLEDGE ---\n${enabledSnippets
+      .map((s) => `[${s.category || 'General'} · ${s.title}]\n${s.content.trim()}`)
+      .join('\n\n')}\n--- END EXTRA BUSINESS KNOWLEDGE ---`;
+  }
+
+  return { systemPrompt, maxOutputTokens, contextMessageCount };
+}
+
+/**
+ * Schedules WhatsApp AI Auto-Reply respecting the tenant's configured wait time (`replyDelaySeconds`).
+ * Coalesces rapid consecutive inbound messages from the same customer into one reply.
+ */
+export function scheduleAIAutoReply(options: IAIReplyOptions): void {
+  const delaySec = Math.max(0, Math.min(120, Number(options.tenant.aiConfig?.replyDelaySeconds ?? 3)));
+  if (delaySec === 0) {
+    handleAIAutoReply(options).catch((err) =>
+      console.error('[AI Auto-Reply Immediate Error]', err?.message || err)
+    );
+    return;
+  }
+
+  const key = `${options.tenant._id.toString()}:${options.customer._id.toString()}`;
+  const existing = pendingAutoReplyTimers.get(key);
+  const scheduledAtMs = Date.now();
+
+  if (existing) {
+    clearTimeout(existing.timer);
+    existing.texts.push(options.incomingText);
+    existing.scheduledAtMs = scheduledAtMs;
+  }
+
+  const texts = existing ? existing.texts : [options.incomingText];
+  const timer = setTimeout(async () => {
+    const entry = pendingAutoReplyTimers.get(key);
+    pendingAutoReplyTimers.delete(key);
+    if (!entry) return;
+
+    try {
+      const [freshTenant, freshCustomer] = await Promise.all([
+        Tenant.findById(options.tenant._id),
+        Customer.findById(options.customer._id)
+      ]);
+      if (!freshTenant || !freshCustomer) return;
+
+      // Cancel if a human replied while waiting
+      if (
+        freshCustomer.lastMessageSentAt &&
+        new Date(freshCustomer.lastMessageSentAt).getTime() > entry.scheduledAtMs
+      ) {
+        return;
+      }
+
+      await handleAIAutoReply({
+        tenant: freshTenant,
+        customer: freshCustomer,
+        incomingText: entry.texts.join('\n')
+      });
+    } catch (err: any) {
+      console.error('[AI Auto-Reply Delayed Dispatch Error]', err?.message || err);
+    }
+  }, delaySec * 1000);
+
+  pendingAutoReplyTimers.set(key, { timer, texts, scheduledAtMs });
+}
+
 /**
  * Universal WhatsApp AI Auto-Reply Engine:
- * - Gemini 3.1 Flash-Lite primary (temperature: 0.2, maxOutputTokens: 220, thinkingBudget: 0)
- * - 3-Path Safety Router: CoEx Mute -> High-Risk Escalation -> Grounded Catalog/KB Reply
+ * - Honors contextMessageCount, replyDelaySeconds (via scheduleAIAutoReply), humanProxyEnabled + draft-only mode,
+ *   configured AI habits, pasted KB, and structured extra business knowledge.
  * - Meters 1 Pipo Credit (Wallet 1) atomically on successful send.
  */
 export async function handleAIAutoReply(
   options: IAIReplyOptions
-): Promise<{ replied: boolean; replyText?: string; reason?: string; creditsCharged?: number }> {
+): Promise<{ replied: boolean; replyText?: string; reason?: string; creditsCharged?: number; draftedOnly?: boolean }> {
   const { tenant, customer, incomingText } = options;
 
   // 1. Guard: Customer Opt-Out Check
@@ -107,11 +267,12 @@ export async function handleAIAutoReply(
     return { replied: false, reason: 'Customer opted out' };
   }
 
-  // 2. Guard: CoEx Human Takeover Lock
+  // 2. Guard: Human Proxy / CoEx Human Takeover Lock
   const now = new Date();
-  if (customer.botMutedUntil && new Date(customer.botMutedUntil) > now) {
+  const humanProxyEnabled = tenant.aiConfig?.humanProxyEnabled !== false;
+  if (humanProxyEnabled && customer.botMutedUntil && new Date(customer.botMutedUntil) > now) {
     const minutesLeft = Math.ceil((new Date(customer.botMutedUntil).getTime() - now.getTime()) / (60 * 1000));
-    return { replied: false, reason: `CoEx bot muted for human staff (${minutesLeft} mins remaining)` };
+    return { replied: false, reason: `Human proxy active — AI paused for human staff (${minutesLeft} mins remaining)` };
   }
 
   // 2.5 After-Hours Auto-Responder (deterministic, no LLM credit cost)
@@ -186,15 +347,16 @@ export async function handleAIAutoReply(
   }
 
   try {
-    const adapter = getAdapterForVertical(tenant.vertical);
+    const contextLimit = Math.max(1, Math.min(30, Number(aiConfig?.contextMessageCount ?? 6)));
     const [recentMessages, catalogContext] = await Promise.all([
       Message.find({
         tenantId: tenant._id,
         customerId: customer._id,
-        isDeleted: { $ne: true }
+        isDeleted: { $ne: true },
+        isInternalNote: { $ne: true }
       })
         .sort({ createdAt: -1 })
-        .limit(6)
+        .limit(contextLimit)
         .lean(),
       buildLiveVerticalCatalogContext(tenant)
     ]);
@@ -204,42 +366,62 @@ export async function handleAIAutoReply(
       content: m.content
     }));
 
-    const businessHoursNotice = tenant.settings?.businessHours
-      ? `Operating Hours: ${tenant.settings.businessHours.start} - ${tenant.settings.businessHours.end} (${tenant.settings.businessHours.timezone}).`
-      : '';
-
-    let systemPrompt =
-      aiConfig?.systemPromptOverride ||
-      `You are Pipo, the polite AI receptionist for "${tenant.name}" (${adapter.displayName}).
-${businessHoursNotice}
-Strict Guardrails:
-- Answer concisely (under 3 short sentences) in warm English or Hinglish matching the customer's language.
-- ONLY cite facts, prices, projects, or services present in the BUSINESS KNOWLEDGE BASE or ACTIVE CATALOG below.
-- STRICTLY FORBIDDEN from offering unauthorized discounts, guaranteeing investment returns/appreciation, inventing unverified RERA/OC/possession dates, or giving medical diagnoses. For those, politely connect our senior advisor/specialist.
-- Always nudge gently toward booking a consultation, visit, or callback.`;
-
-    if (catalogContext) {
-      systemPrompt += `\n\n--- LIVE CATALOG ---\n${catalogContext}\n--- END CATALOG ---`;
-    }
-    if (aiConfig?.knowledgeBaseText) {
-      systemPrompt += `\n\n--- BUSINESS KNOWLEDGE BASE & FAQs ---\n${aiConfig.knowledgeBaseText}\n--- END KNOWLEDGE BASE ---`;
-    }
+    const { systemPrompt, maxOutputTokens } = buildPipoBrainSystemPrompt(
+      tenant,
+      catalogContext,
+      customer.name
+    );
 
     const llmRes = await runGeminiAdvisorOrChat({
       systemInstruction: systemPrompt,
       history: formattedHistory,
       userPrompt: incomingText,
-      temperature: 0.2,
-      maxOutputTokens: Math.min(220, aiConfig?.maxTokens ?? 220),
+      temperature: aiConfig?.temperature ?? 0.2,
+      maxOutputTokens,
       providerOverride: provider,
       modelOverride: aiConfig?.model,
       customEndpoint: aiConfig?.customEndpoint,
       customApiKey: aiConfig?.customApiKey
     });
 
-    const generatedReply = llmRes.text?.trim();
-    if (!generatedReply) {
+    const rawReply = llmRes.text?.trim();
+    if (!rawReply) {
       return { replied: false, reason: 'Empty response returned by AI provider' };
+    }
+
+    // Coalesce any multi-part separator or excessive newlines into one compact WhatsApp bubble
+    const generatedReply = rawReply
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/\s*\n+---+\n+\s*/g, '\n\n')
+      .trim();
+
+    // Human Proxy Draft-Only Mode: save as internal yellow draft note instead of auto-sending to customer
+    if (humanProxyEnabled && aiConfig?.humanProxyDraftOnly) {
+      const draftMsg = await Message.create({
+        tenantId: tenant._id,
+        customerId: customer._id,
+        phoneNumberId: customer.lastChannelPhoneNumberId || undefined,
+        channelLabel: customer.channelLabel || undefined,
+        senderType: 'ai',
+        senderName: 'Pipo Draft (Human Proxy)',
+        direction: 'outbound',
+        isInternalNote: true,
+        messageType: 'text',
+        status: 'sent',
+        content: `AI Proxy Draft:\n${generatedReply}`
+      });
+
+      await broadcastRealtimeEvent(tenant._id.toString(), 'message:new', {
+        customer: { id: customer._id, name: customer.name, phone: customer.phone },
+        message: draftMsg
+      });
+
+      return {
+        replied: true,
+        draftedOnly: true,
+        replyText: generatedReply,
+        creditsCharged: 0
+      };
     }
 
     const sendRes = await sendWhatsAppSmartMessage({
@@ -269,4 +451,69 @@ Strict Guardrails:
     console.error('[AI Auto-Reply Error]:', err.response?.data || err.message);
     return { replied: false, reason: err.message };
   }
+}
+
+/**
+ * Sandbox test helper for Settings -> AI Brain & Habits preview (zero WhatsApp dispatch, zero Pipo credits charged).
+ */
+export async function testPipoAiBrain(params: {
+  tenant: ITenant;
+  sampleQuestion: string;
+  aiConfigOverride?: Partial<NonNullable<ITenant['aiConfig']>>;
+}): Promise<{ replyText: string; provider: string; model: string; contextMessageCount: number; promptPreview: string }> {
+  const mergedTenant: Pick<ITenant, '_id' | 'name' | 'vertical' | 'settings' | 'aiConfig'> = {
+    _id: params.tenant._id,
+    name: params.tenant.name,
+    vertical: params.tenant.vertical,
+    settings: params.tenant.settings,
+    aiConfig: {
+      ...(params.tenant.aiConfig || {
+        enabled: true,
+        provider: 'gemini',
+        model: 'gemini-3.1-flash-lite',
+        temperature: 0.2,
+        maxTokens: 220
+      }),
+      ...(params.aiConfigOverride || {})
+    }
+  };
+
+  const catalogContext = await buildLiveVerticalCatalogContext(mergedTenant as ITenant);
+  const { systemPrompt, maxOutputTokens, contextMessageCount } = buildPipoBrainSystemPrompt(
+    mergedTenant,
+    catalogContext,
+    'Sample Customer'
+  );
+
+  const provider = (mergedTenant.aiConfig?.provider || 'gemini') as 'gemini' | 'groq' | 'openai' | 'custom';
+  if (provider === 'gemini' && !isGeminiConfigured() && !process.env.GROQ_API_KEY && !process.env.OPENAI_API_KEY) {
+    const snippetsCount = (mergedTenant.aiConfig?.extraKnowledge || []).filter((k) => k.enabled !== false).length;
+    return {
+      replyText: `[Preview Mode · No LLM Key] Brain loaded (${contextMessageCount} context msgs, ${(mergedTenant.aiConfig?.habits || []).length} habits, ${snippetsCount} extra knowledge cards). Configure GEMINI_API_KEY or GROQ_API_KEY for live generation.`,
+      provider: 'preview',
+      model: mergedTenant.aiConfig?.model || 'gemini-3.1-flash-lite',
+      contextMessageCount,
+      promptPreview: systemPrompt.slice(0, 600)
+    };
+  }
+
+  const llmRes = await runGeminiAdvisorOrChat({
+    systemInstruction: systemPrompt,
+    history: [],
+    userPrompt: params.sampleQuestion,
+    temperature: mergedTenant.aiConfig?.temperature ?? 0.2,
+    maxOutputTokens,
+    providerOverride: provider,
+    modelOverride: mergedTenant.aiConfig?.model,
+    customEndpoint: mergedTenant.aiConfig?.customEndpoint,
+    customApiKey: mergedTenant.aiConfig?.customApiKey
+  });
+
+  return {
+    replyText: llmRes.text?.trim() || 'No reply generated.',
+    provider: llmRes.provider,
+    model: llmRes.model,
+    contextMessageCount,
+    promptPreview: systemPrompt.slice(0, 600)
+  };
 }

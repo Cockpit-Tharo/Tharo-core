@@ -75,7 +75,7 @@ router.get('/', async (req: Request, res: Response) => {
       isActive: true,
       role: { $in: ['TENANT_ADMIN', 'AGENT', 'VIEWER'] }
     })
-      .select('name email role assignedQueues isOnline lastLogin createdAt')
+      .select('name email role assignedQueues assignedChannelId chatVisibilityOverride isOnline presenceStatus avatarBadge lastLogin createdAt')
       .sort({ name: 1 })
       .lean();
 
@@ -135,7 +135,7 @@ router.put('/status', async (req: Request, res: Response) => {
 router.get('/me', async (req: Request, res: Response) => {
   try {
     const user = await User.findById(req.user!.userId)
-      .select('name email role tenantId assignedQueues isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji avatarBadge avatarGradientIndex lastLogin createdAt')
+      .select('name email role tenantId assignedQueues assignedChannelId chatVisibilityOverride isOnline presenceStatus displayName primaryMobile alternateEmail alternateMobile avatarUrl avatarEmoji avatarBadge avatarGradientIndex lastLogin createdAt')
       .lean();
     if (!user) return res.status(404).json({ error: 'User not found.' });
     const branchBinding = await resolveAssignedBranchForUser({
@@ -217,6 +217,56 @@ router.put('/:id/queues', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req
     await agent.save();
 
     return res.status(200).json({ message: 'Agent queues updated.', agent: { id: agent._id, name: agent.name, queues: agent.assignedQueues } });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
+// ── 4. PATCH /api/agents/:id/routing : Update Channel Binding & Visibility ────
+const AgentRoutingSchema = z.object({
+  assignedChannelId: z.string().nullable().optional(),
+  assignedQueues: z.array(z.string()).optional(),
+  chatVisibilityOverride: z
+    .enum(['inherit', 'all_team', 'assigned_and_collaborating', 'assigned_and_unassigned', 'channel_only'])
+    .optional(),
+});
+
+router.patch('/:id/routing', requireRole('SUPER_ADMIN', 'TENANT_ADMIN'), async (req: Request, res: Response) => {
+  const parse = AgentRoutingSchema.safeParse(req.body);
+  if (!parse.success) {
+    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+  }
+
+  const tenantId = getTenantId(req);
+  if (!tenantId) return res.status(400).json({ error: 'tenantId required.' });
+
+  try {
+    const agent = await User.findOne({ _id: req.params.id, tenantId, isActive: true });
+    if (!agent) return res.status(404).json({ error: 'Agent not found for this tenant.' });
+
+    if (parse.data.assignedChannelId !== undefined) {
+      agent.assignedChannelId = parse.data.assignedChannelId || undefined;
+    }
+    if (parse.data.assignedQueues !== undefined) {
+      agent.assignedQueues = parse.data.assignedQueues;
+    }
+    if (parse.data.chatVisibilityOverride !== undefined) {
+      agent.chatVisibilityOverride = parse.data.chatVisibilityOverride;
+    }
+    await agent.save();
+
+    return res.status(200).json({
+      message: 'Agent routing settings updated.',
+      agent: {
+        _id: agent._id,
+        name: agent.name,
+        email: agent.email,
+        role: agent.role,
+        assignedChannelId: agent.assignedChannelId || null,
+        assignedQueues: agent.assignedQueues,
+        chatVisibilityOverride: agent.chatVisibilityOverride || 'inherit',
+      },
+    });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
   }

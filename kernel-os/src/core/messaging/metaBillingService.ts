@@ -122,7 +122,9 @@ export async function recordMetaWebhookPricing(params: {
   const billable = Boolean(pricing.billable);
   const pricingType = String(pricing.type || pricing.subtype || (billable ? 'regular' : 'free_tier'));
   const isFree = !billable || pricingType === 'free_tier' || pricingType === 'free_entry_point' || rawCategory === 'referral_conversion';
-  const estInr = isFree ? 0 : (INDIA_PMP_ESTIMATE_INR[rawCategory] ?? 0);
+  // Effective Oct 1, 2026: billable service messages beyond 1,000/month are billed at the Utility rate
+  const effectiveCategory = rawCategory === 'service' && !isFree ? 'utility' : rawCategory;
+  const estInr = isFree ? 0 : (INDIA_PMP_ESTIMATE_INR[effectiveCategory] ?? INDIA_PMP_ESTIMATE_INR.utility);
   const bucket = normalizeCategoryBucket(rawCategory);
   const now = new Date();
 

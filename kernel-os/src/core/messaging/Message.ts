@@ -2,7 +2,9 @@ import mongoose, { Schema, Document } from 'mongoose';
 
 export interface IMessage extends Document {
   tenantId: mongoose.Types.ObjectId;
-  customerId: mongoose.Types.ObjectId;
+  customerId?: mongoose.Types.ObjectId;
+  groupId?: mongoose.Types.ObjectId;
+  senderPhone?: string;
   phoneNumberId?: string; // Branch/Channel phone number ID
   channelLabel?: string;  // e.g., 'Andheri Branch'
   
@@ -51,6 +53,11 @@ export interface IMessage extends Document {
   customerReaction?: string;
   agentReaction?: string;
   interactiveData?: {
+    kind?: string;
+    assigneeId?: string;
+    assigneeName?: string;
+    queueName?: string;
+    collaboratorNames?: string[];
     actionId?: string;
     actionTitle?: string;
     description?: string;
@@ -73,7 +80,9 @@ export interface IMessage extends Document {
 
 const MessageSchema = new Schema<IMessage>({
   tenantId: { type: Schema.Types.ObjectId, ref: 'Tenant', required: true, index: true },
-  customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: true, index: true },
+  customerId: { type: Schema.Types.ObjectId, ref: 'Customer', required: false, index: true },
+  groupId: { type: Schema.Types.ObjectId, ref: 'WhatsAppGroup', required: false, index: true },
+  senderPhone: { type: String },
   phoneNumberId: { type: String, index: true },
   channelLabel: { type: String },
 
@@ -140,5 +149,6 @@ const MessageSchema = new Schema<IMessage>({
 
 // Compound indexes for rapid conversation history queries
 MessageSchema.index({ tenantId: 1, customerId: 1, createdAt: -1 });
+MessageSchema.index({ tenantId: 1, groupId: 1, createdAt: -1 });
 
 export default mongoose.model<IMessage>('Message', MessageSchema);

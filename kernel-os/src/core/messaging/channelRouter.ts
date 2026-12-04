@@ -1,0 +1,491 @@
+import { Router, Request, Response } from 'express';
+import axios from 'axios';
+import mongoose from 'mongoose';
+import { z } from 'zod';
+import { requireAuth, requireRole } from '../auth/authMiddleware';
+import { enforceTenantScope } from '../auth/enforceTenantScope';
+import Tenant, { invalidateTenantCache, IWhatsAppChannel } from '../tenant/Tenant';
+import User from '../auth/User';
+import { syncTenantTemplates } from '../templates/templateSyncService';
+import { systemLogService } from '../logging';
+
+const router = Router();
+router.use(requireAuth);
+router.use(enforceTenantScope);
+
+function resolveTenantId(req: Request): string {
+  if (req.user?.role === 'SUPER_ADMIN') {
+    const requested =
+      (req.query?.tenantId as string) ||
+      (req.body?.tenantId as string) ||
+      (req.headers?.['x-tenant-id'] as string);
+    if (requested && mongoose.Types.ObjectId.isValid(requested)) return requested;
+  }
+  return req.user?.tenantId || '';
+}
+
+function serializeChannel(c: IWhatsAppChannel) {
+  return {
+    channelId: c.channelId,
+    label: c.label,
+    wabaId: c.wabaId,
+    phoneNumberId: c.phoneNumberId,
+    displayPhoneNumber: c.displayPhoneNumber,
+    qualityRating: c.qualityRating || 'GREEN',
+    messagingLimitTier: c.messagingLimitTier || 'TIER_250',
+    isDefault: Boolean(c.isDefault),
+    assignedQueues: Array.isArray(c.assignedQueues) ? c.assignedQueues : [],
+    status: c.status || 'CONNECTED',
+    connectionMode: c.connectionMode || 'cloud_api',
+    assignedAgentId: c.assignedAgentId ? String(c.assignedAgentId) : null,
+    throughputMps: c.throughputMps ?? (c.connectionMode === 'coex' ? 15 : 80),
+    coexStatus: c.coexStatus || 'active',
+    monthlyFreeServiceUsed: c.monthlyFreeServiceUsed ?? 0,
+  };
+}
+
+async function syncAgentChannelBinding(
+  tenantId: mongoose.Types.ObjectId,
+  channelId: string,
+  newAgentId?: string | null
+) {
+  // Clear previous user bound to this channelId
+  await User.updateMany(
+    { tenantId, assignedChannelId: channelId },
+    { $unset: { assignedChannelId: 1 } }
+  );
+
+  if (newAgentId && mongoose.Types.ObjectId.isValid(newAgentId)) {
+    await User.updateOne(
+      { _id: new mongoose.Types.ObjectId(newAgentId), tenantId, isActive: true },
+      { $set: { assignedChannelId: channelId } }
+    );
+  }
+}
+
+// ── 1. GET /api/channels : List Tenant Channels & Multi-Number Config ────────
+router.get('/', async (req: Request, res: Response) => {
+  try {
+    const tenantId = resolveTenantId(req);
+    if (!tenantId || !mongoose.Types.ObjectId.isValid(tenantId)) {
+      return res.status(400).json({ error: 'Valid tenantId is required.' });
+    }
+
+    const tenant = await Tenant.findById(tenantId);
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    return res.status(200).json({
+      channels: (tenant.channels || []).map(serializeChannel),
+      maxWhatsAppNumbers: tenant.entitlements?.maxWhatsAppNumbers ?? 1,
+      multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+      metaAppId: process.env.META_APP_ID || null,
+      metaConfigId:
+        process.env.META_EMBEDDED_SIGNUP_CONFIG_ID ||
+        process.env.NEXT_PUBLIC_META_EMBEDDED_SIGNUP_CONFIG_ID ||
+        null,
+      metaAppIdConfigured: Boolean(process.env.META_APP_ID && process.env.META_APP_SECRET),
+    });
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to load WhatsApp channels.' });
+  }
+});
+
+// ── 2. POST /api/channels/manual : Add Dedicated Cloud API or CoEx Number ────
+const ManualChannelSchema = z.object({
+  channelId: z.string().min(2).max(60).optional(),
+  label: z.string().min(1).max(80),
+  wabaId: z.string().min(2).max(80).default('waba_multi_001'),
+  phoneNumberId: z.string().min(2).max(80),
+  displayPhoneNumber: z.string().min(5).max(30),
+  accessToken: z.string().min(4).default('mock_channel_token'),
+  connectionMode: z.enum(['cloud_api', 'coex']).default('cloud_api'),
+  assignedAgentId: z.string().nullable().optional(),
+  assignedQueues: z.array(z.string()).default([]),
+  isDefault: z.boolean().default(false),
+  throughputMps: z.number().int().min(1).max(200).optional(),
+});
+
+router.post(
+  '/manual',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    const parse = ManualChannelSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Invalid channel configuration.', details: parse.error.flatten().fieldErrors });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const maxNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
+      if (req.user?.role !== 'SUPER_ADMIN' && tenant.channels.length >= maxNumbers) {
+        return res.status(403).json({
+          error: `Your plan allows up to ${maxNumbers} connected WhatsApp number(s). Upgrade to Enterprise to connect more numbers.`,
+        });
+      }
+
+      const cleanPhoneId = parse.data.phoneNumberId.trim();
+      let cleanDisplayPhone = parse.data.displayPhoneNumber.trim();
+      const phoneDigits = cleanDisplayPhone.replace(/\D/g, '');
+      if (phoneDigits.length < 7) {
+        return res.status(400).json({ error: 'Display phone number must contain at least 7 digits.' });
+      }
+
+      const conflict = await Tenant.findOne({ 'channels.phoneNumberId': cleanPhoneId }).select('_id').lean();
+      if (conflict) {
+        return res.status(409).json({
+          error: `Phone Number ID "${cleanPhoneId}" is already registered.`,
+        });
+      }
+
+      // Live Meta verification when a real system-user token is supplied
+      const rawToken = parse.data.accessToken.trim();
+      const isLiveMetaToken = Boolean(
+        rawToken && !rawToken.startsWith('mock_') && !rawToken.includes('Demo')
+      );
+      let verifiedQuality: IWhatsAppChannel['qualityRating'] = 'GREEN';
+      let verifiedTier: IWhatsAppChannel['messagingLimitTier'] = 'TIER_1K';
+      if (isLiveMetaToken) {
+        try {
+          const verifyRes = await axios.get(`https://graph.facebook.com/v22.0/${cleanPhoneId}`, {
+            params: { fields: 'display_phone_number,verified_name,quality_rating,throughput' },
+            headers: { Authorization: `Bearer ${rawToken}` },
+            timeout: 8000,
+          });
+          if (verifyRes.data?.display_phone_number) {
+            cleanDisplayPhone = String(verifyRes.data.display_phone_number);
+          }
+          if (verifyRes.data?.quality_rating) {
+            verifiedQuality = verifyRes.data.quality_rating;
+          }
+          const rawTier = verifyRes.data?.throughput?.level;
+          if (rawTier && ['TIER_250', 'TIER_1K', 'TIER_10K', 'TIER_100K', 'UNLIMITED'].includes(String(rawTier))) {
+            verifiedTier = rawTier as IWhatsAppChannel['messagingLimitTier'];
+          }
+        } catch (metaErr: any) {
+          const metaMsg =
+            metaErr?.response?.data?.error?.message ||
+            metaErr?.message ||
+            'Could not verify Phone Number ID and access token with Meta Graph API.';
+          return res.status(400).json({
+            error: `Meta verification failed: ${metaMsg}`,
+          });
+        }
+      }
+
+      const rawChannelId =
+        parse.data.channelId?.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '_') ||
+        `${parse.data.connectionMode}_${Date.now().toString(36)}`;
+
+      const duplicateChannelId = tenant.channels.some((c) => c.channelId === rawChannelId);
+      const finalChannelId = duplicateChannelId ? `${rawChannelId}_${Math.floor(Math.random() * 1000)}` : rawChannelId;
+
+      if (parse.data.isDefault) {
+        tenant.channels.forEach((c) => {
+          c.isDefault = false;
+        });
+      }
+
+      let validAgentObjectId: mongoose.Types.ObjectId | undefined;
+      if (parse.data.assignedAgentId) {
+        if (!mongoose.Types.ObjectId.isValid(parse.data.assignedAgentId)) {
+          return res.status(400).json({ error: 'Invalid assigned advisor ID.' });
+        }
+        const agent = await User.findOne({
+          _id: new mongoose.Types.ObjectId(parse.data.assignedAgentId),
+          tenantId: tenant._id,
+          isActive: true,
+        }).select('_id');
+        if (!agent) {
+          return res.status(404).json({ error: 'Selected advisor was not found or is inactive.' });
+        }
+        validAgentObjectId = agent._id;
+      }
+
+      const defaultMps = parse.data.connectionMode === 'coex' ? 15 : 80;
+      const newChannel: IWhatsAppChannel = {
+        channelId: finalChannelId,
+        label: parse.data.label.trim(),
+        wabaId: parse.data.wabaId.trim(),
+        phoneNumberId: cleanPhoneId,
+        displayPhoneNumber: cleanDisplayPhone,
+        accessToken: rawToken,
+        webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
+        qualityRating: verifiedQuality,
+        messagingLimitTier: verifiedTier,
+        isDefault: parse.data.isDefault || tenant.channels.length === 0,
+        assignedQueues: parse.data.assignedQueues,
+        status: 'CONNECTED',
+        connectionMode: parse.data.connectionMode,
+        assignedAgentId: validAgentObjectId,
+        throughputMps: parse.data.throughputMps ?? defaultMps,
+        coexStatus: 'active',
+      };
+
+      tenant.channels.push(newChannel);
+      if (tenant.channels.length > 1) {
+        tenant.settings.multiNumberEnabled = true;
+      }
+
+      await tenant.save();
+      await syncAgentChannelBinding(tenant._id, finalChannelId, validAgentObjectId?.toString() || null);
+      await invalidateTenantCache(tenant);
+
+      systemLogService.logInfo(
+        'CHANNELS',
+        'WHATSAPP_CHANNEL_ADDED',
+        `Added ${newChannel.connectionMode === 'coex' ? 'CoEx' : 'Cloud API'} number "${newChannel.label}" (${newChannel.displayPhoneNumber})`,
+        { tenantId: tenant._id, tenantSlug: tenant.slug }
+      );
+
+      return res.status(201).json({
+        channel: serializeChannel(newChannel),
+        channels: tenant.channels.map(serializeChannel),
+        multiNumberEnabled: Boolean(tenant.settings.multiNumberEnabled),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || 'Failed to add WhatsApp channel.' });
+    }
+  }
+);
+
+// ── 3. POST /api/channels/embedded-signup : Meta Cloud API or CoEx OAuth ─────
+const EmbeddedSignupSchema = z.object({
+  code: z.string().min(5),
+  label: z.string().min(1).max(80),
+  mode: z.enum(['cloud_api', 'coex']).default('coex'),
+  assignedAgentId: z.string().nullable().optional(),
+  isDefault: z.boolean().default(false),
+});
+
+router.post(
+  '/embedded-signup',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    const parse = EmbeddedSignupSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Invalid Embedded Signup payload.' });
+    }
+
+    const appId = process.env.META_APP_ID || '';
+    const appSecret = process.env.META_APP_SECRET || '';
+    if (!appId || !appSecret) {
+      return res.status(400).json({
+        error: 'META_APP_ID and META_APP_SECRET must be configured on Kernel OS to complete Meta Embedded Signup.',
+      });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const maxNumbers = Math.max(1, Number(tenant.entitlements?.maxWhatsAppNumbers ?? 1));
+      if (req.user?.role !== 'SUPER_ADMIN' && tenant.channels.length >= maxNumbers) {
+        return res.status(403).json({
+          error: `Plan limit reached (${maxNumbers} WhatsApp numbers). Upgrade to add another number.`,
+        });
+      }
+
+      const tokenRes = await axios.get('https://graph.facebook.com/v22.0/oauth/access_token', {
+        params: { client_id: appId, client_secret: appSecret, code: parse.data.code },
+      });
+      const accessToken = tokenRes.data?.access_token;
+      if (!accessToken) throw new Error('Failed to obtain access token from Meta OAuth code.');
+
+      const debugRes = await axios.get('https://graph.facebook.com/v22.0/debug_token', {
+        params: { input_token: accessToken, access_token: `${appId}|${appSecret}` },
+      });
+      const granularScopes = debugRes.data?.data?.granular_scopes || [];
+      const whatsappScope = granularScopes.find((s: any) => s.scope === 'whatsapp_business_management');
+      const targetWabaId = whatsappScope?.target_ids?.[0];
+      if (!targetWabaId) throw new Error('No WABA permission granted during Embedded Signup.');
+
+      const phoneRes = await axios.get(`https://graph.facebook.com/v22.0/${targetWabaId}/phone_numbers`, {
+        headers: { Authorization: `Bearer ${accessToken}` },
+      });
+      const primaryPhone = phoneRes.data?.data?.[0];
+      if (!primaryPhone) throw new Error(`No phone numbers found under WABA ${targetWabaId}.`);
+
+      await axios.post(
+        `https://graph.facebook.com/v22.0/${targetWabaId}/subscribed_apps`,
+        {},
+        { headers: { Authorization: `Bearer ${accessToken}` } }
+      );
+
+      const existing = await Tenant.findOne({ 'channels.phoneNumberId': primaryPhone.id }).select('_id').lean();
+      if (existing) {
+        return res.status(409).json({ error: 'This WhatsApp number is already connected.' });
+      }
+
+      if (parse.data.isDefault) {
+        tenant.channels.forEach((c) => {
+          c.isDefault = false;
+        });
+      }
+
+      let validAgentObjectId: mongoose.Types.ObjectId | undefined;
+      if (parse.data.assignedAgentId && mongoose.Types.ObjectId.isValid(parse.data.assignedAgentId)) {
+        const agent = await User.findOne({
+          _id: new mongoose.Types.ObjectId(parse.data.assignedAgentId),
+          tenantId: tenant._id,
+          isActive: true,
+        }).select('_id');
+        if (agent) validAgentObjectId = agent._id;
+      }
+
+      const channelId = `${parse.data.mode}_${Date.now().toString(36)}`;
+      const channelDoc: IWhatsAppChannel = {
+        channelId,
+        label: parse.data.label.trim(),
+        wabaId: targetWabaId,
+        phoneNumberId: primaryPhone.id,
+        displayPhoneNumber: primaryPhone.display_phone_number || primaryPhone.id,
+        accessToken,
+        webhookVerifyToken: process.env.META_WEBHOOK_VERIFY_TOKEN || 'kernel_verify_token',
+        qualityRating: (primaryPhone.quality_rating || 'GREEN') as any,
+        messagingLimitTier: primaryPhone.throughput?.level || 'TIER_250',
+        isDefault: parse.data.isDefault || tenant.channels.length === 0,
+        assignedQueues: [],
+        status: 'CONNECTED',
+        connectionMode: parse.data.mode,
+        assignedAgentId: validAgentObjectId,
+        throughputMps: parse.data.mode === 'coex' ? 15 : 80,
+        coexStatus: 'active',
+      };
+
+      tenant.channels.push(channelDoc);
+      if (tenant.channels.length > 1) {
+        tenant.settings.multiNumberEnabled = true;
+      }
+
+      await tenant.save();
+      await syncAgentChannelBinding(tenant._id, channelId, validAgentObjectId?.toString() || null);
+      await invalidateTenantCache(tenant);
+      syncTenantTemplates(tenant._id.toString()).catch(() => {});
+
+      return res.status(201).json({
+        channel: serializeChannel(channelDoc),
+        channels: tenant.channels.map(serializeChannel),
+        multiNumberEnabled: Boolean(tenant.settings.multiNumberEnabled),
+      });
+    } catch (err: any) {
+      const metaMessage = err?.response?.data?.error?.message;
+      return res.status(400).json({ error: metaMessage || err.message || 'Embedded Signup failed.' });
+    }
+  }
+);
+
+// ── 4. PATCH /api/channels/:channelId : Bind Agent / Mode / Default ─────────
+const UpdateChannelSchema = z.object({
+  label: z.string().min(1).max(80).optional(),
+  assignedAgentId: z.string().nullable().optional(),
+  assignedQueues: z.array(z.string()).optional(),
+  isDefault: z.boolean().optional(),
+  connectionMode: z.enum(['cloud_api', 'coex']).optional(),
+  throughputMps: z.number().int().min(1).max(200).optional(),
+});
+
+router.patch(
+  '/:channelId',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    const parse = UpdateChannelSchema.safeParse(req.body);
+    if (!parse.success) {
+      return res.status(400).json({ error: 'Invalid channel update payload.' });
+    }
+
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      const ch = tenant.channels.find((c) => c.channelId === req.params.channelId);
+      if (!ch) return res.status(404).json({ error: 'Channel not found.' });
+
+      if (parse.data.label !== undefined) ch.label = parse.data.label.trim();
+      if (parse.data.assignedQueues !== undefined) ch.assignedQueues = parse.data.assignedQueues;
+      if (parse.data.connectionMode !== undefined) {
+        ch.connectionMode = parse.data.connectionMode;
+        if (parse.data.throughputMps === undefined) {
+          ch.throughputMps = parse.data.connectionMode === 'coex' ? 15 : 80;
+        }
+      }
+      if (parse.data.throughputMps !== undefined) ch.throughputMps = parse.data.throughputMps;
+
+      if (parse.data.isDefault === true) {
+        tenant.channels.forEach((item) => {
+          item.isDefault = item.channelId === ch.channelId;
+        });
+      }
+
+      if (parse.data.assignedAgentId !== undefined) {
+        if (parse.data.assignedAgentId && mongoose.Types.ObjectId.isValid(parse.data.assignedAgentId)) {
+          const agent = await User.findOne({
+            _id: new mongoose.Types.ObjectId(parse.data.assignedAgentId),
+            tenantId: tenant._id,
+            isActive: true,
+          }).select('_id');
+          if (!agent) return res.status(404).json({ error: 'Assigned agent not found.' });
+          ch.assignedAgentId = agent._id;
+          await syncAgentChannelBinding(tenant._id, ch.channelId, agent._id.toString());
+        } else {
+          ch.assignedAgentId = undefined;
+          await syncAgentChannelBinding(tenant._id, ch.channelId, null);
+        }
+      }
+
+      await tenant.save();
+      await invalidateTenantCache(tenant);
+
+      return res.status(200).json({
+        channel: serializeChannel(ch),
+        channels: tenant.channels.map(serializeChannel),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || 'Failed to update channel.' });
+    }
+  }
+);
+
+// ── 5. DELETE /api/channels/:channelId : Remove Secondary Channel ───────────
+router.delete(
+  '/:channelId',
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenantId = resolveTenantId(req);
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      if (tenant.channels.length <= 1) {
+        return res.status(400).json({ error: 'Cannot remove your only connected WhatsApp number.' });
+      }
+
+      const idx = tenant.channels.findIndex((c) => c.channelId === req.params.channelId);
+      if (idx === -1) return res.status(404).json({ error: 'Channel not found.' });
+
+      const removed = tenant.channels[idx];
+      tenant.channels.splice(idx, 1);
+
+      if (removed.isDefault && tenant.channels.length > 0) {
+        tenant.channels[0].isDefault = true;
+      }
+
+      await tenant.save();
+      await syncAgentChannelBinding(tenant._id, removed.channelId, null);
+      await invalidateTenantCache(tenant);
+
+      return res.status(200).json({
+        success: true,
+        channels: tenant.channels.map(serializeChannel),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message || 'Failed to delete channel.' });
+    }
+  }
+);
+
+export default router;

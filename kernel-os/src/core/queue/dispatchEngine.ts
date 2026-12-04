@@ -4,6 +4,7 @@ import ScheduledMessage, { IScheduledMessage } from './ScheduledMessage';
 import { sendWhatsAppSmartMessage } from '../messaging/smartInterceptor';
 import Customer from '../messaging/Customer';
 import Message from '../messaging/Message';
+import Tenant from '../tenant/Tenant';
 import BroadcastCampaign from '../campaign/BroadcastCampaign';
 import { broadcastRealtimeEvent } from '../events/pusherService';
 import { redisLeakyBucketAcquire } from '../resilience/redisClient';
@@ -172,8 +173,21 @@ export async function handleCronDispatch(req: Request, res: Response) {
         // Bulk marketing campaigns pace against 85% capacity (68 msg/sec), guaranteeing permanent headroom for transactional delivery.
         const isPriority = (lockedJob.priority ?? 5) <= 2;
         const channelKey = lockedJob.channelPhoneNumberId || 'default_channel';
-        const bucketCapacity = isPriority ? 80 : 68;
-        const leakRate = isPriority ? 80 : 68;
+        let channelMpsLimit = isPriority ? 80 : 68;
+        if (lockedJob.channelPhoneNumberId) {
+          const chTenant = await Tenant.findById(lockedJob.tenantId).select('channels').lean();
+          const matchedCh = (chTenant as any)?.channels?.find(
+            (c: any) =>
+              c.phoneNumberId === lockedJob.channelPhoneNumberId ||
+              c.channelId === lockedJob.channelPhoneNumberId
+          );
+          if (matchedCh?.connectionMode === 'coex' || Number(matchedCh?.throughputMps) > 0) {
+            const cap = Number(matchedCh.throughputMps || (matchedCh.connectionMode === 'coex' ? 15 : 80));
+            channelMpsLimit = isPriority ? cap : Math.max(5, Math.min(68, cap));
+          }
+        }
+        const bucketCapacity = channelMpsLimit;
+        const leakRate = channelMpsLimit;
 
         const pacerResult = await redisLeakyBucketAcquire(channelKey, bucketCapacity, leakRate);
         if (pacerResult && pacerResult.delayMs > 0) {
@@ -184,6 +198,7 @@ export async function handleCronDispatch(req: Request, res: Response) {
         }
 
           try {
+            let dispatchWamid: string | undefined;
             if (lockedJob.payload?.workflowRunId && lockedJob.payload?.nextNodeId) {
               await resumeDelayedWorkflowStep(
                 lockedJob.payload.workflowRunId,
@@ -191,7 +206,7 @@ export async function handleCronDispatch(req: Request, res: Response) {
               );
             } else {
               // Send via Smart Interceptor
-              await sendWhatsAppSmartMessage({
+              const sendRes = await sendWhatsAppSmartMessage({
                 tenantId: lockedJob.tenantId.toString(),
                 customerId: lockedJob.customerId.toString(),
                 channelId: lockedJob.channelPhoneNumberId,
@@ -203,10 +218,13 @@ export async function handleCronDispatch(req: Request, res: Response) {
                 interactive: lockedJob.payload.interactive,
                 menuContext: lockedJob.payload.menuContext
               });
+              dispatchWamid = sendRes?.wamid;
             }
 
             // Mark job as sent
             lockedJob.status = 'sent';
+            lockedJob.deliveryStatus = 'sent';
+            if (dispatchWamid) lockedJob.whatsappMessageId = dispatchWamid;
             lockedJob.executedAt = new Date();
             await lockedJob.save();
 
@@ -246,31 +264,8 @@ export async function handleCronDispatch(req: Request, res: Response) {
         }
       }
 
-    // ── STEP C: SLA BREACH SCANNER (GAP-08) ──────────────────────────────────
-    // Scans for open conversations with no agent reply within 30 minutes
-    const thirtyMinutesAgo = new Date(now.getTime() - 30 * 60 * 1000);
-    const breachedCustomers = await Customer.find({
-      chatStatus: 'open',
-      slaBreached: { $ne: true },
-      lastMessageReceivedAt: { $lt: thirtyMinutesAgo },
-      $or: [
-        { lastMessageSentAt: { $exists: false } },
-        { $expr: { $gt: ['$lastMessageReceivedAt', '$lastMessageSentAt'] } }
-      ]
-    }).limit(20);
-
-    for (const customer of breachedCustomers) {
-      customer.slaBreached = true;
-      await customer.save();
-
-      await broadcastRealtimeEvent(customer.tenantId.toString(), 'customer:sla_breached', {
-        customerId: customer._id,
-        phone: customer.phone,
-        name: customer.name,
-        lastInteraction: customer.lastInteraction
-      });
-      console.warn(`[SLA Alert] SLA breached for customer ${customer.phone} (Tenant: ${customer.tenantId})`);
-    }
+    // ── STEP C: SLA BREACH SCANNER (Tenant-configurable thresholds & escalations) ──
+    const slaSummary = await runSlaBreachScan(undefined, now);
 
     // ── STEP D: 24-HOUR META SERVICE WINDOW AUTO-EXPIRY ─────────────────────
     const twentyFourHoursAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -304,7 +299,7 @@ export async function handleCronDispatch(req: Request, res: Response) {
       dispatchedCount: processedJobs.length,
       errorsCount: errors.length,
       recoveredLocksCount: recoveredLocks.modifiedCount,
-      slaBreachedCount: breachedCustomers.length,
+      slaBreachedCount: slaSummary.breachedCount,
       inactiveWorkflowsTriggered,
       dentalSweeps
     });
@@ -731,9 +726,113 @@ async function updateCampaignProgress(campaignId: string, type: 'sent' | 'failed
       updated.status = 'completed';
       updated.completedAt = new Date();
       await updated.save();
+      await broadcastRealtimeEvent(updated.tenantId.toString(), 'campaign:completed', {
+        campaignId: updated._id.toString(),
+        name: updated.name,
+        totalRecipients: updated.totalRecipients,
+        sentCount: updated.sentCount,
+        failedCount: updated.failedCount,
+      });
       console.log(`[Campaign Engine] Campaign "${updated.name}" marked COMPLETED.`);
     }
   } catch (err: any) {
     console.error(`[Campaign Progress Error] Failed updating campaign ${campaignId}:`, err.message);
   }
+}
+
+/**
+ * Tenant-configurable SLA breach detector + alert escalation.
+ */
+export async function runSlaBreachScan(
+  targetTenantId?: string,
+  now: Date = new Date()
+): Promise<{ breachedCount: number; scannedTenants: number }> {
+  const tenantFilter: any = { active: { $ne: false } };
+  if (targetTenantId && mongoose.Types.ObjectId.isValid(targetTenantId)) {
+    tenantFilter._id = new mongoose.Types.ObjectId(targetTenantId);
+  }
+
+  const tenants = await Tenant.find(tenantFilter)
+    .select('_id slug name settings')
+    .lean();
+
+  let breachedCount = 0;
+
+  for (const tenant of tenants) {
+    const settings: any = (tenant as any).settings || {};
+    if (settings.slaAlertsEnabled === false) continue;
+
+    const thresholdMins = Math.max(1, Math.min(1440, Number(settings.slaThresholdMinutes ?? 15)));
+    const cutoff = new Date(now.getTime() - thresholdMins * 60 * 1000);
+
+    const breachedCustomers = await Customer.find({
+      tenantId: tenant._id,
+      isDeleted: { $ne: true },
+      optOut: { $ne: true },
+      chatStatus: { $in: ['open', 'awaiting_reply'] },
+      slaBreached: { $ne: true },
+      lastMessageReceivedAt: { $lt: cutoff },
+      $or: [
+        { lastMessageSentAt: { $exists: false } },
+        { $expr: { $gt: ['$lastMessageReceivedAt', '$lastMessageSentAt'] } },
+      ],
+    }).limit(25);
+
+    for (const customer of breachedCustomers) {
+      customer.slaBreached = true;
+      await customer.save();
+      breachedCount += 1;
+
+      const waitMinutes = customer.lastMessageReceivedAt
+        ? Math.max(
+            thresholdMins,
+            Math.round((now.getTime() - new Date(customer.lastMessageReceivedAt).getTime()) / 60000)
+          )
+        : thresholdMins;
+
+      await broadcastRealtimeEvent(tenant._id.toString(), 'customer:sla_breached', {
+        customerId: customer._id.toString(),
+        phone: customer.phone,
+        name: customer.name,
+        chatQueue: customer.chatQueue || 'General',
+        waitMinutes,
+        thresholdMinutes: thresholdMins,
+        lastInteraction: customer.lastInteraction,
+      });
+
+      systemLogService.logWarn(
+        'CHANNELS',
+        'SLA_BREACH_ALERT',
+        `${customer.name || customer.phone} awaited reply for ${waitMinutes}m (SLA ${thresholdMins}m)`,
+        {
+          tenantId: tenant._id,
+          tenantSlug: (tenant as any).slug,
+          target: { type: 'customer', id: customer._id.toString(), name: customer.name },
+          details: { phone: customer.phone, waitMinutes, thresholdMinutes: thresholdMins },
+        }
+      );
+
+      // Optional manager WhatsApp escalation if configured & matching customer record exists
+      const escalationPhone = String(settings.slaEscalationPhone || '').trim();
+      if (escalationPhone) {
+        const managerCust = await Customer.findOne({
+          tenantId: tenant._id,
+          phone: escalationPhone.startsWith('+') ? escalationPhone : `+${escalationPhone.replace(/\D/g, '')}`,
+          isDeleted: { $ne: true },
+        })
+          .select('_id')
+          .lean();
+        if (managerCust) {
+          await sendWhatsAppSmartMessage({
+            tenantId: tenant._id.toString(),
+            customerId: managerCust._id.toString(),
+            customText: `SLA Alert (${thresholdMins}m): ${customer.name || customer.phone} (${customer.phone}) has been waiting ${waitMinutes}m for a reply.`,
+            senderRole: 'ai',
+          }).catch(() => {});
+        }
+      }
+    }
+  }
+
+  return { breachedCount, scannedTenants: tenants.length };
 }

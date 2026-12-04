@@ -19,7 +19,8 @@ import {
   X,
   Zap,
   Send,
-  FileCheck2
+  FileCheck2,
+  SlidersHorizontal
 } from 'lucide-react';
 import { PipoAIIcon } from './PipoAIIcon';
 import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
@@ -1065,6 +1066,22 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(
+                  new CustomEvent('tharo-open-settings-section', { detail: 'ai_receptionist' })
+                );
+              }
+            }}
+            data-tahoe-tooltip="Configure AI Brain, Context & Habits"
+            aria-label="Configure AI Brain, Context & Habits"
+            className="relative w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/8 transition-colors cursor-pointer after:content-[''] after:absolute after:-inset-2 sm:after:inset-0"
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+          </button>
+
           <button
             type="button"
             onClick={handleCreateNewThread}

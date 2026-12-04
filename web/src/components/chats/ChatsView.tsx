@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Customer, Message, Tenant, MetaTemplate } from '@/types';
+import { Customer, Message, Tenant, MetaTemplate, WhatsAppGroup } from '@/types';
 import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
@@ -60,19 +60,30 @@ import {
   Mic,
   MessageSquare,
   Mail,
-  MailOpen
+  MailOpen,
+  Users,
+  Link2,
+  ClipboardList
 } from 'lucide-react';
 import { SnippetsModal } from './SnippetsModal';
 import { QuickButtonsModal } from './QuickButtonsModal';
+import { WhatsAppFlowsModal } from './WhatsAppFlowsModal';
 import { PdfModal } from './PdfModal';
 import { CustomerDrawer } from './CustomerDrawer';
 import { DispatchTemplateForm, DispatchTemplateModal } from '../templates/DispatchTemplateModal';
 import { WhatsAppEmojiPicker } from './WhatsAppEmojiPicker';
+import { CreateGroupModal } from './CreateGroupModal';
 import { CallCustomerModal } from './CallCustomerModal';
 import { EditProfileModal } from './EditProfileModal';
 import { ConfirmActionModal } from './ConfirmActionModal';
 import { ForwardMessageModal } from './ForwardMessageModal';
 import { RoleGuard } from '../auth/RoleGuard';
+import {
+  ChatHeaderAssignmentControls,
+  getAgentInitials,
+  resolveAssigneeObject,
+  TeamAgentOption,
+} from './ChatAssignmentControls';
 
 const REACTION_OPTIONS = [
   { id: 'like', label: 'Like', Icon: ThumbsUp, color: 'text-amber-500 fill-amber-500' },
@@ -134,6 +145,15 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [selectedQueue, setSelectedQueue] = useState<string>('all');
   const [selectedLabel, setSelectedLabel] = useState<string>('all');
   const [availableLabels, setAvailableLabels] = useState<{ name: string; count?: number }[]>([]);
+  const [ownershipFilter, setOwnershipFilter] = useState<'all' | 'me' | 'unassigned'>('all');
+  const [selectedChannelPhoneId, setSelectedChannelPhoneId] = useState<string>('all');
+  const [replyChannelId, setReplyChannelId] = useState<string>('auto');
+  const [teamAgents, setTeamAgents] = useState<TeamAgentOption[]>([]);
+  const [currentAgent, setCurrentAgent] = useState<TeamAgentOption | null>(null);
+
+  const leadAssignmentEnabled = Boolean(tenant?.settings?.leadAssignmentEnabled);
+  const multiNumberEnabled =
+    Boolean(tenant?.settings?.multiNumberEnabled) || (tenant?.channels?.length || 0) > 1;
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [inputText, setInputText] = useState('');
@@ -151,6 +171,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   // Modals
   const [isSnippetsOpen, setIsSnippetsOpen] = useState(false);
   const [isButtonsOpen, setIsButtonsOpen] = useState(false);
+  const [isFlowsOpen, setIsFlowsOpen] = useState(false);
   const [isPdfOpen, setIsPdfOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [preselectedTemplate, setPreselectedTemplate] = useState<MetaTemplate | null>(null);
@@ -532,6 +553,28 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
   const [isExportingSelectedContacts, setIsExportingSelectedContacts] = useState<boolean>(false);
   const [isExportMenuOpen, setIsExportMenuOpen] = useState<boolean>(false);
   const exportMenuBtnRef = useRef<HTMLButtonElement>(null);
+  const [groups, setGroups] = useState<WhatsAppGroup[]>([]);
+  const [activeGroup, setActiveGroup] = useState<WhatsAppGroup | null>(null);
+  const [groupMessages, setGroupMessages] = useState<Message[]>([]);
+  const [isLoadingGroups, setIsLoadingGroups] = useState<boolean>(false);
+  const [isLoadingGroupMessages, setIsLoadingGroupMessages] = useState<boolean>(false);
+  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState<boolean>(false);
+  const [isGroupDrawerOpen, setIsGroupDrawerOpen] = useState<boolean>(false);
+  const [isGroupSummaryOpen, setIsGroupSummaryOpen] = useState<boolean>(false);
+  const [groupSummaryDays, setGroupSummaryDays] = useState<'1' | '7' | '30'>('7');
+  const [isLoadingGroupSummary, setIsLoadingGroupSummary] = useState<boolean>(false);
+  const [groupSummaryData, setGroupSummaryData] = useState<{
+    overview?: string;
+    topics?: Array<{ title: string; summary: string }>;
+    actionItems?: string[];
+    activeParticipants?: Array<{ name: string; phone?: string; messageCount: number }>;
+    messageCount?: number;
+    timeframeDays?: number;
+  } | null>(null);
+  const groupSummaryBtnRef = useRef<HTMLButtonElement>(null);
+  const [groupInputText, setGroupInputText] = useState<string>('');
+  const [isSendingGroupMsg, setIsSendingGroupMsg] = useState<boolean>(false);
+  const activeGroupIdRef = useRef<string | null>(null);
   const [forwardingMessages, setForwardingMessages] = useState<Message[] | null>(null);
   const [isForwardingLoading, setIsForwardingLoading] = useState<boolean>(false);
   const [highlightedMessageId, setHighlightedMessageId] = useState<string | null>(null);
@@ -573,16 +616,29 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   }, [activeCustomer?._id]);
 
-  // Escape exits selection modes first, or closes the active chat when no modal/popover is open
+  // Escape exits selection modes first, or closes the active chat/group when no modal/popover is open
   useEffect(() => {
-    if (!isSelectionMode && !isContactSelectionMode && !activeCustomer) return;
+    if (!isSelectionMode && !isContactSelectionMode && !activeCustomer && !activeGroup && !isCreateGroupOpen) return;
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (isCreateGroupOpen) {
+        setIsCreateGroupOpen(false);
+        return;
+      }
+      if (isFlowsOpen) {
+        setIsFlowsOpen(false);
+        return;
+      }
+      if (isGroupSummaryOpen) {
+        setIsGroupSummaryOpen(false);
+        return;
+      }
       if (
         isBulkDeleteMsgsOpen ||
         forwardingMessages !== null ||
         isSnippetsOpen ||
         isButtonsOpen ||
+        isFlowsOpen ||
         isPdfOpen ||
         isTemplateModalOpen ||
         isEditProfileOpen ||
@@ -603,6 +659,10 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       } else if (isContactSelectionMode) {
         setIsContactSelectionMode(false);
         setSelectedCustomerIds([]);
+      } else if (isGroupDrawerOpen) {
+        setIsGroupDrawerOpen(false);
+      } else if (activeGroup) {
+        setActiveGroup(null);
       } else if (isDrawerOpen) {
         setIsDrawerOpen(false);
       } else if (activeCustomer) {
@@ -616,6 +676,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     isSelectionMode,
     isContactSelectionMode,
     activeCustomer,
+    activeGroup,
+    isCreateGroupOpen,
+    isGroupDrawerOpen,
     isDrawerOpen,
     isBulkDeleteMsgsOpen,
     forwardingMessages,
@@ -1198,6 +1261,12 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       if (selectedLabel && selectedLabel !== 'all') {
         url += `&tag=${encodeURIComponent(selectedLabel)}`;
       }
+      if (leadAssignmentEnabled && ownershipFilter !== 'all') {
+        url += `&assignedTo=${encodeURIComponent(ownershipFilter)}`;
+      }
+      if (multiNumberEnabled && selectedChannelPhoneId !== 'all') {
+        url += `&channelPhoneNumberId=${encodeURIComponent(selectedChannelPhoneId)}`;
+      }
 
       const res = await apiClient(url);
       const newItems: Customer[] = res.customers || [];
@@ -1230,8 +1299,8 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       }
 
       setHasMoreCustomers(pageToFetch * 50 < total);
-    } catch (err) {
-      console.error('Failed to fetch customers:', err);
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to load conversations', 'error');
     } finally {
       setIsLoadingCustomers(false);
       setIsLoadingMore(false);
@@ -1245,8 +1314,14 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       const url = tenant ? `/api/customers/${custId}/messages?tenantId=${tenant.id}` : `/api/customers/${custId}/messages`;
       const res = await apiClient(url);
       setMessages(res.messages || []);
-    } catch (err) {
-      console.error('Failed to fetch messages:', err);
+    } catch (err: any) {
+      const msg = err?.message || 'Unable to load messages';
+      if (msg.toLowerCase().includes('visibility scope') || msg.toLowerCase().includes('access denied')) {
+        showToast(msg, 'error');
+        onSelectCustomer(null);
+      } else {
+        showToast(msg, 'error');
+      }
     } finally {
       setIsLoadingMessages(false);
     }
@@ -1274,17 +1349,91 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
     }
   };
 
+  const fetchAgentsDirectory = async () => {
+    if (!tenant) return;
+    try {
+      const [agentsRes, meRes] = await Promise.all([
+        apiClient<{ agents?: TeamAgentOption[] }>('/api/agents').catch(() => ({ agents: [] })),
+        apiClient<{ user?: TeamAgentOption }>('/api/agents/me').catch(() => ({ user: null })),
+      ]);
+      setTeamAgents(agentsRes.agents || []);
+      if (meRes?.user) {
+        setCurrentAgent(meRes.user);
+      }
+    } catch {
+      setTeamAgents([]);
+    }
+  };
+
+  const handleAssignAgent = async (agentId: string | null, chatQueue?: string) => {
+    if (!activeCustomer || !tenant) return;
+    try {
+      const res = await apiClient<{
+        assignedTo?: any;
+        chatQueue?: string;
+        message?: string;
+      }>(`/api/customers/${activeCustomer._id}/assign?tenantId=${tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          agentId,
+          ...(chatQueue ? { chatQueue } : {}),
+        }),
+      });
+      const updatedCustomer: Customer = {
+        ...activeCustomer,
+        assignedTo: res.assignedTo ?? null,
+        chatQueue: res.chatQueue || activeCustomer.chatQueue,
+      };
+      onSelectCustomer(updatedCustomer);
+      setCustomers((prev) =>
+        prev.map((c) => (c._id === activeCustomer._id ? { ...c, ...updatedCustomer } : c))
+      );
+      showToast(res.message ? res.message.replace(/\.$/, '') : 'Lead owner updated');
+      fetchMessages(activeCustomer._id);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to assign chat', 'error');
+    }
+  };
+
+  const handleSaveCollaborators = async (collaboratorIds: string[]) => {
+    if (!activeCustomer || !tenant) return;
+    try {
+      const res = await apiClient<{
+        collaborators?: any[];
+        customer?: Customer;
+      }>(`/api/customers/${activeCustomer._id}/collaborators?tenantId=${tenant.id}`, {
+        method: 'POST',
+        body: JSON.stringify({ collaboratorIds }),
+      });
+      const updatedCollabs = res.customer?.collaborators ?? res.collaborators ?? [];
+      const updatedCustomer: Customer = {
+        ...activeCustomer,
+        collaborators: updatedCollabs,
+      };
+      onSelectCustomer(updatedCustomer);
+      setCustomers((prev) =>
+        prev.map((c) => (c._id === activeCustomer._id ? { ...c, ...updatedCustomer } : c))
+      );
+      showToast('Collaborators updated');
+      fetchMessages(activeCustomer._id);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : 'Failed to update collaborators', 'error');
+    }
+  };
+
   useTenantRealtimeEvents(tenant?.id);
 
   useEffect(() => {
     fetchCustomers();
     fetchTemplates();
     fetchLabels();
+    fetchAgentsDirectory();
 
     const handleSync = () => {
       fetchCustomers();
       fetchTemplates();
       fetchLabels();
+      fetchAgentsDirectory();
       if (activeCustomerIdRef.current) {
         fetchMessages(activeCustomerIdRef.current);
       }
@@ -1295,14 +1444,207 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       window.removeEventListener('tharo:metadata_updated', handleSync);
       window.removeEventListener('tharo:vertical_changed', handleSync);
     };
-  }, [tenant, selectedQueue, selectedLabel, debouncedSearch]);
+  }, [tenant, selectedQueue, selectedLabel, debouncedSearch, ownershipFilter, selectedChannelPhoneId]);
+
+  // Live SSE synchronization with role-based visibility scoping
+  useEffect(() => {
+    const canSeeRealtimeCustomer = (payloadCustomer: any): boolean => {
+      if (!currentAgent) return true;
+      if (currentAgent.role === 'SUPER_ADMIN' || currentAgent.role === 'TENANT_ADMIN') return true;
+      const mode =
+        currentAgent.chatVisibilityOverride && currentAgent.chatVisibilityOverride !== 'inherit'
+          ? currentAgent.chatVisibilityOverride
+          : tenant?.settings?.chatVisibilityMode || 'all_team';
+      if (mode === 'all_team') return true;
+
+      const meId = String(currentAgent.id || currentAgent._id || '');
+      const assignedId =
+        typeof payloadCustomer?.assignedTo === 'object'
+          ? String(payloadCustomer?.assignedTo?._id || payloadCustomer?.assignedTo?.id || '')
+          : String(payloadCustomer?.assignedTo || '');
+      const isCollab = Array.isArray(payloadCustomer?.collaborators)
+        ? payloadCustomer.collaborators.some((c: any) => String(c?._id || c?.id || c) === meId)
+        : false;
+
+      if (mode === 'assigned_and_collaborating') {
+        return assignedId === meId || isCollab;
+      }
+      if (mode === 'assigned_and_unassigned') {
+        return !assignedId || assignedId === meId || isCollab;
+      }
+      if (mode === 'channel_only') {
+        const boundChannel = (tenant?.channels || []).find(
+          (ch) =>
+            ch.channelId === currentAgent.assignedChannelId ||
+            ch.phoneNumberId === currentAgent.assignedChannelId ||
+            ch.assignedAgentId === meId
+        );
+        if (boundChannel?.phoneNumberId && payloadCustomer?.lastChannelPhoneNumberId === boundChannel.phoneNumberId) {
+          return true;
+        }
+        return assignedId === meId || isCollab;
+      }
+      return true;
+    };
+
+    const onRealtime = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ eventName?: string; data?: any }>).detail;
+      if (!detail?.eventName) return;
+      const { eventName, data } = detail;
+
+      if (eventName === 'customer:assigned') {
+        const targetId = String(data?.customerId || '');
+        if (!targetId) return;
+        setCustomers((prev) =>
+          prev.map((c) =>
+            c._id === targetId
+              ? { ...c, assignedTo: data.assignedTo ?? null, chatQueue: data.chatQueue || c.chatQueue }
+              : c
+          )
+        );
+        if (activeCustomerIdRef.current === targetId && activeCustomer) {
+          onSelectCustomer({
+            ...activeCustomer,
+            assignedTo: data.assignedTo ?? null,
+            chatQueue: data.chatQueue || activeCustomer.chatQueue,
+          });
+        }
+        return;
+      }
+
+      if (eventName === 'message:new') {
+        const incomingMsg = data?.message;
+        const payloadCust = data?.customer;
+        const custId = String(payloadCust?.id || payloadCust?._id || incomingMsg?.customerId || '');
+        if (!custId || !canSeeRealtimeCustomer(payloadCust)) return;
+
+        if (activeCustomerIdRef.current === custId && incomingMsg?._id) {
+          setMessages((prev) =>
+            prev.some((m) => m._id === incomingMsg._id) ? prev : [...prev, incomingMsg]
+          );
+        }
+        fetchCustomers();
+      }
+    };
+
+    window.addEventListener('tharo:realtime', onRealtime);
+    return () => window.removeEventListener('tharo:realtime', onRealtime);
+  }, [currentAgent, tenant, activeCustomer]);
+
+  const fetchGroups = async () => {
+    if (!tenant) return;
+    setIsLoadingGroups(true);
+    try {
+      const qs = new URLSearchParams({ tenantId: tenant.id });
+      if (debouncedSearch) qs.set('search', debouncedSearch);
+      const res = await apiClient<{ groups?: WhatsAppGroup[] }>(`/api/groups?${qs.toString()}`);
+      const list = Array.isArray(res?.groups) ? res.groups : [];
+      setGroups(list);
+      if (activeGroupIdRef.current) {
+        const updated = list.find((g) => g._id === activeGroupIdRef.current);
+        if (updated) setActiveGroup(updated);
+      }
+    } catch {
+      setGroups([]);
+    } finally {
+      setIsLoadingGroups(false);
+    }
+  };
+
+  const fetchGroupMessages = async (groupId: string) => {
+    if (!tenant) return;
+    setIsLoadingGroupMessages(true);
+    try {
+      const res = await apiClient<{ group?: WhatsAppGroup; messages?: Message[] }>(
+        `/api/groups/${groupId}/messages?tenantId=${tenant.id}`
+      );
+      setGroupMessages(Array.isArray(res?.messages) ? res.messages : []);
+      if (res?.group) setActiveGroup(res.group);
+    } catch {
+      setGroupMessages([]);
+    } finally {
+      setIsLoadingGroupMessages(false);
+    }
+  };
+
+  const handleSendGroupMessage = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    if (!tenant || !activeGroup || !groupInputText.trim() || isSendingGroupMsg) return;
+    const text = groupInputText.trim();
+    setIsSendingGroupMsg(true);
+    setGroupInputText('');
+    try {
+      await apiClient(`/api/groups/${activeGroup._id}/messages`, {
+        method: 'POST',
+        body: JSON.stringify({ tenantId: tenant.id, text }),
+      });
+      await fetchGroupMessages(activeGroup._id);
+      await fetchGroups();
+    } catch (err: any) {
+      setGroupInputText(text);
+      showToast(err?.message || 'Failed to send group message.', 'error');
+    } finally {
+      setIsSendingGroupMsg(false);
+    }
+  };
+
+  const handleDeleteGroup = async (group: WhatsAppGroup) => {
+    if (!tenant) return;
+    try {
+      await apiClient(`/api/groups/${group._id}?tenantId=${tenant.id}`, { method: 'DELETE' });
+      if (activeGroup?._id === group._id) {
+        setActiveGroup(null);
+        setGroupMessages([]);
+        setIsGroupDrawerOpen(false);
+      }
+      showToast(`Group "${group.subject}" removed.`);
+      await fetchGroups();
+    } catch (err: any) {
+      showToast(err?.message || 'Could not remove group.', 'error');
+    }
+  };
+
+  useEffect(() => {
+    fetchGroups();
+  }, [tenant?.id, debouncedSearch]);
+
+  useEffect(() => {
+    activeGroupIdRef.current = activeGroup?._id || null;
+    if (activeGroup) {
+      fetchGroupMessages(activeGroup._id);
+      setIsGroupSummaryOpen(false);
+      setGroupSummaryData(null);
+    } else {
+      setGroupMessages([]);
+      setIsGroupDrawerOpen(false);
+      setIsGroupSummaryOpen(false);
+      setGroupSummaryData(null);
+    }
+  }, [activeGroup?._id]);
+
+  const fetchGroupAiSummary = async (groupId: string, days: string = groupSummaryDays) => {
+    if (!tenant) return;
+    setIsLoadingGroupSummary(true);
+    try {
+      const res = await apiClient<any>(
+        `/api/groups/${groupId}/ai-summary?tenantId=${tenant.id}&days=${encodeURIComponent(days)}`
+      );
+      setGroupSummaryData(res || null);
+    } catch (err: any) {
+      showToast(err?.message || 'Could not generate group AI summary.', 'error');
+    } finally {
+      setIsLoadingGroupSummary(false);
+    }
+  };
 
   useEffect(() => {
     activeCustomerIdRef.current = activeCustomer?._id || null;
     if (activeCustomer) {
+      setActiveGroup(null);
       didUserCloseChatRef.current = false;
       fetchMessages(activeCustomer._id);
       setIsInternalNote(false); // Reset note mode when switching customers
+      setReplyChannelId('auto');
       setSendError(null);
     } else {
       setMessages([]);
@@ -1479,6 +1821,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             tenantId: tenant.id,
             customerId: activeCustomer._id,
             to: activeCustomer.phone,
+            ...(multiNumberEnabled && replyChannelId !== 'auto'
+              ? { channelId: replyChannelId }
+              : {}),
             customText: content,
             replyTo: replyPayload,
             replyToMessageId: currentReply?._id
@@ -1644,6 +1989,9 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         formData.append('tenantId', tenant.id);
         formData.append('customerId', activeCustomer._id);
         formData.append('durationSeconds', String(elapsedSeconds));
+        if (multiNumberEnabled && replyChannelId !== 'auto') {
+          formData.append('channelId', replyChannelId);
+        }
         if (currentReply?._id) {
           formData.append('replyToMessageId', currentReply._id);
         }
@@ -1732,7 +2080,7 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
       <div
         className={`relative z-10 w-full md:w-[320px] lg:w-[364px] flex flex-col h-full shrink-0 ${
           isDark ? styles.sidebarGlassDark : styles.sidebarGlassLight
-        } ${activeCustomer ? 'hidden md:flex' : 'flex'}`}
+        } ${activeCustomer || activeGroup ? 'hidden md:flex' : 'flex'}`}
       >
         {/* Streamlined Search, Labels & Full-Width Concentric Queue Segmented Control */}
         <div className="p-3 border-b border-slate-200/60 dark:border-white/10 space-y-2.5 shrink-0">
@@ -1782,6 +2130,16 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             {!isContactSelectionMode && (
               <>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateGroupOpen(true)}
+                  data-tahoe-tooltip="New WhatsApp Group"
+                  aria-label="New WhatsApp Group"
+                  className="w-8 h-8 rounded-xl inline-flex items-center justify-center border bg-slate-100/85 hover:bg-slate-200/80 dark:bg-white/[0.08] dark:hover:bg-white/[0.13] border-slate-200/80 dark:border-white/[0.12] text-slate-600 dark:text-zinc-300 hover:text-[#008069] dark:hover:text-emerald-400 cursor-pointer shrink-0 transition-colors"
+                >
+                  <Users className="w-4 h-4" />
+                </button>
+
                 <button
                   ref={exportMenuBtnRef}
                   type="button"
@@ -1883,39 +2241,95 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 )}
               </div>
 
-              <button
-                type="button"
-                disabled={selectedCustomerIds.length === 0 || isExportingSelectedContacts}
-                onClick={handleExportSelectedContacts}
-                className="h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shrink-0 shadow-2xs transition tabular-nums"
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span>
-                  {isExportingSelectedContacts
-                    ? 'Exporting...'
-                    : selectedCustomerIds.length > 0
-                    ? `Export (${selectedCustomerIds.length})`
-                    : 'Export'}
-                </span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {selectedCustomerIds.length >= 1 && selectedCustomerIds.length <= 8 && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateGroupOpen(true)}
+                    data-tahoe-tooltip="Create WhatsApp group from selected"
+                    className="h-7 px-2 rounded-lg bg-white/85 hover:bg-white dark:bg-white/10 dark:hover:bg-white/20 text-slate-800 dark:text-zinc-100 text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer shrink-0 transition"
+                  >
+                    <Users className="w-3 h-3 text-[#008069] dark:text-emerald-400" />
+                    <span>Group</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={selectedCustomerIds.length === 0 || isExportingSelectedContacts}
+                  onClick={handleExportSelectedContacts}
+                  className="h-7 px-2.5 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-[11.5px] font-semibold inline-flex items-center gap-1.5 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer shrink-0 shadow-2xs transition tabular-nums"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>
+                    {isExportingSelectedContacts
+                      ? 'Exporting...'
+                      : selectedCustomerIds.length > 0
+                      ? `Export (${selectedCustomerIds.length})`
+                      : 'Export'}
+                  </span>
+                </button>
+              </div>
             </div>
           ) : (
-            <SalonSegmentedControl
-              layoutId="chats-queue-segment"
-              ariaLabel="Chat queues"
-              compact={false}
-              equalWidth={true}
-              className="w-full"
-              buttonClassName="px-1.5 text-[11px] sm:text-[11.5px]"
-              value={selectedQueue}
-              onChange={(val) => setSelectedQueue(val)}
-              options={[
-                { value: 'all', label: `All (${customers.length})` },
-                { value: 'urgent', label: 'Urgent' },
-                { value: 'sla', label: 'SLA' },
-                { value: 'resolved', label: 'Resolved' },
-              ]}
-            />
+            <div className="space-y-1.5">
+              <SalonSegmentedControl
+                layoutId="chats-queue-segment"
+                ariaLabel="Chat queues"
+                compact={false}
+                equalWidth={true}
+                className="w-full"
+                buttonClassName="px-1 text-[10.5px] sm:text-[11px]"
+                value={selectedQueue}
+                onChange={(val) => setSelectedQueue(val)}
+                options={[
+                  { value: 'all', label: `All (${customers.length})` },
+                  { value: 'groups', label: `Groups (${groups.length})` },
+                  { value: 'urgent', label: 'Urgent' },
+                  { value: 'sla', label: 'SLA' },
+                  { value: 'resolved', label: 'Resolved' },
+                ]}
+              />
+
+              {selectedQueue !== 'groups' && (leadAssignmentEnabled || multiNumberEnabled) && (
+                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  {leadAssignmentEnabled && (
+                    <SalonSegmentedControl
+                      layoutId="chats-ownership-segment"
+                      ariaLabel="Lead ownership filter"
+                      compact={false}
+                      equalWidth={false}
+                      buttonClassName="px-2 text-[11px]"
+                      value={ownershipFilter}
+                      onChange={(val) => setOwnershipFilter(val as 'all' | 'me' | 'unassigned')}
+                      options={[
+                        { value: 'all', label: 'All Owners' },
+                        { value: 'me', label: 'Mine' },
+                        { value: 'unassigned', label: 'Unassigned' },
+                      ]}
+                    />
+                  )}
+
+                  {multiNumberEnabled && (
+                    <div className="flex-1 min-w-[120px]">
+                      <SalonSelect
+                        aria-label="Filter chats by WhatsApp number"
+                        value={selectedChannelPhoneId}
+                        onValueChange={(val) => setSelectedChannelPhoneId(val)}
+                        className="w-full min-h-[32px] h-8 px-2.5 rounded-xl text-[11px] font-semibold bg-white/80 dark:bg-white/[0.06] border border-slate-200/75 dark:border-white/10 text-slate-700 dark:text-zinc-200"
+                      >
+                        <option value="all">All Lines</option>
+                        {(tenant?.channels || []).map((ch) => (
+                          <option key={ch.channelId} value={ch.phoneNumberId || ch.channelId}>
+                            {ch.label} ({ch.connectionMode === 'coex' ? 'CoEx' : 'Cloud'})
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
         </div>
 
@@ -1930,7 +2344,77 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           data-scroll-bottom={listScrollBottom}
           className={`flex-1 px-2 py-2 space-y-0.5 ${styles.scrollViewport}`}
         >
-          {isLoadingCustomers ? (
+          {selectedQueue === 'groups' ? (
+            isLoadingGroups ? (
+              <div className="p-8 text-center text-xs text-slate-400 dark:text-zinc-500">
+                Loading WhatsApp groups...
+              </div>
+            ) : groups.length === 0 ? (
+              <div className="p-8 text-center space-y-2.5">
+                <p className="text-xs text-slate-400 dark:text-zinc-500">
+                  No WhatsApp Cloud API groups yet
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setIsCreateGroupOpen(true)}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Create Group</span>
+                </button>
+              </div>
+            ) : (
+              groups.map((g) => {
+                const isGroupSelected = activeGroup?._id === g._id;
+                const activeMembers = (g.participants || []).filter((p) => p.status !== 'left').length;
+                const gTime = formatChatRowTimestamp(g.lastInteraction || g.createdAt);
+                return (
+                  <div
+                    key={g._id}
+                    onClick={() => {
+                      onSelectCustomer(null);
+                      setActiveGroup(g);
+                    }}
+                    className={`group rounded-[14px] px-2.5 py-2.5 flex items-center gap-3 cursor-pointer ${
+                      isDark
+                        ? isGroupSelected
+                          ? styles.rowCardSelectedDark
+                          : styles.rowCardDark
+                        : isGroupSelected
+                        ? styles.rowCardSelectedLight
+                        : styles.rowCardLight
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-full bg-[#008069]/15 dark:bg-emerald-500/20 text-[#008069] dark:text-emerald-300 flex items-center justify-center shrink-0">
+                      <Users className="w-4.5 h-4.5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2 mb-0.5">
+                        <span className="text-[13.5px] font-semibold text-slate-900 dark:text-zinc-100 truncate">
+                          {g.subject}
+                        </span>
+                        {gTime && (
+                          <span className="text-[11px] tabular-nums text-slate-400 dark:text-zinc-400 shrink-0">
+                            {gTime}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[12px] text-slate-500 dark:text-zinc-400 truncate">
+                          {g.lastMessagePreview?.content || `${activeMembers}/${g.maxParticipants || 8} members`}
+                        </span>
+                        {(g.unreadCount ?? 0) > 0 && (
+                          <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#00a884] dark:bg-[#25D366] text-white dark:text-slate-950 text-[10.5px] font-bold tabular-nums inline-flex items-center justify-center shrink-0">
+                            {g.unreadCount}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )
+          ) : isLoadingCustomers ? (
             <div className="p-8 text-center text-xs text-slate-400 dark:text-zinc-500">
               Loading contacts
             </div>
@@ -2085,6 +2569,19 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {leadAssignmentEnabled && c.assignedTo && (
+                            <span
+                              data-tahoe-tooltip={`Owner: ${resolveAssigneeObject(c.assignedTo, teamAgents)?.name || 'Assigned'}`}
+                              className="h-5 px-1.5 rounded-md bg-slate-200/80 dark:bg-white/10 text-slate-700 dark:text-zinc-200 text-[10.5px] font-semibold tracking-tight inline-flex items-center justify-center shrink-0"
+                            >
+                              {resolveAssigneeObject(c.assignedTo, teamAgents)?.initials}
+                            </span>
+                          )}
+                          {multiNumberEnabled && c.channelLabel && (
+                            <span className="hidden sm:inline-flex h-5 px-1.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold items-center shrink-0">
+                              {c.channelLabel}
+                            </span>
+                          )}
                           {hasUnread && (
                             (c.unreadCount ?? 0) > 0 ? (
                               <span
@@ -2181,6 +2678,11 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                   </div>
                   <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate flex items-center gap-2">
                     <span>{windowStatus.text}</span>
+                    {multiNumberEnabled && activeCustomer.channelLabel && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-teal-500/10 text-teal-700 dark:text-teal-300 text-[10.5px] font-semibold">
+                        Line: {activeCustomer.channelLabel}
+                      </span>
+                    )}
                     {activeCustomer.optOut && (
                       <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
                         <Ban className="w-3 h-3" />
@@ -2194,6 +2696,17 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
 
             {/* Action Bar (Specular Glass Pills & Lenses) */}
             <div className="flex items-center gap-1.5 shrink-0">
+              {leadAssignmentEnabled && (
+                <ChatHeaderAssignmentControls
+                  customer={activeCustomer}
+                  agents={teamAgents}
+                  isDark={isDark}
+                  pillClassLight={styles.specularPillLight}
+                  pillClassDark={styles.specularPillDark}
+                  onAssign={handleAssignAgent}
+                  onSaveCollaborators={handleSaveCollaborators}
+                />
+              )}
               <button
                 type="button"
                 onClick={() => setSelectedCallCustomer(activeCustomer)}
@@ -2407,7 +2920,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                       </div>
                     )}
 
-                    {isInternal ? (
+                    {m.senderType === 'system' ? (
+                      <div className="flex justify-center my-2">
+                        <span
+                          className={`inline-flex items-center px-3.5 py-1 rounded-full text-[11px] font-semibold select-none shadow-2xs ${
+                            m.interactiveData?.kind === 'assignment'
+                              ? 'bg-[#008069] text-white'
+                              : isDark
+                              ? styles.specularPillDark + ' text-slate-300'
+                              : 'bg-white/95 border border-slate-200/80 text-slate-700'
+                          }`}
+                        >
+                          {m.content}
+                        </span>
+                      </div>
+                    ) : isInternal ? (
                       m.interactiveData?.kind === 'call_summary' ? (
                         <div className="max-w-lg mx-auto p-3.5 bg-white/95 dark:bg-[#1a2228] border border-slate-200/80 dark:border-white/10 rounded-xl shadow-xs text-xs space-y-2">
                           <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100 dark:border-white/10">
@@ -2823,11 +3350,26 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                             </button>
                           </TahoeAnchoredPopover>
 
-                          {!isOutbound && m.senderType && m.senderType !== 'customer' && (
+                          {m.senderType === 'ai' ? (
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 mb-1">
+                              <Sparkles className="w-3 h-3 shrink-0" />
+                              <span>{m.senderName || 'Pipo Assist'}</span>
+                              <span className="px-1.5 py-0.5 rounded-full bg-slate-900/[0.06] dark:bg-white/[0.10] text-[10px] font-semibold tracking-wide text-slate-700 dark:text-zinc-200">
+                                AI Agent
+                              </span>
+                            </div>
+                          ) : isOutbound && m.senderName && m.senderType !== 'customer' ? (
+                            <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#008069] dark:text-emerald-300 mb-1">
+                              <span className="px-1 py-0.5 rounded bg-[#008069]/12 dark:bg-emerald-500/20 text-[10px] font-bold">
+                                {getAgentInitials(m.senderName)}
+                              </span>
+                              <span>{m.senderName}</span>
+                            </div>
+                          ) : !isOutbound && m.senderType && m.senderType !== 'customer' ? (
                             <div className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 mb-1">
                               {m.senderType.charAt(0).toUpperCase() + m.senderType.slice(1)}
                             </div>
-                          )}
+                          ) : null}
 
                           {m.messageType === 'template' && (
                             <div className="flex items-center gap-1.5 text-[10.5px] font-medium text-[#008069] dark:text-emerald-400 mb-1 pb-1 border-b border-black/5 dark:border-white/10">
@@ -2860,6 +3402,39 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                                   “{m.transcription}”
                                 </p>
                               )}
+                            </div>
+                          ) : m.interactiveData?.actionId === 'flow_submission' && m.interactiveData?.flowResponse ? (
+                            <div className="space-y-1.5 pr-4">
+                              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 pb-1 border-b border-black/5 dark:border-white/10">
+                                <ClipboardList className="w-3 h-3 shrink-0" />
+                                <span>{m.interactiveData?.flowName || 'WhatsApp Flow Submitted'}</span>
+                              </div>
+                              <div className="space-y-1">
+                                {Object.entries(m.interactiveData.flowResponse as Record<string, any>)
+                                  .filter(([k, v]) => k !== 'flow_token' && v !== undefined && v !== null && String(v).trim() !== '')
+                                  .map(([k, v]) => (
+                                    <div key={k} className="text-[11.5px] flex items-baseline gap-1.5">
+                                      <span className="font-semibold text-slate-600 dark:text-slate-300 capitalize">
+                                        {k.replace(/_/g, ' ')}:
+                                      </span>
+                                      <span className="text-slate-900 dark:text-white break-words">
+                                        {Array.isArray(v) ? v.join(', ') : String(v)}
+                                      </span>
+                                    </div>
+                                  ))}
+                              </div>
+                            </div>
+                          ) : m.interactiveData?.rawPayload?.type === 'flow' ? (
+                            <div className="space-y-1.5 pr-4">
+                              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 pb-1 border-b border-black/5 dark:border-white/10">
+                                <ClipboardList className="w-3 h-3 shrink-0" />
+                                <span>{m.interactiveData?.flowName || 'WhatsApp Flow'}</span>
+                              </div>
+                              <p className="whitespace-pre-wrap break-words">{m.content}</p>
+                              <div className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#008069]/10 dark:bg-emerald-500/15 text-[11px] font-semibold text-[#008069] dark:text-emerald-300">
+                                <ClipboardList className="w-3 h-3" />
+                                <span>{m.interactiveData?.ctaLabel || m.interactiveData?.rawPayload?.action?.flowCta || 'Open Form'}</span>
+                              </div>
                             </div>
                           ) : (
                             <p className="whitespace-pre-wrap break-words pr-4">{m.content}</p>
@@ -2959,6 +3534,21 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                     >
                       <MousePointerClick className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
                       <span>Buttons</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsFlowsOpen(true);
+                        setShowQuickActions(false);
+                      }}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-slate-100 rounded-xl shrink-0 cursor-pointer ${
+                        isDark ? styles.specularPillDark : styles.specularPillLight
+                      }`}
+                      title="Send Native WhatsApp Flow Booking or Intake Form"
+                    >
+                      <ClipboardList className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400" />
+                      <span>Flows</span>
                     </button>
 
                     <button
@@ -3294,6 +3884,30 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
                 ) : (
                   /* Case 3: Active WhatsApp Floating Specular Glass Composer Pill */
                   <>
+                    {multiNumberEnabled && (tenant?.channels?.length || 0) > 1 && (
+                      <div className="mb-1.5 flex items-center justify-end gap-2 px-1">
+                        <span className="text-[10.5px] font-semibold text-slate-500 dark:text-zinc-400">
+                          Send via
+                        </span>
+                        <div className="w-52">
+                          <SalonSelect
+                            aria-label="Reply from WhatsApp line"
+                            value={replyChannelId}
+                            onValueChange={(val) => setReplyChannelId(val)}
+                            className="w-full min-h-[28px] h-7 px-2.5 rounded-xl text-[11px] font-semibold bg-white/88 dark:bg-[#14151a]/88 border border-slate-200/80 dark:border-white/10 text-slate-700 dark:text-zinc-200"
+                          >
+                            <option value="auto">
+                              Auto ({activeCustomer.channelLabel || 'Default Line'})
+                            </option>
+                            {(tenant?.channels || []).map((ch) => (
+                              <option key={ch.channelId} value={ch.channelId}>
+                                {ch.label} ({ch.displayPhoneNumber})
+                              </option>
+                            ))}
+                          </SalonSelect>
+                        </div>
+                      </div>
+                    )}
                     <form
                       onSubmit={handleSendMessage}
                       className={`px-2.5 py-2 rounded-[22px] flex items-end gap-2 ${
@@ -3412,6 +4026,335 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
             </div>
           </div>
         </div>
+      ) : activeGroup ? (
+        <div
+          className={`flex-1 flex flex-col h-full relative min-w-0 z-10 overflow-hidden ${
+            isSalonChatWallpaper
+              ? isDark
+                ? styles.chatCanvasSalonDark
+                : styles.chatCanvasSalonLight
+              : isDark
+              ? styles.chatCanvasDark
+              : styles.chatCanvasLight
+          }`}
+        >
+          {/* Floating Liquid Glass Group Header */}
+          <div
+            className={`absolute top-0 inset-x-0 z-20 h-[56px] px-3 md:px-4 flex items-center justify-between shrink-0 select-none ${
+              isDark ? styles.floatingHeaderDark : styles.floatingHeaderLight
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setActiveGroup(null)}
+                className={`md:hidden p-1.5 -ml-1 rounded-full transition shrink-0 cursor-pointer ${
+                  isDark ? styles.specularPillDark : styles.specularPillLight
+                } text-slate-600 dark:text-slate-300`}
+                aria-label="Back to groups"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+
+              <div
+                onClick={() => setIsGroupDrawerOpen((prev) => !prev)}
+                className="flex items-center gap-2.5 min-w-0 cursor-pointer hover:opacity-90 transition"
+              >
+                <div className="w-9 h-9 rounded-full bg-[#008069] text-white flex items-center justify-center shrink-0 shadow-xs">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xs md:text-sm font-semibold text-slate-950 dark:text-white truncate">
+                    {activeGroup.subject}
+                  </div>
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium truncate tabular-nums">
+                    {(activeGroup.participants || []).filter((p) => p.status !== 'left').length}/
+                    {activeGroup.maxParticipants || 8} members · Cloud API Group
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                ref={groupSummaryBtnRef}
+                type="button"
+                onClick={() => {
+                  const next = !isGroupSummaryOpen;
+                  setIsGroupSummaryOpen(next);
+                  if (next) {
+                    fetchGroupAiSummary(activeGroup._id, groupSummaryDays);
+                  }
+                }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer ${
+                  isGroupSummaryOpen
+                    ? 'bg-[#008069] text-white shadow-xs'
+                    : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-[#008069] dark:text-emerald-400`
+                }`}
+                title="AI summary of recent group discussions"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">AI Summary</span>
+              </button>
+
+              {activeGroup.inviteLink && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(activeGroup.inviteLink!);
+                    showToast('Group invite link copied.');
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold text-[#008069] dark:text-emerald-400 transition cursor-pointer ${
+                    isDark ? styles.specularPillDark : styles.specularPillLight
+                  }`}
+                  title="Copy group invite link"
+                >
+                  <Link2 className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Invite Link</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setIsGroupDrawerOpen((prev) => !prev)}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer ${
+                  isGroupDrawerOpen
+                    ? 'bg-[#008069] text-white shadow-xs'
+                    : `${isDark ? styles.specularPillDark : styles.specularPillLight} text-slate-600 dark:text-slate-300`
+                }`}
+                title="Group info"
+                aria-label="Group info"
+              >
+                <Info className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleDeleteGroup(activeGroup)}
+                className={`w-8 h-8 rounded-full flex items-center justify-center transition cursor-pointer text-rose-600 dark:text-rose-400 ${
+                  isDark ? styles.specularPillDark : styles.specularPillLight
+                }`}
+                title="Remove group"
+                aria-label="Remove group"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <TahoeAnchoredPopover
+              open={isGroupSummaryOpen}
+              anchorEl={groupSummaryBtnRef.current}
+              onClose={() => setIsGroupSummaryOpen(false)}
+              preferredPlacement="bottom-end"
+              width={360}
+              maxHeight={460}
+              mobileMode="sheet"
+              ariaLabel="Group AI summary"
+              className="p-4 space-y-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-[#008069] dark:text-emerald-400" />
+                  <h3 className="text-xs font-semibold text-slate-900 dark:text-white">
+                    Group AI Summary
+                  </h3>
+                </div>
+                <SalonSegmentedControl
+                  layoutId="group-ai-summary-days"
+                  ariaLabel="Summary timeframe"
+                  value={groupSummaryDays}
+                  onChange={(val) => {
+                    const nextDays = val as '1' | '7' | '30';
+                    setGroupSummaryDays(nextDays);
+                    if (activeGroup) fetchGroupAiSummary(activeGroup._id, nextDays);
+                  }}
+                  options={[
+                    { value: '1', label: '24h' },
+                    { value: '7', label: '7d' },
+                    { value: '30', label: '30d' },
+                  ]}
+                />
+              </div>
+
+              {isLoadingGroupSummary ? (
+                <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                  Synthesizing group highlights
+                </div>
+              ) : groupSummaryData ? (
+                <div className="space-y-3 text-xs">
+                  <div className="p-2.5 rounded-xl bg-slate-100/80 dark:bg-white/[0.06] text-slate-800 dark:text-slate-200 leading-relaxed">
+                    {groupSummaryData.overview}
+                  </div>
+
+                  {Array.isArray(groupSummaryData.topics) && groupSummaryData.topics.length > 0 && (
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Key Topics
+                      </div>
+                      {groupSummaryData.topics.map((t, i) => (
+                        <div
+                          key={i}
+                          className="p-2 rounded-xl border border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-white/[0.03]"
+                        >
+                          <div className="font-semibold text-slate-900 dark:text-white text-[11.5px]">
+                            {t.title}
+                          </div>
+                          <div className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                            {t.summary}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {Array.isArray(groupSummaryData.actionItems) && groupSummaryData.actionItems.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Action Items
+                      </div>
+                      <ul className="space-y-1 pl-4 list-disc text-[11px] text-slate-700 dark:text-slate-300">
+                        {groupSummaryData.actionItems.map((item, i) => (
+                          <li key={i}>{item}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {Array.isArray(groupSummaryData.activeParticipants) && groupSummaryData.activeParticipants.length > 0 && (
+                    <div className="space-y-1">
+                      <div className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                        Active Members ({groupSummaryData.messageCount || 0} msgs)
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {groupSummaryData.activeParticipants.map((p, i) => (
+                          <span
+                            key={i}
+                            className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-white/10 text-[10.5px] font-medium text-slate-700 dark:text-slate-200 tabular-nums"
+                          >
+                            {p.name} · {p.messageCount}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="pt-1 flex justify-end">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const text = [
+                          `Group Summary: ${activeGroup.subject} (Last ${groupSummaryDays}d)`,
+                          groupSummaryData.overview || '',
+                          ...(groupSummaryData.topics || []).map((t) => `- ${t.title}: ${t.summary}`),
+                          ...(groupSummaryData.actionItems || []).map((a) => `* ${a}`),
+                        ]
+                          .filter(Boolean)
+                          .join('\n');
+                        navigator.clipboard.writeText(text);
+                        showToast('Group summary copied');
+                      }}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      <span>Copy Summary</span>
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </TahoeAnchoredPopover>
+          </div>
+
+          {/* Group Message Stream */}
+          <div className={`relative z-10 flex-1 px-4 sm:px-6 pt-[72px] pb-[92px] space-y-2.5 ${styles.scrollViewport}`}>
+            {isLoadingGroupMessages ? (
+              <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-8">
+                Loading group messages...
+              </div>
+            ) : groupMessages.length === 0 ? (
+              <div className="text-center text-xs text-slate-500 dark:text-slate-400 py-14 max-w-xs mx-auto">
+                No messages yet in this group. Share the invite link or send a welcome message below.
+              </div>
+            ) : (
+              groupMessages.map((gm) => {
+                if (gm.senderType === 'system') {
+                  return (
+                    <div key={gm._id} className="flex justify-center my-2">
+                      <span className="px-3 py-1 rounded-full text-[11px] font-medium text-slate-700 dark:text-zinc-200 salon-liquid-glass text-center max-w-md">
+                        {gm.content}
+                      </span>
+                    </div>
+                  );
+                }
+                const isOutbound = gm.direction === 'outbound';
+                return (
+                  <div
+                    key={gm._id}
+                    className={`flex ${isOutbound ? 'justify-end' : 'justify-start'}`}
+                  >
+                    <div
+                      className={`max-w-[82%] sm:max-w-[70%] px-3 py-2.5 rounded-[18px] text-[12.5px] leading-relaxed ${
+                        isOutbound
+                          ? `rounded-tr-[4px] ${isDark ? styles.bubbleOutboundDark : styles.bubbleOutboundLight}`
+                          : `rounded-tl-[4px] ${isDark ? styles.bubbleInboundDark : styles.bubbleInboundLight}`
+                      }`}
+                    >
+                      {!isOutbound && (
+                        <div className="text-[10.5px] font-semibold text-[#008069] dark:text-emerald-400 mb-0.5">
+                          {gm.senderName || gm.senderPhone || 'Member'}
+                        </div>
+                      )}
+                      <p className="whitespace-pre-wrap break-words">{gm.content}</p>
+                      <div className="flex items-center justify-end gap-1 mt-1 text-[10px] text-[#54656f] dark:text-slate-300/75 tabular-nums select-none">
+                        <span>
+                          {new Date(gm.createdAt).toLocaleTimeString([], {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          })}
+                        </span>
+                        {isOutbound && <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Floating Liquid Glass Group Composer */}
+          <div className="px-3 sm:px-4 pt-1 pb-3 absolute bottom-0 inset-x-0 z-20 pointer-events-none">
+            <div className="pointer-events-auto">
+              <form
+                onSubmit={handleSendGroupMessage}
+                className={`px-3 py-2 rounded-[22px] flex items-end gap-2 ${
+                  isDark ? styles.floatingComposerDark : styles.floatingComposerLight
+                }`}
+              >
+                <textarea
+                  rows={1}
+                  value={groupInputText}
+                  onChange={(e) => setGroupInputText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      handleSendGroupMessage();
+                    }
+                  }}
+                  placeholder={`Message "${activeGroup.subject}"...`}
+                  maxLength={1024}
+                  className="flex-1 px-2 py-1.5 text-sm bg-transparent text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none resize-none leading-snug"
+                />
+                <button
+                  type="submit"
+                  disabled={!groupInputText.trim() || isSendingGroupMsg}
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-white shrink-0 shadow-xs transition bg-[#008069] hover:bg-[#00725c] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                  aria-label="Send group message"
+                >
+                  <Send className="w-4 h-4" />
+                </button>
+              </form>
+            </div>
+          </div>
+        </div>
       ) : (
         <div
           className={`hidden md:flex flex-1 flex-col items-center justify-center p-8 text-center relative z-10 overflow-hidden ${
@@ -3442,15 +4385,137 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
         </div>
       )}
 
-      {/* ── COLUMN 4: CUSTOMER CRM PROFILE DRAWER ── */}
+      {/* ── COLUMN 4: CUSTOMER CRM PROFILE DRAWER OR GROUP INFO DRAWER ── */}
       {activeCustomer && isDrawerOpen && (
         <CustomerDrawer
           customer={activeCustomer}
           tenant={tenant}
+          leadAssignmentEnabled={leadAssignmentEnabled}
+          teamAgents={teamAgents}
+          onAssignAgent={handleAssignAgent}
+          onUpdateCollaborators={handleSaveCollaborators}
           onClose={() => setIsDrawerOpen(false)}
           onCustomerUpdated={(updated) => {
             onSelectCustomer(updated);
             fetchCustomers();
+          }}
+        />
+      )}
+
+      {activeGroup && isGroupDrawerOpen && (
+        <div
+          className={`w-full md:w-[320px] shrink-0 h-full flex flex-col border-l border-slate-200/70 dark:border-white/10 z-20 ${
+            isDark ? styles.inspectorGlassDark : styles.inspectorGlassLight
+          }`}
+        >
+          <div className="px-4 py-3.5 border-b border-slate-200/70 dark:border-white/10 flex items-center justify-between">
+            <span className="text-sm font-semibold text-slate-900 dark:text-white">Group Info</span>
+            <button
+              type="button"
+              onClick={() => setIsGroupDrawerOpen(false)}
+              className="w-7 h-7 rounded-xl inline-flex items-center justify-center text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+            <div className="p-3.5 rounded-2xl bg-black/[0.03] dark:bg-white/[0.05] border border-slate-200/60 dark:border-white/10 text-center space-y-1.5">
+              <div className="w-12 h-12 rounded-2xl bg-[#008069] text-white flex items-center justify-center mx-auto shadow-xs">
+                <Users className="w-6 h-6" />
+              </div>
+              <div className="text-sm font-semibold text-slate-900 dark:text-white">
+                {activeGroup.subject}
+              </div>
+              {activeGroup.description && (
+                <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
+                  {activeGroup.description}
+                </p>
+              )}
+              {activeGroup.segmentTag && (
+                <span className="inline-block px-2 py-0.5 rounded-md bg-[#008069]/12 text-[#008069] dark:text-emerald-300 text-[10.5px] font-semibold">
+                  Segment: {activeGroup.segmentTag}
+                </span>
+              )}
+            </div>
+
+            {activeGroup.inviteLink && (
+              <div className="p-3 rounded-2xl bg-white/70 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 space-y-2">
+                <div className="font-semibold text-slate-800 dark:text-zinc-200">
+                  Invite Link
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-zinc-400 break-all select-all">
+                  {activeGroup.inviteLink}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard.writeText(activeGroup.inviteLink!);
+                    showToast('Group invite link copied.');
+                  }}
+                  className="w-full h-8 rounded-xl bg-[#008069] hover:bg-[#00725c] text-white font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer transition"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>Copy Invite Link</span>
+                </button>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <div className="font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
+                Participants ({(activeGroup.participants || []).length}/{activeGroup.maxParticipants || 8})
+              </div>
+              <div className="space-y-1.5">
+                {(activeGroup.participants || []).map((p, idx) => (
+                  <div
+                    key={`${p.phone}-${idx}`}
+                    className="px-3 py-2 rounded-xl bg-white/65 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-900 dark:text-white truncate">
+                        {p.name}
+                      </div>
+                      <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums truncate">
+                        {p.phone}
+                      </div>
+                    </div>
+                    <span
+                      className={`text-[10.5px] font-semibold capitalize shrink-0 ${
+                        p.status === 'joined'
+                          ? 'text-[#008069] dark:text-emerald-400'
+                          : p.status === 'left'
+                          ? 'text-rose-500'
+                          : 'text-slate-500 dark:text-zinc-400'
+                      }`}
+                    >
+                      {p.status}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Create WhatsApp Group Modal */}
+      {isCreateGroupOpen && (
+        <CreateGroupModal
+          isOpen={isCreateGroupOpen}
+          tenant={tenant}
+          customers={customers}
+          availableLabels={availableLabels}
+          preselectedCustomerIds={selectedCustomerIds}
+          onClose={() => setIsCreateGroupOpen(false)}
+          onCreated={(newGroup, invitedCount) => {
+            setSelectedQueue('groups');
+            setIsContactSelectionMode(false);
+            setSelectedCustomerIds([]);
+            onSelectCustomer(null);
+            setActiveGroup(newGroup);
+            fetchGroups();
+            showToast(
+              `Group "${newGroup.subject}" created${invitedCount > 0 ? ` · ${invitedCount} invite(s) sent` : ''}.`
+            );
           }}
         />
       )}
@@ -3470,6 +4535,19 @@ export const ChatsView: React.FC<ChatsViewProps> = ({
           tenant={tenant}
           customer={activeCustomer}
           onClose={() => setIsButtonsOpen(false)}
+          onSuccess={() => {
+            if (activeCustomer) fetchMessages(activeCustomer._id);
+            onRefreshWallet();
+          }}
+        />
+      )}
+
+      {/* WhatsApp Flows Modal */}
+      {isFlowsOpen && (
+        <WhatsAppFlowsModal
+          tenant={tenant}
+          customer={activeCustomer}
+          onClose={() => setIsFlowsOpen(false)}
           onSuccess={() => {
             if (activeCustomer) fetchMessages(activeCustomer._id);
             onRefreshWallet();

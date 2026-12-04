@@ -15,6 +15,7 @@ export interface IBroadcastCampaign extends Document {
   templateLanguage: string;
   templateParams: string[]; // Body variable values e.g. ['Dr. Sharma', 'Tuesday 10 AM']
   channelPhoneNumberId?: string; // Which number to send from (default: tenant default)
+  senderMode?: 'single_channel' | 'assigned_agent_channel' | 'contact_last_channel';
   mediaHeaderUrl?: string; // Attached campaign image / PDF brochure / video
 
   // Domain & Safety Context
@@ -50,8 +51,11 @@ export interface IBroadcastCampaign extends Document {
   sentCount: number;
   deliveredCount: number;
   readCount: number;
+  repliedCount: number;
   failedCount: number;
   optOutCount: number;       // Customers skipped due to optOut
+  retargetFromCampaignId?: mongoose.Types.ObjectId;
+  retargetSegment?: string;
 
   // Pre-Flight Validation Results
   estimatedCost: number;     // INR = totalRecipients × 0.85
@@ -83,6 +87,11 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   templateLanguage: { type: String, default: 'en' },
   templateParams: [{ type: String }],
   channelPhoneNumberId: { type: String },
+  senderMode: {
+    type: String,
+    enum: ['single_channel', 'assigned_agent_channel', 'contact_last_channel'],
+    default: 'single_channel'
+  },
   mediaHeaderUrl: { type: String },
 
   domainContext: {
@@ -119,8 +128,11 @@ const BroadcastCampaignSchema = new Schema<IBroadcastCampaign>({
   sentCount: { type: Number, default: 0 },
   deliveredCount: { type: Number, default: 0 },
   readCount: { type: Number, default: 0 },
+  repliedCount: { type: Number, default: 0 },
   failedCount: { type: Number, default: 0 },
   optOutCount: { type: Number, default: 0 },
+  retargetFromCampaignId: { type: Schema.Types.ObjectId, ref: 'BroadcastCampaign' },
+  retargetSegment: { type: String },
 
   estimatedCost: { type: Number, default: 0 },
   walletBalanceAtCreation: { type: Number, default: 0 },

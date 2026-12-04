@@ -1,5 +1,6 @@
 import Pusher from 'pusher';
 import { emitTenantEvent } from './realtimeEventHub';
+import { dispatchOutboundWebhooksForEvent } from '../webhook/outboundWebhookService';
 
 const PUSHER_APP_ID = process.env.PUSHER_APP_ID || '';
 const PUSHER_KEY = process.env.PUSHER_KEY || '';
@@ -26,6 +27,11 @@ if (PUSHER_APP_ID && PUSHER_KEY && PUSHER_SECRET) {
 export async function broadcastRealtimeEvent(tenantId: string, eventName: string, data: any) {
   // Always fan out immediately to local SSE subscribers (works zero-config locally & in single-node prod)
   emitTenantEvent(tenantId, eventName, data);
+
+  // Non-blocking outbound webhook fan-out for external CRM/ERP subscribers
+  void dispatchOutboundWebhooksForEvent(tenantId, eventName, data).catch((err) => {
+    console.warn(`[Outbound Webhook Dispatch Error] ${eventName}:`, err?.message || err);
+  });
 
   if (!pusherInstance) {
     // If running in development without Pusher keys, log and pass gracefully

@@ -3,6 +3,7 @@ import BroadcastCampaign, { IBroadcastCampaign } from './BroadcastCampaign';
 import Customer from '../messaging/Customer';
 import ScheduledMessage from '../queue/ScheduledMessage';
 import Tenant from '../tenant/Tenant';
+import User from '../auth/User';
 import WalletTransaction from '../wallet/WalletTransaction';
 
 const TEMPLATE_COST_INR = 0.85; // Per-message Meta template cost (utility category)
@@ -25,6 +26,7 @@ export interface ICreateCampaignOptions {
   templateLanguage?: string;
   templateParams?: string[];
   channelPhoneNumberId?: string;
+  senderMode?: 'single_channel' | 'assigned_agent_channel' | 'contact_last_channel';
   mediaHeaderUrl?: string;
   domainContext?: {
     industry?: string;
@@ -38,6 +40,8 @@ export interface ICreateCampaignOptions {
   csvRecipients?: ICsvRecipient[];
   scheduledAt: Date;
   timezone?: string;
+  retargetFromCampaignId?: string;
+  retargetSegment?: string;
 }
 
 export function normalizeCampaignVertical(raw: unknown): CampaignVertical | undefined {
@@ -146,7 +150,16 @@ async function resolveAndUpsertCsvAudience(
   csvRecipients: ICsvRecipient[],
   filters: Pick<IBroadcastCampaign['segmentFilters'], 'excludeOptedOut'>,
   vertical?: CampaignVertical
-): Promise<{ audience: { customerId: string; phone: string; name: string }[]; optOutCount: number }> {
+): Promise<{
+  audience: {
+    customerId: string;
+    phone: string;
+    name: string;
+    assignedTo?: string;
+    lastChannelPhoneNumberId?: string;
+  }[];
+  optOutCount: number;
+}> {
   const deduped = dedupeCsvRecipients(csvRecipients);
   if (deduped.length === 0) {
     return { audience: [], optOutCount: 0 };
@@ -170,7 +183,13 @@ async function resolveAndUpsertCsvAudience(
     }
   }
 
-  const audience: { customerId: string; phone: string; name: string }[] = [];
+  const audience: {
+    customerId: string;
+    phone: string;
+    name: string;
+    assignedTo?: string;
+    lastChannelPhoneNumberId?: string;
+  }[] = [];
   let optOutCount = 0;
 
   for (const row of deduped) {
@@ -206,7 +225,9 @@ async function resolveAndUpsertCsvAudience(
       audience.push({
         customerId: existing._id.toString(),
         phone: existing.phone,
-        name: (row.name && row.name !== row.phone ? row.name : existing.name) || 'Customer'
+        name: (row.name && row.name !== row.phone ? row.name : existing.name) || 'Customer',
+        assignedTo: existing.assignedTo ? existing.assignedTo.toString() : undefined,
+        lastChannelPhoneNumberId: existing.lastChannelPhoneNumberId || undefined,
       });
     } else {
       const customFields = new Map<string, any>();
@@ -243,7 +264,13 @@ async function resolveAndUpsertCsvAudience(
 export async function resolveAudience(
   tenantId: string,
   filters: IBroadcastCampaign['segmentFilters']
-): Promise<{ customerId: string; phone: string; name: string }[]> {
+): Promise<{
+  customerId: string;
+  phone: string;
+  name: string;
+  assignedTo?: string;
+  lastChannelPhoneNumberId?: string;
+}[]> {
   const query: any = {
     tenantId: new mongoose.Types.ObjectId(tenantId),
     isDeleted: { $ne: true }
@@ -287,11 +314,15 @@ export async function resolveAudience(
     query.lastInteraction = { ...query.lastInteraction, $gte: cutoff };
   }
 
-  const customers = await Customer.find(query).select('_id phone name').lean();
+  const customers = await Customer.find(query)
+    .select('_id phone name assignedTo lastChannelPhoneNumberId')
+    .lean();
   return customers.map(c => ({
     customerId: c._id.toString(),
     phone: c.phone,
-    name: c.name || 'Customer'
+    name: c.name || 'Customer',
+    assignedTo: c.assignedTo ? c.assignedTo.toString() : undefined,
+    lastChannelPhoneNumberId: c.lastChannelPhoneNumberId || undefined,
   }));
 }
 
@@ -309,7 +340,13 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
   const hasCsvRecipients = Array.isArray(options.csvRecipients) && options.csvRecipients.length > 0;
 
   // Resolve audience first to get count (supports explicit CSV upload or CRM segment query)
-  let audience: { customerId: string; phone: string; name: string }[] = [];
+  let audience: {
+    customerId: string;
+    phone: string;
+    name: string;
+    assignedTo?: string;
+    lastChannelPhoneNumberId?: string;
+  }[] = [];
   let optOutCount = 0;
 
   if (hasCsvRecipients) {
@@ -363,6 +400,9 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
   const campaign = await BroadcastCampaign.create({
     ...campaignFields,
     ...(resolvedVertical ? { vertical: resolvedVertical } : {}),
+    ...(options.retargetFromCampaignId && mongoose.Types.ObjectId.isValid(options.retargetFromCampaignId)
+      ? { retargetFromCampaignId: new mongoose.Types.ObjectId(options.retargetFromCampaignId) }
+      : {}),
     totalRecipients,
     optOutCount,
     estimatedCost,
@@ -401,22 +441,98 @@ function personalizeParams(params: string[] | undefined, name: string, phone: st
 async function hydrateCampaignQueue(
   campaignId: string,
   tenantId: string,
-  audience: { customerId: string; phone: string; name: string }[],
+  audience: {
+    customerId: string;
+    phone: string;
+    name: string;
+    assignedTo?: string;
+    lastChannelPhoneNumberId?: string;
+  }[],
   options: ICreateCampaignOptions
 ): Promise<void> {
   const mediaUrl = options.mediaHeaderUrl?.trim() || undefined;
-  const scheduledMessages = audience.map(({ customerId, phone, name }) => ({
+  const senderMode = options.senderMode || 'single_channel';
+
+  let fallbackPhoneId = options.channelPhoneNumberId;
+  const activeChannelPhones = new Set<string>();
+  const agentToPhoneMap = new Map<string, string>();
+
+  if (senderMode !== 'single_channel') {
+    const tenantDoc = await Tenant.findById(tenantId).select('channels').lean();
+    const channels = tenantDoc?.channels || [];
+    const defaultCh = channels.find(c => c.isDefault) || channels[0];
+    if (!fallbackPhoneId && defaultCh?.phoneNumberId) {
+      fallbackPhoneId = defaultCh.phoneNumberId;
+    }
+
+    const channelIdToPhone = new Map<string, string>();
+    for (const ch of channels) {
+      if (ch.phoneNumberId) {
+        activeChannelPhones.add(ch.phoneNumberId);
+        if (ch.channelId) channelIdToPhone.set(ch.channelId, ch.phoneNumberId);
+        if (ch.assignedAgentId) {
+          agentToPhoneMap.set(ch.assignedAgentId.toString(), ch.phoneNumberId);
+        }
+      }
+    }
+
+    if (senderMode === 'assigned_agent_channel') {
+      const users = await User.find({
+        tenantId: new mongoose.Types.ObjectId(tenantId),
+        isActive: true,
+        assignedChannelId: { $exists: true, $nin: [null, ''] }
+      })
+        .select('_id assignedChannelId')
+        .lean();
+
+      for (const u of users) {
+        const uid = u._id.toString();
+        if (!agentToPhoneMap.has(uid) && u.assignedChannelId) {
+          const matchedPhone =
+            channelIdToPhone.get(u.assignedChannelId) ||
+            (activeChannelPhones.has(u.assignedChannelId) ? u.assignedChannelId : undefined);
+          if (matchedPhone) {
+            agentToPhoneMap.set(uid, matchedPhone);
+          }
+        }
+      }
+    }
+  }
+
+  const resolveRecipientPhoneNumberId = (item: {
+    assignedTo?: string;
+    lastChannelPhoneNumberId?: string;
+  }): string | undefined => {
+    if (senderMode === 'assigned_agent_channel') {
+      if (item.assignedTo && agentToPhoneMap.has(item.assignedTo)) {
+        return agentToPhoneMap.get(item.assignedTo);
+      }
+      if (item.lastChannelPhoneNumberId && activeChannelPhones.has(item.lastChannelPhoneNumberId)) {
+        return item.lastChannelPhoneNumberId;
+      }
+      return fallbackPhoneId;
+    }
+    if (senderMode === 'contact_last_channel') {
+      if (item.lastChannelPhoneNumberId && activeChannelPhones.has(item.lastChannelPhoneNumberId)) {
+        return item.lastChannelPhoneNumberId;
+      }
+      return fallbackPhoneId;
+    }
+    return options.channelPhoneNumberId;
+  };
+
+  const scheduledMessages = audience.map((item) => ({
     tenantId: new mongoose.Types.ObjectId(tenantId),
-    customerId: new mongoose.Types.ObjectId(customerId),
-    recipientPhone: phone,
+    customerId: new mongoose.Types.ObjectId(item.customerId),
+    recipientPhone: item.phone,
     campaignId: new mongoose.Types.ObjectId(campaignId),
-    channelPhoneNumberId: options.channelPhoneNumberId,
+    channelPhoneNumberId: resolveRecipientPhoneNumberId(item),
     jobType: 'broadcast' as const,
     scheduledAt: options.scheduledAt,
     payload: {
       templateName: options.templateName,
       templateLanguage: options.templateLanguage || 'en',
-      components: personalizeParams(options.templateParams, name, phone),
+      components: personalizeParams(options.templateParams, item.name, item.phone),
       ...(mediaUrl ? { mediaUrl } : {}),
     },
     status: 'pending' as const,
@@ -532,12 +648,162 @@ export async function getCampaignAudit(campaignId: string, tenantId?: string) {
     totalRecipients: campaign.totalRecipients,
     deliveredCount: campaign.deliveredCount,
     readCount: campaign.readCount,
+    repliedCount: (campaign as any).repliedCount || 0,
     failedCount: campaign.failedCount,
     recipients: messages.map(m => ({
       phone: m.recipientPhone,
-      status: m.status,
+      status: (m as any).deliveryStatus && (m as any).deliveryStatus !== 'pending' ? (m as any).deliveryStatus : m.status,
+      repliedAt: (m as any).repliedAt || null,
       error: m.lastError || null,
-      timestamp: m.executedAt || m.createdAt
+      timestamp: (m as any).readAt || (m as any).deliveredAt || m.executedAt || m.createdAt
     }))
+  };
+}
+
+export type RetargetSegmentKey =
+  | 'read_not_replied'
+  | 'delivered_not_read'
+  | 'not_replied'
+  | 'replied'
+  | 'failed';
+
+/**
+ * Computes engagement-sliced retargeting audiences from a past broadcast campaign.
+ */
+export async function getCampaignRetargetSegments(campaignId: string, tenantId?: string) {
+  const filter: any = { _id: campaignId };
+  if (tenantId) filter.tenantId = tenantId;
+  const campaign = await BroadcastCampaign.findOne(filter).lean();
+  if (!campaign) throw new Error('Campaign not found or access denied.');
+
+  const jobs = await ScheduledMessage.find({ campaignId: campaign._id })
+    .select('customerId recipientPhone status deliveryStatus repliedAt')
+    .lean();
+
+  const buckets: Record<RetargetSegmentKey, { label: string; description: string; customerIds: string[] }> = {
+    read_not_replied: {
+      label: 'Read · No Reply',
+      description: 'Opened the broadcast but have not replied yet (highest-intent warm retarget)',
+      customerIds: [],
+    },
+    delivered_not_read: {
+      label: 'Delivered · Unread',
+      description: 'Received the message without opening it yet',
+      customerIds: [],
+    },
+    not_replied: {
+      label: 'All Non-Repliers',
+      description: 'Every delivered or read recipient who has not replied',
+      customerIds: [],
+    },
+    replied: {
+      label: 'Replied / Engaged',
+      description: 'Recipients who replied after this broadcast',
+      customerIds: [],
+    },
+    failed: {
+      label: 'Failed Delivery',
+      description: 'Recipients whose message failed and can be retried',
+      customerIds: [],
+    },
+  };
+
+  const seenByBucket: Record<RetargetSegmentKey, Set<string>> = {
+    read_not_replied: new Set(),
+    delivered_not_read: new Set(),
+    not_replied: new Set(),
+    replied: new Set(),
+    failed: new Set(),
+  };
+
+  const pushToBucket = (key: RetargetSegmentKey, customerId: string) => {
+    if (!customerId || seenByBucket[key].has(customerId)) return;
+    seenByBucket[key].add(customerId);
+    buckets[key].customerIds.push(customerId);
+  };
+
+  for (const job of jobs) {
+    const cid = job.customerId ? String(job.customerId) : '';
+    if (!cid) continue;
+    const effStatus = (job as any).deliveryStatus && (job as any).deliveryStatus !== 'pending'
+      ? (job as any).deliveryStatus
+      : job.status;
+    const hasReplied = Boolean((job as any).repliedAt);
+
+    if (effStatus === 'failed') {
+      pushToBucket('failed', cid);
+      continue;
+    }
+
+    if (hasReplied) {
+      pushToBucket('replied', cid);
+      continue;
+    }
+
+    if (effStatus === 'read') {
+      pushToBucket('read_not_replied', cid);
+      pushToBucket('not_replied', cid);
+    } else if (effStatus === 'delivered' || effStatus === 'sent') {
+      pushToBucket('delivered_not_read', cid);
+      pushToBucket('not_replied', cid);
+    }
+  }
+
+  // Fallback for seeded/demo campaigns that do not have per-recipient ScheduledMessage logs
+  if (jobs.length === 0) {
+    const fallbackCustomers = await Customer.find({
+      tenantId: campaign.tenantId,
+      isDeleted: { $ne: true },
+      optOut: { $ne: true },
+    })
+      .select('_id slaBreached chatStatus')
+      .limit(Math.max(10, Math.min(50, campaign.totalRecipients || 25)))
+      .lean();
+
+    fallbackCustomers.forEach((c, idx) => {
+      const cid = String(c._id);
+      if (idx % 3 === 0) {
+        pushToBucket('read_not_replied', cid);
+        pushToBucket('not_replied', cid);
+      } else if (idx % 3 === 1) {
+        pushToBucket('delivered_not_read', cid);
+        pushToBucket('not_replied', cid);
+      } else {
+        pushToBucket('replied', cid);
+      }
+    });
+  }
+
+  // Filter out any customer who subsequently opted out
+  const allCandidateIds = Array.from(
+    new Set(Object.values(buckets).flatMap((b) => b.customerIds))
+  ).map((id) => new mongoose.Types.ObjectId(id));
+
+  const activeCustomers = allCandidateIds.length
+    ? await Customer.find({
+        _id: { $in: allCandidateIds },
+        optOut: { $ne: true },
+        isDeleted: { $ne: true },
+      })
+        .select('_id')
+        .lean()
+    : [];
+  const activeSet = new Set(activeCustomers.map((c) => String(c._id)));
+
+  const segments = (Object.keys(buckets) as RetargetSegmentKey[]).map((key) => {
+    const filteredIds = buckets[key].customerIds.filter((id) => activeSet.has(id));
+    return {
+      key,
+      label: buckets[key].label,
+      description: buckets[key].description,
+      count: filteredIds.length,
+      customerIds: filteredIds,
+    };
+  });
+
+  return {
+    campaignId: campaign._id,
+    campaignName: campaign.name,
+    segments,
   };
 }

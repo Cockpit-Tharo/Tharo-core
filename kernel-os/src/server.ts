@@ -14,6 +14,7 @@ import multer from 'multer';
 import { verifyWebhook, verifyMetaSignature, handleIncomingWebhook } from './core/webhook/webhookRouter';
 import { handleCronDispatch } from './core/queue/dispatchEngine';
 import { sendWhatsAppSmartMessage } from './core/messaging/smartInterceptor';
+import { canUserViewCustomer } from './core/messaging/leadRoutingService';
 import { uploadDirectBufferToR2 } from './core/media/r2StorageService';
 import { handleReviewRedirectProxy } from './connectors/reputation/reviewConnector';
 import {
@@ -45,9 +46,15 @@ import adminRouter from './core/admin/adminRouter';
 import rolesRouter from './core/auth/rolesRouter';
 import campaignRouter from './core/campaign/campaignRouter';
 import customerRouter from './core/messaging/customerRouter';
+import groupRouter from './core/messaging/groupRouter';
+import flowRouter from './core/messaging/flowRouter';
+import channelRouter from './core/messaging/channelRouter';
+import User from './core/auth/User';
 import agentRouter from './core/auth/agentRouter';
 import analyticsRouter from './core/analytics/analyticsRouter';
 import devRouter from './core/dev/devRouter';
+import { developerPortalRouter, publicV1Router } from './core/dev/developerApiRouter';
+import { testPipoAiBrain } from './core/ai/aiReplyEngine';
 import { telephonyRouter, metaAdsRouter, paymentsRouter } from './connectors';
 import workflowRouter from './core/automation/workflowRouter';
 import pipoRouter from './core/pipo/pipoRouter';
@@ -178,6 +185,9 @@ app.use('/api/campaigns', tenantApiLimiter, campaignRouter);
 
 // ── 11. CUSTOMER CRM & CONVERSATION ROUTES ────────────────────────────────────
 app.use('/api/customers', tenantApiLimiter, customerRouter);
+app.use('/api/groups', tenantApiLimiter, groupRouter);
+app.use('/api/flows', tenantApiLimiter, flowRouter);
+app.use('/api/channels', tenantApiLimiter, channelRouter);
 
 // ── 12. AGENT TEAM & ROUTING ROUTES ───────────────────────────────────────────
 app.use('/api/agents', tenantApiLimiter, agentRouter);
@@ -212,6 +222,10 @@ app.use('/api/real-estate', tenantApiLimiter, realEstateRouter);
 
 // ── 17F. REAL-TIME TENANT SSE EVENT STREAM ────────────────────────────────────
 app.use('/api/events', realtimeEventRouter);
+
+// ── 17G. DEVELOPER PORTAL (API KEYS, WEBHOOKS, SLA) & PUBLIC API V1 ──────────
+app.use('/api/developer', tenantApiLimiter, developerPortalRouter);
+app.use('/api/v1', publicV1Router);
 
 // ── 18. OUTBOUND MESSAGE DISPATCH (Smart Interceptor) ─────────────────────────
 app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, requireActiveBilling, async (req, res) => {
@@ -273,6 +287,24 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
     req.body.customerId = cust._id.toString();
   }
 
+  // Visibility scope enforcement for non-admin staff sending to an existing contact
+  if (req.user?.role === 'AGENT' && req.body.customerId && mongoose.Types.ObjectId.isValid(String(req.body.customerId))) {
+    const [scopedCust, scopeTenant, scopeUser] = await Promise.all([
+      Customer.findOne({ _id: req.body.customerId, tenantId: req.body.tenantId, isDeleted: { $ne: true } })
+        .select('assignedTo collaborators lastChannelPhoneNumberId chatQueue')
+        .lean(),
+      Tenant.findById(req.body.tenantId).select('channels settings').lean(),
+      req.user.userId
+        ? User.findById(req.user.userId)
+            .select('_id role assignedChannelId chatVisibilityOverride assignedQueues')
+            .lean()
+        : Promise.resolve(null),
+    ]);
+    if (scopedCust && !canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer: scopedCust })) {
+      return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+    }
+  }
+
   // Distributed Conversation Mutex: Prevents concurrent agent reply collision
   const conversationLockKey = `lock:dispatch:${req.body.tenantId}:${req.body.customerId}`;
   const lockToken = await acquireLock(conversationLockKey, 3);
@@ -284,7 +316,20 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
   }
 
   try {
-    const result = await sendWhatsAppSmartMessage({ ...req.body, userRole: req.user?.role });
+    let resolvedSenderName: string | undefined;
+    if (req.user?.userId) {
+      const senderUser = await User.findById(req.user.userId).select('name displayName email').lean();
+      resolvedSenderName =
+        (senderUser as any)?.displayName ||
+        (senderUser as any)?.name ||
+        (req.user.email ? req.user.email.split('@')[0] : undefined);
+    }
+    const result = await sendWhatsAppSmartMessage({
+      ...req.body,
+      userRole: req.user?.role,
+      senderId: req.user?.userId,
+      senderName: resolvedSenderName,
+    });
     return res.status(200).json(result);
   } catch (err: any) {
     const status = err.status || 400;
@@ -397,6 +442,19 @@ app.post(
     if (!customer) {
       return res.status(404).json({ error: 'Customer not found.' });
     }
+    if (req.user?.role === 'AGENT') {
+      const [scopeTenant, scopeUser] = await Promise.all([
+        Tenant.findById(bodyTenantId).select('channels settings').lean(),
+        req.user.userId
+          ? User.findById(req.user.userId)
+              .select('_id role assignedChannelId chatVisibilityOverride assignedQueues')
+              .lean()
+          : Promise.resolve(null),
+      ]);
+      if (!canUserViewCustomer({ user: scopeUser, tenant: scopeTenant, customer })) {
+        return res.status(403).json({ error: 'Access denied: conversation is outside your visibility scope.' });
+      }
+    }
     if (customer.optOut) {
       return res.status(400).json({ error: 'Cannot send voice message: Contact has opted out or is blocked.' });
     }
@@ -451,6 +509,9 @@ app.post(
         }
       );
 
+      const voiceSender = req.user?.userId
+        ? await User.findById(req.user.userId).select('name displayName').lean()
+        : null;
       const result = await sendWhatsAppSmartMessage({
         tenantId: bodyTenantId,
         customerId,
@@ -464,6 +525,11 @@ app.post(
         replyToMessageId: typeof req.body?.replyToMessageId === 'string' ? req.body.replyToMessageId : undefined,
         replyTo: parsedReplyTo,
         userRole: req.user?.role,
+        senderId: req.user?.userId,
+        senderName:
+          (voiceSender as any)?.displayName ||
+          (voiceSender as any)?.name ||
+          (req.user?.email ? req.user.email.split('@')[0] : undefined),
       });
 
       return res.status(200).json({
@@ -505,13 +571,25 @@ app.get('/api/tenants/:slug/metadata', requireAuth, async (req, res) => {
         channelsCount: tenant.channels.length,
         channels: tenant.channels.map(c => ({
           channelId: c.channelId,
+          phoneNumberId: c.phoneNumberId,
           label: c.label,
           displayPhoneNumber: c.displayPhoneNumber,
           qualityRating: c.qualityRating,
           messagingLimitTier: c.messagingLimitTier,
-          isDefault: c.isDefault
+          isDefault: c.isDefault,
+          connectionMode: c.connectionMode || 'cloud_api',
+          assignedAgentId: c.assignedAgentId ? String(c.assignedAgentId) : null,
+          throughputMps: c.throughputMps ?? (c.connectionMode === 'coex' ? 15 : 80),
+          coexStatus: c.coexStatus || 'active',
           // Access tokens strictly omitted from client responses
-        }))
+        })),
+        settings: {
+          multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+          leadAssignmentEnabled: Boolean(tenant.settings?.leadAssignmentEnabled),
+          chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
+          autoAssignPolicy: tenant.settings?.autoAssignPolicy || 'round_robin',
+          roundRobinOnlineOnly: Boolean(tenant.settings?.roundRobinOnlineOnly),
+        },
       },
       customFields: adapter.getCustomFieldDefinitions(),
       pipelineStages: adapter.getPipelineStages()
@@ -1418,7 +1496,14 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     return res.status(200).json({
       settings: {
         slaThresholdMinutes: tenant.settings?.slaThresholdMinutes ?? 15,
+        slaAlertsEnabled: tenant.settings?.slaAlertsEnabled ?? true,
+        slaEscalationPhone: tenant.settings?.slaEscalationPhone || '',
+        slaAutoWebhookEnabled: tenant.settings?.slaAutoWebhookEnabled ?? true,
         autoAssignPolicy: tenant.settings?.autoAssignPolicy ?? 'round_robin',
+        roundRobinOnlineOnly: Boolean(tenant.settings?.roundRobinOnlineOnly),
+        multiNumberEnabled: Boolean(tenant.settings?.multiNumberEnabled),
+        leadAssignmentEnabled: Boolean(tenant.settings?.leadAssignmentEnabled),
+        chatVisibilityMode: tenant.settings?.chatVisibilityMode || 'all_team',
         humanTakeoverMuteMinutes: tenant.settings?.humanTakeoverMuteMinutes ?? 45,
         afterHoursAutoReplyEnabled: Boolean(tenant.settings?.afterHoursAutoReplyEnabled),
         afterHoursMessage: tenant.settings?.afterHoursMessage || '',
@@ -1439,14 +1524,25 @@ app.get('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
       },
       aiConfig: {
         enabled: tenant.aiConfig?.enabled ?? true,
-        provider: tenant.aiConfig?.provider ?? 'groq',
-        model: tenant.aiConfig?.model ?? 'llama-3.3-70b-versatile',
+        provider: tenant.aiConfig?.provider ?? 'gemini',
+        model: tenant.aiConfig?.model ?? 'gemini-3.1-flash-lite',
         customEndpoint: tenant.aiConfig?.customEndpoint || '',
         hasCustomApiKey: Boolean(tenant.aiConfig?.customApiKey),
         systemPromptOverride: tenant.aiConfig?.systemPromptOverride || '',
         knowledgeBaseText: tenant.aiConfig?.knowledgeBaseText || '',
-        temperature: tenant.aiConfig?.temperature ?? 0.6,
-        maxTokens: tenant.aiConfig?.maxTokens ?? 250
+        temperature: tenant.aiConfig?.temperature ?? 0.2,
+        maxTokens: tenant.aiConfig?.maxTokens ?? 220,
+        contextMessageCount: tenant.aiConfig?.contextMessageCount ?? 6,
+        replyDelaySeconds: tenant.aiConfig?.replyDelaySeconds ?? 3,
+        humanProxyEnabled: tenant.aiConfig?.humanProxyEnabled ?? true,
+        humanProxyDraftOnly: tenant.aiConfig?.humanProxyDraftOnly ?? false,
+        tonePreset: tenant.aiConfig?.tonePreset ?? 'warm_concierge',
+        responseLength: tenant.aiConfig?.responseLength ?? 'short',
+        habits: Array.isArray(tenant.aiConfig?.habits)
+          ? tenant.aiConfig.habits
+          : ['match_language', 'booking_nudge', 'no_unlisted_discounts'],
+        customHabitsText: tenant.aiConfig?.customHabitsText || '',
+        extraKnowledge: Array.isArray(tenant.aiConfig?.extraKnowledge) ? tenant.aiConfig.extraKnowledge : []
       },
       paymentGateways: {
         upiDirect: {
@@ -1519,7 +1615,21 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
 
     if (settings && typeof settings === 'object') {
       if (settings.slaThresholdMinutes !== undefined) tenant.settings.slaThresholdMinutes = Number(settings.slaThresholdMinutes);
+      if (settings.slaAlertsEnabled !== undefined) tenant.settings.slaAlertsEnabled = Boolean(settings.slaAlertsEnabled);
+      if (settings.slaEscalationPhone !== undefined) tenant.settings.slaEscalationPhone = String(settings.slaEscalationPhone || '').trim().slice(0, 32);
+      if (settings.slaAutoWebhookEnabled !== undefined) tenant.settings.slaAutoWebhookEnabled = Boolean(settings.slaAutoWebhookEnabled);
       if (settings.autoAssignPolicy !== undefined) tenant.settings.autoAssignPolicy = settings.autoAssignPolicy;
+      if (settings.roundRobinOnlineOnly !== undefined) tenant.settings.roundRobinOnlineOnly = Boolean(settings.roundRobinOnlineOnly);
+      if (settings.multiNumberEnabled !== undefined) tenant.settings.multiNumberEnabled = Boolean(settings.multiNumberEnabled);
+      if (settings.leadAssignmentEnabled !== undefined) tenant.settings.leadAssignmentEnabled = Boolean(settings.leadAssignmentEnabled);
+      if (
+        settings.chatVisibilityMode !== undefined &&
+        ['all_team', 'assigned_and_collaborating', 'assigned_and_unassigned', 'channel_only'].includes(
+          String(settings.chatVisibilityMode)
+        )
+      ) {
+        tenant.settings.chatVisibilityMode = settings.chatVisibilityMode;
+      }
       if (settings.humanTakeoverMuteMinutes !== undefined) {
         tenant.settings.humanTakeoverMuteMinutes = Math.max(5, Math.min(480, Number(settings.humanTakeoverMuteMinutes) || 45));
       }
@@ -1579,10 +1689,50 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
         tenant.aiConfig.systemPromptOverride = String(aiConfig.systemPromptOverride);
       }
       if (aiConfig.knowledgeBaseText !== undefined) {
-        tenant.aiConfig.knowledgeBaseText = String(aiConfig.knowledgeBaseText);
+        tenant.aiConfig.knowledgeBaseText = String(aiConfig.knowledgeBaseText).slice(0, 50000);
       }
-      if (aiConfig.temperature !== undefined) tenant.aiConfig.temperature = Number(aiConfig.temperature);
-      if (aiConfig.maxTokens !== undefined) tenant.aiConfig.maxTokens = Number(aiConfig.maxTokens);
+      if (aiConfig.temperature !== undefined) {
+        tenant.aiConfig.temperature = Math.max(0, Math.min(1, Number(aiConfig.temperature) || 0.2));
+      }
+      if (aiConfig.maxTokens !== undefined) {
+        tenant.aiConfig.maxTokens = Math.max(80, Math.min(800, Number(aiConfig.maxTokens) || 220));
+      }
+      if (aiConfig.contextMessageCount !== undefined) {
+        tenant.aiConfig.contextMessageCount = Math.max(1, Math.min(30, Math.round(Number(aiConfig.contextMessageCount) || 6)));
+      }
+      if (aiConfig.replyDelaySeconds !== undefined) {
+        tenant.aiConfig.replyDelaySeconds = Math.max(0, Math.min(120, Math.round(Number(aiConfig.replyDelaySeconds) || 0)));
+      }
+      if (aiConfig.humanProxyEnabled !== undefined) {
+        tenant.aiConfig.humanProxyEnabled = Boolean(aiConfig.humanProxyEnabled);
+      }
+      if (aiConfig.humanProxyDraftOnly !== undefined) {
+        tenant.aiConfig.humanProxyDraftOnly = Boolean(aiConfig.humanProxyDraftOnly);
+      }
+      if (aiConfig.tonePreset !== undefined && ['warm_concierge', 'clinical_professional', 'consultative_sales', 'crisp_direct'].includes(String(aiConfig.tonePreset))) {
+        tenant.aiConfig.tonePreset = aiConfig.tonePreset;
+      }
+      if (aiConfig.responseLength !== undefined && ['short', 'balanced', 'detailed'].includes(String(aiConfig.responseLength))) {
+        tenant.aiConfig.responseLength = aiConfig.responseLength;
+      }
+      if (Array.isArray(aiConfig.habits)) {
+        tenant.aiConfig.habits = aiConfig.habits.map((h: any) => String(h).trim()).filter(Boolean).slice(0, 20);
+      }
+      if (aiConfig.customHabitsText !== undefined) {
+        tenant.aiConfig.customHabitsText = String(aiConfig.customHabitsText).slice(0, 4000);
+      }
+      if (Array.isArray(aiConfig.extraKnowledge)) {
+        tenant.aiConfig.extraKnowledge = aiConfig.extraKnowledge
+          .filter((item: any) => item && String(item.title || '').trim() && String(item.content || '').trim())
+          .slice(0, 25)
+          .map((item: any, idx: number) => ({
+            id: String(item.id || `kb_${Date.now()}_${idx}`).trim(),
+            title: String(item.title).trim().slice(0, 120),
+            category: String(item.category || 'General').trim().slice(0, 50),
+            content: String(item.content).trim().slice(0, 8000),
+            enabled: item.enabled !== false
+          }));
+      }
     }
 
     if (paymentGateways && typeof paymentGateways === 'object') {
@@ -1722,6 +1872,35 @@ app.put('/api/tenants/:slug/settings', requireAuth, async (req, res) => {
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/tenants/:slug/test-ai-brain', requireAuth, async (req, res) => {
+  try {
+    const rawSlug = String(req.params.slug || '').toLowerCase();
+    const tenant =
+      (mongoose.Types.ObjectId.isValid(rawSlug) ? await Tenant.findById(rawSlug) : null) ||
+      (await Tenant.findOne({ slug: rawSlug }));
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
+    const question = String(req.body?.question || '').trim().slice(0, 500);
+    if (!question) {
+      return res.status(400).json({ error: 'Please enter a test customer question.' });
+    }
+
+    const result = await testPipoAiBrain({
+      tenant,
+      sampleQuestion: question,
+      aiConfigOverride: req.body?.aiConfig
+    });
+
+    return res.status(200).json(result);
+  } catch (err: any) {
+    return res.status(500).json({ error: err.message || 'Failed to test AI Brain.' });
   }
 });
 

@@ -10,7 +10,9 @@ import {
   getCampaignAudit,
   resolveAudience,
   previewCsvAudience,
-  normalizeCampaignVertical
+  normalizeCampaignVertical,
+  getCampaignRetargetSegments,
+  RetargetSegmentKey
 } from './broadcastService';
 import BroadcastCampaign from './BroadcastCampaign';
 import ScheduledMessage from '../queue/ScheduledMessage';
@@ -55,6 +57,7 @@ const CreateCampaignSchema = z.object({
   templateLanguage: z.string().default('en'),
   templateParams: z.array(z.string()).default([]),
   channelPhoneNumberId: z.string().optional(),
+  senderMode: z.enum(['single_channel', 'assigned_agent_channel', 'contact_last_channel']).optional().default('single_channel'),
   mediaHeaderUrl: z.string().optional(),
   domainContext: z.object({
     industry: z.string().optional(),
@@ -77,7 +80,9 @@ const CreateCampaignSchema = z.object({
   csvRecipients: z.array(CsvRecipientSchema).optional(),
   scheduledAt: z.string().datetime({ message: 'scheduledAt must be a valid ISO 8601 datetime' })
     .refine(d => new Date(d) > new Date(), 'scheduledAt must be in the future'),
-  timezone: z.string().default('Asia/Kolkata')
+  timezone: z.string().default('Asia/Kolkata'),
+  retargetFromCampaignId: z.string().optional(),
+  retargetSegment: z.string().optional()
 });
 
 // ── POST /api/campaigns/preview-audience ─────────────────────────────────
@@ -294,6 +299,62 @@ router.get('/:id/audit', async (req: Request, res: Response) => {
     return res.status(200).json(audit);
   } catch (err: any) {
     return res.status(404).json({ error: err.message });
+  }
+});
+
+// ── GET /api/campaigns/:id/retarget-segments ─────────────────────────────
+router.get('/:id/retarget-segments', async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
+    const data = await getCampaignRetargetSegments(req.params.id, tenantId);
+    return res.status(200).json(data);
+  } catch (err: any) {
+    return res.status(404).json({ error: err.message || 'Unable to compute retarget segments.' });
+  }
+});
+
+// ── POST /api/campaigns/:id/retarget ─────────────────────────────────────
+router.post('/:id/retarget', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
+  try {
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? (req.body?.tenantId || req.user!.tenantId!) : req.user!.tenantId!;
+    const segmentKey = (req.body?.segment || 'read_not_replied') as RetargetSegmentKey;
+    const retargetData = await getCampaignRetargetSegments(req.params.id, tenantId);
+    const chosen = retargetData.segments.find((s) => s.key === segmentKey);
+    if (!chosen || chosen.customerIds.length === 0) {
+      return res.status(400).json({ error: 'Selected retarget segment has 0 eligible recipients.' });
+    }
+
+    const templateName = String(req.body?.templateName || '').trim();
+    if (!templateName) {
+      return res.status(200).json({
+        previewOnly: true,
+        segment: chosen,
+        sourceCampaignName: retargetData.campaignName,
+      });
+    }
+
+    const campaign = await createCampaign({
+      tenantId,
+      createdBy: req.user!.userId,
+      name: String(req.body?.name || `Retarget (${chosen.label}): ${retargetData.campaignName}`).slice(0, 200),
+      templateName,
+      templateLanguage: req.body?.templateLanguage || 'en',
+      templateParams: Array.isArray(req.body?.templateParams) ? req.body.templateParams : [],
+      segmentFilters: {
+        customerIds: chosen.customerIds,
+        excludeOptedOut: true,
+      },
+      scheduledAt: req.body?.scheduledAt ? new Date(req.body.scheduledAt) : new Date(Date.now() + 15000),
+      retargetFromCampaignId: req.params.id,
+      retargetSegment: segmentKey,
+    });
+
+    return res.status(201).json({
+      message: 'Retarget campaign scheduled.',
+      campaign,
+    });
+  } catch (err: any) {
+    return res.status(400).json({ error: err.message || 'Failed to schedule retarget campaign.' });
   }
 });
 

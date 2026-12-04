@@ -14,7 +14,9 @@ import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { useTenantRealtimeEvents } from '@/hooks/useTenantRealtimeEvents';
 import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
 import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
+import { resolveAssigneeObject, TeamAgentOption } from '../chats/ChatAssignmentControls';
 import {
   Ban,
   Check,
@@ -35,6 +37,7 @@ import {
   Tag,
   Trash2,
   Upload,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -197,14 +200,19 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [slaBreachedOnly, setSlaBreachedOnly] = useState<boolean>(false);
   const [optOutMode, setOptOutMode] = useState<'active_only' | 'all' | 'opted_out'>('all');
   const [inactiveDays, setInactiveDays] = useState<string>('');
+  const [selectedOwner, setSelectedOwner] = useState<string>('all');
+  const [teamAgents, setTeamAgents] = useState<TeamAgentOption[]>([]);
+  const leadAssignmentEnabled = Boolean(tenant?.settings?.leadAssignmentEnabled);
 
   // Left Filter Disclosure Sections (#1 Labels & Sort open by default; secondary collapsed)
   const [isLabelsSectionOpen, setIsLabelsSectionOpen] = useState<boolean>(true);
+  const [showAllLabels, setShowAllLabels] = useState<boolean>(false);
   const [isSortSectionOpen, setIsSortSectionOpen] = useState<boolean>(true);
   const [isSubscriptionSectionOpen, setIsSubscriptionSectionOpen] = useState<boolean>(false);
   const [isStatusSectionOpen, setIsStatusSectionOpen] = useState<boolean>(false);
   const [isInactiveSectionOpen, setIsInactiveSectionOpen] = useState<boolean>(false);
   const [isSlaSectionOpen, setIsSlaSectionOpen] = useState<boolean>(false);
+  const [isOwnerSectionOpen, setIsOwnerSectionOpen] = useState<boolean>(false);
 
   // Search, View & Pagination State
   const [viewMode, setViewMode] = useState<ContactViewMode>('table');
@@ -228,6 +236,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string>('');
   const [bulkDeleteBtnEl, setBulkDeleteBtnEl] = useState<HTMLButtonElement | null>(null);
   const [isBulkDeleteConfirmOpen, setIsBulkDeleteConfirmOpen] = useState<boolean>(false);
+  const [bulkAssignBtnEl, setBulkAssignBtnEl] = useState<HTMLButtonElement | null>(null);
+  const [isBulkAssignOpen, setIsBulkAssignOpen] = useState<boolean>(false);
 
   // Unified Right Split Inspector State
   const [inspectorMode, setInspectorMode] = useState<InspectorMode>(null);
@@ -318,6 +328,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
           sessionWindow: sessionWindow === 'all' ? undefined : sessionWindow,
           slaBreachedOnly,
           optOutMode,
+          ...(leadAssignmentEnabled && selectedOwner !== 'all'
+            ? { assignedTo: selectedOwner }
+            : {}),
           inactiveDays: parsedInactiveDays,
           search: debouncedSearch || undefined,
           sort: sortBy,
@@ -362,6 +375,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     sessionWindow,
     slaBreachedOnly,
     optOutMode,
+    leadAssignmentEnabled,
+    selectedOwner,
     inactiveDays,
     debouncedSearch,
     sortBy,
@@ -415,13 +430,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
       .catch(() => setAvailableWorkflows([]));
   }, [tenant]);
 
+  useEffect(() => {
+    if (!tenant || !leadAssignmentEnabled) {
+      setTeamAgents([]);
+      return;
+    }
+    apiClient<{ agents?: TeamAgentOption[] }>('/api/agents')
+      .then((res) => setTeamAgents(res?.agents || []))
+      .catch(() => setTeamAgents([]));
+  }, [tenant, leadAssignmentEnabled]);
+
   const activeSidebarFilterCount =
     (selectedTags.length > 0 ? 1 : 0) +
     (sortBy !== 'recent' ? 1 : 0) +
     (optOutMode !== 'all' ? 1 : 0) +
     (selectedStatus !== 'all' ? 1 : 0) +
     (inactiveDays.trim() !== '' ? 1 : 0) +
-    (slaBreachedOnly ? 1 : 0);
+    (slaBreachedOnly ? 1 : 0) +
+    (leadAssignmentEnabled && selectedOwner !== 'all' ? 1 : 0);
 
   const hasAnyActiveFilter =
     activeSidebarFilterCount > 0 ||
@@ -436,11 +462,34 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     setSessionWindow('all');
     setSlaBreachedOnly(false);
     setOptOutMode('all');
+    setSelectedOwner('all');
     setInactiveDays('');
     setSearchInput('');
     setDebouncedSearch('');
     setPage(1);
     setSelectedIds(new Set());
+  };
+
+  const runBulkAssign = async (agentId: string | null) => {
+    if (!tenant || selectedIdsArray.length === 0) return;
+    setIsBulkWorking(true);
+    try {
+      const res = await apiClient<{ message?: string }>('/api/customers/bulk-assign', {
+        method: 'POST',
+        body: JSON.stringify({
+          tenantId: tenant.id,
+          customerIds: selectedIdsArray,
+          agentId,
+        }),
+      });
+      setIsBulkAssignOpen(false);
+      showNotice(res?.message || 'Contacts updated', 'success');
+      await fetchContacts();
+    } catch (err: unknown) {
+      showNotice(getErrorText(err, 'Bulk assign failed'), 'error');
+    } finally {
+      setIsBulkWorking(false);
+    }
   };
 
   const handleCloseFilterDrawer = () => {
@@ -949,8 +998,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                         No labels yet
                       </p>
                     ) : (
-                      <div className="space-y-0.5 max-h-52 overflow-y-auto overscroll-contain scrollbar-none">
-                        {availableTags.map((tag) => {
+                      <div className="space-y-0.5">
+                        {(showAllLabels ? availableTags : availableTags.slice(0, 6)).map((tag) => {
                           const active = selectedTags.includes(tag.name);
                           return (
                             <button
@@ -975,6 +1024,15 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             </button>
                           );
                         })}
+                        {availableTags.length > 6 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllLabels((prev) => !prev)}
+                            className="w-full px-2.5 py-1 text-left text-[11.5px] font-semibold text-[#0f766e] dark:text-teal-300 hover:underline cursor-pointer"
+                          >
+                            {showAllLabels ? 'Show fewer labels' : `Show all ${availableTags.length} labels`}
+                          </button>
+                        )}
                       </div>
                     )}
                   </SalonFilterDisclosureSection>
@@ -1134,6 +1192,45 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                       </label>
                     </div>
                   </SalonFilterDisclosureSection>
+
+                  {/* #7 Owner (Opt-in when Lead Assignment is enabled) */}
+                  {leadAssignmentEnabled && (
+                    <SalonFilterDisclosureSection
+                      title="Owner"
+                      isOpen={isOwnerSectionOpen}
+                      onToggle={() => setIsOwnerSectionOpen((prev) => !prev)}
+                      summary={
+                        !isOwnerSectionOpen && selectedOwner !== 'all'
+                          ? selectedOwner === 'me'
+                            ? 'Mine'
+                            : selectedOwner === 'unassigned'
+                              ? 'Unassigned'
+                              : teamAgents.find((a) => a.id === selectedOwner)?.name || 'Filtered'
+                          : undefined
+                      }
+                    >
+                      <div className="px-1 py-1 space-y-2">
+                        <SalonSelect
+                          aria-label="Filter contacts by owner"
+                          value={selectedOwner}
+                          onValueChange={(val) => {
+                            setPage(1);
+                            setSelectedOwner(val);
+                          }}
+                          className={FILTER_INPUT_CLASS}
+                        >
+                          <option value="all">All Owners</option>
+                          <option value="me">Assigned to Me</option>
+                          <option value="unassigned">Unassigned Only</option>
+                          {teamAgents.map((agent) => (
+                            <option key={agent.id} value={agent.id}>
+                              {agent.name}
+                            </option>
+                          ))}
+                        </SalonSelect>
+                      </div>
+                    </SalonFilterDisclosureSection>
+                  )}
                 </div>
               </div>
             </SalonAdaptiveFilterDrawer>
@@ -1352,6 +1449,58 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                           Mark Resolved
                         </button>
 
+                        {leadAssignmentEnabled && (
+                          <>
+                            <button
+                              ref={setBulkAssignBtnEl}
+                              type="button"
+                              disabled={isBulkWorking}
+                              onClick={() => setIsBulkAssignOpen((prev) => !prev)}
+                              className="h-8 px-2.5 text-xs font-medium rounded-xl border border-slate-200/85 dark:border-white/12 bg-white/80 dark:bg-white/[0.06] hover:bg-white dark:hover:bg-white/10 text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1 transition cursor-pointer disabled:opacity-45"
+                            >
+                              <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                              <span>Assign Owner</span>
+                            </button>
+
+                            <TahoeAnchoredPopover
+                              open={isBulkAssignOpen}
+                              onClose={() => setIsBulkAssignOpen(false)}
+                              anchorEl={bulkAssignBtnEl}
+                              preferredPlacement="bottom-end"
+                              width={240}
+                              mobileMode="sheet"
+                              showArrow={false}
+                              ariaLabel="Bulk assign owner"
+                              className="p-2 space-y-1"
+                            >
+                              <div className="px-2 py-1 text-xs font-semibold text-slate-700 dark:text-zinc-200 tabular-nums">
+                                Assign {selectedIds.size} contact(s)
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isBulkWorking}
+                                onClick={() => runBulkAssign(null)}
+                                className="w-full min-h-[32px] text-left px-2.5 py-1.5 rounded-lg text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/15 cursor-pointer"
+                              >
+                                Unassign Owner
+                              </button>
+                              <div className="max-h-48 overflow-y-auto space-y-0.5">
+                                {teamAgents.map((agent) => (
+                                  <button
+                                    key={agent.id}
+                                    type="button"
+                                    disabled={isBulkWorking}
+                                    onClick={() => runBulkAssign(agent.id)}
+                                    className="w-full min-h-[32px] text-left px-2.5 py-1.5 rounded-lg text-xs font-medium text-slate-800 dark:text-zinc-100 hover:bg-black/5 dark:hover:bg-white/10 whitespace-normal break-words leading-snug cursor-pointer"
+                                  >
+                                    {agent.name}
+                                  </button>
+                                ))}
+                              </div>
+                            </TahoeAnchoredPopover>
+                          </>
+                        )}
+
                         <button
                           type="button"
                           disabled={isBulkWorking}
@@ -1531,6 +1680,11 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                             <th className="hidden @[780px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
                               Labels
                             </th>
+                            {leadAssignmentEnabled && (
+                              <th className="hidden @[840px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
+                                Owner
+                              </th>
+                            )}
                             <th className="hidden @[560px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
                               24h Window
                             </th>
@@ -1661,6 +1815,16 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                         </span>{' '}
                                         {lastActiveLabel}
                                       </div>
+
+                                      {leadAssignmentEnabled && (
+                                        <div className="text-[11px] text-slate-500 dark:text-zinc-400 whitespace-normal break-words mt-0.5 @[840px]:hidden">
+                                          <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                            Owner:
+                                          </span>{' '}
+                                          {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name ||
+                                            'Unassigned'}
+                                        </div>
+                                      )}
                                     </div>
                                   </div>
                                 </td>
@@ -1678,6 +1842,21 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                     <span className="break-words leading-snug">{labelsText}</span>
                                   )}
                                 </td>
+
+                                {/* Owner (Opt-in when Lead Assignment is active) */}
+                                {leadAssignmentEnabled && (
+                                  <td className="hidden @[840px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle">
+                                    {cust.assignedTo ? (
+                                      <span className="text-xs font-medium text-slate-700 dark:text-zinc-200 whitespace-normal break-words leading-snug">
+                                        {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name || 'Assigned'}
+                                      </span>
+                                    ) : (
+                                      <span className="text-xs text-slate-400 dark:text-zinc-500">
+                                        Unassigned
+                                      </span>
+                                    )}
+                                  </td>
+                                )}
 
                                 {/* 24h Window */}
                                 <td className="hidden @[560px]:table-cell py-2.5 px-2.5 @[920px]:px-3 text-center align-middle whitespace-nowrap">
@@ -1856,6 +2035,18 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                                   Labels:{' '}
                                 </span>
                                 {tags.join(', ')}
+                              </div>
+                            )}
+
+                            {leadAssignmentEnabled && (
+                              <div className="text-[11.5px] text-slate-600 dark:text-zinc-300 flex items-center gap-1.5 whitespace-normal break-words leading-snug">
+                                <UserCheck className="w-3.5 h-3.5 text-[#008069] dark:text-emerald-400 shrink-0" />
+                                <span className="font-medium text-slate-500 dark:text-zinc-400">
+                                  Owner:
+                                </span>
+                                <span>
+                                  {resolveAssigneeObject(cust.assignedTo, teamAgents)?.name || 'Unassigned'}
+                                </span>
                               </div>
                             )}
                           </div>

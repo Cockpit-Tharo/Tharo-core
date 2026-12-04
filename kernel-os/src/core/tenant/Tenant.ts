@@ -18,6 +18,12 @@ export interface IWhatsAppChannel {
   circuitBreakerReason?: string;
   dailyUniqueContacts24h?: number;
   dailyUniqueContactsResetAt?: Date;
+  monthlyFreeServiceUsed?: number;
+  monthlyFreeServiceResetAt?: Date;
+  connectionMode?: 'cloud_api' | 'coex';
+  assignedAgentId?: mongoose.Types.ObjectId;
+  throughputMps?: number;
+  coexStatus?: 'active' | 'pending_qr' | 'disconnected';
 }
 
 export type DemoDatasetSize = 'no_data' | 'medium' | 'large';
@@ -69,10 +75,17 @@ export interface ITenant extends Document {
   // Operational Guardrails
   settings: {
     slaThresholdMinutes: number;
+    slaAlertsEnabled?: boolean;
+    slaEscalationPhone?: string;
+    slaAutoWebhookEnabled?: boolean;
     autoAssignPolicy: 'round_robin' | 'manual' | 'skill_based';
     developerRoundRobinCursor?: number;
+    leadRoundRobinCursor?: number;
     autoRoundRobinOnSingleLead?: boolean;
     roundRobinOnlineOnly?: boolean;
+    multiNumberEnabled?: boolean;
+    leadAssignmentEnabled?: boolean;
+    chatVisibilityMode?: 'all_team' | 'assigned_and_collaborating' | 'assigned_and_unassigned' | 'channel_only';
     humanTakeoverMuteMinutes: number; // Default 45 mins on physical phone reply
     afterHoursAutoReplyEnabled?: boolean;
     afterHoursMessage?: string;
@@ -118,6 +131,21 @@ export interface ITenant extends Document {
     knowledgeBaseText?: string;
     temperature: number;
     maxTokens: number;
+    contextMessageCount?: number;
+    replyDelaySeconds?: number;
+    humanProxyEnabled?: boolean;
+    humanProxyDraftOnly?: boolean;
+    tonePreset?: 'warm_concierge' | 'clinical_professional' | 'consultative_sales' | 'crisp_direct';
+    responseLength?: 'short' | 'balanced' | 'detailed';
+    habits?: string[];
+    customHabitsText?: string;
+    extraKnowledge?: Array<{
+      id: string;
+      title: string;
+      category?: string;
+      content: string;
+      enabled: boolean;
+    }>;
   };
 
   // Integrated Payment Gateways (Razorpay & Stripe for customer collections)
@@ -251,7 +279,13 @@ const WhatsAppChannelSchema = new Schema<IWhatsAppChannel>({
   circuitBreakerTrippedAt: { type: Date },
   circuitBreakerReason: { type: String },
   dailyUniqueContacts24h: { type: Number, default: 0 },
-  dailyUniqueContactsResetAt: { type: Date, default: Date.now }
+  dailyUniqueContactsResetAt: { type: Date, default: Date.now },
+  monthlyFreeServiceUsed: { type: Number, default: 0 },
+  monthlyFreeServiceResetAt: { type: Date, default: Date.now },
+  connectionMode: { type: String, enum: ['cloud_api', 'coex'], default: 'cloud_api' },
+  assignedAgentId: { type: Schema.Types.ObjectId, ref: 'User' },
+  throughputMps: { type: Number, default: 80 },
+  coexStatus: { type: String, enum: ['active', 'pending_qr', 'disconnected'], default: 'active' }
 }, { _id: false });
 
 const TenantSchema = new Schema<ITenant>({
@@ -294,10 +328,21 @@ const TenantSchema = new Schema<ITenant>({
   },
   settings: {
     slaThresholdMinutes: { type: Number, default: 15 },
+    slaAlertsEnabled: { type: Boolean, default: true },
+    slaEscalationPhone: { type: String, trim: true, default: '' },
+    slaAutoWebhookEnabled: { type: Boolean, default: true },
     autoAssignPolicy: { type: String, enum: ['round_robin', 'manual', 'skill_based'], default: 'round_robin' },
     developerRoundRobinCursor: { type: Number, default: 0 },
+    leadRoundRobinCursor: { type: Number, default: 0 },
     autoRoundRobinOnSingleLead: { type: Boolean, default: false },
     roundRobinOnlineOnly: { type: Boolean, default: false },
+    multiNumberEnabled: { type: Boolean, default: false },
+    leadAssignmentEnabled: { type: Boolean, default: false },
+    chatVisibilityMode: {
+      type: String,
+      enum: ['all_team', 'assigned_and_collaborating', 'assigned_and_unassigned', 'channel_only'],
+      default: 'all_team'
+    },
     humanTakeoverMuteMinutes: { type: Number, default: 45 },
     afterHoursAutoReplyEnabled: { type: Boolean, default: false },
     afterHoursMessage: { type: String, trim: true, default: '' },
@@ -341,7 +386,36 @@ const TenantSchema = new Schema<ITenant>({
     systemPromptOverride: { type: String },
     knowledgeBaseText: { type: String },
     temperature: { type: Number, default: 0.2 },
-    maxTokens: { type: Number, default: 220 }
+    maxTokens: { type: Number, default: 220 },
+    contextMessageCount: { type: Number, default: 6, min: 1, max: 30 },
+    replyDelaySeconds: { type: Number, default: 3, min: 0, max: 120 },
+    humanProxyEnabled: { type: Boolean, default: true },
+    humanProxyDraftOnly: { type: Boolean, default: false },
+    tonePreset: {
+      type: String,
+      enum: ['warm_concierge', 'clinical_professional', 'consultative_sales', 'crisp_direct'],
+      default: 'warm_concierge'
+    },
+    responseLength: {
+      type: String,
+      enum: ['short', 'balanced', 'detailed'],
+      default: 'short'
+    },
+    habits: {
+      type: [String],
+      default: ['match_language', 'booking_nudge', 'no_unlisted_discounts']
+    },
+    customHabitsText: { type: String, default: '' },
+    extraKnowledge: [
+      {
+        id: { type: String, required: true },
+        title: { type: String, required: true, trim: true },
+        category: { type: String, trim: true, default: 'General' },
+        content: { type: String, required: true },
+        enabled: { type: Boolean, default: true },
+        _id: false
+      }
+    ]
   },
   paymentGateways: {
     razorpay: {

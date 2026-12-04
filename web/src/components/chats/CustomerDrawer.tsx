@@ -31,12 +31,23 @@ import {
   Volume2
 } from 'lucide-react';
 import { RoleGuard } from '../auth/RoleGuard';
+import { SalonSelect } from '../salon/shared/SalonSelect';
+import {
+  getAgentInitials,
+  resolveAssigneeObject,
+  resolveCollaboratorIds,
+  TeamAgentOption,
+} from './ChatAssignmentControls';
 
 interface CustomerDrawerProps {
   customer: Customer;
   tenant: Tenant | null;
   onClose: () => void;
   onCustomerUpdated: (updatedCustomer: Customer) => void;
+  leadAssignmentEnabled?: boolean;
+  teamAgents?: TeamAgentOption[];
+  onAssignAgent?: (agentId: string | null, chatQueue?: string) => Promise<void>;
+  onUpdateCollaborators?: (collaboratorIds: string[]) => Promise<void>;
 }
 
 export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
@@ -44,6 +55,10 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
   tenant,
   onClose,
   onCustomerUpdated,
+  leadAssignmentEnabled = false,
+  teamAgents = [],
+  onAssignAgent,
+  onUpdateCollaborators,
 }) => {
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical || tenant?.vertical);
@@ -606,6 +621,66 @@ export const CustomerDrawer: React.FC<CustomerDrawerProps> = ({
               <div className="font-semibold">SLA Target Breached</div>
               <div>Customer has been waiting without an agent reply.</div>
             </div>
+          </div>
+        )}
+
+        {/* Lead Owner & Collaborators (Opt-in) */}
+        {leadAssignmentEnabled && (
+          <div className="p-3 bg-white/80 dark:bg-white/[0.04] rounded-2xl border border-slate-200/80 dark:border-white/10 space-y-2.5">
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1">
+                Lead Owner
+              </label>
+              <SalonSelect
+                aria-label="Lead Owner"
+                value={resolveAssigneeObject(customer.assignedTo, teamAgents)?.id || ''}
+                onValueChange={(val) => onAssignAgent?.(val || null, customer.chatQueue)}
+                className="w-full px-3 py-1.5 text-xs border border-slate-200 dark:border-white/10 rounded-xl bg-white dark:bg-white/5 text-slate-900 dark:text-white"
+              >
+                <option value="">Unassigned</option>
+                {teamAgents.map((agent) => (
+                  <option key={agent.id} value={agent.id}>
+                    {agent.name}
+                  </option>
+                ))}
+              </SalonSelect>
+            </div>
+
+            {teamAgents.length > 0 && (
+              <div>
+                <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-400 mb-1.5">
+                  Collaborators
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {teamAgents.map((agent) => {
+                    const activeCollabIds = resolveCollaboratorIds(customer);
+                    const isActive = activeCollabIds.includes(agent.id);
+                    return (
+                      <button
+                        key={agent.id}
+                        type="button"
+                        onClick={() => {
+                          const next = isActive
+                            ? activeCollabIds.filter((id) => id !== agent.id)
+                            : [...activeCollabIds, agent.id];
+                          onUpdateCollaborators?.(next);
+                        }}
+                        className={`min-h-[28px] px-2.5 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border transition cursor-pointer whitespace-normal ${
+                          isActive
+                            ? 'bg-[#008069]/12 border-[#008069]/40 text-[#008069] dark:text-emerald-300'
+                            : 'bg-slate-50 dark:bg-white/[0.04] border-slate-200/80 dark:border-white/10 text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="text-[10px] font-bold opacity-80">
+                          {getAgentInitials(agent.name, agent.avatarBadge)}
+                        </span>
+                        <span>{agent.name.split(' ')[0]}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
