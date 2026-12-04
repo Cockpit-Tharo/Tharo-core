@@ -4270,6 +4270,47 @@ All team members contributing to Tharo Core must append their entries adhering t
 
 ---
 
+### 157. Dashboard Sequoia Matte Glass, Pipo AI Orbital Icon & Full-Stack Tahoe UI/UX Alignment + Security Audit Across Contacts, Templates, Broadcast, Automate & Connectors
+* **Author / Contributor**: Ronak Rathod (`rathod006`)
+* **Target Environment**: `develop` Branch
+* **Date**: 04 December 2026
+* **What was added / modified**:
+  * **Dashboard Sequoia Matte Liquid Glass, Organic Wallpaper, Bento Monochrome & Pipo AI Icon (`web/src/app/globals.css`, `SalonHubView.tsx`, `SalonBento.module.css`, `SalonBentoWidgets.tsx`, `SalonBentoCharts.tsx`, `SalonKpiStrip.tsx`, 12 Salon sub-views, `FloatingNavRail.tsx`, `Header.tsx`, `PipoAIIcon.tsx`, `PipoAIDrawer.tsx`)**:
+    * Replaced coarse canvas grids with the subtle organic `3px` micro-square wallpaper (`.salon-tahoe-canvas` in Light `#f8f9fb` and Neutral Obsidian Dark `#0d0e12`).
+    * Applied floating macOS Sequoia matte vibrancy glass (`.salon-tahoe-header`) exclusively to the Dashboard upper bar while keeping feature sub-module headers classic and non-sticky.
+    * Standardized `.salon-tahoe-table-shell`, `.salon-tahoe-grid-card`, and `.salon-tahoe-inset-well` across Salon OS views, pairing non-glass `slate` inspection drawers with translucent `glass` creation/edit drawers, hairline section dividers on `FloatingNavRail`, and the Tahoe-styled `TahoeWhatsAppAppIcon` in `Header.tsx`.
+    * Created `PipoAIIcon.tsx` with the radial gradient orb and 3 depth-shaded inner spheres rotating smoothly from `90°` (closed) to `180°` (open) in `Header.tsx` and `PipoAIDrawer.tsx`.
+  * **Shared Tahoe Primitives & Structured Error Handling (`useAdaptiveWorkspaceLayout.ts`, `SalonSplitInspector.tsx`, `SalonToolbarPrimitives.tsx`, `web/src/lib/api.ts`, `web/src/app/page.tsx`)**:
+    * Added 5 isolated platform `WorkspaceId`s (`contacts-workspace`, `templates-workspace`, `broadcast-workspace`, `automation-workspace`, `connectors-workspace`) with backward-compatible defaults (`'salon-os-workspace'`) so Salon OS behavior stays untouched, plus `hoverHighlightTone?: 'mint' | 'default'` on `SalonToolbarOverflowMenu`.
+    * Flattened structured Zod backend error payloads in `apiClient` and passed `isDarkMode`, `onNavigateTab`, and `onRefreshWallet` into platform views.
+  * **Contacts UI/UX & Backend Integrity (`ContactsView.tsx`, `ContactsModals.tsx`, removed `ContactsView.module.css`, `kernel-os/src/core/messaging/customerRouter.ts`)**:
+    * Upgraded Contacts to `.salon-tahoe-canvas`, `.salon-tahoe-toolbar` with compact overflow menu, `.salon-tahoe-table-shell` + `.salon-tahoe-grid-card`, non-glass Dossier `SalonSplitInspector`, glass Add/Edit/CSV Import inspectors, and anchored `TahoeConfirmPopover` bulk confirmations (zero native `<select>`, `window.confirm`, or broken CSS module dark classes).
+    * Stamped `vertical` on create/import across all verticals, harmonized `GET /` and `GET /export/csv` filters (queue scoping, vertical scoping, multi-status/tag, SLA, session window, inactive days, escaped regex), added RBAC guards, returned HTTP `200` for unregistered `/verify-number`, and added `sort` support on `contacts-query`.
+  * **Templates UI/UX, Media Persistence & API Hardening (`TemplatesView.tsx`, `CreateTemplateModal.tsx`, `DispatchTemplateModal.tsx`, `TemplatesView.module.css`, `templateSyncService.ts`, `kernel-os/src/server.ts`)**:
+    * Aligned Templates with `.salon-tahoe-canvas`, `.salon-tahoe-toolbar`, non-glass Template Preview `SalonSplitInspector`, and Tahoe Floating Glass Sheets for Create Template Studio and Template Library, while keeping `DispatchTemplateForm` (`variant="popover"`) and `DispatchTemplateModal` compatible across `ChatsView`, `ContactsView`, and `TemplatesView`.
+    * Fixed unique `{{N}}` variable counting, escaped `$regex` search, WABA `Map` deduplication + vertical stamping on sync/install, `HEADER` media (`IMAGE`/`VIDEO`/`DOCUMENT`) preservation, `URL`/`PHONE_NUMBER` button persistence, `409` duplicate checks, safe `DELETE` cleanup (Meta delete + Snippet cleanup + system-template protection), tenant isolation on `/analyze-category`, E.164 normalization on `/api/messages/send`, and `tenantApiLimiter` on `/api/payments`.
+  * **Broadcast KPI Strip, RFC-4180 CSV & Queue Guards (`BroadcastView.tsx`, `BroadcastView.module.css`, `campaignRouter.ts`, `broadcastService.ts`, `dispatchEngine.ts`)**:
+    * Added Broadcast's collapsible real-data 4-card `SalonKpiStrip`, status case normalization, `@container`-responsive composer, non-glass Analytics `SalonSplitInspector`, real client-side RFC-4180 CSV parsing, and `SalonSelect`/`SalonDatePicker`/`SalonTimePicker` pickers.
+    * Stamped `vertical` on `POST /api/campaigns`, resolved/upserted real `csvRecipients` server-side, fixed `SUPER_ADMIN` `tenantId` scoping, hydrated `mediaUrl`, and enforced paused-campaign, quiet-hours, and `scheduled` -> `running` guards in `dispatchEngine.ts`.
+  * **Automate Toolbars, Pickers, Dental Triggers & Execution Fixes (`AutomationView.tsx`, `WorkflowCanvas.tsx`, `NodeInspectorPanel.tsx`, `WorkflowsLibraryDrawer.tsx`, `WorkflowRunLogsDrawer.tsx`, `WorkflowSimulatorModal.tsx`, `NodeIconBadge.tsx`, `AutomationStudio.module.css`, `workflowRouter.ts`, `workflowEngine.ts`)**:
+    * Kept the pan/zoom dot-grid canvas intact while fixing dark-mode SVG wire pills, dynamic minimap `viewBox`, non-passive wheel zoom, larger port hit targets, and right-drawer HUD offset.
+    * Upgraded top bar to `.salon-tahoe-toolbar` with compact `SalonToolbarOverflowMenu`, lifted templates/tags/agents metadata fetches once into `AutomationView`, isolated per-workflow Undo/Redo stacks, added dirty-tab `TahoeConfirmPopover`, layered `Escape` dismissal, added config UI for the 5 dental triggers, replaced all native `<select>`s/date-time pickers/custom tracks with `SalonSelect`/`SalonDatePicker`/`SalonTimePicker`/`SalonSegmentedControl`, and applied crisp non-glass slate to Run Logs & Simulator.
+    * Hardened backend vertical scoping on create/duplicate/health/event triggers, RBAC guards, `branchId !== 'all'`, `ai_reply` execution, `wf.enabled` delay resume check, full `evaluateCondition` operators, and decrypted Meta CAPI token usage.
+  * **Connectors Unified Inspector & AES-256-GCM Security Hardening (`ConnectorsView.tsx`, NEW `kernel-os/src/core/security/secretCrypto.ts`, `paymentsRouter.ts`, `razorpayConnector.ts`, `stripeConnector.ts`, `metaAdsRouter.ts`, `capiConnector.ts`, `telephonyRouter.ts`)**:
+    * Consolidated 9 legacy `ReModal` dialogs into a unified glass `SalonSplitInspector`, wired Direct UPI QR preview to `/api/payments/upi/create-qr`, separated Plivo/Twilio configuration tabs, and ensured connection tests report real errors instead of false-positive green states.
+    * Added AES-256-GCM encryption at rest (`enc:v1:...` with legacy plaintext read fallback), blank-secret preservation on save, strict per-tenant decrypted HMAC / `X-Hub-Signature-256` webhook verification (`401` on missing/invalid signatures), `requireRole` + `invalidateTenantCache` guards, and accurate non-2xx error reporting on Meta CAPI test failures.
+* **Verification**:
+  * `cd kernel-os && npm run build` (`tsc`) -> **passed (`exit code 0`, `0` errors)**.
+  * `cd web && npm run build` (Next.js 16.4.6 Turbopack + TypeScript) -> **passed (`exit code 0`, `0` errors)**.
+  * `npx eslint --quiet` across shared primitives and resolved platform files -> **passed (`exit code 0`, `0` errors)**.
+  * Static Tahoe / Apple HIG compliance audit across `contacts`, `templates`, `broadcast`, `automation`, and `connectors` -> **passed** (`0` native `<select>`, `0` native date/time inputs, `0` `window.confirm`/`alert`, `0` `dark:${styles.*}`, `0` legacy `ReModal` / `TableIcon`).
+* **Why it was added**:
+  * Unifies visual craft, layer discipline, and responsive adaptive layouts across the entire workspace suite while closing multi-tenant vertical isolation, CSV campaign dispatch, template persistence, workflow execution, and payment/Meta webhook security gaps before production rollout.
+* **Decision Rationale**:
+  * Isolating platform workspace IDs in `useAdaptiveWorkspaceLayout` and scoping Bento/KPI rules preserves Salon OS stability with zero regression risk, while AES-256-GCM envelope encryption (`enc:v1:...`) with seamless plaintext fallback secures stored connector credentials without breaking existing tenant configs.
+
+---
+
 ## Pre-Deployment Verification Protocol
 Before any deployment or merge into `develop` or `main`, the engineering team must run:
 1. `npm run build` in both `kernel-os/` and `web/` to confirm zero TypeScript compilation errors.

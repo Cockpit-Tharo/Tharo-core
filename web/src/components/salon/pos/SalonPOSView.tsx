@@ -57,7 +57,7 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Table as TableIcon,
+  List,
   LayoutGrid,
   Copy,
   Check,
@@ -1362,7 +1362,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   value: catalogViewMode,
                   onChange: (next) => setCatalogViewMode(next as SalonViewMode),
                   options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
@@ -1474,7 +1474,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
               />
             </div>
           ) : catalogViewMode === 'table' ? (
-            <div className="h-fit max-h-full lg:@[820px]/pos:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+            <div className="h-fit max-h-full lg:@[820px]/pos:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
               <div className="overflow-x-auto lg:@[820px]/pos:flex-1 lg:@[820px]/pos:min-h-0 lg:@[820px]/pos:overflow-y-auto overscroll-contain scrollbar-none">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -1632,12 +1632,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <div
                       key={`srv_${srv._id}`}
                       onClick={() => handleAddToCart(srv, 'service')}
-                      className={`p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs hover:border-teal-500/40 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === srv._id ? 'salon-atlas-target-ring' : ''}`}
+                      className={`p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === srv._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-1.5 mb-1.5">
                           <span
-                            className="text-[9.5px] font-semibold px-2 py-0.5 rounded-md bg-teal-50 text-teal-700 border border-teal-200/60 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/[0.1] whitespace-normal break-words leading-snug"
+                            className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug"
                             title={srv.category}
                           >
                             {srv.category}
@@ -1684,12 +1684,12 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                     <div
                       key={`pkg_${pkg._id}`}
                       onClick={() => handleAddToCart(pkg, 'package')}
-                      className={`p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs hover:border-slate-300 dark:hover:border-white/20 hover:shadow-sm transition cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === pkg._id ? 'salon-atlas-target-ring' : ''}`}
+                      className={`p-3.5 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between space-y-2.5 relative group ${highlightedPosId === pkg._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-1.5 mb-1.5">
                           <span
-                            className="text-[9.5px] font-semibold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200/70 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/[0.1] whitespace-normal break-words leading-snug inline-flex items-center gap-1"
+                            className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug inline-flex items-center gap-1"
                             title={`Package · ${pkg.category}`}
                           >
                             <Gift className="w-2.5 h-2.5 shrink-0" />
@@ -1745,16 +1745,16 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
                   <div
                     key={`prod_${prod._id}`}
                     onClick={() => handleAddToCart(prod, 'product')}
-                    className={`p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs transition flex flex-col justify-between space-y-2.5 relative group ${
+                    className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between space-y-2.5 relative group ${
                       isOutOfStock
                         ? 'opacity-60 cursor-not-allowed'
-                        : 'hover:border-slate-300 dark:hover:border-white/20 hover:shadow-sm cursor-pointer'
+                        : 'cursor-pointer'
                     } ${highlightedPosId === prod._id ? 'salon-atlas-target-ring' : ''}`}
                   >
                     <div>
                       <div className="flex items-start justify-between gap-1.5 mb-1.5">
                         <span
-                          className="text-[9.5px] font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-200/60 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/[0.1] whitespace-normal break-words leading-snug"
+                          className="text-[9.5px] font-semibold px-2 py-0.5 rounded-full bg-slate-900/[0.045] text-slate-700 dark:bg-white/[0.07] dark:text-zinc-300 whitespace-normal break-words leading-snug"
                           title={`Retail · ${prod.brand}`}
                         >
                           Retail · {prod.brand}
@@ -1813,7 +1813,7 @@ export const SalonPOSView: React.FC<SalonPOSViewProps> = ({
             <span>Back to Catalog</span>
           </button>
 
-          <div className="p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs space-y-3.5">
+          <div className="p-4 rounded-2xl salon-tahoe-table-shell space-y-3.5">
             {/* Live Floor Queue: On Chair · Prev 2 · Next 2 */}
             {(liveChairQueue.inChair.length > 0 ||
               liveChairQueue.previous.length > 0 ||

@@ -1,7 +1,10 @@
 import { Router, Request, Response } from 'express';
-import { requireAuth } from '../../core/auth/authMiddleware';
+import mongoose from 'mongoose';
+import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
 import { paymentLinkLimiter } from '../../core/resilience/rateLimiter';
-import Tenant from '../../core/tenant/Tenant';
+import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
+import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
+import DentalInvoice from '../../models/dental/DentalInvoice';
 import {
   createRazorpayPaymentLink,
   createRazorpayOrder,
@@ -17,6 +20,7 @@ import {
 import { generateUPIPaymentLink } from './upiConnector';
 
 const router = Router();
+const UPI_VPA_REGEX = /^[\w.-]{2,256}@[a-zA-Z]{2,64}$/;
 
 /**
  * GET /api/payments/gateways
@@ -25,42 +29,67 @@ const router = Router();
 router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
-    const tenant = tenantId ? await Tenant.findById(tenantId) : null;
+    const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
 
     const rzpConfig = tenant?.paymentGateways?.razorpay;
     const stripeConfig = tenant?.paymentGateways?.stripe;
     const upiConfig = tenant?.paymentGateways?.upiDirect;
 
-    const hasRazorpay = Boolean(
+    const rzpConfigured = Boolean(
       rzpConfig?.keyId || process.env.RAZORPAY_KEY_ID
     );
-    const hasStripe = Boolean(
+    const rzpEnabled =
+      typeof rzpConfig?.enabled === 'boolean' ? rzpConfig.enabled : rzpConfigured;
+
+    const stripeConfigured = Boolean(
       stripeConfig?.secretKey || process.env.STRIPE_SECRET_KEY
     );
+    const stripeEnabled =
+      typeof stripeConfig?.enabled === 'boolean' ? stripeConfig.enabled : stripeConfigured;
+
+    const upiConfigured = Boolean(upiConfig?.vpa);
+    const upiEnabled =
+      typeof upiConfig?.enabled === 'boolean' ? upiConfig.enabled : true;
 
     return res.json({
       success: true,
       gateways: {
         razorpay: {
-          enabled: hasRazorpay,
+          enabled: rzpEnabled,
+          configured: rzpConfigured,
           displayName: 'Razorpay (UPI, GPay, PhonePe, Cards)',
           supportedCurrencies: ['INR'],
-          keyIdMasked: rzpConfig?.keyId ? `${rzpConfig.keyId.slice(0, 10)}••••` : (process.env.RAZORPAY_KEY_ID ? 'Configured (Env)' : ''),
+          keyId: rzpConfig?.keyId || '',
+          keyIdMasked: rzpConfig?.keyId
+            ? `${rzpConfig.keyId.slice(0, 10)}••••`
+            : process.env.RAZORPAY_KEY_ID
+            ? 'Configured (Env)'
+            : '',
+          hasSecretKey: Boolean(rzpConfig?.keySecret || process.env.RAZORPAY_KEY_SECRET),
+          hasKeySecret: Boolean(rzpConfig?.keySecret || process.env.RAZORPAY_KEY_SECRET),
           hasWebhookSecret: Boolean(rzpConfig?.webhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET)
         },
         stripe: {
-          enabled: hasStripe,
+          enabled: stripeEnabled,
+          configured: stripeConfigured,
           displayName: 'Stripe (Global Credit/Debit Cards, Apple Pay)',
           supportedCurrencies: ['USD', 'INR', 'EUR', 'GBP', 'AED', 'SGD'],
-          publishableKeyMasked: stripeConfig?.publishableKey ? `${stripeConfig.publishableKey.slice(0, 8)}••••` : (process.env.STRIPE_PUBLISHABLE_KEY ? 'Configured (Env)' : ''),
+          publishableKey: stripeConfig?.publishableKey || '',
+          publishableKeyMasked: stripeConfig?.publishableKey
+            ? `${stripeConfig.publishableKey.slice(0, 8)}••••`
+            : process.env.STRIPE_PUBLISHABLE_KEY
+            ? 'Configured (Env)'
+            : '',
+          hasSecretKey: Boolean(stripeConfig?.secretKey || process.env.STRIPE_SECRET_KEY),
           hasWebhookSecret: Boolean(stripeConfig?.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET)
         },
         upiDirect: {
-          enabled: true,
+          enabled: upiEnabled,
+          configured: upiConfigured,
           displayName: 'Direct NPCI UPI (Zero Transaction Fee)',
           supportedCurrencies: ['INR'],
-          vpa: upiConfig?.vpa || 'merchant@upi',
-          payeeName: upiConfig?.payeeName || tenant?.name || 'Tharo Clinic'
+          vpa: upiConfig?.vpa || '',
+          payeeName: upiConfig?.payeeName || tenant?.name || ''
         }
       }
     });
@@ -73,57 +102,136 @@ router.get('/gateways', requireAuth, async (req: Request, res: Response) => {
  * PUT /api/payments/gateways/config
  * Saves merchant API credentials for Razorpay, Stripe, or Direct UPI
  */
-router.put('/gateways/config', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const tenantId = req.user!.tenantId;
-    if (!tenantId) {
-      return res.status(400).json({ error: 'Tenant context required.' });
+router.put(
+  '/gateways/config',
+  requireAuth,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenantId = req.user!.tenantId;
+      if (!tenantId) {
+        return res.status(400).json({ error: 'Tenant context required.' });
+      }
+
+      const { gateway, config } = req.body;
+      if (!gateway || !config || typeof config !== 'object') {
+        return res.status(400).json({ error: 'gateway and config are required.' });
+      }
+      if (!['razorpay', 'stripe', 'upiDirect'].includes(String(gateway))) {
+        return res.status(400).json({ error: `Unsupported gateway "${gateway}".` });
+      }
+
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+
+      if (!tenant.paymentGateways) {
+        tenant.paymentGateways = {};
+      }
+
+      let syncedUpiVpa: string | undefined;
+      let syncedUpiPayeeName: string | undefined;
+
+      if (gateway === 'razorpay') {
+        const prev = tenant.paymentGateways.razorpay || { enabled: false };
+        const incomingKeySecret = typeof config.keySecret === 'string' ? config.keySecret.trim() : '';
+        const incomingWebhookSecret = typeof config.webhookSecret === 'string' ? config.webhookSecret.trim() : '';
+        const nextKeySecret =
+          incomingKeySecret && !incomingKeySecret.startsWith('••')
+            ? encryptSecret(incomingKeySecret)
+            : prev.keySecret;
+        const nextWebhookSecret =
+          incomingWebhookSecret && !incomingWebhookSecret.startsWith('••')
+            ? encryptSecret(incomingWebhookSecret)
+            : prev.webhookSecret;
+
+        tenant.paymentGateways.razorpay = {
+          enabled: config.enabled !== false,
+          keyId: config.keyId !== undefined ? String(config.keyId).trim() : prev.keyId,
+          keySecret: nextKeySecret,
+          webhookSecret: nextWebhookSecret
+        };
+      } else if (gateway === 'stripe') {
+        const prev = tenant.paymentGateways.stripe || { enabled: false };
+        const incomingSecretKey = typeof config.secretKey === 'string' ? config.secretKey.trim() : '';
+        const incomingWebhookSecret = typeof config.webhookSecret === 'string' ? config.webhookSecret.trim() : '';
+        const nextSecretKey =
+          incomingSecretKey && !incomingSecretKey.startsWith('••')
+            ? encryptSecret(incomingSecretKey)
+            : prev.secretKey;
+        const nextWebhookSecret =
+          incomingWebhookSecret && !incomingWebhookSecret.startsWith('••')
+            ? encryptSecret(incomingWebhookSecret)
+            : prev.webhookSecret;
+
+        tenant.paymentGateways.stripe = {
+          enabled: config.enabled !== false,
+          publishableKey:
+            config.publishableKey !== undefined ? String(config.publishableKey).trim() : prev.publishableKey,
+          secretKey: nextSecretKey,
+          webhookSecret: nextWebhookSecret
+        };
+      } else if (gateway === 'upiDirect') {
+        const prev = tenant.paymentGateways.upiDirect || { enabled: true };
+        const nextEnabled = config.enabled !== false;
+        const nextVpa = config.vpa !== undefined ? String(config.vpa).trim() : prev.vpa || '';
+        const nextPayeeName =
+          config.payeeName !== undefined ? String(config.payeeName).trim() : prev.payeeName;
+
+        if (nextEnabled && (!nextVpa || !UPI_VPA_REGEX.test(nextVpa))) {
+          return res.status(400).json({
+            error: 'Invalid UPI VPA format. Expected format like merchant@icici or clinic.name@okaxis.'
+          });
+        }
+
+        tenant.paymentGateways.upiDirect = {
+          enabled: nextEnabled,
+          vpa: nextVpa,
+          payeeName: nextPayeeName
+        };
+        syncedUpiVpa = nextVpa;
+        syncedUpiPayeeName = nextPayeeName;
+      }
+
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      // Non-destructively sync UPI VPA/payee to existing SalonSettings if present for this tenant
+      if (gateway === 'upiDirect') {
+        try {
+          const { default: SalonSettings } = await import('../../models/salon/SalonSettings');
+          const tenantIdStr = tenant._id.toString();
+          const targetIds = tenant.slug === 'tharo-demo' ? [tenantIdStr, 'tharo-demo'] : [tenantIdStr];
+          const salonPatch: Record<string, any> = {};
+          if (syncedUpiVpa !== undefined) salonPatch.upiVpa = syncedUpiVpa;
+          if (syncedUpiPayeeName !== undefined && syncedUpiPayeeName.trim()) {
+            salonPatch.payeeName = syncedUpiPayeeName.trim();
+          }
+          if (Object.keys(salonPatch).length > 0) {
+            const mainRes = await SalonSettings.updateMany(
+              { tenantId: { $in: targetIds }, branchId: 'main' },
+              { $set: salonPatch }
+            );
+            if (!mainRes.matchedCount) {
+              await SalonSettings.updateMany(
+                { tenantId: { $in: targetIds } },
+                { $set: salonPatch }
+              );
+            }
+          }
+        } catch (syncErr: any) {
+          console.warn('[Payments Config] Non-fatal SalonSettings UPI sync warning:', syncErr?.message);
+        }
+      }
+
+      return res.json({
+        success: true,
+        message: `${String(gateway).toUpperCase()} configuration saved successfully.`
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
     }
-
-    const { gateway, config } = req.body;
-    if (!gateway || !config) {
-      return res.status(400).json({ error: 'gateway and config are required.' });
-    }
-
-    const tenant = await Tenant.findById(tenantId);
-    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
-
-    if (!tenant.paymentGateways) {
-      tenant.paymentGateways = {};
-    }
-
-    if (gateway === 'razorpay') {
-      tenant.paymentGateways.razorpay = {
-        enabled: config.enabled !== false,
-        keyId: config.keyId?.trim(),
-        keySecret: config.keySecret?.trim(),
-        webhookSecret: config.webhookSecret?.trim()
-      };
-    } else if (gateway === 'stripe') {
-      tenant.paymentGateways.stripe = {
-        enabled: config.enabled !== false,
-        publishableKey: config.publishableKey?.trim(),
-        secretKey: config.secretKey?.trim(),
-        webhookSecret: config.webhookSecret?.trim()
-      };
-    } else if (gateway === 'upiDirect') {
-      tenant.paymentGateways.upiDirect = {
-        enabled: config.enabled !== false,
-        vpa: config.vpa?.trim(),
-        payeeName: config.payeeName?.trim()
-      };
-    }
-
-    await tenant.save();
-
-    return res.json({
-      success: true,
-      message: `${gateway.toUpperCase()} configuration saved successfully.`
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
   }
-});
+);
 
 /**
  * POST /api/payments/razorpay/create-link
@@ -223,7 +331,8 @@ router.post('/razorpay/verify-payment', requireAuth, async (req: Request, res: R
     }
 
     const tenant = tenantId ? await Tenant.findById(tenantId) : null;
-    const secret = tenant?.paymentGateways?.razorpay?.keySecret || process.env.RAZORPAY_KEY_SECRET;
+    const secret =
+      decryptSecret(tenant?.paymentGateways?.razorpay?.keySecret) || process.env.RAZORPAY_KEY_SECRET;
 
     if (!secret) {
       return res.status(400).json({ error: 'Razorpay secret key not configured.' });
@@ -251,17 +360,65 @@ router.post('/razorpay/verify-payment', requireAuth, async (req: Request, res: R
  */
 router.post('/razorpay/webhook', async (req: Request, res: Response) => {
   try {
-    const signature = req.headers['x-razorpay-signature'] as string;
-    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+    const signature = String(req.headers['x-razorpay-signature'] || '').trim();
+    if (!signature) {
+      console.warn('[Razorpay Webhook] Missing x-razorpay-signature header.');
+      return res.status(401).json({ error: 'Missing webhook signature.' });
+    }
 
-    // Optional signature check if webhook secret configured
-    if (secret && signature) {
-      const rawBody = (req as any).rawBody || JSON.stringify(req.body);
-      const isValid = verifyRazorpaySignature(rawBody, signature, secret);
-      if (!isValid) {
-        console.warn('[Razorpay Webhook] Invalid signature detected.');
-        return res.status(400).json({ error: 'Invalid webhook signature.' });
+    const payload = req.body?.payload;
+    const paymentLinkEntity = payload?.payment_link?.entity;
+    const paymentEntity = payload?.payment?.entity;
+    const notes = paymentLinkEntity?.notes || paymentEntity?.notes || {};
+
+    let tenantId: string | undefined =
+      (typeof notes.tenantId === 'string' && notes.tenantId.trim()) ||
+      (typeof req.query.tenantId === 'string' && req.query.tenantId.trim()) ||
+      undefined;
+
+    if (!tenantId) {
+      const refCandidates = [
+        paymentLinkEntity?.reference_id,
+        paymentEntity?.notes?.referenceId,
+        paymentEntity?.notes?.reference_id,
+        paymentLinkEntity?.notes?.referenceId,
+        paymentLinkEntity?.notes?.reference_id,
+        payload?.order?.entity?.receipt,
+        req.body?.reference_id,
+        paymentEntity?.description
+      ].filter((v): v is string => typeof v === 'string' && v.trim().length > 0);
+
+      for (const cand of refCandidates) {
+        const match = cand.match(/dental_(?:inst|inv)_([a-fA-F0-9]{24})/);
+        if (match) {
+          const invoice = await DentalInvoice.findById(match[1]).select('tenantId').lean();
+          if (invoice?.tenantId) {
+            tenantId = String(invoice.tenantId);
+            break;
+          }
+        }
       }
+    }
+
+    let tenantWebhookSecret = '';
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      const tenant = await Tenant.findById(tenantId)
+        .select('paymentGateways.razorpay.webhookSecret')
+        .lean();
+      tenantWebhookSecret = decryptSecret(tenant?.paymentGateways?.razorpay?.webhookSecret);
+    }
+
+    const secret = tenantWebhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET || '';
+    if (!secret) {
+      console.warn('[Razorpay Webhook] Webhook secret is not configured; rejecting request.');
+      return res.status(401).json({ error: 'Webhook secret not configured.' });
+    }
+
+    const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+    const isValid = verifyRazorpaySignature(rawBody, signature, secret);
+    if (!isValid) {
+      console.warn('[Razorpay Webhook] Invalid signature detected.');
+      return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
     const result = await processRazorpayWebhook(req.body);
@@ -326,16 +483,38 @@ router.post('/stripe/create-link', requireAuth, paymentLinkLimiter, async (req: 
  */
 router.post('/stripe/webhook', async (req: Request, res: Response) => {
   try {
-    const signature = req.headers['stripe-signature'] as string;
-    const secret = process.env.STRIPE_WEBHOOK_SECRET;
+    const signature = String(req.headers['stripe-signature'] || '').trim();
+    if (!signature) {
+      console.warn('[Stripe Webhook] Missing stripe-signature header.');
+      return res.status(401).json({ error: 'Missing webhook signature.' });
+    }
 
-    if (secret && signature) {
-      const rawBody = (req as any).rawBody || JSON.stringify(req.body);
-      const isValid = verifyStripeSignature(rawBody, signature, secret);
-      if (!isValid) {
-        console.warn('[Stripe Webhook] Invalid signature detected.');
-        return res.status(400).json({ error: 'Invalid webhook signature.' });
-      }
+    const session = req.body?.data?.object;
+    const metadata = session?.metadata || {};
+    const tenantId: string | undefined =
+      (typeof metadata.tenantId === 'string' && metadata.tenantId.trim()) ||
+      (typeof req.query.tenantId === 'string' && req.query.tenantId.trim()) ||
+      undefined;
+
+    let tenantWebhookSecret = '';
+    if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
+      const tenant = await Tenant.findById(tenantId)
+        .select('paymentGateways.stripe.webhookSecret')
+        .lean();
+      tenantWebhookSecret = decryptSecret(tenant?.paymentGateways?.stripe?.webhookSecret);
+    }
+
+    const secret = tenantWebhookSecret || process.env.STRIPE_WEBHOOK_SECRET || '';
+    if (!secret) {
+      console.warn('[Stripe Webhook] Webhook secret is not configured; rejecting request.');
+      return res.status(401).json({ error: 'Webhook secret not configured.' });
+    }
+
+    const rawBody = (req as any).rawBody || JSON.stringify(req.body);
+    const isValid = verifyStripeSignature(rawBody, signature, secret);
+    if (!isValid) {
+      console.warn('[Stripe Webhook] Invalid signature detected.');
+      return res.status(401).json({ error: 'Invalid webhook signature.' });
     }
 
     const result = await processStripeWebhook(req.body);

@@ -1,4 +1,5 @@
 import express from 'express';
+import axios from 'axios';
 import dotenv from 'dotenv';
 import cors from 'cors';
 import helmet from 'helmet';
@@ -191,7 +192,7 @@ app.use('/api/telephony', tenantApiLimiter, telephonyRouter);
 app.use('/api/meta-ads', tenantApiLimiter, metaAdsRouter);
 
 // ── 16. PAYMENT GATEWAYS CONNECTOR (Razorpay & Stripe & UPI) ────────────────
-app.use('/api/payments', paymentsRouter);
+app.use('/api/payments', tenantApiLimiter, paymentsRouter);
 
 // ── 17. VISUAL WORKFLOW AUTOMATION (Bot Studio) ──────────────────────────────
 app.use('/api/workflows', tenantApiLimiter, workflowRouter);
@@ -239,13 +240,34 @@ app.post('/api/messages/send', messageLimiter, tenantApiLimiter, requireAuth, re
 
   // Resolve customer by phone if customerId not provided
   if (!req.body.customerId && req.body.to) {
-    let cust = await Customer.findOne({ tenantId: req.body.tenantId, phone: req.body.to });
+    const rawTo = String(req.body.to).trim();
+    const digits = rawTo.replace(/[^0-9]/g, '');
+    const normalizedDigits = digits.length === 10 ? `91${digits}` : digits;
+    const normalizedPhone = normalizedDigits ? `+${normalizedDigits}` : rawTo;
+    const phoneCandidates = Array.from(new Set([normalizedPhone, normalizedDigits, rawTo].filter(Boolean)));
+
+    let cust = await Customer.findOne({
+      tenantId: req.body.tenantId,
+      phone: { $in: phoneCandidates }
+    });
+    if (cust && cust.isDeleted) {
+      cust.isDeleted = false;
+      cust.deletedAt = undefined;
+      await cust.save();
+    }
     if (!cust) {
+      const rawVert = String(req.headers['x-active-vertical'] || req.body?.vertical || '')
+        .trim()
+        .toLowerCase();
+      const validVert = ['salon', 'dental', 'developer_os', 'broker_os', 'real_estate'].includes(rawVert)
+        ? rawVert
+        : undefined;
       cust = await Customer.create({
         tenantId: req.body.tenantId,
-        phone: req.body.to,
-        name: req.body.customerName || req.body.to,
-        chatStatus: 'open'
+        phone: normalizedPhone,
+        name: req.body.customerName || normalizedPhone,
+        chatStatus: 'open',
+        ...(validVert ? { customFields: new Map([['vertical', validVert]]) } : {})
       });
     }
     req.body.customerId = cust._id.toString();
@@ -590,72 +612,153 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
       language = 'en',
       headerType = 'NONE',
       headerText,
+      headerExample,
+      headerHandle,
+      example,
       bodyText,
       footerText,
       buttons,
       autoClassifyCategory = false,
       submitToMeta = true,
+      overwrite = false,
       libraryTemplateName,
       libraryPack
     } = req.body;
 
-    if (!name || !bodyText) {
+    const trimmedName = typeof name === 'string' ? name.trim() : '';
+    const trimmedBody = typeof bodyText === 'string' ? bodyText.trim() : '';
+    const trimmedHeader = typeof headerText === 'string' ? headerText.trim() : '';
+    const trimmedFooter = typeof footerText === 'string' ? footerText.trim() : '';
+    const cleanLanguage = String(language || 'en').trim() || 'en';
+
+    if (!trimmedName || !trimmedBody) {
       return res.status(400).json({ error: 'name and bodyText are required.' });
     }
 
-    const cleanName = name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_');
-    const requestedCat = category.toUpperCase() as TemplateCategory;
+    const cleanName = trimmedName.toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    if (!cleanName || !/[a-z0-9]/.test(cleanName)) {
+      return res.status(400).json({ error: 'Template name must contain alphanumeric characters.' });
+    }
 
-    // Build components structure
-    const components: any[] = [];
+    if (trimmedBody.length > 1024) {
+      return res.status(400).json({ error: 'Template body text cannot exceed 1024 characters.' });
+    }
+    if (trimmedHeader.length > 60) {
+      return res.status(400).json({ error: 'Template header text cannot exceed 60 characters.' });
+    }
+    if (trimmedFooter.length > 60) {
+      return res.status(400).json({ error: 'Template footer text cannot exceed 60 characters.' });
+    }
 
-    if (headerType !== 'NONE' && headerText) {
-      components.push({
-        type: 'HEADER',
-        format: headerType === 'TEXT' ? 'TEXT' : headerType,
-        text: headerText.trim()
+    const requestedCat = String(category || 'MARKETING').trim().toUpperCase() as TemplateCategory;
+    if (!['MARKETING', 'UTILITY', 'AUTHENTICATION'].includes(requestedCat)) {
+      return res.status(400).json({
+        error: 'Invalid category. Allowed values: MARKETING, UTILITY, AUTHENTICATION.'
       });
     }
 
-    const matches = bodyText.match(/\{\{\d+\}\}/g);
-    const bodyVariableCount = matches ? matches.length : 0;
+    if (!overwrite) {
+      const existingTemplate = await MetaTemplate.findOne({
+        tenantId: tenant._id,
+        name: cleanName,
+        language: cleanLanguage
+      })
+        .select('_id')
+        .lean();
+      if (existingTemplate) {
+        return res.status(409).json({
+          error: 'A template with this name and language already exists.'
+        });
+      }
+    }
+
+    // Build components structure
+    const components: any[] = [];
+    const normalizedHeaderType = String(headerType || 'NONE').trim().toUpperCase();
+    const resolvedHeaderExample =
+      headerExample ||
+      (example && typeof example === 'object' ? example : undefined) ||
+      (headerHandle
+        ? { header_handle: Array.isArray(headerHandle) ? headerHandle : [String(headerHandle)] }
+        : undefined);
+
+    let effectiveHeaderType: string | undefined;
+    if (normalizedHeaderType && normalizedHeaderType !== 'NONE') {
+      if (normalizedHeaderType === 'TEXT') {
+        if (trimmedHeader) {
+          components.push({
+            type: 'HEADER',
+            format: 'TEXT',
+            text: trimmedHeader,
+            ...(resolvedHeaderExample ? { example: resolvedHeaderExample } : {})
+          });
+          effectiveHeaderType = 'TEXT';
+        }
+      } else if (['IMAGE', 'VIDEO', 'DOCUMENT', 'LOCATION'].includes(normalizedHeaderType)) {
+        components.push({
+          type: 'HEADER',
+          format: normalizedHeaderType,
+          ...(resolvedHeaderExample ? { example: resolvedHeaderExample } : {})
+        });
+        effectiveHeaderType = normalizedHeaderType;
+      }
+    }
+
+    const matches = trimmedBody.match(/\{\{\d+\}\}/g);
+    const bodyVariableCount = matches ? new Set(matches).size : 0;
     const sampleRow = bodyVariableCount > 0
       ? Array.from({ length: bodyVariableCount }, (_, idx) => `Sample Value ${idx + 1}`)
       : undefined;
 
     components.push({
       type: 'BODY',
-      text: bodyText.trim(),
+      text: trimmedBody,
       ...(sampleRow ? { example: { body_text: [sampleRow] } } : {})
     });
 
-    if (footerText && footerText.trim()) {
+    if (trimmedFooter) {
       components.push({
         type: 'FOOTER',
-        text: footerText.trim()
+        text: trimmedFooter
       });
     }
 
+    const normalizedButtons: any[] = [];
     if (Array.isArray(buttons) && buttons.length > 0) {
-      components.push({
-        type: 'BUTTONS',
-        buttons: buttons.map((b: any) => ({
-          type: b.type || 'QUICK_REPLY',
-          text: (b.text || '').trim(),
-          url: b.url,
-          phone_number: b.phone_number
-        }))
-      });
+      for (const b of buttons) {
+        const btnType = String(b?.type || 'QUICK_REPLY').trim().toUpperCase();
+        const btnText = String(b?.text || '').trim();
+        if (!btnText) continue;
+        const btnObj: Record<string, any> = {
+          type: btnType,
+          text: btnText
+        };
+        if (btnType === 'URL') {
+          const urlVal = String(b?.url || '').trim();
+          if (urlVal) btnObj.url = urlVal;
+          if (b?.example) btnObj.example = b.example;
+        } else if (btnType === 'PHONE_NUMBER') {
+          const phoneVal = String(b?.phone_number ?? b?.phoneNumber ?? '').trim();
+          if (phoneVal) btnObj.phone_number = phoneVal;
+        }
+        normalizedButtons.push(btnObj);
+      }
+      if (normalizedButtons.length > 0) {
+        components.push({
+          type: 'BUTTONS',
+          buttons: normalizedButtons
+        });
+      }
     }
 
     // Dual-format open-window generation + Utility/Marketing intent analysis
     const dual = buildDualFormatTemplate(components);
     const intentResult = classifyTemplateCategoryIntent({
       name: cleanName,
-      headerText,
-      bodyText: bodyText.trim(),
-      footerText,
-      buttons: Array.isArray(buttons) ? buttons : [],
+      headerText: trimmedHeader || undefined,
+      bodyText: trimmedBody,
+      footerText: trimmedFooter || undefined,
+      buttons: normalizedButtons,
       requestedCategory: requestedCat
     });
 
@@ -673,7 +776,7 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
         : undefined;
 
     let template = await MetaTemplate.findOneAndUpdate(
-      { tenantId: tenant._id, name: cleanName, language },
+      { tenantId: tenant._id, name: cleanName, language: cleanLanguage },
       {
         $set: {
           tenantId: tenant._id,
@@ -681,8 +784,8 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
           wabaId,
           metaTemplateId: `meta_${Date.now()}`,
           name: cleanName,
-          displayName: displayName ? displayName.trim() : cleanName,
-          language,
+          displayName: displayName ? String(displayName).trim() : cleanName,
+          language: cleanLanguage,
           category: effectiveCategory,
           requestedCategory: requestedCat,
           detectedIntentCategory: intentResult.recommendedCategory,
@@ -691,8 +794,8 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
           status: 'PENDING',
           components,
           bodyVariableCount,
-          headerType: headerType !== 'NONE' ? headerType : undefined,
-          hasButtons: Array.isArray(buttons) && buttons.length > 0,
+          headerType: effectiveHeaderType,
+          hasButtons: normalizedButtons.length > 0,
           plainTextBody: dual.plainTextBody,
           plainTextMenuPreview: dual.plainTextMenuPreview,
           interactiveOptions: dual.interactiveOptions,
@@ -749,10 +852,23 @@ app.post('/api/tenants/:slug/templates', requireAuth, requireRole('TENANT_ADMIN'
 // Pre-flight Utility vs Marketing intent analyzer + dual-format preview
 app.post('/api/tenants/:slug/templates/analyze-category', requireAuth, async (req, res) => {
   try {
+    const tenant = await Tenant.findOne({ slug: req.params.slug.toLowerCase() });
+    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+    if (req.user!.role !== 'SUPER_ADMIN' && req.user!.tenantId !== tenant._id.toString()) {
+      return res.status(403).json({ error: 'Access denied.' });
+    }
+
     const { name, headerType = 'TEXT', headerText, bodyText = '', footerText, buttons = [], category = 'UTILITY' } = req.body;
     const components: any[] = [];
-    if (headerType !== 'NONE' && headerText) {
-      components.push({ type: 'HEADER', format: headerType, text: headerText });
+    const normalizedHeaderType = String(headerType || 'NONE').trim().toUpperCase();
+    if (normalizedHeaderType && normalizedHeaderType !== 'NONE') {
+      if (normalizedHeaderType === 'TEXT') {
+        if (headerText) {
+          components.push({ type: 'HEADER', format: 'TEXT', text: headerText });
+        }
+      } else {
+        components.push({ type: 'HEADER', format: normalizedHeaderType });
+      }
     }
     components.push({ type: 'BODY', text: bodyText });
     if (footerText) {
@@ -785,11 +901,17 @@ app.post('/api/tenants/:slug/templates/library/install', requireAuth, requireRol
       return res.status(403).json({ error: 'Access denied.' });
     }
     const { templateName, pack = 'salon_core', submitToMeta = true } = req.body || {};
+    const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
+    const vertical =
+      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
+        ? (rawVert.trim().toLowerCase() as 'dental' | 'salon' | 'developer_os' | 'broker_os')
+        : undefined;
     const result = await installLibraryTemplates({
       tenantId: tenant._id.toString(),
       templateName,
       pack,
-      submitToMeta
+      submitToMeta,
+      vertical
     });
     return res.status(200).json({
       message: `Installed ${result.installedCount} library template(s) with dual open-window copy.`,
@@ -833,12 +955,66 @@ app.delete('/api/tenants/:slug/templates/:id', requireAuth, requireRole('TENANT_
       });
     }
 
-    const deleted = await MetaTemplate.findOneAndDelete({
+    if (!mongoose.isValidObjectId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid template ID.' });
+    }
+
+    const tpl = await MetaTemplate.findOne({
       _id: req.params.id,
       tenantId: tenant._id
     });
 
-    if (!deleted) return res.status(404).json({ error: 'Template not found.' });
+    if (!tpl) return res.status(404).json({ error: 'Template not found.' });
+
+    if (tpl.isFixedSystemTemplate) {
+      return res.status(403).json({
+        error: 'System workflow templates cannot be deleted.'
+      });
+    }
+
+    // Best-effort Meta Graph API deletion when live WABA credentials exist
+    const isLiveChannel = (c?: { wabaId?: string; accessToken?: string }) =>
+      Boolean(
+        c?.wabaId &&
+        !c.wabaId.startsWith('waba_mock') &&
+        c.accessToken &&
+        !c.accessToken.startsWith('mock_') &&
+        !c.accessToken.includes('Demo')
+      );
+    const liveChannel =
+      tenant.channels?.find((c) => c.wabaId === tpl.wabaId && isLiveChannel(c)) ||
+      tenant.channels?.find((c) => isLiveChannel(c));
+
+    if (liveChannel) {
+      try {
+        await axios.delete(
+          `https://graph.facebook.com/v22.0/${liveChannel.wabaId}/message_templates?name=${encodeURIComponent(tpl.name)}`,
+          {
+            headers: { Authorization: `Bearer ${liveChannel.accessToken}` },
+            timeout: 8000
+          }
+        );
+      } catch (metaDelErr: any) {
+        console.warn(
+          `[Template Delete] Best-effort Meta Graph API deletion warning for "${tpl.name}":`,
+          metaDelErr?.response?.data?.error?.message || metaDelErr.message
+        );
+      }
+    }
+
+    await MetaTemplate.deleteOne({ _id: tpl._id, tenantId: tenant._id });
+
+    // Delete any linked dual Snippet record when no other language variant remains
+    const remainingCount = await MetaTemplate.countDocuments({
+      tenantId: tenant._id,
+      name: tpl.name
+    });
+    if (remainingCount === 0) {
+      await Snippet.deleteOne({ tenantId: tenant._id, code: tpl.name }).catch((err: any) => {
+        console.warn(`[Template Delete] Failed removing linked snippet "${tpl.name}":`, err.message);
+      });
+    }
+
     return res.status(200).json({ message: 'Template removed successfully.' });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -873,9 +1049,20 @@ app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_A
     const hasLiveChannel = tenant.channels?.some(
       (c) => c.wabaId && !c.wabaId.startsWith('waba_mock') && c.accessToken && !c.accessToken.startsWith('mock_') && !c.accessToken.includes('Demo')
     );
+
+    let metaSyncResult: { synced: number; errors: number; warnings: string[] } | null = null;
+    const syncWarnings: string[] = [];
     if (hasLiveChannel) {
-      await syncTenantTemplates(tenant._id.toString()).catch(() => {});
+      try {
+        metaSyncResult = await syncTenantTemplates(tenant._id.toString(), vertical);
+        if (metaSyncResult.warnings.length > 0) {
+          syncWarnings.push(...metaSyncResult.warnings);
+        }
+      } catch (syncErr: any) {
+        syncWarnings.push(syncErr.message || 'Meta template sync encountered an error.');
+      }
     }
+
     const countQuery: any = { tenantId: tenant._id };
     if (vertical === 'dental') {
       countQuery.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
@@ -884,9 +1071,17 @@ app.post('/api/tenants/:slug/templates/sync', requireAuth, requireRole('TENANT_A
     }
     const count = await MetaTemplate.countDocuments(countQuery);
 
+    const syncErrorCount = metaSyncResult?.errors ?? (syncWarnings.length > 0 ? syncWarnings.length : 0);
+    const hasWarnings = syncWarnings.length > 0 || syncErrorCount > 0;
+
     return res.status(200).json({
-      message: 'Templates successfully synchronized with Meta WhatsApp Business Account.',
-      synced: count
+      message: hasWarnings
+        ? `Template sync completed with warnings: ${syncWarnings[0] || `${syncErrorCount} error(s) during Meta sync.`}`
+        : 'Templates successfully synchronized with Meta WhatsApp Business Account.',
+      synced: count,
+      metaSynced: metaSyncResult?.synced ?? 0,
+      errors: syncErrorCount,
+      warnings: syncWarnings
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });

@@ -5,6 +5,7 @@ import Customer from '../../core/messaging/Customer';
 import Message from '../../core/messaging/Message';
 import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor';
 import { sendMetaCAPIEvent } from '../meta-ads/capiConnector';
+import { decryptSecret } from '../../core/security/secretCrypto';
 
 const STRIPE_API_BASE = 'https://api.stripe.com/v1';
 
@@ -35,8 +36,10 @@ export interface IStripeLinkResponse {
  */
 async function getStripeCredentials(tenantId: string) {
   const tenant = await Tenant.findById(tenantId);
-  const secretKey = tenant?.paymentGateways?.stripe?.secretKey || process.env.STRIPE_SECRET_KEY;
-  const webhookSecret = tenant?.paymentGateways?.stripe?.webhookSecret || process.env.STRIPE_WEBHOOK_SECRET;
+  const secretKey =
+    decryptSecret(tenant?.paymentGateways?.stripe?.secretKey) || process.env.STRIPE_SECRET_KEY;
+  const webhookSecret =
+    decryptSecret(tenant?.paymentGateways?.stripe?.webhookSecret) || process.env.STRIPE_WEBHOOK_SECRET;
 
   return { tenant, secretKey, webhookSecret };
 }
@@ -158,7 +161,8 @@ export async function createStripePaymentLink(params: IStripeLinkRequest): Promi
  * Verifies Stripe-Signature header: t=timestamp,v1=signature
  */
 export function verifyStripeSignature(rawBody: string | Buffer, signatureHeader: string, secret: string): boolean {
-  if (!rawBody || !signatureHeader || !secret) return false;
+  const resolvedSecret = decryptSecret(secret);
+  if (!rawBody || !signatureHeader || !resolvedSecret) return false;
 
   const items = signatureHeader.split(',');
   let timestamp = '';
@@ -181,7 +185,7 @@ export function verifyStripeSignature(rawBody: string | Buffer, signatureHeader:
   const bodyStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
   const signedPayload = `${timestamp}.${bodyStr}`;
   const expectedSignature = crypto
-    .createHmac('sha256', secret)
+    .createHmac('sha256', resolvedSecret)
     .update(signedPayload)
     .digest('hex');
 
@@ -266,8 +270,12 @@ export async function processStripeWebhook(eventData: any) {
     }
 
     // 4. Closed-Loop Meta Conversions API (CAPI) Purchase Event!
-    const metaPixelId = process.env.META_PIXEL_ID;
-    const metaAccessToken = process.env.META_SYSTEM_USER_TOKEN;
+    const tenantForMeta = await Tenant.findById(tenantId).select('integrations.metaAds').lean();
+    const tenantMetaAds = tenantForMeta?.integrations?.metaAds;
+    const metaPixelId = tenantMetaAds?.pixelId || process.env.META_PIXEL_ID;
+    const metaAccessToken =
+      decryptSecret(tenantMetaAds?.accessToken) || process.env.META_SYSTEM_USER_TOKEN;
+    const metaTestEventCode = tenantMetaAds?.testEventCode || undefined;
 
     if (metaPixelId && metaAccessToken) {
       try {
@@ -280,6 +288,7 @@ export async function processStripeWebhook(eventData: any) {
           leadId: customer.metaLeadId,
           value: amountTotal,
           currency,
+          testEventCode: metaTestEventCode,
           customData: {
             paymentGateway: 'Stripe',
             paymentId,

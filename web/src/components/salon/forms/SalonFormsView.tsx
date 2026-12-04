@@ -45,7 +45,7 @@ import {
   Edit2,
   PanelLeftClose,
   X,
-  Table as TableIcon,
+  List,
   LayoutGrid,
 } from 'lucide-react';
 import { Tenant } from '@/types';
@@ -951,7 +951,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                           value: viewMode,
                           onChange: (next) => setViewMode(next as SalonViewMode),
                           options: appendAtlasViewOption([
-                            { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                            { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                             { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                           ]),
                         }
@@ -985,7 +985,13 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             </SalonToolbarBar>
 
       {/* ── MAIN TABBED VIEWS ── */}
-      <div className="lg:flex-1 lg:min-h-0 flex flex-col p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs space-y-4 overflow-y-auto overscroll-contain scrollbar-none">
+      <div
+        className={`lg:flex-1 lg:min-h-0 flex flex-col rounded-2xl space-y-4 overflow-y-auto overscroll-contain scrollbar-none ${
+          activeTab === 'allergies' || viewMode === 'table'
+            ? 'p-4 sm:p-5 salon-tahoe-table-shell'
+            : 'p-0.5'
+        }`}
+      >
 
         {/* ── TAB 1: SUBMISSIONS FEED (GRID OR STICKY TABLE) ── */}
         {activeTab === 'submissions' && (
@@ -1053,7 +1059,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 />
               </div>
             ) : viewMode === 'table' ? (
-              <div className="overflow-x-auto scrollbar-none rounded-xl border border-slate-200/80 dark:border-white/[0.09]">
+              <div className="overflow-x-auto scrollbar-none rounded-xl border border-slate-200/75 dark:border-white/[0.08]">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
                     <tr className="bg-slate-50/70 dark:bg-[#181920]/70 border-b border-slate-100 dark:border-white/[0.09] text-slate-500 dark:text-slate-400 font-semibold text-[11px]">
@@ -1178,11 +1184,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                 <div
                   key={sub._id}
                   onClick={() => handleToggleViewSubmission(sub)}
-                  className={`p-4 rounded-2xl border transition-all cursor-pointer hover:shadow-xs flex flex-col justify-between gap-3 ${
-                    sub.hasAllergies
-                      ? 'bg-rose-50/45 dark:bg-[#181920]/70 border-rose-200/90 dark:border-rose-500/25 hover:border-rose-300 dark:hover:border-rose-500/40'
-                      : 'bg-white dark:bg-[#181920]/60 border-slate-200/80 dark:border-white/[0.09] hover:border-slate-300 dark:hover:border-white/20'
-                  } ${highlightedFormId === `sub-${sub._id}` ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-4 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-3 ${highlightedFormId === `sub-${sub._id}` ? 'salon-atlas-target-ring' : ''}`}
                 >
                   {/* Client & Form Details */}
                   <div className="min-w-0 space-y-2.5">
@@ -1231,7 +1233,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-slate-50/85 dark:bg-black/30 border border-slate-200/60 dark:border-white/[0.08] space-y-1">
+                    <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1">
                       <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug">
                         {sub.formTitle}
                       </div>
@@ -1459,7 +1461,7 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
             {paginatedTemplates.map((tpl) => (
               <div
                 key={tpl._id}
-                className={`p-4 sm:p-5 rounded-2xl bg-white dark:bg-[#181920]/60 border border-slate-200/80 dark:border-white/[0.09] flex flex-col justify-between space-y-4 hover:border-slate-300 dark:hover:border-white/20 transition ${highlightedFormId === `tpl-${tpl._id}` ? 'salon-atlas-target-ring' : ''}`}
+                className={`p-4 sm:p-5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between space-y-4 ${highlightedFormId === `tpl-${tpl._id}` ? 'salon-atlas-target-ring' : ''}`}
               >
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
@@ -1648,7 +1650,11 @@ export const SalonFormsView: React.FC<SalonFormsViewProps> = ({
         isOpen={isFormsInspectorOpen}
         panelKey={formsPanelKey}
         onClose={closeAllFormInspectors}
-        surface="slate"
+        surface={
+          isCreateTemplateOpen || isNewFormOpen || Boolean(activeDispatchTemplate) || Boolean(activeFillTemplate)
+            ? 'glass'
+            : 'slate'
+        }
         size="standard"
         ariaLabel="Consultation Form Inspector"
       >

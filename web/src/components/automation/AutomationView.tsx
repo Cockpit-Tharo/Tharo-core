@@ -29,11 +29,18 @@ import {
 } from './AutomationTypes';
 import { NodeIconBadge } from './NodeIconBadge';
 import { WorkflowCanvas } from './WorkflowCanvas';
-import { NodeInspectorPanel } from './NodeInspectorPanel';
+import {
+  NodeInspectorPanel,
+  ApprovedTemplateOption,
+  WorkspaceAgentOption
+} from './NodeInspectorPanel';
 import { WorkflowsLibraryDrawer } from './WorkflowsLibraryDrawer';
 import { WorkflowRunLogsDrawer } from './WorkflowRunLogsDrawer';
 import { WorkflowSimulatorModal, SimulatorTraceState } from './WorkflowSimulatorModal';
 import { validateWorkflowClient } from './AutomationValidator';
+import { useAdaptiveWorkspaceLayout } from '@/hooks/useAdaptiveWorkspaceLayout';
+import { SalonToolbarOverflowMenu } from '@/components/salon/shared/SalonToolbarPrimitives';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import {
   FolderOpen,
   Plus,
@@ -80,7 +87,13 @@ function inferTriggerType(nodes: WorkflowNodeData[]): string {
     trigger_message: 'first_message',
     trigger_tag_added: 'tag_added',
     trigger_payment: 'payment_received',
-    trigger_manual: 'manual'
+    trigger_manual: 'manual',
+    trigger_inactive: 'trigger_inactive',
+    appointment_booked: 'appointment_booked',
+    appointment_noshow: 'appointment_noshow',
+    appointment_completed: 'appointment_completed',
+    low_stock: 'low_stock',
+    claim_overdue: 'claim_overdue'
   };
   return map[firstTrigger.type] || 'keyword_match';
 }
@@ -214,10 +227,100 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   // Undo / Redo per session
   const [undoStack, setUndoStack] = useState<HistorySnapshot[]>([]);
   const [redoStack, setRedoStack] = useState<HistorySnapshot[]>([]);
+  const historyByWorkflowRef = useRef<
+    Record<string, { undo: HistorySnapshot[]; redo: HistorySnapshot[] }>
+  >({});
+  const prevActiveWorkflowRef = useRef<string | null>(null);
+  const undoStackRef = useRef<HistorySnapshot[]>([]);
+  const redoStackRef = useRef<HistorySnapshot[]>([]);
+  const [verticalNonce, setVerticalNonce] = useState(0);
 
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [statusNotice, setStatusNotice] = useState<string | null>(null);
+  const [pendingCloseTab, setPendingCloseTab] = useState<{
+    tabId: string;
+    title: string;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+
+  // Lifted inspector metadata (fetched once per tenant/vertical instead of every node click)
+  const [inspectorTemplates, setInspectorTemplates] = useState<ApprovedTemplateOption[]>([]);
+  const [inspectorTags, setInspectorTags] = useState<string[]>([]);
+  const [inspectorAgents, setInspectorAgents] = useState<WorkspaceAgentOption[]>([]);
+  const [metadataNonce, setMetadataNonce] = useState(0);
+
+  const { isToolbarCompact, workspaceWidth } = useAdaptiveWorkspaceLayout('automation-workspace', {
+    isRightInspectorOpen: Boolean(inspectedNodeId || rightOverlay !== 'none'),
+    isLeftFilterDockedOpen: paletteOpen
+  });
+
+  useEffect(() => {
+    const onMetaUpdated = () => setMetadataNonce((n) => n + 1);
+    window.addEventListener('tharo:metadata_updated', onMetaUpdated);
+    return () => window.removeEventListener('tharo:metadata_updated', onMetaUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (!tenant) return;
+    let active = true;
+
+    apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`)
+      .then((res) => {
+        if (!active) return;
+        const list: Array<{ name: string; language?: string; category?: string }> = Array.isArray(
+          res.templates
+        )
+          ? res.templates
+          : [];
+        setInspectorTemplates(
+          list.map((t) => ({
+            name: t.name,
+            language: t.language || 'en',
+            category: t.category
+          }))
+        );
+      })
+      .catch(() => {
+        if (active) setInspectorTemplates([]);
+      });
+
+    apiClient(`/api/customers/tags?tenantId=${tenant.id}`)
+      .then((res) => {
+        if (!active) return;
+        const raw: Array<string | { name?: string }> = Array.isArray(res.tags) ? res.tags : [];
+        setInspectorTags(
+          raw.map((t) => (typeof t === 'string' ? t : t.name || '')).filter(Boolean)
+        );
+      })
+      .catch(() => {
+        if (active) setInspectorTags([]);
+      });
+
+    apiClient('/api/agents')
+      .then((res) => {
+        if (!active) return;
+        const raw: Array<{ _id?: string; id?: string; name?: string; role?: string }> = Array.isArray(
+          res.agents
+        )
+          ? res.agents
+          : Array.isArray(res.users)
+          ? res.users
+          : [];
+        setInspectorAgents(
+          raw
+            .filter((a) => (a._id || a.id) && a.name)
+            .map((a) => ({ _id: String(a._id || a.id), name: String(a.name), role: a.role }))
+        );
+      })
+      .catch(() => {
+        if (active) setInspectorAgents([]);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [tenant, verticalNonce, metadataNonce]);
 
   const showToast = useCallback((msg: string) => {
     setStatusNotice(msg);
@@ -255,8 +358,6 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
       setActiveWorkflowId(doc._id);
       setSelectedNodeIds([]);
       setSelectedEdgeId(null);
-      setUndoStack([]);
-      setRedoStack([]);
       setFitViewNonce((n) => n + 1);
     },
     [hydrateDraftFromDoc]
@@ -315,11 +416,48 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     [openWorkflowInTab]
   );
 
+  useEffect(() => {
+    undoStackRef.current = undoStack;
+    redoStackRef.current = redoStack;
+  }, [undoStack, redoStack]);
+
+  // Isolate Undo/Redo history per workflow so switching tabs never corrupts another graph
+  useEffect(() => {
+    const prevId = prevActiveWorkflowRef.current;
+    if (prevId === activeWorkflowId) return;
+    if (prevId) {
+      historyByWorkflowRef.current[prevId] = {
+        undo: undoStackRef.current,
+        redo: redoStackRef.current
+      };
+    }
+    const next = activeWorkflowId ? historyByWorkflowRef.current[activeWorkflowId] : undefined;
+    prevActiveWorkflowRef.current = activeWorkflowId;
+    setUndoStack(next?.undo || []);
+    setRedoStack(next?.redo || []);
+  }, [activeWorkflowId]);
+
+  // Reload Studio when the active OS vertical changes
+  useEffect(() => {
+    const onVerticalChanged = () => setVerticalNonce((n) => n + 1);
+    window.addEventListener('tharo:vertical_changed', onVerticalChanged);
+    return () => window.removeEventListener('tharo:vertical_changed', onVerticalChanged);
+  }, []);
+
   // Initial fetch + consume any queued deep-link command from Suggestions
   useEffect(() => {
     let mounted = true;
     const init = async () => {
       setIsLoading(true);
+      if (verticalNonce > 0) {
+        historyByWorkflowRef.current = {};
+        setDraftCache({});
+        setOpenTabIds([]);
+        setActiveWorkflowId(null);
+        setInspectedNodeId(null);
+        setSelectedNodeIds([]);
+        if (typeof window !== 'undefined') localStorage.removeItem(WORKFLOW_OPEN_TABS_KEY);
+      }
       try {
         const [wfRes] = await Promise.all([
           apiClient('/api/workflows'),
@@ -378,7 +516,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     return () => {
       mounted = false;
     };
-  }, [showToast, refreshStudioHealth, applyStudioCommand]);
+  }, [showToast, refreshStudioHealth, applyStudioCommand, verticalNonce]);
 
   // Listen for live commands while Studio is already mounted
   useEffect(() => {
@@ -659,14 +797,28 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   };
 
   const handleImportWorkflowJson = async (jsonText: string) => {
+    let parsed: {
+      name?: string;
+      description?: string;
+      triggerType?: string;
+      nodes?: unknown[];
+      edges?: WorkflowEdgeData[];
+    };
     try {
-      const parsed = JSON.parse(jsonText);
-      const rawNodes = Array.isArray(parsed.nodes) ? parsed.nodes : [];
-      const rawEdges = Array.isArray(parsed.edges) ? parsed.edges : [];
-      if (rawNodes.length === 0) {
-        showToast('Imported JSON has no workflow nodes');
-        return;
-      }
+      parsed = JSON.parse(jsonText);
+    } catch {
+      showToast('Invalid workflow JSON format');
+      return;
+    }
+
+    const rawNodes = Array.isArray(parsed?.nodes) ? parsed.nodes : [];
+    const rawEdges = Array.isArray(parsed?.edges) ? parsed.edges : [];
+    if (rawNodes.length === 0) {
+      showToast('Imported JSON has no workflow nodes');
+      return;
+    }
+
+    try {
       const normalized = normalizeWorkflowNodes(rawNodes);
       const res = await apiClient('/api/workflows', {
         method: 'POST',
@@ -684,8 +836,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
       openWorkflowInTab(created);
       setLibraryOpen(false);
       showToast(`Imported ${created.name}`);
-    } catch {
-      showToast('Invalid workflow JSON format');
+    } catch (err: unknown) {
+      showToast(getErrorMessage(err, 'Failed to import workflow'));
     }
   };
 
@@ -745,18 +897,37 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     }
   };
 
-  const handleCloseTab = (e: React.MouseEvent, tabId: string) => {
+  const executeCloseTab = useCallback(
+    (tabId: string) => {
+      const nextTabs = openTabIds.filter((id) => id !== tabId);
+      setOpenTabIds(nextTabs);
+      if (typeof window !== 'undefined') {
+        localStorage.setItem(WORKFLOW_OPEN_TABS_KEY, JSON.stringify(nextTabs));
+      }
+      if (activeWorkflowId === tabId) {
+        setActiveWorkflowId(nextTabs[0] || null);
+        setSelectedNodeIds([]);
+        setSelectedEdgeId(null);
+        setInspectedNodeId(null);
+      }
+      setPendingCloseTab(null);
+    },
+    [openTabIds, activeWorkflowId]
+  );
+
+  const handleCloseTab = (e: React.MouseEvent<HTMLButtonElement>, tabId: string) => {
     e.stopPropagation();
-    const nextTabs = openTabIds.filter((id) => id !== tabId);
-    setOpenTabIds(nextTabs);
-    if (typeof window !== 'undefined') {
-      localStorage.setItem(WORKFLOW_OPEN_TABS_KEY, JSON.stringify(nextTabs));
+    const draft = draftCache[tabId];
+    if (draft?.dirty) {
+      const wf = workflows.find((w) => w._id === tabId);
+      setPendingCloseTab({
+        tabId,
+        title: draft.name || wf?.name || 'Workflow',
+        anchorEl: e.currentTarget
+      });
+      return;
     }
-    if (activeWorkflowId === tabId) {
-      setActiveWorkflowId(nextTabs[0] || null);
-      setSelectedNodeIds([]);
-      setSelectedEdgeId(null);
-    }
+    executeCloseTab(tabId);
   };
 
   // Subgraph Copy & Paste across Open Workflow Tabs
@@ -837,6 +1008,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
         idsToDelete.length > 1 ? 'Delete nodes' : 'Delete node'
       );
       setSelectedNodeIds((prev) => prev.filter((id) => !rmSet.has(id)));
+      setInspectedNodeId((prev) => (prev && rmSet.has(prev) ? null : prev));
     },
     [activeDraft, commitGraphEdit]
   );
@@ -876,6 +1048,24 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
       if (isMod && e.key.toLowerCase() === 's') {
         e.preventDefault();
         saveRef.current();
+        return;
+      }
+
+      if (e.key === 'Escape') {
+        if (pendingCloseTab) {
+          setPendingCloseTab(null);
+        } else if (diagnosticsOpen) {
+          setDiagnosticsOpen(false);
+        } else if (inspectedNodeId) {
+          setInspectedNodeId(null);
+        } else if (selectedNodeIds.length > 0 || selectedEdgeId) {
+          setSelectedNodeIds([]);
+          setSelectedEdgeId(null);
+        } else if (rightOverlay !== 'none') {
+          setRightOverlay('none');
+        } else if (libraryOpen) {
+          setLibraryOpen(false);
+        }
         return;
       }
 
@@ -922,18 +1112,6 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
         }
         return;
       }
-      if (e.key === 'Escape') {
-        if (inspectedNodeId) {
-          setInspectedNodeId(null);
-        } else if (selectedNodeIds.length > 0 || selectedEdgeId) {
-          setSelectedNodeIds([]);
-          setSelectedEdgeId(null);
-        } else if (rightOverlay !== 'none') {
-          setRightOverlay('none');
-        } else if (libraryOpen) {
-          setLibraryOpen(false);
-        }
-      }
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -951,7 +1129,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
     selectedEdgeId,
     activeDraft,
     rightOverlay,
-    libraryOpen
+    libraryOpen,
+    diagnosticsOpen,
+    pendingCloseTab
   ]);
 
   const handleAddNodeAtPosition = (paletteType: string, pos?: { x: number; y: number }) => {
@@ -1032,14 +1212,14 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
   return (
     <MotionConfig reducedMotion="user">
       <div
+        id="automation-workspace"
+        data-tahoe-tooltip-scope="true"
         className={`relative w-full h-full flex flex-col overflow-hidden ${styles.studioShell} ${isDarkMode ? styles.studioShellDark : ''
           }`}
       >
         {/* Top Floating Optical Liquid Glass Studio Bar */}
         <header className="relative z-20 px-3 pt-3 pb-1 shrink-0">
-          <div
-            className={`rounded-2xl px-3 py-2 flex items-center justify-between gap-2 flex-wrap ${styles.glassPanel}`}
-          >
+          <div className="salon-tahoe-toolbar rounded-2xl p-2 flex items-center justify-between gap-2 flex-wrap">
             {/* Left Cluster: Library, New, Open Tabs, Active Name */}
             <div className="flex items-center gap-2 min-w-0 flex-wrap">
               <button
@@ -1050,8 +1230,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   setInspectedNodeId(null);
                   setLibraryOpen((v) => !v);
                 }}
+                aria-label="Toggle workflow library"
+                data-tahoe-tooltip="Workflow Library"
                 className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${libraryOpen
-                  ? 'bg-[#008069] text-white'
+                  ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
                   : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-800 dark:text-zinc-100 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
                   }`}
               >
@@ -1062,7 +1244,8 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
               <button
                 type="button"
                 onClick={handleCreateBlank}
-                title="Create new blank workflow"
+                aria-label="Create new blank workflow"
+                data-tahoe-tooltip="Create new blank workflow"
                 className="flex items-center gap-1 h-8 px-2.5 rounded-xl text-[12px] font-medium bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14] cursor-pointer transition"
               >
                 <Plus className="w-3.5 h-3.5" />
@@ -1080,27 +1263,39 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                     return (
                       <div
                         key={tabId}
-                        onClick={() => {
-                          setActiveWorkflowId(tabId);
-                          setSelectedNodeIds([]);
-                          setSelectedEdgeId(null);
-                          setFitViewNonce((n) => n + 1);
-                        }}
-                        className={`group flex items-center gap-1.5 h-7 px-2.5 rounded-[9px] text-[11.5px] font-medium cursor-pointer transition shrink-0 ${isActive
+                        className={`group flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-[9px] text-[11.5px] font-medium transition shrink-0 ${isActive
                           ? `${styles.segmentedActivePill} text-slate-900 dark:text-white font-semibold`
                           : 'text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                           }`}
                       >
-                        <span className="max-w-[120px] truncate">{title}</span>
-                        {draft?.dirty && (
-                          <span className="text-[10px] text-amber-600 dark:text-amber-400">*</span>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveWorkflowId(tabId);
+                            setSelectedNodeIds([]);
+                            setSelectedEdgeId(null);
+                            setInspectedNodeId(null);
+                            setFitViewNonce((n) => n + 1);
+                          }}
+                          className="flex items-center gap-1 cursor-pointer text-left focus:outline-none"
+                        >
+                          <span className="max-w-[120px] truncate">{title}</span>
+                          {draft?.dirty && (
+                            <span
+                              aria-label="Unsaved changes"
+                              className="text-[10px] text-amber-600 dark:text-amber-400"
+                            >
+                              *
+                            </span>
+                          )}
+                        </button>
                         {openTabIds.length > 1 && (
                           <button
                             type="button"
                             onClick={(e) => handleCloseTab(e, tabId)}
-                            className="opacity-60 hover:opacity-100 cursor-pointer"
-                            title="Close tab"
+                            aria-label={`Close ${title} tab`}
+                            data-tahoe-tooltip="Close tab"
+                            className="w-5 h-5 rounded-md flex items-center justify-center opacity-60 hover:opacity-100 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1124,7 +1319,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                         [activeWorkflowId]: { ...activeDraft, name: e.target.value, dirty: true }
                       }));
                     }}
-                    className="w-44 sm:w-52 px-2.5 py-1 text-[13px] font-semibold rounded-xl bg-transparent hover:bg-black/[0.04] focus:bg-white dark:hover:bg-white/[0.06] dark:focus:bg-[#141418] text-slate-900 dark:text-white outline-none border border-transparent focus:border-[#008069] transition"
+                    className="w-40 sm:w-52 px-2.5 py-1 text-[13px] font-semibold rounded-xl bg-transparent hover:bg-black/[0.04] focus:bg-white dark:hover:bg-white/[0.06] dark:focus:bg-[#141418] text-slate-900 dark:text-white outline-none border border-transparent focus:border-slate-400 dark:focus:border-white/25 transition"
                     aria-label="Workflow name"
                   />
                   {activeDraft.dirty && (
@@ -1138,61 +1333,57 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
 
             {/* Right Cluster: Edit History, Copy/Paste, Layout, Test, Runs, Power, Save */}
             <div className="flex items-center gap-1.5 flex-wrap">
-              <button
-                type="button"
-                disabled={undoStack.length === 0}
-                onClick={handleUndo}
-                title={
-                  undoStack.length > 0
-                    ? `Undo: ${undoStack[undoStack.length - 1].label} (Cmd+Z)`
-                    : 'Nothing to undo'
-                }
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] disabled:opacity-35 cursor-pointer transition"
-              >
-                <Undo2 className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                disabled={redoStack.length === 0}
-                onClick={handleRedo}
-                title={
-                  redoStack.length > 0
-                    ? `Redo: ${redoStack[redoStack.length - 1].label} (Cmd+Shift+Z)`
-                    : 'Nothing to redo'
-                }
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] disabled:opacity-35 cursor-pointer transition"
-              >
-                <Redo2 className="w-4 h-4" />
-              </button>
-
-              {selectedNodeIds.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleCopySelection}
-                  title="Copy selected subgraph (Cmd+C)"
-                  className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer transition"
-                >
-                  <ClipboardCopy className="w-4 h-4" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handlePasteSelection}
-                title="Paste copied nodes (Cmd+V)"
-                className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer transition"
-              >
-                <ClipboardPaste className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleAutoLayout}
-                title="Tidy canvas spacing left-to-right"
-                className="flex items-center gap-1 h-8 px-2.5 rounded-xl text-[12px] font-medium text-slate-700 dark:text-zinc-200 hover:bg-black/[0.06] dark:hover:bg-white/[0.1] cursor-pointer transition"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Tidy</span>
-              </button>
+              <SalonToolbarOverflowMenu
+                compact={isToolbarCompact || workspaceWidth < 1140}
+                hoverHighlightTone="default"
+                label="Canvas editing tools"
+                items={[
+                  {
+                    id: 'undo',
+                    label: 'Undo',
+                    title:
+                      undoStack.length > 0
+                        ? `Undo: ${undoStack[undoStack.length - 1].label} (Cmd+Z)`
+                        : 'Nothing to undo',
+                    icon: <Undo2 className="w-3.5 h-3.5" />,
+                    disabled: undoStack.length === 0,
+                    onClick: handleUndo
+                  },
+                  {
+                    id: 'redo',
+                    label: 'Redo',
+                    title:
+                      redoStack.length > 0
+                        ? `Redo: ${redoStack[redoStack.length - 1].label} (Cmd+Shift+Z)`
+                        : 'Nothing to redo',
+                    icon: <Redo2 className="w-3.5 h-3.5" />,
+                    disabled: redoStack.length === 0,
+                    onClick: handleRedo
+                  },
+                  {
+                    id: 'copy',
+                    label: 'Copy Selection',
+                    title: 'Copy selected subgraph (Cmd+C)',
+                    icon: <ClipboardCopy className="w-3.5 h-3.5" />,
+                    hidden: selectedNodeIds.length === 0,
+                    onClick: handleCopySelection
+                  },
+                  {
+                    id: 'paste',
+                    label: 'Paste Nodes',
+                    title: 'Paste copied nodes (Cmd+V)',
+                    icon: <ClipboardPaste className="w-3.5 h-3.5" />,
+                    onClick: handlePasteSelection
+                  },
+                  {
+                    id: 'tidy',
+                    label: 'Tidy Layout',
+                    title: 'Tidy canvas spacing left-to-right',
+                    icon: <Sparkles className="w-3.5 h-3.5" />,
+                    onClick: handleAutoLayout
+                  }
+                ]}
+              />
 
               {activeWorkflowId && (
                 <>
@@ -1200,8 +1391,9 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                     <button
                       type="button"
                       onClick={() => setDiagnosticsOpen((v) => !v)}
-                      title="Inspect pre-flight workflow checks"
-                      className={`flex items-center gap-1 h-8 px-2.5 rounded-xl text-[11.5px] font-medium cursor-pointer transition ${diagnostics.errors.length > 0
+                      aria-label="Inspect pre-flight workflow checks"
+                      data-tahoe-tooltip="Inspect pre-flight workflow checks"
+                      className={`flex items-center gap-1 h-8 px-2.5 rounded-xl text-[11.5px] font-medium tabular-nums cursor-pointer transition ${diagnostics.errors.length > 0
                         ? 'bg-rose-500/10 text-rose-600 dark:text-rose-400'
                         : 'bg-amber-500/10 text-amber-700 dark:text-amber-400'
                         }`}
@@ -1227,8 +1419,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                       setSelectedNodeIds([]);
                       setRightOverlay((v) => (v === 'simulator' ? 'none' : 'simulator'));
                     }}
+                    aria-label="Test workflow in simulator"
+                    data-tahoe-tooltip="Simulate workflow"
                     className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${rightOverlay === 'simulator'
-                      ? 'bg-sky-600 text-white'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
                       : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
                       }`}
                   >
@@ -1236,37 +1430,39 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                     <span>Test</span>
                   </button>
 
-                  {!activeWorkflowId.startsWith('draft_') && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setLibraryOpen(false);
-                        setDiagnosticsOpen(false);
-                        setSelectedNodeIds([]);
-                        setRunLogsLaunchConfig({
-                          runId: workflowHealthMap[activeWorkflowId]?.lastFailedRunId || null,
-                          statusFilter: activeRecentFailures > 0 ? 'failed' : 'all',
-                        });
-                        setRightOverlay((v) => (v === 'runs' ? 'none' : 'runs'));
-                      }}
-                      className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${rightOverlay === 'runs'
-                        ? 'bg-slate-800 text-white dark:bg-white dark:text-slate-900'
-                        : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
-                        }`}
-                    >
-                      <History className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">Runs</span>
-                      {activeRecentFailures > 0 && (
-                        <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
-                          ({activeRecentFailures})
-                        </span>
-                      )}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      setDiagnosticsOpen(false);
+                      setSelectedNodeIds([]);
+                      setRunLogsLaunchConfig({
+                        runId: workflowHealthMap[activeWorkflowId]?.lastFailedRunId || null,
+                        statusFilter: activeRecentFailures > 0 ? 'failed' : 'all',
+                      });
+                      setRightOverlay((v) => (v === 'runs' ? 'none' : 'runs'));
+                    }}
+                    aria-label="View workflow run logs"
+                    data-tahoe-tooltip="Workflow run logs"
+                    className={`flex items-center gap-1 h-8 px-3 rounded-xl text-[12px] font-medium cursor-pointer transition ${rightOverlay === 'runs'
+                      ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-xs'
+                      : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-700 dark:text-zinc-200 hover:bg-black/[0.08] dark:hover:bg-white/[0.14]'
+                      }`}
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Runs</span>
+                    {activeRecentFailures > 0 && (
+                      <span className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 tabular-nums">
+                        ({activeRecentFailures})
+                      </span>
+                    )}
+                  </button>
 
                   <button
                     type="button"
                     onClick={() => handleToggleEnabled()}
+                    aria-label={activeDraft?.enabled ? 'Pause workflow' : 'Activate workflow'}
+                    data-tahoe-tooltip={activeDraft?.enabled ? 'Pause workflow' : 'Activate workflow'}
                     className={`flex items-center gap-1.5 h-8 px-3 rounded-xl text-[12px] font-semibold cursor-pointer transition ${activeDraft?.enabled
                       ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400'
                       : 'bg-black/[0.04] dark:bg-white/[0.08] text-slate-600 dark:text-zinc-400'
@@ -1280,24 +1476,25 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                     type="button"
                     disabled={isSaving}
                     onClick={handleSave}
+                    data-tahoe-tooltip="Save workflow (Cmd+S)"
                     className="flex items-center gap-1.5 h-8 px-3.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-[12px] font-semibold cursor-pointer transition disabled:opacity-50"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>{isSaving ? 'Saving...' : 'Save'}</span>
+                    <span>{isSaving ? 'Saving' : 'Save'}</span>
                   </button>
                 </>
               )}
             </div>
           </div>
 
-          {/* Quiet 1-line Contextual Next-Step Strip Linked to Suggestions Engine */}
+          {/* Quiet Contextual Next-Step Strip Linked to Suggestions Engine */}
           {activeWorkflowGuidance && (
             <div
               data-testid="studio-next-step-strip"
               className="px-2.5 pt-1.5 flex items-center justify-between gap-3 text-[12px]"
             >
               <span
-                className={`truncate font-medium ${activeWorkflowGuidance.tone === 'error'
+                className={`whitespace-normal break-words font-medium ${activeWorkflowGuidance.tone === 'error'
                   ? 'text-rose-600 dark:text-rose-400'
                   : activeWorkflowGuidance.tone === 'ready' || activeWorkflowGuidance.tone === 'live'
                     ? 'text-[#008069] dark:text-[#00a884]'
@@ -1347,7 +1544,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
 
           {/* Ephemeral Toast Status Feedback */}
           {statusNotice && (
-            <div className="absolute left-1/2 -translate-x-1/2 top-20 z-50 max-w-[calc(100vw-2rem)] truncate px-3.5 py-1.5 rounded-full bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-medium shadow-lg pointer-events-none">
+            <div className="absolute left-1/2 -translate-x-1/2 top-20 z-50 max-w-[min(420px,calc(100vw-2rem))] whitespace-normal break-words text-center px-3.5 py-1.5 rounded-2xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[12px] font-medium shadow-lg pointer-events-none">
               {statusNotice}
             </div>
           )}
@@ -1418,7 +1615,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
           {/* Left Floating Liquid Glass Node Palette */}
           {paletteOpen && activeDraft && (
             <aside
-              className={`fixed md:static top-24 md:top-auto left-3 bottom-3 md:m-3 md:mr-0 flex flex-col w-[264px] z-30 md:z-20 rounded-3xl overflow-hidden shrink-0 ${styles.glassPanel}`}
+              className={`fixed md:static top-24 md:top-auto left-3 bottom-3 md:m-3 md:mr-0 flex flex-col w-[264px] z-30 md:z-20 rounded-3xl overflow-hidden shrink-0 salon-tahoe-drawer-glass`}
             >
               <div className="px-3.5 pt-3.5 pb-2.5 flex items-center justify-between gap-2">
                 <div>
@@ -1432,23 +1629,35 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setPaletteOpen(false)}
-                  title="Collapse palette"
-                  className="w-7 h-7 rounded-full flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+                  aria-label="Collapse palette"
+                  data-tahoe-tooltip="Collapse palette"
+                  className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
                 >
                   <PanelLeftClose className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="px-3.5 pb-2.5">
-                <div className="relative">
-                  <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+                <div className="salon-tahoe-search-well h-8 px-2.5 rounded-xl flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                   <input
                     type="text"
                     value={paletteSearch}
                     onChange={(e) => setPaletteSearch(e.target.value)}
-                    placeholder="Filter blocks..."
-                    className="w-full pl-8 pr-2.5 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/85 border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-white outline-none"
+                    placeholder="Filter blocks"
+                    aria-label="Filter building blocks"
+                    className="flex-1 min-w-0 bg-transparent text-[12px] text-slate-900 dark:text-white placeholder:text-slate-400 outline-none"
                   />
+                  {paletteSearch && (
+                    <button
+                      type="button"
+                      onClick={() => setPaletteSearch('')}
+                      aria-label="Clear block search"
+                      className="w-4 h-4 rounded-full bg-slate-300/80 dark:bg-white/15 flex items-center justify-center text-slate-600 dark:text-zinc-200 hover:bg-slate-400/80 cursor-pointer shrink-0"
+                    >
+                      <X className="w-2.5 h-2.5" />
+                    </button>
+                  )}
                 </div>
               </div>
 
@@ -1475,10 +1684,10 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                           >
                             <NodeIconBadge type={def.type} size="sm" />
                             <div className="min-w-0 flex-1">
-                              <div className="text-[12px] font-semibold text-slate-800 dark:text-zinc-100 truncate">
+                              <div className="text-[12px] font-semibold text-slate-800 dark:text-zinc-100 leading-snug break-words">
                                 {def.label}
                               </div>
-                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 truncate">
+                              <div className="text-[10.5px] text-slate-500 dark:text-zinc-400 leading-snug break-words">
                                 {def.subtitle}
                               </div>
                             </div>
@@ -1535,6 +1744,16 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 diagnosticsByNode={diagnostics.byNodeId}
                 simTraceState={simTraceState}
                 fitViewNonce={fitViewNonce}
+                isDarkMode={isDarkMode}
+                rightDrawerOffsetPx={
+                  rightOverlay === 'simulator'
+                    ? 400
+                    : rightOverlay === 'runs'
+                    ? 380
+                    : inspectedNode
+                    ? 340
+                    : 0
+                }
                 onSelectNodes={(ids) => {
                   setSelectedNodeIds(ids);
                   if (ids.length === 0 || ids.length > 1) setInspectedNodeId(null);
@@ -1621,9 +1840,11 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
 
               {inspectedNode && activeDraft && rightOverlay === 'none' && (
                 <NodeInspectorPanel
-                  key={inspectedNode.id}
                   node={inspectedNode}
                   tenant={tenant}
+                  templates={inspectorTemplates}
+                  tenantTags={inspectorTags}
+                  tenantAgents={inspectorAgents}
                   onChangeNode={(updated) => {
                     commitGraphEdit(
                       activeNodes.map((n) => (n.id === updated.id ? updated : n)),
@@ -1647,7 +1868,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                   onPointerDown={(e) => e.stopPropagation()}
                   className={`absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full ${styles.glassPanel}`}
                 >
-                  <span className="text-[12px] font-semibold text-slate-800 dark:text-zinc-100">
+                  <span className="text-[12px] font-semibold text-slate-800 dark:text-zinc-100 tabular-nums">
                     {selectedNodeIds.length} selected
                   </span>
                   <button
@@ -1687,7 +1908,7 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 />
               )}
 
-              {rightOverlay === 'runs' && activeWorkflowId && !activeWorkflowId.startsWith('draft_') && activeDraft && (
+              {rightOverlay === 'runs' && activeWorkflowId && activeDraft && (
                 <WorkflowRunLogsDrawer
                   key={`${activeWorkflowId}_${runLogsLaunchConfig.runId || 'all'}`}
                   workflowId={activeWorkflowId}
@@ -1707,6 +1928,24 @@ export const AutomationView: React.FC<AutomationViewProps> = ({
                 />
               )}
             </AnimatePresence>
+
+            <TahoeConfirmPopover
+              open={Boolean(pendingCloseTab)}
+              title="Close unsaved workflow?"
+              description={
+                pendingCloseTab
+                  ? `"${pendingCloseTab.title}" has unsaved changes. Closing this tab will keep the last saved version in your library.`
+                  : ''
+              }
+              confirmLabel="Close Tab"
+              cancelLabel="Keep Editing"
+              tone="warning"
+              anchorEl={pendingCloseTab?.anchorEl || null}
+              onConfirm={() => {
+                if (pendingCloseTab) executeCloseTab(pendingCloseTab.tabId);
+              }}
+              onCancel={() => setPendingCloseTab(null)}
+            />
           </div>
         </div>
       </div>

@@ -1,12 +1,22 @@
 import axios from 'axios';
 import crypto from 'crypto';
+import { decryptSecret } from '../../core/security/secretCrypto';
 
 const GRAPH_URL = 'https://graph.facebook.com/v22.0';
+
+export type MetaCAPIEventName =
+  | 'Schedule'
+  | 'Purchase'
+  | 'Lead'
+  | 'QualifiedLead'
+  | 'Contact'
+  | 'CompleteRegistration'
+  | (string & {});
 
 export interface IMetaCAPIEventOptions {
   pixelId: string;
   accessToken: string;
-  eventName: 'Schedule' | 'Purchase' | 'Lead' | 'Contact' | 'CompleteRegistration';
+  eventName: MetaCAPIEventName;
   eventTime?: number; // Unix timestamp in seconds
   userPhone: string;
   userEmail?: string;
@@ -15,6 +25,7 @@ export interface IMetaCAPIEventOptions {
   currency?: string;
   customData?: Record<string, any>;
   eventId?: string; // For deduplication against browser pixel
+  testEventCode?: string; // Optional Meta Events Manager test_event_code for diagnostics
 }
 
 function hashSHA256(value: string): string {
@@ -39,8 +50,18 @@ export async function sendMetaCAPIEvent(options: IMetaCAPIEventOptions) {
     value = 0,
     currency = 'INR',
     customData = {},
-    eventId
+    eventId,
+    testEventCode
   } = options;
+
+  const resolvedToken = decryptSecret(accessToken);
+  if (!pixelId || !resolvedToken) {
+    return {
+      success: false,
+      error: 'Meta Pixel ID or Access Token is missing.',
+      statusCode: 400
+    };
+  }
 
   // Clean and hash phone number (E.164 without leading +)
   const cleanDigits = userPhone.replace(/[^0-9]/g, '');
@@ -58,7 +79,7 @@ export async function sendMetaCAPIEvent(options: IMetaCAPIEventOptions) {
     userData.lead_id = leadId; // Critical for Meta Conversion Leads CRM optimization
   }
 
-  const payload = {
+  const payload: Record<string, any> = {
     data: [
       {
         event_name: eventName,
@@ -75,13 +96,22 @@ export async function sendMetaCAPIEvent(options: IMetaCAPIEventOptions) {
     ]
   };
 
+  if (testEventCode && testEventCode.trim()) {
+    payload.test_event_code = testEventCode.trim();
+  }
+
   try {
-    const url = `${GRAPH_URL}/${pixelId}/events?access_token=${accessToken}`;
+    const url = `${GRAPH_URL}/${pixelId}/events?access_token=${encodeURIComponent(resolvedToken)}`;
     const response = await axios.post(url, payload);
     console.log(`[Meta CAPI] Dispatched "${eventName}" event to Pixel ${pixelId} (Events received: ${response.data.events_received})`);
     return { success: true, eventsReceived: response.data.events_received };
   } catch (err: any) {
+    const graphError = err.response?.data?.error?.message || err.message;
     console.error('[Meta CAPI Error] Failed to send conversion event:', err.response?.data || err.message);
-    return { success: false, error: err.message };
+    return {
+      success: false,
+      error: graphError,
+      statusCode: err.response?.status
+    };
   }
 }

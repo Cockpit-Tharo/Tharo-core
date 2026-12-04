@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useRef, useState, useCallback, useEffect } from 'react';
+import React, { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import {
   WorkflowNodeData,
   WorkflowEdgeData,
@@ -11,6 +11,7 @@ import {
   getPaletteDef
 } from './AutomationTypes';
 import { NodeIconBadge } from './NodeIconBadge';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import {
   ZoomIn,
   ZoomOut,
@@ -49,6 +50,8 @@ interface WorkflowCanvasProps {
   onDeleteEdge: (edgeId: string) => void;
   onUpdateEdgeLabel?: (edgeId: string, label: string) => void;
   fitViewNonce?: number;
+  isDarkMode?: boolean;
+  rightDrawerOffsetPx?: number;
 }
 
 function getOutputPortCoords(node: WorkflowNodeData, handleId?: string): { x: number; y: number } {
@@ -97,11 +100,15 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
   onDeleteNode,
   onDeleteEdge,
   onUpdateEdgeLabel,
-  fitViewNonce = 0
+  fitViewNonce = 0,
+  isDarkMode = false,
+  rightDrawerOffsetPx = 0
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 80, y: 60 });
   const [zoom, setZoom] = useState<number>(1);
+  const panRef = useRef(pan);
+  const zoomRef = useRef(zoom);
   const [toolMode, setToolMode] = useState<'select' | 'pan'>('select');
   const [showMinimap, setShowMinimap] = useState<boolean>(true);
   const [dropPreview, setDropPreview] = useState<{ x: number; y: number } | null>(null);
@@ -166,34 +173,58 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
   }, [nodes]);
 
   useEffect(() => {
+    panRef.current = pan;
+    zoomRef.current = zoom;
+  }, [pan, zoom]);
+
+  useEffect(() => {
     if (fitViewNonce > 0) {
       handleFitView();
     }
   }, [fitViewNonce, handleFitView]);
 
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    if (e.ctrlKey || e.metaKey) {
-      const rect = containerRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      const factor = e.deltaY < 0 ? 1.08 : 0.92;
-      const nextZoom = Math.min(1.65, Math.max(0.35, Number((zoom * factor).toFixed(2))));
-      const cx = e.clientX - rect.left;
-      const cy = e.clientY - rect.top;
-      const worldX = (cx - pan.x) / zoom;
-      const worldY = (cy - pan.y) / zoom;
-      setZoom(nextZoom);
-      setPan({
-        x: Math.round(cx - worldX * nextZoom),
-        y: Math.round(cy - worldY * nextZoom)
-      });
-    } else {
-      setPan((prev) => ({
-        x: Math.round(prev.x - e.deltaX),
-        y: Math.round(prev.y - e.deltaY)
-      }));
-    }
-  };
+  // Attach non-passive native wheel listener so Ctrl+Wheel / pinch zoom never zooms the browser page or logs passive-listener warnings
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+
+    const handleNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey || e.metaKey) {
+        const rect = el.getBoundingClientRect();
+        const curZoom = zoomRef.current;
+        const curPan = panRef.current;
+        const factor = e.deltaY < 0 ? 1.08 : 0.92;
+        const nextZoom = Math.min(1.65, Math.max(0.35, Number((curZoom * factor).toFixed(2))));
+        const cx = e.clientX - rect.left;
+        const cy = e.clientY - rect.top;
+        const worldX = (cx - curPan.x) / curZoom;
+        const worldY = (cy - curPan.y) / curZoom;
+        const nextPan = {
+          x: Math.round(cx - worldX * nextZoom),
+          y: Math.round(cy - worldY * nextZoom)
+        };
+        zoomRef.current = nextZoom;
+        panRef.current = nextPan;
+        setZoom(nextZoom);
+        setPan(nextPan);
+      } else {
+        setPan((prev) => {
+          const next = {
+            x: Math.round(prev.x - e.deltaX),
+            y: Math.round(prev.y - e.deltaY)
+          };
+          panRef.current = next;
+          return next;
+        });
+      }
+    };
+
+    el.addEventListener('wheel', handleNativeWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', handleNativeWheel);
+    };
+  }, []);
 
   const handleBackgroundPointerDown = (e: React.PointerEvent) => {
     if (e.button === 1 || toolMode === 'pan' || e.altKey) {
@@ -438,9 +469,35 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
   };
 
   // Resolve live positions merging active dragOffsets
-  const renderedNodes = nodes.map((n) =>
-    dragOffsets[n.id] ? { ...n, position: dragOffsets[n.id] } : n
+  const renderedNodes = useMemo(
+    () =>
+      nodes.map((n) =>
+        dragOffsets[n.id] ? { ...n, position: dragOffsets[n.id] } : n
+      ),
+    [nodes, dragOffsets]
   );
+
+  // Dynamic minimap viewBox derived from actual node bounds so wide/deep flows never clip
+  const minimapViewBox = useMemo(() => {
+    if (renderedNodes.length === 0) return '-100 -80 1500 900';
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const n of renderedNodes) {
+      minX = Math.min(minX, n.position.x);
+      minY = Math.min(minY, n.position.y);
+      maxX = Math.max(maxX, n.position.x + NODE_WIDTH);
+      maxY = Math.max(maxY, n.position.y + 150);
+    }
+    const padX = 140;
+    const padY = 120;
+    const vx = Math.floor(minX - padX);
+    const vy = Math.floor(minY - padY);
+    const vw = Math.max(900, Math.ceil(maxX - minX + padX * 2));
+    const vh = Math.max(540, Math.ceil(maxY - minY + padY * 2));
+    return `${vx} ${vy} ${vw} ${vh}`;
+  }, [renderedNodes]);
 
   const selectedEdgeObj = selectedEdgeId ? edges.find((e) => e.id === selectedEdgeId) : null;
   let selectedEdgeMidpoint: { x: number; y: number } | null = null;
@@ -462,7 +519,6 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
   return (
     <div
       ref={containerRef}
-      onWheel={handleWheel}
       onPointerDown={handleBackgroundPointerDown}
       onDragOver={handleDragOver}
       onDragLeave={() => setDropPreview(null)}
@@ -568,8 +624,8 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
                       width={Math.max(52, edgeDisplayLabel.length * 7.6 + 20)}
                       height={22}
                       rx={6}
-                      fill={isSel ? '#008069' : '#ffffff'}
-                      stroke={isSel ? '#008069' : '#cbd5e1'}
+                      fill={isSel ? '#008069' : isDarkMode ? '#1c1d24' : '#ffffff'}
+                      stroke={isSel ? '#008069' : isDarkMode ? 'rgba(255,255,255,0.16)' : '#cbd5e1'}
                       strokeWidth={1}
                     />
                     <text
@@ -578,7 +634,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
                       textAnchor="middle"
                       fontSize={10.5}
                       fontWeight={600}
-                      fill={isSel ? '#ffffff' : '#334155'}
+                      fill={isSel ? '#ffffff' : isDarkMode ? '#e4e4e7' : '#334155'}
                     >
                       {edgeDisplayLabel}
                     </text>
@@ -650,7 +706,7 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
               {/* Inline Diagnostic Icon (no decorative pills) */}
               {(diag || isSimFailed) && (
                 <div
-                  title={isSimFailed ? 'Failed during test trace' : diag?.message}
+                  data-tahoe-tooltip={isSimFailed ? 'Failed during test trace' : diag?.message}
                   className={`absolute -top-2 -left-2 w-5 h-5 rounded-full bg-white dark:bg-[#23232b] border flex items-center justify-center shadow-sm z-20 ${
                     isSimFailed || diag?.level === 'error'
                       ? 'border-rose-300 text-rose-600 dark:border-rose-500/50 dark:text-rose-400'
@@ -667,22 +723,23 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
               {/* Input Port (absent on triggers) */}
               {node.category !== 'trigger' && (
                 <div
-                  title="Connect wire to input"
+                  data-tahoe-tooltip="Connect wire to input"
                   className="absolute -left-[6px] w-3 h-3 rounded-[4px] bg-white dark:bg-[#2c2c34] border-2 border-slate-400 dark:border-zinc-500"
                   style={{ top: INPUT_PORT_Y - 6 }}
                 />
               )}
 
-              {/* Stationary Hover Delete Button (zero transform scale jump) */}
+              {/* Stationary Hover / Touch-Accessible Delete Button */}
               <button
                 type="button"
-                title="Delete node"
+                aria-label={`Delete ${node.label}`}
+                data-tahoe-tooltip="Delete node"
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => {
                   e.stopPropagation();
                   onDeleteNode(node.id);
                 }}
-                className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity duration-150 absolute -top-2 -right-2 w-6 h-6 rounded-full bg-white dark:bg-[#2a2a32] border border-slate-200 dark:border-white/15 shadow-sm flex items-center justify-center text-slate-500 hover:text-rose-600 dark:text-zinc-300 dark:hover:text-rose-400 cursor-pointer z-20"
+                className="opacity-0 group-hover:opacity-100 focus:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity duration-150 absolute -top-2 -right-2 w-6 h-6 rounded-full bg-white dark:bg-[#2a2a32] border border-slate-200 dark:border-white/15 shadow-sm flex items-center justify-center text-slate-500 hover:text-rose-600 dark:text-zinc-300 dark:hover:text-rose-400 cursor-pointer z-20 after:content-[''] after:absolute after:-inset-1.5"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -705,20 +762,21 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
                 </p>
               </div>
 
-              {/* Single Output Port */}
+              {/* Single Output Port (expanded transparent >= 24x24px hit area) */}
               {outputs.length === 1 && (
                 <button
                   type="button"
-                  title="Drag from here to connect next step"
+                  aria-label={`Connect ${node.label} output to next step`}
+                  data-tahoe-tooltip="Drag to connect next step"
                   onPointerDown={(e) =>
                     handleOutputPortPointerDown(e, node, outputs[0].id, outputs[0].label)
                   }
-                  className="absolute -right-[6px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#1c1c22] cursor-crosshair shadow-sm"
+                  className="absolute -right-[6px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#1c1c22] cursor-crosshair shadow-sm after:content-[''] after:absolute after:-inset-2"
                   style={{ top: SINGLE_OUTPUT_Y - 6 }}
                 />
               )}
 
-              {/* Multi-Branch Output Ports */}
+              {/* Multi-Branch Output Ports (expanded transparent 24x24px hit area) */}
               {outputs.length > 1 && (
                 <div className="border-t border-slate-100 dark:border-white/[0.08] pt-1.5 pb-2 px-3.5 space-y-0">
                   {outputs.map((handle) => (
@@ -729,11 +787,12 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
                       <span className="truncate pr-3">{handle.label}</span>
                       <button
                         type="button"
-                        title={`Connect "${handle.label}" branch`}
+                        aria-label={`Connect ${handle.label} branch`}
+                        data-tahoe-tooltip={`Connect "${handle.label}" branch`}
                         onPointerDown={(e) =>
                           handleOutputPortPointerDown(e, node, handle.id, handle.label)
                         }
-                        className="absolute -right-[20px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#1c1c22] cursor-crosshair shadow-sm"
+                        className="absolute -right-[20px] w-3 h-3 rounded-[4px] bg-[#008069] dark:bg-emerald-500 border-2 border-white dark:border-[#1c1c22] cursor-crosshair shadow-sm after:content-[''] after:absolute after:-inset-1.5"
                       />
                     </div>
                   ))}
@@ -787,14 +846,19 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
       {/* Floating Optical Liquid Glass HUD (Tool Mode, Zoom, Minimap) */}
       <div
         onPointerDown={(e) => e.stopPropagation()}
-        className="absolute bottom-24 md:bottom-4 left-4 md:left-auto md:right-24 z-20 flex flex-col items-start md:items-end gap-2.5"
+        style={
+          {
+            '--hud-right': `${rightDrawerOffsetPx > 0 ? rightDrawerOffsetPx + 20 : 96}px`
+          } as React.CSSProperties
+        }
+        className="absolute bottom-24 md:bottom-4 left-4 md:left-auto md:right-[var(--hud-right)] transition-[right] duration-200 z-20 flex flex-col items-start md:items-end gap-2.5"
       >
         {showMinimap && nodes.length > 0 && (
           <div
             className={`w-[152px] h-[96px] rounded-2xl p-2 overflow-hidden relative ${styles.glassPanel}`}
-            title="Workflow overview"
+            data-tahoe-tooltip="Workflow overview"
           >
-            <svg viewBox="-100 -80 1500 900" className="w-full h-full">
+            <svg viewBox={minimapViewBox} className="w-full h-full">
               {edges.map((e) => {
                 const s = renderedNodes.find((n) => n.id === e.source);
                 const t = renderedNodes.find((n) => n.id === e.target);
@@ -829,37 +893,38 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
         )}
 
         <div className={`flex items-center gap-1.5 px-2 py-1.5 rounded-full ${styles.glassPanel}`}>
-          <div className={`flex items-center p-0.5 rounded-full ${styles.segmentedTrack}`}>
-            <button
-              type="button"
-              onClick={() => setToolMode('select')}
-              title="Select & Marquee mode"
-              className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${
-                toolMode === 'select'
-                  ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                  : 'text-slate-500 dark:text-zinc-400'
-              }`}
-            >
-              <MousePointer className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setToolMode('pan')}
-              title="Hand Pan mode"
-              className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${
-                toolMode === 'pan'
-                  ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                  : 'text-slate-500 dark:text-zinc-400'
-              }`}
-            >
-              <Hand className="w-3.5 h-3.5" />
-            </button>
-          </div>
+          <SalonSegmentedControl<'select' | 'pan'>
+            layoutId="automation-canvas-tool-mode"
+            ariaLabel="Canvas interaction tool"
+            compact={false}
+            equalWidth={false}
+            value={toolMode}
+            onChange={setToolMode}
+            className="rounded-full"
+            buttonClassName="w-7 h-[26px] px-0 rounded-full"
+            options={[
+              {
+                value: 'select',
+                ariaLabel: 'Select and marquee mode',
+                title: 'Select & Marquee mode',
+                activeTextClassName: 'text-slate-900 dark:text-white',
+                label: <MousePointer className="w-3.5 h-3.5" />
+              },
+              {
+                value: 'pan',
+                ariaLabel: 'Hand pan mode',
+                title: 'Hand Pan mode',
+                activeTextClassName: 'text-slate-900 dark:text-white',
+                label: <Hand className="w-3.5 h-3.5" />
+              }
+            ]}
+          />
 
           <button
             type="button"
             onClick={() => setZoom((z) => Math.max(0.35, Number((z - 0.1).toFixed(2))))}
-            title="Zoom out"
+            aria-label="Zoom out"
+            data-tahoe-tooltip="Zoom out"
             className="w-7 h-7 rounded-full flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <ZoomOut className="w-3.5 h-3.5" />
@@ -867,15 +932,17 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
           <button
             type="button"
             onClick={() => setZoom(1)}
-            title="Reset zoom to 100%"
-            className="px-1.5 text-[11.5px] font-semibold text-slate-700 dark:text-zinc-200 cursor-pointer"
+            aria-label="Reset zoom to 100%"
+            data-tahoe-tooltip="Reset zoom to 100%"
+            className="px-1.5 text-[11.5px] font-semibold tabular-nums text-slate-700 dark:text-zinc-200 cursor-pointer"
           >
             {Math.round(zoom * 100)}%
           </button>
           <button
             type="button"
             onClick={() => setZoom((z) => Math.min(1.65, Number((z + 0.1).toFixed(2))))}
-            title="Zoom in"
+            aria-label="Zoom in"
+            data-tahoe-tooltip="Zoom in"
             className="w-7 h-7 rounded-full flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <ZoomIn className="w-3.5 h-3.5" />
@@ -883,7 +950,8 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
           <button
             type="button"
             onClick={handleFitView}
-            title="Fit workflow to viewport"
+            aria-label="Fit workflow to viewport"
+            data-tahoe-tooltip="Fit workflow to viewport"
             className="w-7 h-7 rounded-full flex items-center justify-center text-slate-700 dark:text-zinc-200 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <Maximize2 className="w-3.5 h-3.5" />
@@ -891,10 +959,12 @@ export const WorkflowCanvas: React.FC<WorkflowCanvasProps> = ({
           <button
             type="button"
             onClick={() => setShowMinimap((m) => !m)}
-            title="Toggle minimap"
-            className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer ${
+            aria-label="Toggle minimap"
+            aria-pressed={showMinimap}
+            data-tahoe-tooltip={showMinimap ? 'Hide minimap' : 'Show minimap'}
+            className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition ${
               showMinimap
-                ? 'bg-[#008069]/15 text-[#008069] dark:text-emerald-400'
+                ? 'bg-slate-900/10 dark:bg-white/15 text-slate-900 dark:text-white'
                 : 'text-slate-600 dark:text-zinc-400 hover:bg-black/5 dark:hover:bg-white/10'
             }`}
           >

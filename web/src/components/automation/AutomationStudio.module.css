@@ -18,11 +18,6 @@
     inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
     0 12px 36px rgba(15, 23, 42, 0.08);
 
-  --glass-control-bg: rgba(255, 255, 255, 0.72);
-  --glass-control-hover: rgba(255, 255, 255, 0.94);
-  --glass-control-border: rgba(255, 255, 255, 0.9);
-  --glass-control-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
-
   --segmented-track-bg: rgba(15, 23, 42, 0.055);
   --segmented-track-border: rgba(255, 255, 255, 0.75);
   --segmented-active-bg: rgba(255, 255, 255, 0.96);
@@ -50,11 +45,6 @@
     inset 1px 0 0 0 rgba(255, 255, 255, 0.1),
     0 16px 44px rgba(0, 0, 0, 0.48);
 
-  --glass-control-bg: rgba(255, 255, 255, 0.1);
-  --glass-control-hover: rgba(255, 255, 255, 0.18);
-  --glass-control-border: rgba(255, 255, 255, 0.18);
-  --glass-control-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
-
   --segmented-track-bg: rgba(255, 255, 255, 0.08);
   --segmented-track-border: rgba(255, 255, 255, 0.12);
   --segmented-active-bg: rgba(255, 255, 255, 0.18);
@@ -77,39 +67,22 @@
   box-shadow: var(--glass-tray-shadow);
 }
 
-/* Layer 4 Interactive Specular Pill / Lens Controls */
-.glassControl {
-  position: relative;
-  background-color: var(--glass-control-bg);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid var(--glass-control-border);
-  box-shadow: var(--glass-control-shadow);
-  transition: background-color 140ms ease, border-color 140ms ease, opacity 120ms ease;
-}
-
-.glassControl:hover:not(:disabled) {
-  background-color: var(--glass-control-hover);
-}
-
-/* Expand invisible hit area for compact circular/toolbar controls (Apple HIG Mobility) */
-.glassControl::after {
-  content: '';
-  position: absolute;
-  inset: -4px;
-}
-
-@media (hover: none) and (pointer: coarse) {
-  .glassControl::after {
-    inset: -8px;
-  }
-}
-
 .segmentedTrack {
   background-color: var(--segmented-track-bg);
   -webkit-backdrop-filter: blur(16px) saturate(150%);
   backdrop-filter: blur(16px) saturate(150%);
   border: 1px solid var(--segmented-track-border);
+}
+
+/* Prevent Chromium nested backdrop-filter cancellation inside glass trays & drawers */
+.glassPanel .segmentedTrack,
+:global(.salon-tahoe-drawer-glass) .segmentedTrack,
+:global(.salon-tahoe-toolbar) .segmentedTrack,
+.glassPanel :global(.salon-tahoe-track),
+.glassPanel :global(.salon-tahoe-search-well),
+.glassPanel :global(.salon-tahoe-search-trigger) {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .segmentedActivePill {
@@ -163,12 +136,6 @@
   background-color: rgba(100, 116, 139, 0.36);
 }
 
-/* Scroll Edge Mask Feathering */
-.scrollFeatherTop {
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
-  mask-image: linear-gradient(to bottom, transparent 0px, #000 18px, #000 100%);
-}
-
 /* Mandatory Accessibility & Compositor Fallbacks */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .glassPanel {
@@ -178,18 +145,10 @@
   .studioShellDark .glassPanel {
     background-color: rgba(26, 26, 32, 0.96);
   }
-  .glassControl {
-    background-color: rgba(255, 255, 255, 0.95);
-  }
-  :global(.dark) .glassControl,
-  .studioShellDark .glassControl {
-    background-color: rgba(42, 42, 48, 0.95);
-  }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .glassPanel,
-  .glassControl,
   .segmentedTrack {
     -webkit-backdrop-filter: none !important;
     backdrop-filter: none !important;
@@ -203,14 +162,9 @@
     background-color: rgba(24, 24, 29, 0.98) !important;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22), 0 12px 32px rgba(0, 0, 0, 0.5) !important;
   }
-  .scrollFeatherTop {
-    -webkit-mask-image: none !important;
-    mask-image: none !important;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .glassControl,
   .workflowNode {
     transition-duration: 0.01ms !important;
   }

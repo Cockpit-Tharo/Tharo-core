@@ -61,7 +61,7 @@ import {
   ShieldCheck,
   Check,
   PanelLeftClose,
-  Table as TableIcon,
+  List,
   LayoutGrid,
 } from 'lucide-react';
 import { Tenant } from '@/types';
@@ -1423,7 +1423,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                   value: viewMode,
                   onChange: (next) => setViewMode(next as SalonViewMode),
                   options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
@@ -1442,7 +1442,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
           </SalonToolbarBar>
 
       {/* ── EXPENSES DATA TABLE ── */}
-      <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+      <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || isLoading || filteredExpenses.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
         {isLoading ? (
           <div className="p-12 text-center text-slate-400 flex flex-col items-center justify-center gap-2">
             <RefreshCw className="w-5 h-5 animate-spin text-teal-600" />
@@ -1505,7 +1505,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
               return (
                 <div
                   key={`grid_exp_${expense._id}`}
-                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 ${highlightedExpenseId === expense._id ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -1541,7 +1541,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
                       </button>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#14161c]/95 border border-slate-200/70 dark:border-white/[0.09] flex items-center justify-between gap-2 text-[11px]">
+                    <div className="p-2.5 rounded-xl salon-tahoe-inset-well flex items-center justify-between gap-2 text-[11px]">
                       <div className="min-w-0">
                         <span className="text-slate-400 text-[10px] block">Paid To</span>
                         <span className="font-semibold text-slate-800 dark:text-zinc-200 whitespace-normal break-words leading-snug block">
@@ -1881,7 +1881,7 @@ export const SalonExpensesView: React.FC<SalonExpensesViewProps> = ({
         isOpen={isModalOpen}
         panelKey={`expense-form-${editingExpense?._id || 'new'}`}
         onClose={() => setIsModalOpen(false)}
-        surface="slate"
+        surface="glass"
         size="standard"
         ariaLabel="Expense Form Inspector"
       >

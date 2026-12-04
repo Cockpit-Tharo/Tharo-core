@@ -132,9 +132,22 @@ export async function apiClient<T = any>(path: string, options: RequestInit = {}
     const fallbackMsg = isProxyOrServerDown
       ? 'Backend service is starting up or temporarily unreachable (HTTP 500). Please retry in a moment.'
       : `HTTP error ${res.status}`;
-    const errorMsg = typeof data === 'object' && data?.error
-      ? data.error
-      : (typeof data === 'string' && data ? data : fallbackMsg);
+    const rawError = typeof data === 'object' && data !== null ? (data.error ?? data.message) : data;
+    let errorMsg = fallbackMsg;
+    if (typeof rawError === 'string' && rawError.trim()) {
+      errorMsg = rawError;
+    } else if (rawError && typeof rawError === 'object') {
+      const flattened = Object.entries(rawError as Record<string, unknown>)
+        .flatMap(([field, msgs]) => {
+          if (Array.isArray(msgs)) {
+            return msgs.filter((m): m is string => typeof m === 'string' && m.trim().length > 0).map((m) => `${field}: ${m}`);
+          }
+          if (typeof msgs === 'string' && msgs.trim()) return [`${field}: ${msgs}`];
+          return [];
+        })
+        .join('; ');
+      errorMsg = flattened || fallbackMsg;
+    }
     const err = new Error(errorMsg) as Error & {
       code?: string;
       status?: number;

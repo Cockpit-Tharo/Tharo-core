@@ -8,8 +8,16 @@ import WalletTransaction from '../wallet/WalletTransaction';
 const TEMPLATE_COST_INR = 0.85; // Per-message Meta template cost (utility category)
 const BATCH_HYDRATE_SIZE = 500;  // ScheduledMessage records created per batch
 
+export type CampaignVertical = 'dental' | 'salon' | 'developer_os' | 'broker_os';
+
+export interface ICsvRecipient {
+  phone: string;
+  name?: string;
+}
+
 export interface ICreateCampaignOptions {
   tenantId: string;
+  vertical?: CampaignVertical;
   createdBy: string;
   name: string;
   description?: string;
@@ -27,8 +35,205 @@ export interface ICreateCampaignOptions {
     quietHoursEnabled?: boolean;
   };
   segmentFilters: IBroadcastCampaign['segmentFilters'];
+  csvRecipients?: ICsvRecipient[];
   scheduledAt: Date;
   timezone?: string;
+}
+
+export function normalizeCampaignVertical(raw: unknown): CampaignVertical | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const v = raw.trim().toLowerCase();
+  if (v === 'dental' || v === 'salon' || v === 'developer_os' || v === 'broker_os') {
+    return v;
+  }
+  if (v === 'real_estate' || v === 'developer') return 'developer_os';
+  if (v === 'broker') return 'broker_os';
+  return undefined;
+}
+
+function normalizeBroadcastPhone(raw: string): string {
+  const cleaned = String(raw || '').trim().replace(/[^0-9+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) {
+    const digits = cleaned.slice(1).replace(/[^0-9]/g, '');
+    if (digits.length < 8 || digits.length > 15) return '';
+    return `+${digits}`;
+  }
+  const digits = cleaned.replace(/[^0-9]/g, '');
+  if (digits.length < 8 || digits.length > 15) return '';
+  return digits.length === 10 ? `+91${digits}` : `+${digits}`;
+}
+
+function dedupeCsvRecipients(csvRecipients: ICsvRecipient[]): Array<{ phone: string; name: string }> {
+  const byPhone = new Map<string, string>();
+  for (const row of csvRecipients) {
+    if (!row || !row.phone) continue;
+    const phone = normalizeBroadcastPhone(row.phone);
+    if (!phone) continue;
+    const trimmedName = (row.name || '').trim();
+    if (!byPhone.has(phone) || (!byPhone.get(phone) && trimmedName)) {
+      byPhone.set(phone, trimmedName);
+    }
+  }
+  return Array.from(byPhone.entries()).map(([phone, name]) => ({
+    phone,
+    name: name || phone
+  }));
+}
+
+function buildCampaignFilter(campaignId: string, tenantId?: string): Record<string, any> {
+  if (!mongoose.Types.ObjectId.isValid(campaignId)) {
+    throw new Error('Campaign not found.');
+  }
+  const filter: Record<string, any> = { _id: campaignId };
+  if (tenantId) {
+    filter.tenantId = tenantId;
+  }
+  return filter;
+}
+
+/**
+ * Preview audience count for explicit CSV recipients (read-only: normalizes phones & respects opt-out).
+ */
+export async function previewCsvAudience(
+  tenantId: string,
+  csvRecipients: ICsvRecipient[],
+  filters: Pick<IBroadcastCampaign['segmentFilters'], 'excludeOptedOut'>
+): Promise<{ recipients: Array<{ phone: string; name: string }>; optOutCount: number }> {
+  const deduped = dedupeCsvRecipients(csvRecipients);
+  if (deduped.length === 0) {
+    return { recipients: [], optOutCount: 0 };
+  }
+
+  if (filters.excludeOptedOut === false) {
+    return { recipients: deduped, optOutCount: 0 };
+  }
+
+  const candidatePhones = Array.from(
+    new Set(deduped.flatMap(r => [r.phone, r.phone.replace(/^\+/, '')]))
+  );
+  const optedOutDocs = await Customer.find({
+    tenantId: new mongoose.Types.ObjectId(tenantId),
+    phone: { $in: candidatePhones },
+    optOut: true,
+    isDeleted: { $ne: true }
+  })
+    .select('phone')
+    .lean();
+
+  const optedOutPhones = new Set<string>(
+    optedOutDocs.map(d => normalizeBroadcastPhone(d.phone)).filter(Boolean)
+  );
+
+  const eligible: Array<{ phone: string; name: string }> = [];
+  let optOutCount = 0;
+  for (const r of deduped) {
+    if (optedOutPhones.has(r.phone)) {
+      optOutCount++;
+      continue;
+    }
+    eligible.push(r);
+  }
+
+  return { recipients: eligible, optOutCount };
+}
+
+/**
+ * Resolve & upsert Customer docs for CSV broadcast recipients so ScheduledMessage jobs genuinely dispatch.
+ */
+async function resolveAndUpsertCsvAudience(
+  tenantId: string,
+  csvRecipients: ICsvRecipient[],
+  filters: Pick<IBroadcastCampaign['segmentFilters'], 'excludeOptedOut'>,
+  vertical?: CampaignVertical
+): Promise<{ audience: { customerId: string; phone: string; name: string }[]; optOutCount: number }> {
+  const deduped = dedupeCsvRecipients(csvRecipients);
+  if (deduped.length === 0) {
+    return { audience: [], optOutCount: 0 };
+  }
+
+  const tenantObjId = new mongoose.Types.ObjectId(tenantId);
+  const candidatePhones = Array.from(
+    new Set(deduped.flatMap(r => [r.phone, r.phone.replace(/^\+/, '')]))
+  );
+
+  const existingDocs = await Customer.find({
+    tenantId: tenantObjId,
+    phone: { $in: candidatePhones }
+  });
+
+  const existingByNormPhone = new Map<string, any>();
+  for (const doc of existingDocs) {
+    const norm = normalizeBroadcastPhone(doc.phone);
+    if (norm && !existingByNormPhone.has(norm)) {
+      existingByNormPhone.set(norm, doc);
+    }
+  }
+
+  const audience: { customerId: string; phone: string; name: string }[] = [];
+  let optOutCount = 0;
+
+  for (const row of deduped) {
+    const existing = existingByNormPhone.get(row.phone);
+    if (existing) {
+      if (filters.excludeOptedOut !== false && existing.optOut && !existing.isDeleted) {
+        optOutCount++;
+        continue;
+      }
+
+      let modified = false;
+      if (existing.isDeleted) {
+        existing.isDeleted = false;
+        existing.deletedAt = undefined;
+        if (row.name && row.name !== row.phone) {
+          existing.name = row.name;
+        }
+        if (vertical) {
+          if (!existing.customFields) existing.customFields = new Map();
+          existing.customFields.set('vertical', vertical);
+        }
+        modified = true;
+      } else if (vertical && (!existing.customFields || !existing.customFields.get('vertical'))) {
+        if (!existing.customFields) existing.customFields = new Map();
+        existing.customFields.set('vertical', vertical);
+        modified = true;
+      }
+
+      if (modified) {
+        await existing.save();
+      }
+
+      audience.push({
+        customerId: existing._id.toString(),
+        phone: existing.phone,
+        name: (row.name && row.name !== row.phone ? row.name : existing.name) || 'Customer'
+      });
+    } else {
+      const customFields = new Map<string, any>();
+      if (vertical) {
+        customFields.set('vertical', vertical);
+      }
+
+      const created = await Customer.create({
+        tenantId: tenantObjId,
+        phone: row.phone,
+        name: row.name || row.phone,
+        tags: ['broadcast_csv'],
+        chatStatus: 'open',
+        leadStage: 'new_lead',
+        lastInteraction: new Date(),
+        ...(customFields.size > 0 ? { customFields } : {})
+      });
+
+      audience.push({
+        customerId: created._id.toString(),
+        phone: created.phone,
+        name: created.name || 'Customer'
+      });
+    }
+  }
+
+  return { audience, optOutCount };
 }
 
 /**
@@ -100,12 +305,34 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
     throw new Error(`Cannot create campaign: tenant billing status is "${tenant.billingStatus}".`);
   }
 
-  // Resolve audience first to get count
-  const audience = await resolveAudience(options.tenantId, options.segmentFilters);
+  const resolvedVertical = options.vertical || normalizeCampaignVertical(options.domainContext?.industry);
+  const hasCsvRecipients = Array.isArray(options.csvRecipients) && options.csvRecipients.length > 0;
+
+  // Resolve audience first to get count (supports explicit CSV upload or CRM segment query)
+  let audience: { customerId: string; phone: string; name: string }[] = [];
+  let optOutCount = 0;
+
+  if (hasCsvRecipients) {
+    const csvResult = await resolveAndUpsertCsvAudience(
+      options.tenantId,
+      options.csvRecipients!,
+      options.segmentFilters,
+      resolvedVertical
+    );
+    audience = csvResult.audience;
+    optOutCount = csvResult.optOutCount;
+  } else {
+    audience = await resolveAudience(options.tenantId, options.segmentFilters);
+  }
+
   const totalRecipients = audience.length;
 
   if (totalRecipients === 0) {
-    throw new Error('No customers match the selected segment filters. Campaign not created.');
+    throw new Error(
+      hasCsvRecipients
+        ? 'No valid eligible recipients found in the uploaded CSV list. Campaign not created.'
+        : 'No customers match the selected segment filters. Campaign not created.'
+    );
   }
 
   // Check messaging tier limit (Meta allows TIER_250 = 250 new contacts/day)
@@ -131,9 +358,13 @@ export async function createCampaign(options: ICreateCampaignOptions): Promise<I
   const currentBalance = tenant.wallet?.balance ?? 0;
   const walletSufficient = true;
 
+  const { csvRecipients: _csvRecipients, ...campaignFields } = options;
+
   const campaign = await BroadcastCampaign.create({
-    ...options,
+    ...campaignFields,
+    ...(resolvedVertical ? { vertical: resolvedVertical } : {}),
     totalRecipients,
+    optOutCount,
     estimatedCost,
     walletBalanceAtCreation: currentBalance,
     walletSufficientAtCreation: walletSufficient,
@@ -173,6 +404,7 @@ async function hydrateCampaignQueue(
   audience: { customerId: string; phone: string; name: string }[],
   options: ICreateCampaignOptions
 ): Promise<void> {
+  const mediaUrl = options.mediaHeaderUrl?.trim() || undefined;
   const scheduledMessages = audience.map(({ customerId, phone, name }) => ({
     tenantId: new mongoose.Types.ObjectId(tenantId),
     customerId: new mongoose.Types.ObjectId(customerId),
@@ -185,6 +417,7 @@ async function hydrateCampaignQueue(
       templateName: options.templateName,
       templateLanguage: options.templateLanguage || 'en',
       components: personalizeParams(options.templateParams, name, phone),
+      ...(mediaUrl ? { mediaUrl } : {}),
     },
     status: 'pending' as const,
   }));
@@ -199,19 +432,15 @@ async function hydrateCampaignQueue(
   }
 
   await BroadcastCampaign.findByIdAndUpdate(campaignId, {
-    queuedCount,
-    status: 'scheduled'
+    $set: { queuedCount }
   });
 }
 
 /**
  * Step 4: Get live campaign progress (called by frontend progress tracker).
  */
-export async function getCampaignProgress(campaignId: string, tenantId: string) {
-  const campaign = await BroadcastCampaign.findOne({
-    _id: campaignId,
-    tenantId
-  }).lean();
+export async function getCampaignProgress(campaignId: string, tenantId?: string) {
+  const campaign = await BroadcastCampaign.findOne(buildCampaignFilter(campaignId, tenantId)).lean();
 
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
@@ -235,8 +464,8 @@ export async function getCampaignProgress(campaignId: string, tenantId: string) 
 /**
  * Cancel a running/scheduled campaign (marks all pending ScheduledMessages as cancelled).
  */
-export async function cancelCampaign(campaignId: string, tenantId: string): Promise<void> {
-  const campaign = await BroadcastCampaign.findOne({ _id: campaignId, tenantId });
+export async function cancelCampaign(campaignId: string, tenantId?: string): Promise<void> {
+  const campaign = await BroadcastCampaign.findOne(buildCampaignFilter(campaignId, tenantId));
   if (!campaign) throw new Error('Campaign not found.');
 
   if (['completed', 'failed', 'cancelled'].includes(campaign.status)) {
@@ -256,8 +485,8 @@ export async function cancelCampaign(campaignId: string, tenantId: string): Prom
 /**
  * Pause a running or scheduled campaign.
  */
-export async function pauseCampaign(campaignId: string, tenantId: string): Promise<void> {
-  const campaign = await BroadcastCampaign.findOne({ _id: campaignId, tenantId });
+export async function pauseCampaign(campaignId: string, tenantId?: string): Promise<void> {
+  const campaign = await BroadcastCampaign.findOne(buildCampaignFilter(campaignId, tenantId));
   if (!campaign) throw new Error('Campaign not found.');
 
   if (!['running', 'scheduled'].includes(campaign.status)) {
@@ -271,8 +500,8 @@ export async function pauseCampaign(campaignId: string, tenantId: string): Promi
 /**
  * Resume a paused campaign.
  */
-export async function resumeCampaign(campaignId: string, tenantId: string): Promise<void> {
-  const campaign = await BroadcastCampaign.findOne({ _id: campaignId, tenantId });
+export async function resumeCampaign(campaignId: string, tenantId?: string): Promise<void> {
+  const campaign = await BroadcastCampaign.findOne(buildCampaignFilter(campaignId, tenantId));
   if (!campaign) throw new Error('Campaign not found.');
 
   if (campaign.status !== 'paused') {
@@ -286,8 +515,8 @@ export async function resumeCampaign(campaignId: string, tenantId: string): Prom
 /**
  * Get recipient-level audit records for a campaign.
  */
-export async function getCampaignAudit(campaignId: string, tenantId: string) {
-  const campaign = await BroadcastCampaign.findOne({ _id: campaignId, tenantId }).lean();
+export async function getCampaignAudit(campaignId: string, tenantId?: string) {
+  const campaign = await BroadcastCampaign.findOne(buildCampaignFilter(campaignId, tenantId)).lean();
   if (!campaign) throw new Error('Campaign not found or access denied.');
 
   const messages = await ScheduledMessage.find({ campaignId })

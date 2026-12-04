@@ -172,7 +172,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
 
   return (
     <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-      <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+      <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || coupons.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
         {viewMode === 'atlas' && coupons.length > 0 ? (
           <div
             ref={canvasRef}
@@ -229,7 +229,7 @@ export const SalonCouponsContent: React.FC<SalonCouponsContentProps> = ({
                   return (
                     <div
                       key={`coupon-grid-${c._id}`}
-                      className={`p-4 rounded-2xl bg-slate-50/60 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${
+                      className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 ${
                         highlightedId === `coupon-${c._id}` ? 'salon-atlas-target-ring' : ''
                       }`}
                     >

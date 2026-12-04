@@ -103,12 +103,50 @@ const BulkActionSchema = z.object({
 });
 
 const CreateCustomerSchema = z.object({
-  name: z.string().min(1).max(100),
-  phone: z.string().min(5).max(25),
-  email: z.string().email().optional().or(z.literal('')),
+  name: z
+    .string({ required_error: 'Contact name is required.' })
+    .trim()
+    .min(1, 'Contact name is required.')
+    .max(100, 'Contact name must be 100 characters or fewer.'),
+  phone: z
+    .string({ required_error: 'Phone number is required.' })
+    .trim()
+    .min(5, 'Phone number must be at least 5 characters.')
+    .max(25, 'Phone number must be 25 characters or fewer.'),
+  email: z.string().trim().email('Please provide a valid email address.').optional().or(z.literal('')),
   tags: z.union([z.array(z.string()), z.string()]).optional(),
   verifyWhatsApp: z.boolean().optional()
 });
+
+const VALID_CUSTOMER_VERTICALS = ['salon', 'dental', 'developer_os', 'broker_os', 'real_estate'] as const;
+type CustomerVertical = (typeof VALID_CUSTOMER_VERTICALS)[number];
+
+function normalizeCustomerVertical(raw: unknown): CustomerVertical | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const v = raw.trim().toLowerCase();
+  if ((VALID_CUSTOMER_VERTICALS as readonly string[]).includes(v)) {
+    return v as CustomerVertical;
+  }
+  return undefined;
+}
+
+function formatZodCustomerError(error: z.ZodError, fallback: string) {
+  const fieldErrors = error.flatten().fieldErrors;
+  const messages: string[] = [];
+  for (const issue of error.issues || []) {
+    const field = issue.path.join('.');
+    if (issue.message === 'Required' && field) {
+      messages.push(`${field} is required.`);
+    } else if (issue.message) {
+      messages.push(issue.message);
+    }
+  }
+  const uniqueMessages = Array.from(new Set(messages));
+  return {
+    error: uniqueMessages.length > 0 ? uniqueMessages.join(' ') : fallback,
+    fieldErrors
+  };
+}
 
 function normalizeTagName(raw: string): string {
   return raw.trim().toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^-+|-+$/g, '');
@@ -225,9 +263,12 @@ router.get('/', async (req: Request, res: Response) => {
     await applyVerticalCustomerFilter(req, query);
     await applyAgentQueueScope(req, query, req.query.chatQueue);
 
-    if (req.query.search) {
-      const searchRegex = new RegExp(req.query.search as string, 'i');
-      query.$or = [{ name: searchRegex }, { phone: searchRegex }];
+    if (typeof req.query.search === 'string' && req.query.search.trim()) {
+      const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
+      query.$and = [
+        ...(Array.isArray(query.$and) ? query.$and : []),
+        { $or: [{ name: searchRegex }, { phone: searchRegex }] }
+      ];
     }
 
     const [customers, total] = await Promise.all([
@@ -320,7 +361,9 @@ router.post('/', async (req: Request, res: Response) => {
 
   const parse = CreateCustomerSchema.safeParse(req.body);
   if (!parse.success) {
-    return res.status(400).json({ error: 'Valid name and phone number are required.' });
+    return res.status(400).json(
+      formatZodCustomerError(parse.error, 'Valid name and phone number are required.')
+    );
   }
 
   const phone = normalizeE164Phone(parse.data.phone);
@@ -345,12 +388,12 @@ router.post('/', async (req: Request, res: Response) => {
       }
     }
 
-    const rawVert = String(req.headers['x-active-vertical'] || req.body?.vertical || '')
-      .trim()
-      .toLowerCase();
-    const isReClientsOs = rawVert === 'developer_os' || rawVert === 'broker_os';
+    const activeVertical = normalizeCustomerVertical(
+      req.headers['x-active-vertical'] ?? req.body?.vertical ?? req.query?.vertical
+    );
+    const isReClientsOs = activeVertical === 'developer_os' || activeVertical === 'broker_os';
     const reClientsVert: 'developer_os' | 'broker_os' =
-      rawVert === 'broker_os' ? 'broker_os' : 'developer_os';
+      activeVertical === 'broker_os' ? 'broker_os' : 'developer_os';
 
     const existing = await Customer.findOne({ tenantId, phone });
     if (existing) {
@@ -360,9 +403,9 @@ router.post('/', async (req: Request, res: Response) => {
         existing.name = parse.data.name.trim();
         if (parse.data.email) existing.email = parse.data.email;
         existing.tags = Array.from(new Set([...(existing.tags || []), ...cleanTags]));
-        if (isReClientsOs) {
+        if (activeVertical) {
           if (!existing.customFields) existing.customFields = new Map();
-          existing.customFields.set('vertical', reClientsVert);
+          existing.customFields.set('vertical', activeVertical);
         }
         await existing.save();
         if (isReClientsOs) {
@@ -378,6 +421,14 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(409).json({ error: `A contact with ${phone} already exists.` });
     }
 
+    const initialCustomFields = new Map<string, any>();
+    if (activeVertical) {
+      initialCustomFields.set('vertical', activeVertical);
+    }
+    if (isReClientsOs) {
+      initialCustomFields.set('recordType', 'database');
+    }
+
     const customer = await Customer.create({
       tenantId,
       name: parse.data.name.trim(),
@@ -387,9 +438,7 @@ router.post('/', async (req: Request, res: Response) => {
       chatStatus: 'open',
       leadStage: 'new_lead',
       lastInteraction: new Date(),
-      ...(isReClientsOs
-        ? { customFields: new Map([['vertical', reClientsVert], ['recordType', 'database']]) }
-        : {})
+      ...(initialCustomFields.size > 0 ? { customFields: initialCustomFields } : {})
     });
 
     if (isReClientsOs) {
@@ -735,15 +784,15 @@ router.post('/verify-number', async (req: Request, res: Response) => {
 
     const result = await checkWhatsAppNumberExists(phone, channel);
     if (!result.isOnWhatsApp) {
-      return res.status(400).json({
-        success: false,
+      return res.status(200).json({
+        success: true,
         isOnWhatsApp: false,
         phone: result.phone,
-        error: result.error || `Phone number +${result.phone} is not registered on WhatsApp.`
+        message: result.error || `Phone number +${result.phone} is not registered on WhatsApp.`
       });
     }
 
-    return res.json({
+    return res.status(200).json({
       success: true,
       isOnWhatsApp: true,
       phone: result.phone,
@@ -813,6 +862,10 @@ router.get('/:id/messages', async (req: Request, res: Response) => {
 
 // ── 3. PUT /api/customers/:id :  Update Details & Custom Fields ──────────────
 router.put('/:id', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot modify contacts.' });
+  }
+
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -939,7 +992,7 @@ router.put('/:id/assign', async (req: Request, res: Response) => {
 });
 
 // ── 5. DELETE /api/customers/:id :  Soft Delete ──────────────────────────────
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1156,6 +1209,10 @@ router.delete('/:id/messages/:messageId', async (req: Request, res: Response) =>
 
 // ── 5b. PUT /api/customers/:id/block : Toggle Block / Unblock ────────────────
 router.put('/:id/block', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot modify contacts.' });
+  }
+
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1190,6 +1247,10 @@ router.put('/:id/block', async (req: Request, res: Response) => {
 
 // ── 6. POST /api/customers/import :  CSV / JSON Bulk Import ───────────────────
 router.post('/import', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot import contacts.' });
+  }
+
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1226,12 +1287,17 @@ router.post('/import', async (req: Request, res: Response) => {
       ? (await Tenant.findById(tenantId))?.channels?.[0]
       : undefined;
 
-    const rawImportVert = String(req.headers['x-active-vertical'] || req.body?.vertical || '')
-      .trim()
-      .toLowerCase();
-    const isReClientsImport = rawImportVert === 'developer_os' || rawImportVert === 'broker_os';
+    const bodyObj =
+      typeof req.body === 'object' && req.body !== null && !Buffer.isBuffer(req.body)
+        ? req.body
+        : {};
+    const activeImportVertical = normalizeCustomerVertical(
+      req.headers['x-active-vertical'] ?? bodyObj.vertical ?? req.query?.vertical
+    );
+    const isReClientsImport =
+      activeImportVertical === 'developer_os' || activeImportVertical === 'broker_os';
     const importClientsVert: 'developer_os' | 'broker_os' =
-      rawImportVert === 'broker_os' ? 'broker_os' : 'developer_os';
+      activeImportVertical === 'broker_os' ? 'broker_os' : 'developer_os';
 
     let createdCount = 0;
     let updatedCount = 0;
@@ -1273,14 +1339,21 @@ router.post('/import', async (req: Request, res: Response) => {
             existing.isDeleted = false;
             existing.deletedAt = undefined;
           }
-          if (isReClientsImport) {
+          if (activeImportVertical) {
             if (!existing.customFields) existing.customFields = new Map();
-            existing.customFields.set('vertical', importClientsVert);
+            existing.customFields.set('vertical', activeImportVertical);
           }
           await existing.save();
           if (isReClientsImport) devCustomersToSync.push(existing);
           updatedCount++;
         } else {
+          const rowCustomFields = new Map<string, any>();
+          if (activeImportVertical) {
+            rowCustomFields.set('vertical', activeImportVertical);
+          }
+          if (isReClientsImport) {
+            rowCustomFields.set('recordType', 'database');
+          }
           const createdDoc = await Customer.create({
             tenantId,
             phone,
@@ -1290,9 +1363,7 @@ router.post('/import', async (req: Request, res: Response) => {
             chatStatus: 'open',
             leadStage: 'new_lead',
             lastInteraction: new Date(),
-            ...(isReClientsImport
-              ? { customFields: new Map([['vertical', importClientsVert], ['recordType', 'database']]) }
-              : {})
+            ...(rowCustomFields.size > 0 ? { customFields: rowCustomFields } : {})
           });
           if (isReClientsImport) devCustomersToSync.push(createdDoc);
           createdCount++;
@@ -1354,18 +1425,87 @@ router.get('/export/csv', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
   try {
     const tId = new mongoose.Types.ObjectId(tenantId);
     const query: any = { tenantId: tId, isDeleted: { $ne: true } };
+    const andClauses: any[] = [];
+
     if (req.query.customerId && mongoose.Types.ObjectId.isValid(String(req.query.customerId))) {
       query._id = new mongoose.Types.ObjectId(String(req.query.customerId));
     }
-    if (req.query.leadStage) query.leadStage = req.query.leadStage;
-    if (req.query.chatStatus) query.chatStatus = req.query.chatStatus;
-    if (req.query.tag && req.query.tag !== 'all') query.tags = req.query.tag;
-    if (req.query.optOutMode === 'active_only') query.optOut = { $ne: true };
-    if (req.query.optOutMode === 'opted_out') query.optOut = true;
-    if (req.query.search) {
-      const searchRegex = new RegExp(String(req.query.search), 'i');
-      query.$or = [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }];
+
+    await applyAgentQueueScope(req, query, req.query.chatQueue);
+
+    if (req.query.leadStage && req.query.leadStage !== 'all') {
+      query.leadStage = req.query.leadStage;
     }
+
+    const rawStatus = req.query.chatStatus ?? req.query.status;
+    if (rawStatus) {
+      const statuses = (Array.isArray(rawStatus) ? rawStatus : String(rawStatus).split(','))
+        .map(s => String(s).trim())
+        .filter(s => s && s !== 'all');
+      if (statuses.length === 1) {
+        query.chatStatus = statuses[0];
+      } else if (statuses.length > 1) {
+        query.chatStatus = { $in: statuses };
+      }
+    }
+
+    const rawTagsInput: string[] = [];
+    const pushRawTags = (val: unknown) => {
+      if (Array.isArray(val)) {
+        val.forEach(pushRawTags);
+      } else if (typeof val === 'string') {
+        val.split(',').forEach(part => {
+          const trimmed = part.trim();
+          if (trimmed && trimmed !== 'all') rawTagsInput.push(trimmed);
+        });
+      }
+    };
+    pushRawTags(req.query.tags);
+    pushRawTags(req.query.tag);
+    const uniqueTags = Array.from(new Set(rawTagsInput));
+    if (uniqueTags.length > 0) {
+      const tagMatch = String(req.query.tagMatch || 'any').toLowerCase() === 'all' ? 'all' : 'any';
+      query.tags = tagMatch === 'all' ? { $all: uniqueTags } : { $in: uniqueTags };
+    }
+
+    if (req.query.slaBreachedOnly === 'true' || req.query.slaBreached === 'true') {
+      query.slaBreached = true;
+    }
+
+    if (req.query.optOutMode === 'active_only') {
+      query.optOut = { $ne: true };
+    } else if (req.query.optOutMode === 'opted_out') {
+      query.optOut = true;
+    }
+
+    const now = new Date();
+    if (req.query.sessionWindow === 'active') {
+      query.lastMessageReceivedAt = { $gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) };
+    } else if (req.query.sessionWindow === 'expired') {
+      andClauses.push({
+        $or: [
+          { lastMessageReceivedAt: { $lt: new Date(now.getTime() - 24 * 60 * 60 * 1000) } },
+          { lastMessageReceivedAt: { $exists: false } }
+        ]
+      });
+    }
+
+    if (req.query.inactiveDays && Number(req.query.inactiveDays) > 0) {
+      const threshold = new Date(now.getTime() - Number(req.query.inactiveDays) * 24 * 60 * 60 * 1000);
+      query.lastInteraction = { $lt: threshold };
+    }
+
+    if (typeof req.query.search === 'string' && req.query.search.trim()) {
+      const searchRegex = new RegExp(escapeRegex(req.query.search.trim()), 'i');
+      andClauses.push({
+        $or: [{ name: searchRegex }, { phone: searchRegex }, { email: searchRegex }]
+      });
+    }
+
+    if (andClauses.length > 0) {
+      query.$and = andClauses;
+    }
+    await applyVerticalCustomerFilter(req, query);
 
     const customers = await Customer.find(query)
       .populate('assignedTo', 'name email')
@@ -1813,6 +1953,10 @@ router.post('/:id/send-pdf', async (req: Request, res: Response) => {
 
 // ── 11. PUT /api/customers/:id/status :  Update Conversation Lifecycle Status ─
 router.put('/:id/status', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot update contact status.' });
+  }
+
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1841,6 +1985,10 @@ router.put('/:id/status', async (req: Request, res: Response) => {
 
 // ── 12. POST /api/customers/:id/tags :  Add Tag(s) to Customer ────────────────
 router.post('/:id/tags', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot modify labels.' });
+  }
+
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -1890,6 +2038,10 @@ router.post('/:id/tags', async (req: Request, res: Response) => {
 
 // ── 13. DELETE /api/customers/:id/tags/:tag :  Remove Tag from Customer ───────
 router.delete('/:id/tags/:tag', async (req: Request, res: Response) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({ error: 'Access denied: Read-only accounts cannot modify labels.' });
+  }
+
   const tenantId = await getTenantId(req, res);
   if (!tenantId) {
     if (!res.headersSent) return res.status(400).json({ error: 'tenantId required.' });
@@ -2180,6 +2332,7 @@ async function handleContactsQuery(req: Request, res: Response) {
     inactiveDays,
     optOutMode = 'all',
     search,
+    sort,
     page = 1,
     limit = 100
   } = req.body;
@@ -2248,9 +2401,20 @@ async function handleContactsQuery(req: Request, res: Response) {
     const safeLimit = Math.min(Math.max(1, Number(limit) || 50), 500);
     const skip = (safePage - 1) * safeLimit;
 
+    let sortSpec: Record<string, 1 | -1> = { lastInteraction: -1 };
+    if (sort === 'oldest') {
+      sortSpec = { lastInteraction: 1 };
+    } else if (sort === 'name_asc') {
+      sortSpec = { name: 1, lastInteraction: -1 };
+    } else if (sort === 'name_desc') {
+      sortSpec = { name: -1, lastInteraction: -1 };
+    } else if (sort === 'recent') {
+      sortSpec = { lastInteraction: -1 };
+    }
+
     const [customers, totalCount] = await Promise.all([
       Customer.find(query)
-        .sort({ lastInteraction: -1 })
+        .sort(sortSpec)
         .skip(skip)
         .limit(safeLimit)
         .lean(),

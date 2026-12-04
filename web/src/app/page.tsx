@@ -866,6 +866,8 @@ function HomeContent() {
           {activeTab === 'contacts' && (
             <ContactsView
               tenant={tenant}
+              isDarkMode={isDarkMode}
+              onNavigateTab={handleNavigateTab}
               onLaunchCampaign={handleLaunchCampaignFromSegment}
               onOpenChat={(cust) => {
                 setActiveCustomer(cust);
@@ -877,6 +879,8 @@ function HomeContent() {
           {activeTab === 'templates' && (
             <TemplatesView
               tenant={tenant}
+              isDarkMode={isDarkMode}
+              onNavigateTab={handleNavigateTab}
               activeCustomer={activeCustomer}
               onRefreshWallet={fetchTenantData}
               onSelectForBroadcast={(tplName) => {
@@ -907,13 +911,20 @@ function HomeContent() {
           {activeTab === 'broadcast' && (
             <BroadcastView
               tenant={tenant}
+              isDarkMode={isDarkMode}
+              onNavigateTab={handleNavigateTab}
               onRefreshWallet={fetchTenantData}
               initialSegmentRules={broadcastDraft}
             />
           )}
 
           {activeTab === 'connectors' && (
-            <ConnectorsView tenant={tenant} />
+            <ConnectorsView
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              onNavigateTab={handleNavigateTab}
+              onRefreshWallet={fetchTenantData}
+            />
           )}
 
           {activeTab === 'automation' && (

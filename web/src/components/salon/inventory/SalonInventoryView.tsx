@@ -73,7 +73,7 @@ import {
   Edit3,
   Sparkles,
   PanelLeftClose,
-  Table as TableIcon,
+  List,
   LayoutGrid,
 } from 'lucide-react';
 import { Tenant } from '@/types';
@@ -261,6 +261,7 @@ interface InventoryPanelContainerProps {
   isDesktopLg: boolean;
   isMounted: boolean;
   size?: InventoryInspectorSize;
+  surface?: 'slate' | 'glass';
   onClose: () => void;
   children: React.ReactNode;
 }
@@ -271,6 +272,7 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
   isDesktopLg,
   isMounted,
   size = 'standard',
+  surface = 'slate',
   onClose,
   children,
 }) => {
@@ -309,7 +311,11 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
             className="hidden lg:flex lg:flex-col self-stretch lg:h-full max-h-full min-h-0 shrink-0 overflow-hidden z-30"
           >
             <div
-              className={`${INVENTORY_INSPECTOR_WIDTH[size]} shrink-0 min-w-0 h-fit max-h-full min-h-0 flex flex-col flex-initial rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs overflow-hidden`}
+              className={`${INVENTORY_INSPECTOR_WIDTH[size]} shrink-0 min-w-0 h-fit max-h-full min-h-0 flex flex-col flex-initial rounded-2xl overflow-hidden ${
+                surface === 'glass'
+                  ? 'salon-tahoe-drawer-glass'
+                  : 'bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs'
+              }`}
             >
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
@@ -356,7 +362,13 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
               transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
               className="hidden lg:flex flex-col justify-start absolute top-3 bottom-3 right-3 pointer-events-none min-h-0 z-[45] w-[360px] max-w-[calc(100%-1.5rem)]"
             >
-              <div className="pointer-events-auto w-full h-fit max-h-full min-h-0 flex flex-col rounded-2xl bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)] overflow-hidden">
+              <div
+                className={`pointer-events-auto w-full h-fit max-h-full min-h-0 flex flex-col rounded-2xl overflow-hidden ${
+                  surface === 'glass'
+                    ? 'salon-tahoe-drawer-glass'
+                    : 'bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)]'
+                }`}
+              >
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={panelKey || 'empty'}
@@ -413,7 +425,11 @@ const InventoryPanelContainer: React.FC<InventoryPanelContainerProps> = ({
                 }
               }}
               onClick={(e) => e.stopPropagation()}
-              className="w-full h-fit max-h-[86dvh] flex flex-col rounded-t-[24px] rounded-b-none bg-[#f4f6fa]/97 dark:bg-[#14151a]/97 backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+              className={`w-full h-fit max-h-[86dvh] flex flex-col rounded-t-[24px] rounded-b-none overflow-hidden pb-[env(safe-area-inset-bottom)] ${
+                surface === 'glass'
+                  ? 'salon-tahoe-drawer-glass'
+                  : 'bg-[#f4f6fa]/97 dark:bg-[#14151a]/97 backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl'
+              }`}
             >
               {/* Apple HIG Sheet Grabber */}
               <div
@@ -3687,7 +3703,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                     value: viewMode,
                     onChange: (next) => setViewMode(next as SalonViewMode),
                     options: appendAtlasViewOption([
-                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                       { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                     ]),
                   }}
@@ -4042,7 +4058,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
 
                 {/* ── DESKTOP TABLE VIEW (md+): Content-hugging card, stationary header, internal row scroll ── */}
                 {viewMode === 'table' ? (
-                  <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+                  <div className="hidden md:flex md:flex-col h-fit max-h-full lg:min-h-0 rounded-2xl salon-tahoe-table-shell overflow-hidden">
                     <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left border-collapse">
                         <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -4431,9 +4447,9 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
                           <div
                             key={p._id}
                             onClick={() => handleOpenInspector(p, 'overview')}
-                            className={`p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border shadow-2xs transition flex flex-col justify-between cursor-pointer space-y-3 ${isInspectorMatch
-                              ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                              : 'border-slate-200/80 dark:border-white/[0.09] hover:border-slate-400/60'
+                            className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between cursor-pointer space-y-3 ${isInspectorMatch
+                              ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
+                              : ''
                               } ${highlightedProductId === p._id ? 'salon-atlas-target-ring' : ''}`}
                           >
                             <div>
@@ -4670,6 +4686,7 @@ export const SalonInventoryView: React.FC<SalonInventoryViewProps> = ({
             panelKey={activeInspectorKey}
             isDesktopLg={isDesktopLg}
             isMounted={isMounted}
+            surface={activeInspectorKey?.startsWith('inspect-') ? 'slate' : 'glass'}
             size={
               isBulkDeleteModalOpen || isBulkThresholdModalOpen || isCategorySettingsModalOpen
                 ? 'compact'

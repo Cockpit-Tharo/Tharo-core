@@ -1,24 +1,60 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { MotionConfig, motion } from 'framer-motion';
 import { apiClient } from '@/lib/api';
 import {
   X,
   Plus,
   AlertTriangle,
-  Sparkles
+  Sparkles,
+  Link2,
+  Phone,
+  Image as ImageIcon,
+  RotateCw,
 } from 'lucide-react';
 import { MetaTemplate } from '@/types';
 import { useBranch } from '@/context/BranchContext';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
 import { getVerticalWhatsAppProfile } from '../chats/verticalWhatsAppPresets';
 
-interface CreateTemplateModalProps {
+export interface CreateTemplateModalProps {
   tenantSlug: string;
   templateToClone?: MetaTemplate | null;
   onClose: () => void;
   onSuccess: (result?: { categoryWarning?: string | null; categoryAutoAdjusted?: boolean }) => void;
 }
+
+type ButtonType = 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE';
+type HeaderFormatType = 'NONE' | 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | 'LOCATION';
+
+interface TemplateButtonDraft {
+  type: ButtonType;
+  text: string;
+  url: string;
+  phone_number: string;
+}
+
+const DEFAULT_BUTTONS: [TemplateButtonDraft, TemplateButtonDraft, TemplateButtonDraft] = [
+  { type: 'QUICK_REPLY', text: 'YES - Confirm', url: '', phone_number: '' },
+  { type: 'QUICK_REPLY', text: 'Reschedule', url: '', phone_number: '' },
+  { type: 'QUICK_REPLY', text: 'Cancel Booking', url: '', phone_number: '' },
+];
+
+const EMPTY_BUTTON: TemplateButtonDraft = {
+  type: 'QUICK_REPLY',
+  text: '',
+  url: '',
+  phone_number: '',
+};
+
+const FIELD_CLASS =
+  'w-full px-3 py-1.5 min-h-[34px] border border-slate-200/90 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-900 dark:text-white rounded-xl outline-none focus:border-slate-400 dark:focus:border-white/30 focus:ring-2 focus:ring-slate-400/20 dark:focus:ring-white/10 text-xs transition placeholder:text-slate-400 dark:placeholder:text-zinc-500';
+
+const SELECT_TRIGGER_CLASS =
+  'w-full px-3 py-1.5 min-h-[34px] border border-slate-200/90 dark:border-white/12 bg-white/80 dark:bg-white/[0.05] text-slate-900 dark:text-white rounded-xl text-xs cursor-pointer transition hover:border-slate-300 dark:hover:border-white/20';
 
 function classifyTemplateClientPreview(input: {
   headerText?: string;
@@ -65,7 +101,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   tenantSlug,
   templateToClone,
   onClose,
-  onSuccess
+  onSuccess,
 }) => {
   const { activeVertical } = useBranch();
   const verticalProfile = getVerticalWhatsAppProfile(activeVertical);
@@ -73,110 +109,179 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
   const [displayName, setDisplayName] = useState('');
   const [category, setCategory] = useState<'UTILITY' | 'MARKETING' | 'AUTHENTICATION'>('UTILITY');
   const [language, setLanguage] = useState('en');
-  const [headerType, setHeaderType] = useState<'NONE' | 'TEXT' | 'IMAGE' | 'DOCUMENT' | 'VIDEO' | 'LOCATION'>('TEXT');
+  const [headerType, setHeaderType] = useState<HeaderFormatType>('TEXT');
   const [headerText, setHeaderText] = useState('Appointment Confirmation');
+  const [headerMediaUrl, setHeaderMediaUrl] = useState('');
   const [bodyText, setBodyText] = useState(
     'Hello {{1}}, this is from {{2}}. Your booking for {{3}} is fixed on {{4}}. Please reply YES to confirm.'
   );
   const [footerText, setFooterText] = useState('Reply YES or pick an option');
-  const [btn1Type, setBtn1Type] = useState<'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE'>('QUICK_REPLY');
-  const [btn1Text, setBtn1Text] = useState('YES - Confirm');
-  const [btn2Type, setBtn2Type] = useState<'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE'>('QUICK_REPLY');
-  const [btn2Text, setBtn2Text] = useState('Reschedule');
-  const [btn3Type, setBtn3Type] = useState<'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE'>('QUICK_REPLY');
-  const [btn3Text, setBtn3Text] = useState('Cancel Booking');
+  const [buttonDrafts, setButtonDrafts] = useState<[TemplateButtonDraft, TemplateButtonDraft, TemplateButtonDraft]>(
+    DEFAULT_BUTTONS
+  );
   const [previewMode, setPreviewMode] = useState<'template' | 'open_window'>('template');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Pre-fill fields if cloning an existing template
+  // Pre-fill or reset fields cleanly when cloning vs creating new
   useEffect(() => {
-    if (templateToClone) {
-      setName(`${templateToClone.name}_copy`);
-      setDisplayName(`${templateToClone.displayName || templateToClone.name} (Copy)`);
-      setCategory(templateToClone.category);
-      setLanguage(templateToClone.language || 'en');
+    const timer = window.setTimeout(() => {
+      if (templateToClone) {
+        setName(`${templateToClone.name}_copy`);
+        setDisplayName(`${templateToClone.displayName || templateToClone.name} (Copy)`);
+        setCategory(templateToClone.category);
+        setLanguage(templateToClone.language || 'en');
 
-      const header = templateToClone.components?.find((c) => c.type === 'HEADER');
-      if (header) {
-        setHeaderType(header.format || 'TEXT');
-        setHeaderText(header.text || '');
+        const header = templateToClone.components?.find((c) => c.type === 'HEADER') as
+          | {
+              format?: HeaderFormatType;
+              text?: string;
+              example?: { header_handle?: string[] };
+            }
+          | undefined;
+        if (header) {
+          const resolvedFormat = (header.format || templateToClone.headerType || 'TEXT') as HeaderFormatType;
+          setHeaderType(resolvedFormat);
+          setHeaderText(header.text || '');
+          const sampleHandle = header.example?.header_handle?.[0] || '';
+          setHeaderMediaUrl(/^https?:\/\//i.test(sampleHandle) ? sampleHandle : '');
+        } else {
+          setHeaderType('NONE');
+          setHeaderText('');
+          setHeaderMediaUrl('');
+        }
+
+        const body = templateToClone.components?.find((c) => c.type === 'BODY');
+        setBodyText(body?.text || '');
+
+        const footer = templateToClone.components?.find((c) => c.type === 'FOOTER');
+        setFooterText(footer?.text || '');
+
+        const buttons = templateToClone.components?.find((c) => c.type === 'BUTTONS')?.buttons || [];
+        const toDraft = (idx: number): TemplateButtonDraft => {
+          const b = buttons[idx];
+          if (!b) return { ...EMPTY_BUTTON };
+          return {
+            type: (b.type || 'QUICK_REPLY') as ButtonType,
+            text: b.text || '',
+            url: b.url || '',
+            phone_number: b.phone_number || '',
+          };
+        };
+        setButtonDrafts([toDraft(0), toDraft(1), toDraft(2)]);
       } else {
-        setHeaderType('NONE');
-        setHeaderText('');
+        setName('');
+        setDisplayName('');
+        setCategory('UTILITY');
+        setLanguage('en');
+        setHeaderType('TEXT');
+        setHeaderText('Appointment Confirmation');
+        setHeaderMediaUrl('');
+        setBodyText(
+          'Hello {{1}}, this is from {{2}}. Your booking for {{3}} is fixed on {{4}}. Please reply YES to confirm.'
+        );
+        setFooterText('Reply YES or pick an option');
+        setButtonDrafts([
+          { ...DEFAULT_BUTTONS[0] },
+          { ...DEFAULT_BUTTONS[1] },
+          { ...DEFAULT_BUTTONS[2] },
+        ]);
       }
-
-      const body = templateToClone.components?.find((c) => c.type === 'BODY');
-      if (body?.text) setBodyText(body.text);
-
-      const footer = templateToClone.components?.find((c) => c.type === 'FOOTER');
-      if (footer?.text) setFooterText(footer.text);
-
-      const buttons = templateToClone.components?.find((c) => c.type === 'BUTTONS')?.buttons || [];
-      if (buttons[0]) {
-        setBtn1Type(buttons[0].type as any);
-        setBtn1Text(buttons[0].text);
-      }
-      if (buttons[1]) {
-        setBtn2Type(buttons[1].type as any);
-        setBtn2Text(buttons[1].text);
-      }
-      if (buttons[2]) {
-        setBtn3Type(buttons[2].type);
-        setBtn3Text(buttons[2].text);
-      }
-    }
+      setErrorMsg('');
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [templateToClone]);
 
-  // Keyboard Escape listener
+  // Keyboard Escape listener (allows open SalonSelect dropdown to close first)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
-  const handleAddVariable = () => {
-    const matches = bodyText.match(/\{\{\d+\}\}/g) || [];
-    const nextIndex = matches.length + 1;
-    setBodyText((prev) => `${prev} {{${nextIndex}}}`);
+  const updateButtonDraft = (index: 0 | 1 | 2, patch: Partial<TemplateButtonDraft>) => {
+    setButtonDrafts((prev) => {
+      const next: [TemplateButtonDraft, TemplateButtonDraft, TemplateButtonDraft] = [
+        { ...prev[0] },
+        { ...prev[1] },
+        { ...prev[2] },
+      ];
+      next[index] = { ...next[index], ...patch };
+      return next;
+    });
   };
 
+  // Compute maxIndex + 1 so sparse or repeated placeholders never collide
+  const handleAddVariable = () => {
+    const matches = Array.from(bodyText.matchAll(/\{\{(\d+)\}\}/g));
+    const maxIndex = matches.reduce((max, m) => Math.max(max, parseInt(m[1], 10) || 0), 0);
+    const nextIndex = maxIndex + 1;
+    setBodyText((prev) => `${prev}${prev.length === 0 || /\s$/.test(prev) ? '' : ' '}{{${nextIndex}}}`);
+  };
+
+  const activeButtons = useMemo(
+    () =>
+      buttonDrafts
+        .filter((b) => b.text.trim().length > 0)
+        .map((b) => {
+          const item: {
+            type: ButtonType;
+            text: string;
+            url?: string;
+            phone_number?: string;
+          } = {
+            type: b.type,
+            text: b.text.trim(),
+          };
+          if (b.type === 'URL' && b.url.trim()) {
+            item.url = b.url.trim();
+          }
+          if (b.type === 'PHONE_NUMBER' && b.phone_number.trim()) {
+            item.phone_number = b.phone_number.trim();
+          }
+          return item;
+        }),
+    [buttonDrafts]
+  );
+
   // Meta Compliance Syntax Linter
-  const linterWarnings = React.useMemo(() => {
+  const linterWarnings = useMemo(() => {
     const warnings: string[] = [];
     if (/\{\{\d+\}\}\s*\{\{\d+\}\}/.test(bodyText)) {
-      warnings.push('Consecutive variables (e.g. {{1}}{{2}}) violate Meta policy; insert words or punctuation between them.');
+      warnings.push(
+        'Consecutive variables (e.g. {{1}}{{2}}) violate Meta policy; insert words or punctuation between them.'
+      );
     }
     const matches = bodyText.match(/\{\{\d+\}\}/g);
-    if (matches && matches.length > 0) {
-      if (!matches.includes('{{1}}')) {
-        warnings.push('Variable numbering must start with {{1}} per Meta guidelines.');
-      }
+    if (matches && matches.length > 0 && !matches.includes('{{1}}')) {
+      warnings.push('Variable numbering must start with {{1}} per Meta guidelines.');
     }
     if (bodyText.length > 1024) {
       warnings.push(`Body text exceeds Meta's 1024 character limit (${bodyText.length}/1024).`);
     }
-    if (headerText.length > 60) {
+    if (headerType === 'TEXT' && headerText.length > 60) {
       warnings.push(`Header text exceeds 60 characters (${headerText.length}/60).`);
     }
     if (footerText.length > 60) {
       warnings.push(`Footer text exceeds 60 characters (${footerText.length}/60).`);
     }
+    buttonDrafts.forEach((btn, idx) => {
+      if (!btn.text.trim()) return;
+      if (btn.type === 'URL' && !/^https?:\/\/\S+/i.test(btn.url.trim())) {
+        warnings.push(`Button ${idx + 1} (Website Link) requires a valid http(s) URL.`);
+      }
+      if (btn.type === 'PHONE_NUMBER' && btn.phone_number.replace(/\D/g, '').length < 7) {
+        warnings.push(`Button ${idx + 1} (Phone Call) requires a valid phone number with country code.`);
+      }
+    });
     return warnings;
-  }, [bodyText, headerText, footerText]);
+  }, [bodyText, headerType, headerText, footerText, buttonDrafts]);
 
-  const activeButtons = React.useMemo(
-    () => [
-      ...(btn1Text.trim() ? [{ type: btn1Type, text: btn1Text.trim() }] : []),
-      ...(btn2Text.trim() ? [{ type: btn2Type, text: btn2Text.trim() }] : []),
-      ...(btn3Text.trim() ? [{ type: btn3Type, text: btn3Text.trim() }] : []),
-    ],
-    [btn1Type, btn1Text, btn2Type, btn2Text, btn3Type, btn3Text]
-  );
-
-  const intentPreview = React.useMemo(
+  const intentPreview = useMemo(
     () =>
       classifyTemplateClientPreview({
         headerText: headerType === 'TEXT' ? headerText : undefined,
@@ -188,7 +293,7 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     [headerType, headerText, bodyText, footerText, activeButtons, category]
   );
 
-  const openWindowPlainMenu = React.useMemo(() => {
+  const openWindowPlainMenu = useMemo(() => {
     const sections = [
       headerType === 'TEXT' && headerText.trim() ? `*${headerText.trim()}*` : '',
       bodyText.trim(),
@@ -202,405 +307,516 @@ export const CreateTemplateModal: React.FC<CreateTemplateModalProps> = ({
     return sections.join('\n\n');
   }, [headerType, headerText, bodyText, footerText, activeButtons]);
 
+  const isMediaHeader = headerType === 'IMAGE' || headerType === 'VIDEO' || headerType === 'DOCUMENT';
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !bodyText.trim()) {
       setErrorMsg('Template identifier and message body are required.');
       return;
     }
-
-    const buttons = activeButtons;
+    if (linterWarnings.length > 0) {
+      setErrorMsg(linterWarnings[0]);
+      return;
+    }
 
     setIsSubmitting(true);
     setErrorMsg('');
 
     try {
-      const res = await apiClient(`/api/tenants/${tenantSlug}/templates`, {
+      const trimmedMediaUrl = headerMediaUrl.trim();
+      const payload: Record<string, unknown> = {
+        name: name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
+        displayName: displayName.trim() || name.trim(),
+        category,
+        language,
+        headerType,
+        headerText: headerType === 'TEXT' ? headerText.trim() : undefined,
+        bodyText: bodyText.trim(),
+        footerText: footerText.trim() || undefined,
+        buttons: activeButtons,
+        submitToMeta: true,
+      };
+      if (isMediaHeader && trimmedMediaUrl) {
+        payload.headerHandle = trimmedMediaUrl;
+        payload.headerExample = { header_handle: [trimmedMediaUrl] };
+      }
+
+      const res = await apiClient<{
+        categoryWarning?: string | null;
+        categoryAutoAdjusted?: boolean;
+      }>(`/api/tenants/${tenantSlug}/templates`, {
         method: 'POST',
-        body: JSON.stringify({
-          name: name.trim().toLowerCase().replace(/[^a-z0-9_]/g, '_'),
-          displayName: displayName.trim() || name.trim(),
-          category,
-          language,
-          headerType: headerType !== 'NONE' ? headerType : undefined,
-          headerText: headerType === 'TEXT' ? headerText.trim() : undefined,
-          bodyText: bodyText.trim(),
-          footerText: footerText.trim() || undefined,
-          buttons,
-          submitToMeta: true
-        })
+        body: JSON.stringify(payload),
       });
       onSuccess({
         categoryWarning: res?.categoryWarning,
         categoryAutoAdjusted: res?.categoryAutoAdjusted,
       });
-    } catch (err: any) {
-      setErrorMsg(err.message || 'Failed to submit template to Meta.');
+    } catch (err: unknown) {
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to submit template to Meta.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/[0.08] dark:bg-black/[0.2] transition-opacity select-none"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="relative w-full max-w-[920px] max-h-[calc(100dvh-2rem)] flex flex-col rounded-[24px] bg-white dark:bg-[#18181c] border border-slate-200/90 dark:border-white/10 shadow-2xl overflow-hidden transition-all">
-        {/* Header Bar */}
-        <div className="px-6 py-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0 bg-white/70 dark:bg-[#18181c]/70 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-[9px] bg-[#008069] text-white flex items-center justify-center shadow-sm">
-              <Sparkles className="w-4 h-4" />
+    <MotionConfig reducedMotion="user">
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/[0.08] dark:bg-black/[0.24] select-none"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        <motion.div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="create-template-modal-title"
+          initial={{ opacity: 0, scale: 0.985, y: 6 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.985, y: 6 }}
+          transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+          className="relative w-full max-w-[940px] max-h-[calc(100dvh-2rem)] flex flex-col rounded-[24px] salon-liquid-glass overflow-hidden"
+        >
+          {/* Sheet Header */}
+          <div className="px-6 py-4 border-b border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-[10px] bg-teal-700 dark:bg-teal-600 text-white flex items-center justify-center shadow-2xs shrink-0">
+                <Sparkles className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h3
+                  id="create-template-modal-title"
+                  className="font-semibold text-base text-slate-900 dark:text-white leading-tight"
+                >
+                  {templateToClone ? 'Clone WhatsApp Template' : 'Create WhatsApp Template'}
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-zinc-400 mt-0.5">
+                  Author and submit a Meta WhatsApp Cloud message template with dual open-window preview
+                </p>
+              </div>
             </div>
-            <div>
-              <h3 className="font-semibold text-base text-slate-900 dark:text-white leading-tight">
-                {templateToClone ? 'Clone WhatsApp Template' : 'Create WhatsApp Template'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Author and submit a new message template compliant with Meta WhatsApp Cloud policies
-              </p>
-            </div>
+
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              data-tahoe-tooltip="Close"
+              className="h-8 w-8 rounded-xl inline-flex items-center justify-center text-slate-500 hover:text-slate-900 dark:text-zinc-400 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition cursor-pointer"
-            title="Close"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Modal Body: Split Form & Live Mockup */}
-        <div className="flex-1 grid grid-cols-1 md:grid-cols-[1fr_360px] gap-6 p-6 overflow-y-auto min-h-0">
-          {/* Form Side */}
-          <form onSubmit={handleSubmit} className="space-y-4 text-xs">
-            {errorMsg && (
-              <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl text-xs font-medium flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            {/* Meta Policy Linter & Utility vs Marketing Classifier */}
-            {linterWarnings.length > 0 && (
-              <div className="p-3 bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-200 rounded-xl text-xs space-y-1">
-                <span className="font-semibold block flex items-center gap-1.5">
-                  <AlertTriangle className="w-3.5 h-3.5" />
-                  Meta Policy Advisory
-                </span>
-                <ul className="list-disc pl-4 space-y-0.5 text-[11px] opacity-90">
-                  {linterWarnings.map((w, i) => (
-                    <li key={i}>{w}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {intentPreview.warning && (
-              <div className="p-3 bg-amber-500/10 border border-amber-500/25 text-amber-900 dark:text-amber-200 rounded-xl text-xs flex items-center justify-between gap-2">
-                <div className="flex items-start gap-2 min-w-0">
-                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span className="text-[11px] leading-relaxed">{intentPreview.warning}</span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setCategory('MARKETING')}
-                  className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer hover:bg-amber-700 transition"
-                >
-                  Switch to Marketing
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div className="flex flex-col justify-end">
-                <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                  Identifier (snake_case)
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
-                  placeholder="e.g. appointment_followup_v2"
-                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:border-[#008069] outline-none text-xs transition"
-                />
-              </div>
-              <div className="flex flex-col justify-end">
-                <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                  Display Title
-                </label>
-                <input
-                  type="text"
-                  value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
-                  placeholder="e.g. Appointment Confirmation"
-                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:border-[#008069] outline-none text-xs transition"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div className="flex flex-col justify-end">
-                <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                  Category
-                </label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value as any)}
-                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 rounded-xl focus:border-[#008069] outline-none bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white text-xs cursor-pointer"
-                >
-                  <option value="UTILITY">Utility (Transactional & Alerts)</option>
-                  <option value="MARKETING">Marketing (Offers & Recall)</option>
-                  <option value="AUTHENTICATION">Authentication (OTP codes)</option>
-                </select>
-              </div>
-              <div className="flex flex-col justify-end">
-                <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                  Language
-                </label>
-                <select
-                  value={language}
-                  onChange={(e) => setLanguage(e.target.value)}
-                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 rounded-xl focus:border-[#008069] outline-none bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white text-xs cursor-pointer"
-                >
-                  <option value="en">English (en)</option>
-                  <option value="hi">Hindi (hi)</option>
-                  <option value="gu">Gujarati (gu)</option>
-                  <option value="mr">Marathi (mr)</option>
-                  <option value="es">Spanish (es)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-              <div className="flex flex-col justify-end">
-                <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                  Header Media Type
-                </label>
-                <select
-                  value={headerType}
-                  onChange={(e) => setHeaderType(e.target.value as any)}
-                  className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 rounded-xl focus:border-[#008069] outline-none bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white text-xs cursor-pointer"
-                >
-                  <option value="NONE">None</option>
-                  <option value="TEXT">Text Header</option>
-                  <option value="IMAGE">Image</option>
-                  <option value="DOCUMENT">Document (PDF)</option>
-                  <option value="VIDEO">Video</option>
-                </select>
-              </div>
-              {headerType === 'TEXT' && (
-                <div className="flex flex-col justify-end">
-                  <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                    Header Text ({headerText.length}/60)
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={headerText}
-                    onChange={(e) => setHeaderText(e.target.value)}
-                    placeholder="e.g. Appointment Confirmation"
-                    className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:border-[#008069] outline-none text-xs transition"
-                  />
+          {/* Sheet Body: Split Form & Live Preview */}
+          <div className="flex-1 grid grid-cols-1 md:grid-cols-[1fr_360px] gap-5 p-6 overflow-y-auto overscroll-contain min-h-0">
+            <form id="create-template-form" onSubmit={handleSubmit} className="space-y-4 text-xs">
+              {errorMsg && (
+                <div className="p-3 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl text-xs font-medium flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{errorMsg}</span>
                 </div>
               )}
-            </div>
 
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="font-semibold text-slate-800 dark:text-slate-200">
-                  Message Body ({bodyText.length}/1024)
+              {linterWarnings.length > 0 && (
+                <div className="p-3 bg-amber-500/10 border border-amber-500/20 text-amber-800 dark:text-amber-200 rounded-xl text-xs space-y-1">
+                  <span className="font-semibold flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+                    <span>Meta Policy Advisory</span>
+                  </span>
+                  <ul className="list-disc pl-4 space-y-0.5 text-[11px] opacity-90">
+                    {linterWarnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {intentPreview.warning && (
+                <div className="p-3 bg-amber-500/10 border border-amber-500/25 text-amber-900 dark:text-amber-200 rounded-xl text-xs flex items-center justify-between gap-2">
+                  <div className="flex items-start gap-2 min-w-0">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span className="text-[11px] leading-relaxed">{intentPreview.warning}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setCategory('MARKETING')}
+                    className="px-2.5 py-1 rounded-lg bg-amber-600 text-white text-[11px] font-semibold shrink-0 cursor-pointer hover:bg-amber-700 transition"
+                  >
+                    Switch to Marketing
+                  </button>
+                </div>
+              )}
+
+              {/* Identifier + Display Title */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="tpl-identifier"
+                    className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1"
+                  >
+                    Identifier (snake_case)
+                  </label>
+                  <input
+                    id="tpl-identifier"
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_'))}
+                    placeholder="appointment_followup_v2"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="tpl-display-title"
+                    className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1"
+                  >
+                    Display Title
+                  </label>
+                  <input
+                    id="tpl-display-title"
+                    type="text"
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder="Appointment Confirmation"
+                    className={FIELD_CLASS}
+                  />
+                </div>
+              </div>
+
+              {/* Category + Language (SalonSelect) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="tpl-category"
+                    className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1"
+                  >
+                    Category
+                  </label>
+                  <SalonSelect
+                    id="tpl-category"
+                    aria-label="Template category"
+                    hoverHighlightTone="default"
+                    value={category}
+                    onValueChange={(val) =>
+                      setCategory(val as 'UTILITY' | 'MARKETING' | 'AUTHENTICATION')
+                    }
+                    className={SELECT_TRIGGER_CLASS}
+                  >
+                    <option value="UTILITY">Utility (Transactional & Alerts)</option>
+                    <option value="MARKETING">Marketing (Offers & Recall)</option>
+                    <option value="AUTHENTICATION">Authentication (OTP Codes)</option>
+                  </SalonSelect>
+                </div>
+                <div>
+                  <label
+                    htmlFor="tpl-language"
+                    className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1"
+                  >
+                    Language
+                  </label>
+                  <SalonSelect
+                    id="tpl-language"
+                    aria-label="Template language"
+                    hoverHighlightTone="default"
+                    value={language}
+                    onValueChange={setLanguage}
+                    className={SELECT_TRIGGER_CLASS}
+                  >
+                    <option value="en">English (en)</option>
+                    <option value="en_US">English US (en_US)</option>
+                    <option value="hi">Hindi (hi)</option>
+                    <option value="gu">Gujarati (gu)</option>
+                    <option value="mr">Marathi (mr)</option>
+                    <option value="es">Spanish (es)</option>
+                  </SalonSelect>
+                </div>
+              </div>
+
+              {/* Header Media Type + Text / Sample Media URL */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label
+                    htmlFor="tpl-header-type"
+                    className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1"
+                  >
+                    Header Media Type
+                  </label>
+                  <SalonSelect
+                    id="tpl-header-type"
+                    aria-label="Header media type"
+                    hoverHighlightTone="default"
+                    value={headerType}
+                    onValueChange={(val) => setHeaderType(val as HeaderFormatType)}
+                    className={SELECT_TRIGGER_CLASS}
+                  >
+                    <option value="NONE">None</option>
+                    <option value="TEXT">Text Header</option>
+                    <option value="IMAGE">Image</option>
+                    <option value="DOCUMENT">Document (PDF)</option>
+                    <option value="VIDEO">Video</option>
+                  </SalonSelect>
+                </div>
+
+                {headerType === 'TEXT' && (
+                  <div>
+                    <label
+                      htmlFor="tpl-header-text"
+                      className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1 tabular-nums"
+                    >
+                      Header Text ({headerText.length}/60)
+                    </label>
+                    <input
+                      id="tpl-header-text"
+                      type="text"
+                      maxLength={60}
+                      value={headerText}
+                      onChange={(e) => setHeaderText(e.target.value)}
+                      placeholder="Appointment Confirmation"
+                      className={FIELD_CLASS}
+                    />
+                  </div>
+                )}
+
+                {isMediaHeader && (
+                  <div>
+                    <label
+                      htmlFor="tpl-header-media-url"
+                      className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1"
+                    >
+                      Sample Media URL (Optional)
+                    </label>
+                    <div className="relative">
+                      <ImageIcon className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                      <input
+                        id="tpl-header-media-url"
+                        type="url"
+                        value={headerMediaUrl}
+                        onChange={(e) => setHeaderMediaUrl(e.target.value)}
+                        placeholder={
+                          headerType === 'DOCUMENT'
+                            ? 'https://example.com/sample-invoice.pdf'
+                            : headerType === 'VIDEO'
+                            ? 'https://example.com/preview-clip.mp4'
+                            : 'https://example.com/banner-image.jpg'
+                        }
+                        className={`${FIELD_CLASS} pl-8.5`}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Message Body */}
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label
+                    htmlFor="tpl-body"
+                    className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums"
+                  >
+                    Message Body ({bodyText.length}/1024)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAddVariable}
+                    className="flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Insert Variable</span>
+                  </button>
+                </div>
+                <textarea
+                  id="tpl-body"
+                  rows={3}
+                  required
+                  value={bodyText}
+                  onChange={(e) => setBodyText(e.target.value)}
+                  placeholder="Enter template message text with {{1}}, {{2}} placeholders"
+                  className={`${FIELD_CLASS} py-2 font-sans leading-relaxed`}
+                />
+              </div>
+
+              {/* Footer Text */}
+              <div>
+                <label
+                  htmlFor="tpl-footer"
+                  className="font-semibold text-slate-800 dark:text-zinc-200 block mb-1 tabular-nums"
+                >
+                  Footer Text (Optional, {footerText.length}/60)
                 </label>
-                <button
-                  type="button"
-                  onClick={handleAddVariable}
-                  className="flex items-center gap-1 text-[11px] font-semibold text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Insert Variable</span>
-                </button>
-              </div>
-              <textarea
-                rows={3}
-                required
-                value={bodyText}
-                onChange={(e) => setBodyText(e.target.value)}
-                placeholder="Enter template message text with {{1}}, {{2}} placeholders..."
-                className="w-full px-3 py-2 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:border-[#008069] outline-none font-sans text-xs transition leading-relaxed"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                Footer Text (Optional, {footerText.length}/60)
-              </label>
-              <input
-                type="text"
-                maxLength={60}
-                value={footerText}
-                onChange={(e) => setFooterText(e.target.value)}
-                placeholder="e.g. Reply STOP to opt out"
-                className="w-full px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl focus:border-[#008069] outline-none text-xs transition"
-              />
-            </div>
-
-            {/* Action Buttons */}
-            <div>
-              <label className="font-semibold text-slate-800 dark:text-slate-200 block mb-1">
-                Interactive Action Buttons (Optional)
-              </label>
-              <div className="grid grid-cols-[130px_1fr] gap-2 mb-2">
-                <select
-                  value={btn1Type}
-                  onChange={(e) => setBtn1Type(e.target.value as any)}
-                  className="px-2.5 py-1.5 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white text-xs cursor-pointer"
-                >
-                  <option value="QUICK_REPLY">Quick Reply</option>
-                  <option value="URL">Website Link</option>
-                  <option value="PHONE_NUMBER">Phone Call</option>
-                  <option value="COPY_CODE">Copy Code</option>
-                </select>
                 <input
+                  id="tpl-footer"
                   type="text"
-                  maxLength={25}
-                  value={btn1Text}
-                  onChange={(e) => setBtn1Text(e.target.value)}
-                  placeholder="Button 1 Label (max 25 chars)"
-                  className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl text-xs"
+                  maxLength={60}
+                  value={footerText}
+                  onChange={(e) => setFooterText(e.target.value)}
+                  placeholder="Reply STOP to opt out"
+                  className={FIELD_CLASS}
                 />
               </div>
 
-              <div className="grid grid-cols-[130px_1fr] gap-2 mb-2">
-                <select
-                  value={btn2Type}
-                  onChange={(e) => setBtn2Type(e.target.value as any)}
-                  className="px-2.5 py-1.5 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white text-xs cursor-pointer"
-                >
-                  <option value="QUICK_REPLY">Quick Reply</option>
-                  <option value="URL">Website Link</option>
-                  <option value="PHONE_NUMBER">Phone Call</option>
-                  <option value="COPY_CODE">Copy Code</option>
-                </select>
-                <input
-                  type="text"
-                  maxLength={25}
-                  value={btn2Text}
-                  onChange={(e) => setBtn2Text(e.target.value)}
-                  placeholder="Button 2 Label (Optional)"
-                  className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl text-xs"
+              {/* Action Buttons (Up to 3) */}
+              <div className="space-y-2.5">
+                <span className="font-semibold text-slate-800 dark:text-zinc-200 block">
+                  Interactive Action Buttons (Optional)
+                </span>
+
+                {([0, 1, 2] as const).map((idx) => {
+                  const btn = buttonDrafts[idx];
+                  return (
+                    <div
+                      key={idx}
+                      className="space-y-1.5 p-2.5 rounded-xl bg-slate-900/[0.025] dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.07]"
+                    >
+                      <div className="grid grid-cols-[136px_1fr] gap-2 items-center">
+                        <SalonSelect
+                          aria-label={`Button ${idx + 1} type`}
+                          hoverHighlightTone="default"
+                          value={btn.type}
+                          onValueChange={(val) =>
+                            updateButtonDraft(idx, { type: val as ButtonType })
+                          }
+                          className={SELECT_TRIGGER_CLASS}
+                        >
+                          <option value="QUICK_REPLY">Quick Reply</option>
+                          <option value="URL">Website Link</option>
+                          <option value="PHONE_NUMBER">Phone Call</option>
+                          <option value="COPY_CODE">Copy Code</option>
+                        </SalonSelect>
+                        <input
+                          type="text"
+                          maxLength={25}
+                          value={btn.text}
+                          onChange={(e) => updateButtonDraft(idx, { text: e.target.value })}
+                          placeholder={
+                            idx === 0
+                              ? 'Button 1 Label (max 25 chars)'
+                              : `Button ${idx + 1} Label (Optional)`
+                          }
+                          className={FIELD_CLASS}
+                        />
+                      </div>
+
+                      {btn.type === 'URL' && (
+                        <div className="relative">
+                          <Link2 className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="url"
+                            value={btn.url}
+                            onChange={(e) => updateButtonDraft(idx, { url: e.target.value })}
+                            placeholder="https://example.com/booking"
+                            aria-label={`Button ${idx + 1} destination URL`}
+                            className={`${FIELD_CLASS} pl-8.5`}
+                          />
+                        </div>
+                      )}
+
+                      {btn.type === 'PHONE_NUMBER' && (
+                        <div className="relative">
+                          <Phone className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                          <input
+                            type="tel"
+                            value={btn.phone_number}
+                            onChange={(e) =>
+                              updateButtonDraft(idx, { phone_number: e.target.value })
+                            }
+                            placeholder="+919876543210"
+                            aria-label={`Button ${idx + 1} phone number`}
+                            className={`${FIELD_CLASS} pl-8.5 tabular-nums`}
+                          />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </form>
+
+            {/* Right: Dual Live Preview */}
+            <div className="flex flex-col min-h-[380px] overflow-hidden space-y-2.5">
+              <div className="flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                <SalonSegmentedControl<'template' | 'open_window'>
+                  layoutId="create-template-preview-mode"
+                  ariaLabel="Template preview mode"
+                  compact={false}
+                  equalWidth={false}
+                  className="w-fit"
+                  buttonClassName="px-2.5 text-[11px]"
+                  value={previewMode}
+                  onChange={setPreviewMode}
+                  options={[
+                    { value: 'template', label: 'Closed Window' },
+                    { value: 'open_window', label: 'Open Window' },
+                  ]}
                 />
+                <span className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                  Detected: <strong className="text-slate-700 dark:text-zinc-200">{intentPreview.recommendedCategory}</strong>
+                </span>
               </div>
 
-              <div className="grid grid-cols-[130px_1fr] gap-2">
-                <select
-                  value={btn3Type}
-                  onChange={(e) => setBtn3Type(e.target.value as 'QUICK_REPLY' | 'URL' | 'PHONE_NUMBER' | 'COPY_CODE')}
-                  className="px-2.5 py-1.5 border border-slate-200 dark:border-white/10 rounded-xl bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white text-xs cursor-pointer"
-                >
-                  <option value="QUICK_REPLY">Quick Reply</option>
-                  <option value="URL">Website Link</option>
-                  <option value="PHONE_NUMBER">Phone Call</option>
-                  <option value="COPY_CODE">Copy Code</option>
-                </select>
-                <input
-                  type="text"
-                  maxLength={25}
-                  value={btn3Text}
-                  onChange={(e) => setBtn3Text(e.target.value)}
-                  placeholder="Button 3 Label (Optional)"
-                  className="px-3 py-1.5 border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-900 dark:text-white rounded-xl text-xs"
-                />
-              </div>
-            </div>
-          </form>
-
-          {/* Right: Dual Preview (Closed-Window Meta Template vs Open-Window Plain-Text Menu) */}
-          <div className="flex flex-col min-h-[380px] overflow-hidden space-y-2">
-            <div className="flex items-center justify-between gap-2 px-1 shrink-0">
-              <div className="inline-flex rounded-xl p-0.5 bg-slate-100 dark:bg-white/5 border border-slate-200/80 dark:border-white/10 text-[11px]">
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode('template')}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
-                    previewMode === 'template'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  Closed Window (Template)
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewMode('open_window')}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition cursor-pointer ${
-                    previewMode === 'open_window'
-                      ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-2xs'
-                      : 'text-slate-500 dark:text-slate-400'
-                  }`}
-                >
-                  Open Window (Free Text)
-                </button>
-              </div>
-              <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                Detected: {intentPreview.recommendedCategory}
-              </span>
-            </div>
-
-            <WhatsAppThreadPreview
-              businessName={verticalProfile.defaultOrgFallback}
-              subtitle={previewMode === 'open_window' ? '24h Open Window Plain Text' : 'Closed-Window Meta Template'}
-              headerFormat={previewMode === 'open_window' ? 'NONE' : headerType}
-              headerText={previewMode === 'open_window' ? undefined : headerText}
-              bodyContent={
-                previewMode === 'open_window' ? (
-                  <span className="whitespace-pre-wrap">{openWindowPlainMenu}</span>
-                ) : !bodyText ? (
-                  'Enter template message text to preview...'
-                ) : (
-                  bodyText.split(/(\{\{\d+\}\})/g).map((part, idx) =>
-                    /^\{\{\d+\}\}$/.test(part) ? (
-                      <span
-                        key={idx}
-                        className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-emerald-500/20 text-[#008069] dark:text-emerald-300 font-semibold tabular-nums text-[11px]"
-                      >
-                        {part}
-                      </span>
-                    ) : (
-                      part
+              <WhatsAppThreadPreview
+                businessName={verticalProfile.defaultOrgFallback}
+                subtitle={
+                  previewMode === 'open_window'
+                    ? '24h Open Window Plain Text'
+                    : 'Closed-Window Meta Template'
+                }
+                headerFormat={previewMode === 'open_window' ? 'NONE' : headerType}
+                headerText={previewMode === 'open_window' ? undefined : headerText}
+                mediaHeaderUrl={
+                  previewMode === 'open_window' ? undefined : headerMediaUrl.trim() || undefined
+                }
+                bodyContent={
+                  previewMode === 'open_window' ? (
+                    <span className="whitespace-pre-wrap">{openWindowPlainMenu}</span>
+                  ) : !bodyText ? (
+                    'Enter template message text to preview'
+                  ) : (
+                    bodyText.split(/(\{\{\d+\}\})/g).map((part, idx) =>
+                      /^\{\{\d+\}\}$/.test(part) ? (
+                        <span
+                          key={idx}
+                          className="inline-block px-1.5 py-0.5 mx-0.5 rounded-md bg-teal-500/15 text-teal-800 dark:text-teal-300 font-semibold tabular-nums text-[11px]"
+                        >
+                          {part}
+                        </span>
+                      ) : (
+                        part
+                      )
                     )
                   )
-                )
-              }
-              footerText={previewMode === 'open_window' ? undefined : footerText || undefined}
-              buttons={previewMode === 'open_window' ? [] : activeButtons}
-              showComposerPreview={true}
-              className="flex-1 h-full min-h-[340px]"
-            />
+                }
+                footerText={previewMode === 'open_window' ? undefined : footerText || undefined}
+                buttons={previewMode === 'open_window' ? [] : activeButtons}
+                showComposerPreview={true}
+                className="flex-1 h-full min-h-[340px]"
+              />
+            </div>
           </div>
-        </div>
 
-        {/* Modal Footer */}
-        <div className="px-6 py-3.5 bg-slate-50/80 dark:bg-[#141418] border-t border-slate-200/80 dark:border-white/10 flex items-center justify-end gap-3 shrink-0">
-          <button
-            onClick={onClose}
-            className="px-4 py-2 text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition cursor-pointer"
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleSubmit}
-            disabled={isSubmitting || linterWarnings.length > 0}
-            className="px-5 py-2 text-xs font-semibold bg-[#008069] hover:bg-[#00725c] text-white rounded-xl shadow-sm transition disabled:opacity-50 cursor-pointer"
-          >
-            {isSubmitting ? 'Submitting to Meta...' : 'Save & Submit Template'}
-          </button>
-        </div>
+          {/* Sheet Footer */}
+          <div className="px-6 py-3.5 bg-slate-50/75 dark:bg-white/[0.03] border-t border-slate-200/75 dark:border-white/10 flex items-center justify-end gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSubmitting}
+              className="h-8 px-4 rounded-xl text-xs font-medium text-slate-600 dark:text-zinc-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.05] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="create-template-form"
+              disabled={isSubmitting || linterWarnings.length > 0}
+              className="h-8 px-4 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white shadow-2xs transition disabled:opacity-50 inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              {isSubmitting && <RotateCw className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{isSubmitting ? 'Submitting to Meta' : 'Save & Submit Template'}</span>
+            </button>
+          </div>
+        </motion.div>
       </div>
-    </div>
+    </MotionConfig>
   );
 };

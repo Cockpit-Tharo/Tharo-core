@@ -3,8 +3,9 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import multer from 'multer';
 import twilio from 'twilio';
-import { requireAuth } from '../../core/auth/authMiddleware';
-import Tenant from '../../core/tenant/Tenant';
+import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
+import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
+import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
 import RealEstateLead from '../../models/real_estate/RealEstateLead';
 import CallRecord from '../../models/telephony/CallRecord';
 import { generateVoiceAccessToken, makeOutboundCall, buildDialTwiML } from './twilioService';
@@ -71,7 +72,7 @@ async function verifyTwilioSignature(req: Request, res: Response, next: NextFunc
   if (tenantId && mongoose.Types.ObjectId.isValid(tenantId)) {
     const tenant = await Tenant.findById(tenantId).select('integrations.telephony.twilioAuthToken').lean();
     if (tenant?.integrations?.telephony?.twilioAuthToken) {
-      authToken = tenant.integrations.telephony.twilioAuthToken;
+      authToken = decryptSecret(tenant.integrations.telephony.twilioAuthToken) || authToken;
     }
   }
 
@@ -196,7 +197,20 @@ const handleOutboundCall = async (req: Request, res: Response) => {
 
     const tenant = await ensureTenantCreditWalletsInitialized(tenantId);
     const telConfig = tenant.integrations?.telephony;
-    const useTwilioExplicitly = req.body?.provider === 'twilio' || (req.path.includes('twilio') && telConfig?.provider === 'twilio');
+    const hasPlivo = isPlivoConfigured(tenant);
+    const decryptedTwilioToken = decryptSecret(telConfig?.twilioAuthToken);
+    const decryptedPlivoToken = decryptSecret(telConfig?.plivoAuthToken);
+    const hasTwilio = Boolean(
+      (telConfig?.twilioAccountSid && decryptedTwilioToken) ||
+        (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN)
+    );
+    const requestedProvider =
+      typeof req.body?.provider === 'string' ? req.body.provider.trim().toLowerCase() : '';
+    const useTwilioExplicitly =
+      requestedProvider === 'twilio' ||
+      (req.path.includes('twilio') && requestedProvider !== 'plivo') ||
+      (requestedProvider !== 'plivo' && !hasPlivo && hasTwilio) ||
+      (!requestedProvider && telConfig?.provider === 'twilio' && hasTwilio);
 
     if (!useTwilioExplicitly) {
       const w2Avail =
@@ -252,7 +266,7 @@ const handleOutboundCall = async (req: Request, res: Response) => {
           leadId: lead?._id?.toString() || (leadId || ''),
           agentName,
           accountSid: telConfig?.twilioAccountSid,
-          authToken: telConfig?.twilioAuthToken,
+          authToken: decryptedTwilioToken || undefined,
           webhookBaseUrl
         })
       : await makePlivoOutboundCall({
@@ -263,7 +277,7 @@ const handleOutboundCall = async (req: Request, res: Response) => {
           leadId: lead?._id?.toString() || (leadId || ''),
           agentName,
           authId: telConfig?.plivoAuthId,
-          authToken: telConfig?.plivoAuthToken,
+          authToken: decryptedPlivoToken || undefined,
           webhookBaseUrl
         });
 
@@ -1307,9 +1321,15 @@ router.get('/config', requireAuth, async (req: Request, res: Response) => {
     const tenant = await Tenant.findById(tenantId);
     const telConfig = tenant?.integrations?.telephony;
 
+    const hasTwilioToken = Boolean(
+      decryptSecret(telConfig?.twilioAuthToken) || process.env.TWILIO_AUTH_TOKEN
+    );
+    const hasPlivoToken = Boolean(
+      decryptSecret(telConfig?.plivoAuthToken) || process.env.PLIVO_AUTH_TOKEN
+    );
     const hasPlivo = isPlivoConfigured(tenant);
     const hasTwilio = Boolean(
-      (telConfig?.twilioAccountSid && telConfig?.twilioAuthToken) ||
+      (telConfig?.twilioAccountSid && decryptSecret(telConfig?.twilioAuthToken)) ||
         (process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN)
     );
 
@@ -1326,6 +1346,13 @@ router.get('/config', requireAuth, async (req: Request, res: Response) => {
       specialSeriesType: telConfig?.specialSeriesType || 'none',
       customQuoteRequired: Boolean(telConfig?.customQuoteRequired),
       twilioConfigured: hasTwilio,
+      twilioAccountSid: telConfig?.twilioAccountSid || '',
+      twilioPhoneNumber: telConfig?.twilioPhoneNumber || '',
+      plivoAuthId: telConfig?.plivoAuthId || '',
+      plivoAppId: telConfig?.plivoAppId || '',
+      plivoPhoneNumber: telConfig?.plivoPhoneNumber || '',
+      hasTwilioToken,
+      hasPlivoToken,
       accountSidMasked: telConfig?.twilioAccountSid
         ? `${telConfig.twilioAccountSid.slice(0, 6)}••••`
         : process.env.TWILIO_ACCOUNT_SID
@@ -1352,67 +1379,88 @@ router.get('/config', requireAuth, async (req: Request, res: Response) => {
 /**
  * PUT /api/telephony/config
  */
-router.put('/config', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const tenantId = req.user!.tenantId;
-    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+router.put(
+  '/config',
+  requireAuth,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenantId = req.user!.tenantId;
+      if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
 
-    const {
-      provider,
-      plivoAuthId,
-      plivoAuthToken,
-      plivoAppId,
-      plivoPhoneNumber,
-      simForwardingEnabled,
-      specialSeriesType,
-      twilioAccountSid,
-      twilioAuthToken,
-      twilioPhoneNumber
-    } = req.body;
-    const tenant = await Tenant.findById(tenantId);
-    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+      const {
+        provider,
+        plivoAuthId,
+        plivoAuthToken,
+        plivoAppId,
+        plivoPhoneNumber,
+        simForwardingEnabled,
+        specialSeriesType,
+        twilioAccountSid,
+        twilioAuthToken,
+        twilioPhoneNumber
+      } = req.body;
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
-    if (!tenant.integrations) {
-      tenant.integrations = {};
+      if (!tenant.integrations) {
+        tenant.integrations = {};
+      }
+
+      const prev = tenant.integrations.telephony || ({} as any);
+      const incomingPlivoToken = typeof plivoAuthToken === 'string' ? plivoAuthToken.trim() : '';
+      const incomingTwilioToken = typeof twilioAuthToken === 'string' ? twilioAuthToken.trim() : '';
+
+      const nextPlivoAuthToken =
+        incomingPlivoToken && !incomingPlivoToken.startsWith('••')
+          ? encryptSecret(incomingPlivoToken)
+          : prev.plivoAuthToken;
+      const nextTwilioAuthToken =
+        incomingTwilioToken && !incomingTwilioToken.startsWith('••')
+          ? encryptSecret(incomingTwilioToken)
+          : prev.twilioAuthToken;
+
+      const nextPlivoAuthId =
+        plivoAuthId !== undefined ? String(plivoAuthId).trim() : prev.plivoAuthId;
+      const nextTwilioAccountSid =
+        twilioAccountSid !== undefined ? String(twilioAccountSid).trim() : prev.twilioAccountSid;
+
+      tenant.integrations.telephony = {
+        ...prev,
+        enabled: Boolean(
+          (nextPlivoAuthId && nextPlivoAuthToken) ||
+            (nextTwilioAccountSid && nextTwilioAuthToken) ||
+            tenant.callingCredits?.didActive
+        ),
+        provider: provider || prev.provider || 'plivo',
+        ...(plivoAuthId !== undefined ? { plivoAuthId: nextPlivoAuthId } : {}),
+        ...(nextPlivoAuthToken !== undefined ? { plivoAuthToken: nextPlivoAuthToken } : {}),
+        ...(plivoAppId !== undefined ? { plivoAppId: String(plivoAppId).trim() } : {}),
+        ...(plivoPhoneNumber !== undefined ? { plivoPhoneNumber: String(plivoPhoneNumber).trim() } : {}),
+        ...(simForwardingEnabled !== undefined ? { simForwardingEnabled: Boolean(simForwardingEnabled) } : {}),
+        ...(specialSeriesType !== undefined
+          ? {
+              specialSeriesType,
+              customQuoteRequired: ['1800', '140', '1600'].includes(String(specialSeriesType))
+            }
+          : {}),
+        ...(twilioAccountSid !== undefined ? { twilioAccountSid: nextTwilioAccountSid } : {}),
+        ...(nextTwilioAuthToken !== undefined ? { twilioAuthToken: nextTwilioAuthToken } : {}),
+        ...(twilioPhoneNumber !== undefined ? { twilioPhoneNumber: String(twilioPhoneNumber).trim() } : {})
+      };
+
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      return res.json({
+        success: true,
+        message: 'Telephony & Plivo/Twilio credentials saved successfully.'
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
     }
-
-    const prev = tenant.integrations.telephony || ({} as any);
-    tenant.integrations.telephony = {
-      ...prev,
-      enabled: Boolean(
-        (plivoAuthId && plivoAuthToken) ||
-          (twilioAccountSid && twilioAuthToken) ||
-          prev.plivoAuthId ||
-          prev.twilioAccountSid ||
-          tenant.callingCredits?.didActive
-      ),
-      provider: provider || prev.provider || 'plivo',
-      ...(plivoAuthId !== undefined ? { plivoAuthId: String(plivoAuthId).trim() } : {}),
-      ...(plivoAuthToken !== undefined ? { plivoAuthToken: String(plivoAuthToken).trim() } : {}),
-      ...(plivoAppId !== undefined ? { plivoAppId: String(plivoAppId).trim() } : {}),
-      ...(plivoPhoneNumber !== undefined ? { plivoPhoneNumber: String(plivoPhoneNumber).trim() } : {}),
-      ...(simForwardingEnabled !== undefined ? { simForwardingEnabled: Boolean(simForwardingEnabled) } : {}),
-      ...(specialSeriesType !== undefined
-        ? {
-            specialSeriesType,
-            customQuoteRequired: ['1800', '140', '1600'].includes(String(specialSeriesType))
-          }
-        : {}),
-      ...(twilioAccountSid !== undefined ? { twilioAccountSid: String(twilioAccountSid).trim() } : {}),
-      ...(twilioAuthToken !== undefined ? { twilioAuthToken: String(twilioAuthToken).trim() } : {}),
-      ...(twilioPhoneNumber !== undefined ? { twilioPhoneNumber: String(twilioPhoneNumber).trim() } : {})
-    };
-
-    await tenant.save();
-
-    return res.json({
-      success: true,
-      message: 'Telephony & Plivo/Twilio credentials saved successfully.'
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
   }
-});
+);
 
 /**
  * POST /api/telephony/plivo/token
@@ -1462,7 +1510,9 @@ router.post('/plivo/token', requireAuth, async (req: Request, res: Response) => 
 router.post('/plivo/answer-xml', async (req: Request, res: Response) => {
   const tenantId = String(req.query.tenantId || '');
   const tenant = tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? await Tenant.findById(tenantId).lean() : null;
-  const authToken = (tenant as any)?.integrations?.telephony?.plivoAuthToken || process.env.PLIVO_AUTH_TOKEN;
+  const authToken =
+    decryptSecret((tenant as any)?.integrations?.telephony?.plivoAuthToken) ||
+    process.env.PLIVO_AUTH_TOKEN;
 
   if (!verifyPlivoWebhookSignature(req, authToken)) {
     return res.status(403).send('Invalid Plivo signature.');
@@ -1496,7 +1546,9 @@ router.post('/plivo/recording-callback', async (req: Request, res: Response) => 
   try {
     const tenantId = String(req.query.tenantId || '');
     const tenant = tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? await Tenant.findById(tenantId).lean() : null;
-    const authToken = (tenant as any)?.integrations?.telephony?.plivoAuthToken || process.env.PLIVO_AUTH_TOKEN;
+    const authToken =
+      decryptSecret((tenant as any)?.integrations?.telephony?.plivoAuthToken) ||
+      process.env.PLIVO_AUTH_TOKEN;
 
     if (!verifyPlivoWebhookSignature(req, authToken)) {
       return res.status(403).send('Invalid Plivo signature.');
@@ -1535,7 +1587,9 @@ router.post('/plivo/status-callback', async (req: Request, res: Response) => {
   try {
     const tenantId = String(req.query.tenantId || '');
     const tenant = tenantId && mongoose.Types.ObjectId.isValid(tenantId) ? await Tenant.findById(tenantId).lean() : null;
-    const authToken = (tenant as any)?.integrations?.telephony?.plivoAuthToken || process.env.PLIVO_AUTH_TOKEN;
+    const authToken =
+      decryptSecret((tenant as any)?.integrations?.telephony?.plivoAuthToken) ||
+      process.env.PLIVO_AUTH_TOKEN;
 
     if (!verifyPlivoWebhookSignature(req, authToken)) {
       return res.status(403).send('Invalid Plivo signature.');

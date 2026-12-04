@@ -11,9 +11,9 @@ import {
   Funnel,
   Grid3x3,
   LayoutGrid,
+  List,
   MoreHorizontal,
   Search,
-  Table as TableIcon,
   X,
 } from 'lucide-react';
 import { SalonSegmentedControl } from './SalonSegmentedControl';
@@ -26,7 +26,7 @@ import {
 import {
   FLOATING_INSPECTOR_OPENED_EVENT,
   useAdaptiveWorkspaceLayout,
-  WorkspaceId,
+  type WorkspaceId,
 } from '@/hooks/useAdaptiveWorkspaceLayout';
 
 export type SalonWorkspaceMode = 'docked' | 'overlay' | 'mobile';
@@ -317,7 +317,7 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
           >
             <div
               style={{ width }}
-              className="h-fit max-h-full min-h-0 flex flex-col rounded-2xl bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-2xs overflow-hidden"
+              className="h-fit max-h-full min-h-0 flex flex-col rounded-2xl salon-tahoe-drawer-glass overflow-hidden"
             >
               {children}
             </div>
@@ -339,7 +339,7 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -6, scale: 0.985 }}
             transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="absolute left-0 top-[58px] origin-top-left z-40 w-[264px] max-w-[calc(100%-0.5rem)] h-fit max-h-[calc(100%-66px)] min-h-0 flex flex-col rounded-2xl bg-[#f8fafc]/98 dark:bg-[#181920]/98 backdrop-blur-2xl border border-slate-200/95 dark:border-white/15 shadow-[0_16px_40px_rgba(15,23,42,0.14),0_2px_8px_rgba(15,23,42,0.06)] dark:shadow-[0_20px_48px_rgba(0,0,0,0.6)] overflow-hidden"
+            className="absolute left-0 top-[58px] origin-top-left z-40 w-[264px] max-w-[calc(100%-0.5rem)] h-fit max-h-[calc(100%-66px)] min-h-0 flex flex-col rounded-2xl salon-tahoe-drawer-glass overflow-hidden"
           >
             {children}
           </motion.aside>
@@ -382,7 +382,7 @@ export const SalonAdaptiveFilterDrawer: React.FC<SalonAdaptiveFilterDrawerProps>
               }
             }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-h-[84dvh] flex flex-col rounded-t-[24px] bg-[#f4f6fa]/97 dark:bg-[#14151a]/97 backdrop-blur-xl border-t border-x border-slate-200/90 dark:border-white/15 shadow-2xl overflow-hidden pb-[env(safe-area-inset-bottom)]"
+            className="w-full max-h-[84dvh] flex flex-col rounded-t-[24px] salon-tahoe-drawer-glass overflow-hidden pb-[env(safe-area-inset-bottom)]"
           >
             <div
               onPointerDown={(e) => dragControls.start(e)}
@@ -463,7 +463,7 @@ export const SalonToolbarBar: React.FC<SalonToolbarBarProps> = ({
         className="@container relative z-30 w-full min-w-0 shrink-0"
       >
         <div
-          className={`p-2 rounded-2xl bg-white/88 dark:bg-[#14151a]/88 backdrop-blur-xl border border-slate-200/80 dark:border-white/10 shadow-2xs flex ${
+          className={`p-2 rounded-2xl salon-tahoe-toolbar flex ${
             isBarCompact || nowrap ? 'flex-nowrap' : 'flex-wrap @[680px]:flex-nowrap'
           } items-center justify-between gap-2 min-w-0 max-w-full ${sanitized}`}
         >
@@ -686,6 +686,7 @@ interface SalonToolbarOverflowMenuProps {
   viewToggle?: SalonToolbarOverflowViewToggle;
   compact?: boolean;
   label?: string;
+  hoverHighlightTone?: 'mint' | 'default';
 }
 
 /**
@@ -698,7 +699,16 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
   viewToggle,
   compact,
   label = 'More actions & views',
+  hoverHighlightTone = 'mint',
 }) => {
+  const menuHoverClass =
+    hoverHighlightTone === 'default'
+      ? 'hover:bg-slate-900/[0.06] hover:text-slate-950 dark:hover:bg-white/[0.12] dark:hover:text-white'
+      : 'hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950';
+  const menuIconHoverClass =
+    hoverHighlightTone === 'default'
+      ? 'group-hover:text-slate-800 dark:group-hover:text-white'
+      : 'group-hover:text-slate-950 dark:group-hover:text-slate-950';
   const toolbarCompact = useToolbarCompact();
   const isCompact = compact ?? toolbarCompact;
   const [isOpen, setIsOpen] = useState(false);
@@ -882,18 +892,18 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                         }}
                         className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                           active
-                            ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
-                            : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
+                            ? `bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 ${menuHoverClass}`
+                            : `font-medium text-slate-700 dark:text-zinc-200 ${menuHoverClass}`
                         }`}
                       >
                         <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                          <span className="shrink-0 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950">
+                          <span className={`shrink-0 text-slate-500 dark:text-zinc-400 ${menuIconHoverClass}`}>
                             {opt.icon}
                           </span>
                           <span className="truncate">{opt.label}</span>
                         </span>
                         {active && (
-                          <Check className="w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
+                          <Check className={`w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300 ${menuIconHoverClass}`} />
                         )}
                       </button>
                     );
@@ -910,18 +920,18 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                         }}
                         className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer ${
                           viewToggle.value === 'atlas'
-                            ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
-                            : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
+                            ? `bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 ${menuHoverClass}`
+                            : `font-medium text-slate-700 dark:text-zinc-200 ${menuHoverClass}`
                         }`}
                       >
                         <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                          <span className="shrink-0 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950">
+                          <span className={`shrink-0 text-slate-500 dark:text-zinc-400 ${menuIconHoverClass}`}>
                             <Grid3x3 className="w-3.5 h-3.5 shrink-0" />
                           </span>
                           <span className="truncate">Atlas Zoom View</span>
                         </span>
                         {viewToggle.value === 'atlas' && (
-                          <Check className="w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300 group-hover:text-slate-950 dark:group-hover:text-slate-950" />
+                          <Check className={`w-3.5 h-3.5 shrink-0 text-[#0f766e] dark:text-teal-300 ${menuIconHoverClass}`} />
                         )}
                       </button>
                     )}
@@ -943,12 +953,12 @@ export const SalonToolbarOverflowMenu: React.FC<SalonToolbarOverflowMenuProps> =
                   }}
                   className={`group w-full px-2.5 py-2 rounded-xl flex items-center justify-between gap-2.5 text-left transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     item.isActive
-                      ? 'bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
-                      : 'font-medium text-slate-700 dark:text-zinc-200 hover:bg-[#80ef80] hover:text-slate-950 dark:hover:bg-[#80ef80] dark:hover:text-slate-950'
+                      ? `bg-slate-900/[0.055] dark:bg-white/[0.1] font-semibold text-[#0f766e] dark:text-teal-300 ${menuHoverClass}`
+                      : `font-medium text-slate-700 dark:text-zinc-200 ${menuHoverClass}`
                   }`}
                 >
                   <span className="inline-flex items-center gap-2 min-w-0 truncate">
-                    <span className="shrink-0 text-slate-500 dark:text-zinc-400 group-hover:text-slate-950 dark:group-hover:text-slate-950">
+                    <span className={`shrink-0 text-slate-500 dark:text-zinc-400 ${menuIconHoverClass}`}>
                       {item.icon}
                     </span>
                     <span className="truncate">{item.title || item.label}</span>
@@ -1587,7 +1597,7 @@ export const SalonViewModeToggle: React.FC<SalonViewModeToggleProps> = ({
           value: 'table',
           title: 'Table View',
           ariaLabel: 'Table View',
-          label: <TableIcon className="w-3.5 h-3.5 shrink-0" />,
+          label: <List className="w-3.5 h-3.5 shrink-0" />,
         },
         {
           value: 'grid',

@@ -8,7 +8,9 @@ import {
   pauseCampaign,
   resumeCampaign,
   getCampaignAudit,
-  resolveAudience
+  resolveAudience,
+  previewCsvAudience,
+  normalizeCampaignVertical
 } from './broadcastService';
 import BroadcastCampaign from './BroadcastCampaign';
 import ScheduledMessage from '../queue/ScheduledMessage';
@@ -19,6 +21,32 @@ const router = Router();
 router.use(requireAuth, requireActiveBilling);
 
 // ── Validation Schema ───────────────────────────────────────────────────────
+const CsvRecipientSchema = z.object({
+  phone: z.string().trim().min(1),
+  name: z.string().optional()
+});
+
+function formatZodValidationError(error: z.ZodError): {
+  error: string;
+  fieldErrors: Record<string, string[] | undefined>;
+} {
+  const flattened = error.flatten();
+  const fieldErrors = flattened.fieldErrors;
+  const parts: string[] = [];
+  for (const [field, messages] of Object.entries(fieldErrors)) {
+    if (Array.isArray(messages) && messages.length > 0) {
+      parts.push(`${field}: ${messages.join(', ')}`);
+    }
+  }
+  if (flattened.formErrors && flattened.formErrors.length > 0) {
+    parts.push(...flattened.formErrors);
+  }
+  return {
+    error: parts.length > 0 ? parts.join(' | ') : 'Invalid campaign request payload.',
+    fieldErrors
+  };
+}
+
 const CreateCampaignSchema = z.object({
   tenantId: z.string().min(1),
   name: z.string().min(2).max(200),
@@ -45,7 +73,8 @@ const CreateCampaignSchema = z.object({
     lastInteractionBeforeDays: z.number().min(1).optional(),
     lastInteractionAfterDays: z.number().min(1).optional(),
     channelLabel: z.string().optional()
-  }),
+  }).default({ excludeOptedOut: true }),
+  csvRecipients: z.array(CsvRecipientSchema).optional(),
   scheduledAt: z.string().datetime({ message: 'scheduledAt must be a valid ISO 8601 datetime' })
     .refine(d => new Date(d) > new Date(), 'scheduledAt must be in the future'),
   timezone: z.string().default('Asia/Kolkata')
@@ -65,12 +94,13 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
       lastInteractionBeforeDays: z.number().optional(),
       lastInteractionAfterDays: z.number().optional(),
       channelLabel: z.string().optional()
-    })
+    }).default({ excludeOptedOut: true }),
+    csvRecipients: z.array(CsvRecipientSchema).optional()
   });
 
   const parse = schema.safeParse(req.body);
   if (!parse.success) {
-    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    return res.status(400).json(formatZodValidationError(parse.error));
   }
 
   // Verify tenant access
@@ -79,11 +109,27 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
   }
 
   try {
-    const audience = await resolveAudience(parse.data.tenantId, parse.data.segmentFilters);
-    const estimatedCost = audience.length * 0.85;
+    let audienceSize = 0;
+    let optOutExcluded = 0;
+
+    if (Array.isArray(parse.data.csvRecipients) && parse.data.csvRecipients.length > 0) {
+      const csvPreview = await previewCsvAudience(
+        parse.data.tenantId,
+        parse.data.csvRecipients,
+        parse.data.segmentFilters
+      );
+      audienceSize = csvPreview.recipients.length;
+      optOutExcluded = csvPreview.optOutCount;
+    } else {
+      const audience = await resolveAudience(parse.data.tenantId, parse.data.segmentFilters);
+      audienceSize = audience.length;
+    }
+
+    const estimatedCost = audienceSize * 0.85;
 
     return res.status(200).json({
-      audienceSize: audience.length,
+      audienceSize,
+      optOutExcluded,
       estimatedCostINR: estimatedCost,
       estimatedCostFormatted: `₹${estimatedCost.toFixed(2)}`
     });
@@ -96,7 +142,7 @@ router.post('/preview-audience', async (req: Request, res: Response) => {
 router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   const parse = CreateCampaignSchema.safeParse(req.body);
   if (!parse.success) {
-    return res.status(400).json({ error: parse.error.flatten().fieldErrors });
+    return res.status(400).json(formatZodValidationError(parse.error));
   }
 
   // Tenant isolation
@@ -105,8 +151,14 @@ router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request
   }
 
   try {
+    const vertical =
+      normalizeCampaignVertical(req.headers['x-active-vertical']) ||
+      normalizeCampaignVertical(req.body?.vertical) ||
+      normalizeCampaignVertical(parse.data.domainContext?.industry);
+
     const campaign = await createCampaign({
       ...parse.data,
+      vertical,
       scheduledAt: new Date(parse.data.scheduledAt),
       createdBy: req.user!.userId
     });
@@ -116,6 +168,7 @@ router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request
       campaign: {
         id: campaign._id,
         name: campaign.name,
+        vertical: campaign.vertical,
         status: campaign.status,
         totalRecipients: campaign.totalRecipients,
         estimatedCostINR: campaign.estimatedCost,
@@ -177,8 +230,11 @@ router.get('/', async (req: Request, res: Response) => {
 // ── GET /api/campaigns/:id/status ────────────────────────────────────────
 router.get('/:id/status', async (req: Request, res: Response) => {
   try {
-    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
-    const progress = await getCampaignProgress(req.params.id, tenantId as string);
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    const progress = await getCampaignProgress(req.params.id, tenantId);
     return res.status(200).json(progress);
   } catch (err: any) {
     return res.status(404).json({ error: err.message });
@@ -188,8 +244,11 @@ router.get('/:id/status', async (req: Request, res: Response) => {
 // ── POST /api/campaigns/:id/cancel ───────────────────────────────────────
 router.post('/:id/cancel', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
-    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
-    await cancelCampaign(req.params.id, tenantId as string);
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    await cancelCampaign(req.params.id, tenantId);
     return res.status(200).json({ message: 'Campaign cancelled successfully.' });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -199,8 +258,11 @@ router.post('/:id/cancel', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (re
 // ── POST /api/campaigns/:id/pause ────────────────────────────────────────
 router.post('/:id/pause', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
-    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
-    await pauseCampaign(req.params.id, tenantId as string);
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    await pauseCampaign(req.params.id, tenantId);
     return res.status(200).json({ message: 'Campaign paused successfully.' });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -210,8 +272,11 @@ router.post('/:id/pause', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req
 // ── POST /api/campaigns/:id/resume ───────────────────────────────────────
 router.post('/:id/resume', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
-    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
-    await resumeCampaign(req.params.id, tenantId as string);
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    await resumeCampaign(req.params.id, tenantId);
     return res.status(200).json({ message: 'Campaign resumed successfully.' });
   } catch (err: any) {
     return res.status(400).json({ error: err.message });
@@ -221,8 +286,11 @@ router.post('/:id/resume', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (re
 // ── GET /api/campaigns/:id/audit ─────────────────────────────────────────
 router.get('/:id/audit', async (req: Request, res: Response) => {
   try {
-    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : req.user!.tenantId!;
-    const audit = await getCampaignAudit(req.params.id, tenantId as string);
+    const tenantId = req.user!.role === 'SUPER_ADMIN' ? undefined : (req.user!.tenantId || undefined);
+    if (req.user!.role !== 'SUPER_ADMIN' && !tenantId) {
+      return res.status(403).json({ error: 'No tenant associated with this account.' });
+    }
+    const audit = await getCampaignAudit(req.params.id, tenantId);
     return res.status(200).json(audit);
   } catch (err: any) {
     return res.status(404).json({ error: err.message });

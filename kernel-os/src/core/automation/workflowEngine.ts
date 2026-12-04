@@ -11,6 +11,7 @@ import { broadcastRealtimeEvent } from '../events/pusherService';
 import { createRazorpayPaymentLink } from '../../connectors/payments/razorpayConnector';
 import { sendMetaCAPIEvent } from '../../connectors/meta-ads/capiConnector';
 import { handleAIAutoReply } from '../ai/aiReplyEngine';
+import { decryptSecret } from '../security/secretCrypto';
 import {
   assertSafeWebhookDns,
   isSafeExternalWebhookUrl,
@@ -41,6 +42,7 @@ export interface WorkflowEventContext {
   campaignName?: string;
   adSetName?: string;
   paymentAmount?: number;
+  vertical?: 'dental' | 'salon' | 'developer_os' | 'broker_os' | string;
   [key: string]: any;
 }
 
@@ -131,21 +133,28 @@ function evaluateCondition(
     const actualText = String(vars.incomingText || '').toLowerCase();
     if (op === 'contains') return actualText.includes(expected);
     if (op === 'not_contains') return !actualText.includes(expected);
+    if (op === 'not_equals') return actualText !== expected;
     return actualText === expected;
   }
 
   if (rule === 'leadstage' || rule === 'lead_stage') {
     const actual = String(customer.leadStage || '').toLowerCase();
+    if (op === 'contains') return actual.includes(expected);
+    if (op === 'not_contains') return !actual.includes(expected);
     return op === 'not_equals' ? actual !== expected : actual === expected;
   }
 
   if (rule === 'chatstatus' || rule === 'chat_status') {
     const actual = String(customer.chatStatus || '').toLowerCase();
+    if (op === 'contains') return actual.includes(expected);
+    if (op === 'not_contains') return !actual.includes(expected);
     return op === 'not_equals' ? actual !== expected : actual === expected;
   }
 
   if (rule === 'chatqueue' || rule === 'chat_queue') {
     const actual = String(customer.chatQueue || '').toLowerCase();
+    if (op === 'contains') return actual.includes(expected);
+    if (op === 'not_contains') return !actual.includes(expected);
     return op === 'not_equals' ? actual !== expected : actual === expected;
   }
 
@@ -160,6 +169,7 @@ function evaluateCondition(
   const actualVal = String(vars[fieldKey] ?? customVal ?? '').toLowerCase();
 
   if (op === 'contains') return actualVal.includes(expected);
+  if (op === 'not_contains') return !actualVal.includes(expected);
   if (op === 'not_equals') return actualVal !== expected;
   if (op === 'exists') return Boolean(actualVal);
   return expected ? actualVal === expected : Boolean(actualVal);
@@ -318,7 +328,13 @@ function matchesTriggerNode(
           node.config?.triggerEvent === eventType)) ||
       node.config?.triggerEvent === eventType;
     if (!matchesEvent) return false;
-    if (node.config?.branchId && context.branchId && String(node.config.branchId) !== String(context.branchId)) {
+    const configuredBranchId = String(node.config?.branchId || '').trim();
+    if (
+      configuredBranchId &&
+      configuredBranchId.toLowerCase() !== 'all' &&
+      context.branchId &&
+      configuredBranchId !== String(context.branchId).trim()
+    ) {
       return false;
     }
     return true;
@@ -479,11 +495,16 @@ async function advanceWorkflowRun(
           await sendWhatsAppSmartMessage({
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
             interactive: {
               type: 'button',
-              headerText: currentNode.config?.headerText || undefined,
+              headerText: currentNode.config?.headerText
+                ? interpolateText(String(currentNode.config.headerText), customer, run.variables)
+                : undefined,
               bodyText,
-              footerText: currentNode.config?.footerText || undefined,
+              footerText: currentNode.config?.footerText
+                ? interpolateText(String(currentNode.config.footerText), customer, run.variables)
+                : undefined,
               action: { buttons }
             }
           });
@@ -524,9 +545,16 @@ async function advanceWorkflowRun(
           await sendWhatsAppSmartMessage({
             tenantId: tenant._id.toString(),
             customerId: customer._id.toString(),
+            channelId: currentNode.config?.channelId || undefined,
             interactive: {
               type: 'list',
+              headerText: currentNode.config?.headerText
+                ? interpolateText(String(currentNode.config.headerText), customer, run.variables)
+                : undefined,
               bodyText,
+              footerText: currentNode.config?.footerText
+                ? interpolateText(String(currentNode.config.footerText), customer, run.variables)
+                : undefined,
               action: {
                 buttonTitle,
                 sections: [{ title: currentNode.config?.sectionTitle || 'Options', rows }]
@@ -537,6 +565,7 @@ async function advanceWorkflowRun(
           break;
         }
 
+        case 'ai_reply':
         case 'ai_response': {
           const incomingText = String(run.variables.incomingText || 'Customer needs assistance.');
           const promptOverride = currentNode.config?.systemPrompt
@@ -851,7 +880,11 @@ async function advanceWorkflowRun(
           const val = Number(currentNode.config?.value || 0);
           const currency = String(currentNode.config?.currency || 'INR').toUpperCase();
           const pixelId = tenant.integrations?.metaAds?.pixelId || process.env.META_PIXEL_ID;
-          const capiToken = tenant.integrations?.metaAds?.accessToken || tenant.channels?.[0]?.accessToken;
+          const capiToken =
+            decryptSecret(tenant.integrations?.metaAds?.accessToken) ||
+            process.env.META_SYSTEM_USER_TOKEN ||
+            decryptSecret(tenant.channels?.[0]?.accessToken);
+          const testEventCode = tenant.integrations?.metaAds?.testEventCode || undefined;
           if (pixelId && capiToken) {
             await sendMetaCAPIEvent({
               pixelId,
@@ -862,6 +895,7 @@ async function advanceWorkflowRun(
               leadId: customer.metaLeadId,
               value: val,
               currency,
+              testEventCode,
               customData: currentNode.config?.contentName
                 ? { content_name: String(currentNode.config.contentName) }
                 : undefined
@@ -1122,10 +1156,18 @@ export async function triggerWorkflowsForEvent(
   }
   if (resolvedCustomer.optOut) return 0;
 
-  const workflows = await Workflow.find({
+  const wfQuery: Record<string, any> = {
     tenantId: new mongoose.Types.ObjectId(tenantId),
     enabled: true
-  });
+  };
+  const rawVertical = typeof context.vertical === 'string' ? context.vertical.trim().toLowerCase() : '';
+  if (rawVertical === 'dental') {
+    wfQuery.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
+  } else if (['salon', 'developer_os', 'broker_os'].includes(rawVertical)) {
+    wfQuery.vertical = rawVertical;
+  }
+
+  const workflows = await Workflow.find(wfQuery);
 
   const resolvedCtx: WorkflowEventContext = {
     metaAdId: resolvedCustomer.metaAdId,
@@ -1281,6 +1323,15 @@ export async function resumeDelayedWorkflowStep(
   if (!wf || !tenant || !customer) {
     run.status = 'failed';
     run.errorMessage = 'Workflow, tenant, or customer no longer exists.';
+    run.completedAt = new Date();
+    await run.save();
+    return;
+  }
+
+  if (!wf.enabled) {
+    run.status = 'cancelled';
+    run.errorMessage = 'Workflow was paused or disabled before delayed step executed.';
+    run.completedAt = new Date();
     await run.save();
     return;
   }

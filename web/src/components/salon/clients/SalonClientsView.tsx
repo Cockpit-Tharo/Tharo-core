@@ -1962,10 +1962,10 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                             handleSelectClient(client);
                           }
                         }}
-                        className={`group rounded-2xl p-4 bg-white dark:bg-[#121216] border transition flex flex-col justify-between gap-3 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                        className={`group rounded-2xl p-4 salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 ${
                           isSelected
-                            ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                            : 'border-slate-200/80 dark:border-white/10 hover:border-slate-300 dark:hover:border-white/20'
+                            ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
+                            : ''
                         } ${highlightedClientId === client._id ? 'salon-atlas-target-ring' : ''}`}
                       >
                       <div className="space-y-2.5">
@@ -2007,7 +2007,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
                         )}
 
                         {client.colorFormulaNotes && (
-                          <div className="px-2.5 py-2 rounded-xl bg-slate-50/90 dark:bg-white/[0.04] border border-slate-200/60 dark:border-white/10">
+                          <div className="px-2.5 py-2 rounded-xl salon-tahoe-inset-well">
                             <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
                               Color Formula
                             </div>
@@ -2077,7 +2077,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
               </SalonZoomCanvas>
             ) : (
               /* ── LIST / TABLE VIEW (Apple HIG Sortable Desktop Table + Zero-Scroll Mobile Rows) ── */
-              <div className="@container h-fit max-h-full flex flex-col rounded-2xl bg-white dark:bg-[#121216] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+              <div className="@container h-fit max-h-full flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                 {/* Desktop Sortable Table */}
                 <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left border-collapse">
@@ -2298,7 +2298,7 @@ export const SalonClientsView: React.FC<SalonClientsViewProps> = ({
             panelKey={panelMode ? `${panelMode}-${selectedClient?._id || 'new'}` : null}
             onClose={closeInspector}
             ariaLabel="Client Inspector Panel"
-            surface="slate"
+            surface={panelMode === 'form' ? 'glass' : 'slate'}
             size="standard"
           >
             {renderInspectorContent()}

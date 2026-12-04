@@ -77,7 +77,7 @@ import {
 } from '@/lib/salonHolidays';
 export { toLocalIsoDate };
 import {
-  Table as TableIcon,
+  List,
   Calendar as CalendarIcon,
   RefreshCw,
   Plus,
@@ -4138,7 +4138,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
                     value: viewMode,
                     onChange: (next) => setViewMode(next as 'table' | 'calendar'),
                     options: [
-                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                       { value: 'calendar', label: 'Calendar View', icon: <CalendarIcon className="w-3.5 h-3.5 shrink-0" /> },
                     ],
                   }}
@@ -4160,7 +4160,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
 
             {/* ── WORKSPACE VIEW 1: CALENDAR VIEW ── */}
             {viewMode === 'calendar' && (
-              <div className="bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden w-full min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
+              <div className="salon-tahoe-table-shell rounded-2xl overflow-hidden w-full min-w-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
                 <AnimatePresence mode="wait" initial={false}>
                   <motion.div
                     key={calendarScale}
@@ -5417,7 +5417,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             {/* ── WORKSPACE VIEW 2: TABLE VIEW (Desktop Table + Mobile Cards - ZERO SLIDING) ── */}
             {viewMode === 'table' && (
               <div className="@container lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
-              <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+              <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
 
                 {/* Desktop Table */}
                 <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
@@ -5593,7 +5593,7 @@ export const SalonScheduleView: React.FC<SalonScheduleViewProps> = ({
             panelKey={activeSidePanel}
             onClose={closeAllPanels}
             ariaLabel="Schedule Inspector Panel"
-            surface="slate"
+            surface={activeSidePanel === 'details' ? 'slate' : 'glass'}
             size={
               activeSidePanel === 'booking' || activeSidePanel === 'complete'
                 ? 'wide'

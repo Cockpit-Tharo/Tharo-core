@@ -426,16 +426,16 @@ export function useSalonGridZoomGesture({
   }, [isGrid, isAtlas, onZoomOut, onZoomIn]);
 }
 
-function getToneClasses(tone: SalonAtlasItem['statusTone']): string {
+function getToneDotColor(tone: SalonAtlasItem['statusTone']): string {
   switch (tone) {
     case 'teal':
-      return 'text-[#0f766e] dark:text-teal-300 bg-teal-50/90 dark:bg-teal-950/50 border-teal-200/70 dark:border-teal-700/40';
+      return '#0d9488';
     case 'amber':
-      return 'text-amber-700 dark:text-amber-300 bg-amber-50/90 dark:bg-amber-950/50 border-amber-200/70 dark:border-amber-700/40';
+      return '#d97706';
     case 'rose':
-      return 'text-rose-700 dark:text-rose-300 bg-rose-50/90 dark:bg-rose-950/50 border-rose-200/70 dark:border-rose-700/40';
+      return '#e11d48';
     default:
-      return 'text-slate-600 dark:text-zinc-300 bg-slate-100/90 dark:bg-white/[0.06] border-slate-200/70 dark:border-white/[0.08]';
+      return '#94a3b8';
   }
 }
 
@@ -586,7 +586,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
             return (
               <section
                 key={cluster.key}
-                className="rounded-2xl bg-white/78 dark:bg-[#12141c]/88 border border-slate-200/80 dark:border-white/[0.08] p-3 shadow-[0_1px_3px_rgba(15,23,42,0.03),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] space-y-2.5 min-w-0"
+                className="rounded-2xl salon-tahoe-atlas-stack p-3 space-y-2.5 min-w-0"
               >
                 <div className="px-0.5 flex items-center justify-between gap-2">
                   <button
@@ -594,13 +594,13 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                     onClick={() => handleClusterHeaderClick(cluster)}
                     className="inline-flex items-center gap-2 text-left group cursor-pointer min-w-0"
                   >
-                    <span className="text-[13px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-colors truncate">
+                    <span className="text-[13px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-slate-700 dark:group-hover:text-white transition-colors truncate">
                       {cluster.label}
                     </span>
                     <span className="px-2 py-0.5 rounded-full bg-slate-900/[0.05] dark:bg-white/[0.08] text-[11px] font-semibold text-slate-600 dark:text-zinc-300 tabular-nums shrink-0">
                       {cluster.items.length.toLocaleString('en-IN')}
                     </span>
-                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-all shrink-0" />
+                    <ChevronRight className="w-3.5 h-3.5 text-slate-400 group-hover:translate-x-0.5 group-hover:text-slate-700 dark:group-hover:text-zinc-200 transition-all shrink-0" />
                   </button>
 
                   {hiddenCount > 0 && (
@@ -609,7 +609,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                       onClick={() =>
                         setExpandedClusters((prev) => ({ ...prev, [cluster.key]: true }))
                       }
-                      className="px-2 py-0.5 rounded-lg bg-teal-50/80 dark:bg-teal-950/40 text-[11px] font-semibold text-[#0f766e] dark:text-teal-300 hover:bg-teal-100/80 dark:hover:bg-teal-900/50 transition-colors cursor-pointer shrink-0"
+                      className="px-2 py-0.5 rounded-lg bg-slate-900/[0.055] dark:bg-white/[0.08] text-[11px] font-semibold text-slate-700 dark:text-zinc-200 hover:bg-slate-900/[0.09] dark:hover:bg-white/[0.13] transition-colors cursor-pointer shrink-0"
                     >
                       Show all {cluster.items.length.toLocaleString('en-IN')}
                     </button>
@@ -626,6 +626,7 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                     const pillLabel = isDomainRedundant
                       ? item.secondaryBadge
                       : item.statusLabel || item.secondaryBadge;
+                    const dotColor = getToneDotColor(isDomainRedundant ? 'neutral' : item.statusTone);
 
                     return (
                       <button
@@ -636,14 +637,14 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                           contentVisibility: 'auto',
                           containIntrinsicSize: '74px',
                         }}
-                        className={`group rounded-xl p-2.5 text-left border transition-all duration-150 cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 ${
+                        className={`group rounded-xl p-2.5 text-left cursor-pointer flex flex-col justify-between gap-1.5 min-w-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-slate-900/25 dark:focus-visible:ring-white/30 salon-tahoe-atlas-tile ${
                           item.isSelected
-                            ? 'bg-white dark:bg-[#1b1f2a] border-teal-600/80 ring-1 ring-teal-600/25 shadow-[0_4px_12px_rgba(15,118,110,0.1)]'
-                            : 'bg-[#f8fafc]/90 hover:bg-white dark:bg-[#171922] dark:hover:bg-[#1c1f2a] border-slate-200/75 dark:border-white/[0.08] shadow-[0_1px_2px_rgba(15,23,42,0.03),inset_0_1px_0_rgba(255,255,255,0.95)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.05)] hover:border-teal-600/45 dark:hover:border-teal-400/45 hover:shadow-[0_4px_12px_rgba(15,23,42,0.06)]'
+                            ? 'ring-1 ring-slate-900/25 dark:ring-white/30 border-slate-400/80 dark:border-white/30'
+                            : ''
                         }`}
                       >
                         <div className="space-y-0.5 min-w-0">
-                          <div className="text-[12px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-[#0f766e] dark:group-hover:text-teal-300 transition-colors truncate leading-snug">
+                          <div className="text-[12px] font-semibold tracking-[-0.01em] text-slate-900 dark:text-zinc-100 group-hover:text-slate-950 dark:group-hover:text-white transition-colors truncate leading-snug">
                             {item.title}
                           </div>
                           {item.subtitle && (
@@ -658,12 +659,12 @@ export const SalonSemanticAtlas: React.FC<SalonSemanticAtlasProps> = ({
                             {item.metric || `P.${targetPage}`}
                           </span>
                           {pillLabel && (
-                            <span
-                              className={`px-1.5 py-0.5 rounded-md border text-[9.5px] font-semibold truncate max-w-[88px] shrink-0 ${getToneClasses(
-                                isDomainRedundant ? 'neutral' : item.statusTone
-                              )}`}
-                            >
-                              {pillLabel}
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-slate-900/[0.045] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200 text-[9.5px] font-semibold truncate max-w-[92px] shrink-0">
+                              <span
+                                className="w-[5px] h-[5px] rounded-full shrink-0"
+                                style={{ backgroundColor: dotColor }}
+                              />
+                              <span className="truncate">{pillLabel}</span>
                             </span>
                           )}
                         </div>

@@ -58,7 +58,7 @@ import {
   Trash2,
   Minus,
   PanelLeftClose,
-  Table as TableIcon,
+  List,
   LayoutGrid,
   Copy,
   ExternalLink,
@@ -1537,7 +1537,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                   value: viewMode,
                   onChange: (next) => setViewMode(next as SalonViewMode),
                   options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
@@ -1556,7 +1556,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           </SalonToolbarBar>
 
       {/* ── INVOICES TABLE & LIST VIEW ── */}
-      <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+      <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${viewMode === 'table' || isLoading || filteredInvoices.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
 
         {isLoading ? (
           <div className="py-16 text-center space-y-3">
@@ -1627,7 +1627,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                 <div
                   key={`grid_${invKey}`}
                   onClick={() => handleToggleInvoiceDetail(inv)}
-                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/40 hover:shadow-xs transition cursor-pointer flex flex-col justify-between gap-3 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-4 rounded-2xl salon-tahoe-grid-card cursor-pointer flex flex-col justify-between gap-3 ${highlightedInvoiceId === invKey ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -1657,7 +1657,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#14161c]/95 border border-slate-200/70 dark:border-white/[0.09] space-y-1">
+                    <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1">
                       <div className="flex items-start justify-between gap-2">
                         <span className="font-bold text-xs text-slate-900 dark:text-white whitespace-normal break-words leading-snug">
                           {inv.clientName}
@@ -2027,7 +2027,7 @@ export const SalonInvoicesView: React.FC<SalonInvoicesViewProps> = ({
           setIsNewBillOpen(false);
         }}
         ariaLabel={isNewBillOpen ? 'New POS Bill Drawer' : 'Tax Invoice Inspector'}
-        surface="slate"
+        surface={isNewBillOpen ? 'glass' : 'slate'}
         size="wide"
       >
         {isNewBillOpen ? (

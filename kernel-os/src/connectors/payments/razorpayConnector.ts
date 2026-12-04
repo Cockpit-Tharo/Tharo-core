@@ -7,6 +7,7 @@ import { sendWhatsAppSmartMessage } from '../../core/messaging/smartInterceptor'
 import { sendMetaCAPIEvent } from '../meta-ads/capiConnector';
 import { generateAndStorePdfDocument } from '../documents/pdfConnector';
 import DentalInvoice from '../../models/dental/DentalInvoice';
+import { decryptSecret } from '../../core/security/secretCrypto';
 
 const RAZORPAY_API_BASE = 'https://api.razorpay.com/v1';
 
@@ -38,8 +39,10 @@ export interface IRazorpayLinkResponse {
 async function getRazorpayCredentials(tenantId: string) {
   const tenant = await Tenant.findById(tenantId);
   const keyId = tenant?.paymentGateways?.razorpay?.keyId || process.env.RAZORPAY_KEY_ID;
-  const keySecret = tenant?.paymentGateways?.razorpay?.keySecret || process.env.RAZORPAY_KEY_SECRET;
-  const webhookSecret = tenant?.paymentGateways?.razorpay?.webhookSecret || process.env.RAZORPAY_WEBHOOK_SECRET;
+  const keySecret =
+    decryptSecret(tenant?.paymentGateways?.razorpay?.keySecret) || process.env.RAZORPAY_KEY_SECRET;
+  const webhookSecret =
+    decryptSecret(tenant?.paymentGateways?.razorpay?.webhookSecret) || process.env.RAZORPAY_WEBHOOK_SECRET;
 
   return { tenant, keyId, keySecret, webhookSecret };
 }
@@ -224,11 +227,12 @@ export function verifyRazorpayPaymentSignature(params: {
   secret: string;
 }): boolean {
   const { orderId, paymentId, signature, secret } = params;
-  if (!orderId || !paymentId || !signature || !secret) return false;
+  const resolvedSecret = decryptSecret(secret);
+  if (!orderId || !paymentId || !signature || !resolvedSecret) return false;
 
   const payload = `${orderId}|${paymentId}`;
   const expectedSignature = crypto
-    .createHmac('sha256', secret)
+    .createHmac('sha256', resolvedSecret)
     .update(payload)
     .digest('hex');
 
@@ -247,12 +251,13 @@ export function verifyRazorpayPaymentSignature(params: {
  * Verifies X-Razorpay-Signature HMAC-SHA256 from webhook header
  */
 export function verifyRazorpaySignature(rawBody: string | Buffer, signature: string, secret: string): boolean {
-  if (!rawBody || !signature || !secret) return false;
+  const resolvedSecret = decryptSecret(secret);
+  if (!rawBody || !signature || !resolvedSecret) return false;
 
   const bodyBuffer = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, 'utf8');
 
   const expectedSignature = crypto
-    .createHmac('sha256', secret)
+    .createHmac('sha256', resolvedSecret)
     .update(bodyBuffer)
     .digest('hex');
 
@@ -495,8 +500,12 @@ export async function processRazorpayWebhook(eventData: any) {
 
     // 4. Closed-Loop Meta Conversions API (CAPI) Purchase Event!
     // Dispatches revenue milestone to Meta to train ad delivery AI
-    const metaPixelId = process.env.META_PIXEL_ID;
-    const metaAccessToken = process.env.META_SYSTEM_USER_TOKEN;
+    const tenantForMeta = await Tenant.findById(tenantId).select('integrations.metaAds').lean();
+    const tenantMetaAds = tenantForMeta?.integrations?.metaAds;
+    const metaPixelId = tenantMetaAds?.pixelId || process.env.META_PIXEL_ID;
+    const metaAccessToken =
+      decryptSecret(tenantMetaAds?.accessToken) || process.env.META_SYSTEM_USER_TOKEN;
+    const metaTestEventCode = tenantMetaAds?.testEventCode || undefined;
 
     if (metaPixelId && metaAccessToken) {
       try {
@@ -509,6 +518,7 @@ export async function processRazorpayWebhook(eventData: any) {
           leadId: customer.metaLeadId,
           value: amountInRupees,
           currency: 'INR',
+          testEventCode: metaTestEventCode,
           customData: {
             paymentGateway: 'Razorpay',
             paymentId,

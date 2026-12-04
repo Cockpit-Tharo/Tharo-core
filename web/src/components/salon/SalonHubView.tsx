@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useSyncExternalStore } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { DM_Sans, Plus_Jakarta_Sans } from 'next/font/google';
 import { Tenant } from '@/types';
@@ -139,7 +139,7 @@ const salonGreetingBodyFont = Plus_Jakarta_Sans({
   weight: ['400', '500'],
 });
 const subscribeWidgetsStorage = (callback: () => void) => {
-  if (typeof window === 'undefined') return () => {};
+  if (typeof window === 'undefined') return () => { };
   window.addEventListener('storage', callback);
   window.addEventListener(SALON_WIDGETS_STORAGE_EVENT, callback);
   return () => {
@@ -443,7 +443,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         try {
           window.sessionStorage.setItem('tharo_salon_open_inventory_alerts', 'true');
           window.dispatchEvent(new Event('tharo-open-salon-inventory-alerts'));
-        } catch {}
+        } catch { }
         onSubTabChange?.('inventory');
         return;
       }
@@ -455,7 +455,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       ) {
         try {
           window.sessionStorage.setItem('tharo_salon_loyalty_target_tab', 'active_packages');
-        } catch {}
+        } catch { }
         onSubTabChange?.('loyalty');
         return;
       }
@@ -665,7 +665,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             setLowStockProducts(low);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
     loadDashboardInventoryAlerts();
     window.addEventListener('salon-inventory-updated', loadDashboardInventoryAlerts);
@@ -718,7 +718,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           });
         }
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       active = false;
     };
@@ -834,7 +834,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             setAuthOperator(res.user);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
     loadOperator();
     window.addEventListener('tharo:auth_changed', loadOperator);
@@ -868,7 +868,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       if (!Number.isFinite(existing) || existing < 1) {
         window.localStorage.setItem(storageKey, '1');
       }
-    } catch {}
+    } catch { }
 
     const intervalId = window.setInterval(() => {
       setGreetingNow(new Date());
@@ -878,7 +878,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           const next = (Number.isFinite(prev) ? prev : 1) + 1;
           window.localStorage.setItem(storageKey, String(next));
           setUsageTick((t) => t + 1);
-        } catch {}
+        } catch { }
       }
     }, 60_000);
 
@@ -919,7 +919,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             setLiveSalonWidgets(res.telemetry);
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     };
     loadTelemetry();
     window.addEventListener('salon-data-updated', loadTelemetry);
@@ -958,17 +958,17 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
     return {
       ...(liveSalonWidgets || {}),
       salon_total_bookings: (hasBackendTelemetry && liveSalonWidgets?.salon_total_bookings) || (useDbSeries ? undefined : {
-            total: fallbackBookings,
-            formatted: currentScopeData.bookings,
-            onTimeRate: currentScopeData.bookingsFulfillment,
-            breakdown: {
-              done: Math.round(fallbackBookings * 0.72),
-              inChair: Math.min(6, Math.max(1, Math.round(fallbackBookings * 0.14))),
-              pending: Math.max(1, Math.round(fallbackBookings * 0.12)),
-              cancelled: Math.max(0, Math.round(fallbackBookings * 0.02))
-            },
-            points: currentScopeData.points
-          }),
+        total: fallbackBookings,
+        formatted: currentScopeData.bookings,
+        onTimeRate: currentScopeData.bookingsFulfillment,
+        breakdown: {
+          done: Math.round(fallbackBookings * 0.72),
+          inChair: Math.min(6, Math.max(1, Math.round(fallbackBookings * 0.14))),
+          pending: Math.max(1, Math.round(fallbackBookings * 0.12)),
+          cancelled: Math.max(0, Math.round(fallbackBookings * 0.02))
+        },
+        points: currentScopeData.points
+      }),
       salon_avg_waiting_time: liveSalonWidgets?.salon_avg_waiting_time || {
         avgMinutes: isDemoTenant ? parseInt(currentScopeData.avgWaitMins, 10) || 14 : 0,
         formatted: isDemoTenant ? currentScopeData.avgWaitMins : '0 Mins',
@@ -977,53 +977,53 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         percentage: isDemoTenant ? 78 : 100
       },
       salon_gross_earnings: (hasBackendTelemetry && liveSalonWidgets?.salon_gross_earnings) || {
-            amount: isDemoTenant ? currentScopeData.revenueRaw : 0,
-            formatted: isDemoTenant ? currentScopeData.revenue : '₹ 0',
-            serviceAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.8) : 0,
-            retailAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.2) : 0,
-            change: isDemoTenant ? currentScopeData.revGrowth : 'No activity yet',
-            percentage: isDemoTenant ? (parseInt(currentScopeData.marginPct, 10) || 77) : 0,
-            points: isDemoTenant ? currentScopeData.points : []
-          },
+        amount: isDemoTenant ? currentScopeData.revenueRaw : 0,
+        formatted: isDemoTenant ? currentScopeData.revenue : '₹ 0',
+        serviceAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.8) : 0,
+        retailAmount: isDemoTenant ? Math.round(currentScopeData.revenueRaw * 0.2) : 0,
+        change: isDemoTenant ? currentScopeData.revGrowth : 'No activity yet',
+        percentage: isDemoTenant ? (parseInt(currentScopeData.marginPct, 10) || 77) : 0,
+        points: isDemoTenant ? currentScopeData.points : []
+      },
       salon_operating_expenses: (hasBackendTelemetry && liveSalonWidgets?.salon_operating_expenses) || {
-            amount: isDemoTenant ? currentScopeData.expensesRaw : dbExpenses,
-            formatted: isDemoTenant ? currentScopeData.expenses : `₹ ${dbExpenses.toLocaleString('en-IN')}`,
-            percentOfGross: isDemoTenant ? currentScopeData.expenseRatio : '0%',
-            percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.expenseRatio) || 23) : 0
-          },
+        amount: isDemoTenant ? currentScopeData.expensesRaw : dbExpenses,
+        formatted: isDemoTenant ? currentScopeData.expenses : `₹ ${dbExpenses.toLocaleString('en-IN')}`,
+        percentOfGross: isDemoTenant ? currentScopeData.expenseRatio : '0%',
+        percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.expenseRatio) || 23) : 0
+      },
       salon_net_profit: (hasBackendTelemetry && liveSalonWidgets?.salon_net_profit) || {
-            amount: isDemoTenant ? currentScopeData.netProfitRaw : 0,
-            formatted: isDemoTenant ? currentScopeData.netProfit : '₹ 0',
-            margin: isDemoTenant ? currentScopeData.marginPct : '0%',
-            rating: isDemoTenant ? currentScopeData.marginBadge : 'Optimal',
-            percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.marginPct) || 77) : 0
-          },
+        amount: isDemoTenant ? currentScopeData.netProfitRaw : 0,
+        formatted: isDemoTenant ? currentScopeData.netProfit : '₹ 0',
+        margin: isDemoTenant ? currentScopeData.marginPct : '0%',
+        rating: isDemoTenant ? currentScopeData.marginBadge : 'Optimal',
+        percentage: isDemoTenant ? Math.round(parseFloat(currentScopeData.marginPct) || 77) : 0
+      },
       salon_live_floor_queue:
         liveSalonWidgets?.salon_live_floor_queue || {
-              formatted: isDemoTenant ? `${stationQueue.filter((q) => q.status === 'in_chair').length} In Chair` : '0 In Chair',
-              occupancyLabel: isDemoTenant ? '75% Floor Occupancy' : '0% Floor Occupancy',
-              breakdown: isDemoTenant
-                ? {
-                    done: stationQueue.filter((q) => q.status === 'completed').length,
-                    inChair: stationQueue.filter((q) => q.status === 'in_chair').length,
-                    pending: stationQueue.filter((q) => q.status === 'checked_in' || q.status === 'confirmed').length,
-                    cancelled: 0
-                  }
-                : { done: 0, inChair: 0, pending: 0, cancelled: 0 },
-              items: isDemoTenant ? stationQueue : []
-            },
+          formatted: isDemoTenant ? `${stationQueue.filter((q) => q.status === 'in_chair').length} In Chair` : '0 In Chair',
+          occupancyLabel: isDemoTenant ? '75% Floor Occupancy' : '0% Floor Occupancy',
+          breakdown: isDemoTenant
+            ? {
+              done: stationQueue.filter((q) => q.status === 'completed').length,
+              inChair: stationQueue.filter((q) => q.status === 'in_chair').length,
+              pending: stationQueue.filter((q) => q.status === 'checked_in' || q.status === 'confirmed').length,
+              cancelled: 0
+            }
+            : { done: 0, inChair: 0, pending: 0, cancelled: 0 },
+          items: isDemoTenant ? stationQueue : []
+        },
       salon_walkin_waitlist:
         liveSalonWidgets?.salon_walkin_waitlist || {
-              formatted: `${activeWaitlist.length} Waiting`,
-              currentlyWaiting: activeWaitlist.length,
-              items: activeWaitlist
-            },
+          formatted: `${activeWaitlist.length} Waiting`,
+          currentlyWaiting: activeWaitlist.length,
+          items: activeWaitlist
+        },
       salon_stylist_leaderboard:
         liveSalonWidgets?.salon_stylist_leaderboard || {
-              formatted: isDemoTenant ? `${stylists.length} Stylists` : '0 Stylists',
-              activeCount: isDemoTenant ? stylists.length : 0,
-              stylists: isDemoTenant ? stylists : []
-            },
+          formatted: isDemoTenant ? `${stylists.length} Stylists` : '0 Stylists',
+          activeCount: isDemoTenant ? stylists.length : 0,
+          stylists: isDemoTenant ? stylists : []
+        },
       salon_retail_product_depletion: (() => {
         const backendStock = liveSalonWidgets?.salon_retail_product_depletion as
           | Record<string, unknown>
@@ -1047,11 +1047,11 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
         };
       })(),
       salon_revenue_expense_trend: (hasBackendTelemetry && liveSalonWidgets?.salon_revenue_expense_trend) || {
-            formatted: isDemoTenant ? currentScopeData.marginPct : '0%',
-            netMargin: isDemoTenant ? currentScopeData.marginPct : '0%',
-            peakLabel: isDemoTenant ? currentScopeData.recommendationTitle : 'No data yet',
-            points: isDemoTenant ? currentScopeData.points : []
-          },
+        formatted: isDemoTenant ? currentScopeData.marginPct : '0%',
+        netMargin: isDemoTenant ? currentScopeData.marginPct : '0%',
+        peakLabel: isDemoTenant ? currentScopeData.recommendationTitle : 'No data yet',
+        points: isDemoTenant ? currentScopeData.points : []
+      },
       salon_google_reputation: (liveSalonWidgets?.salon_google_reputation as Record<string, unknown> | undefined) || {
         formatted: `${googleRating} / 5.0`,
         rating: googleRating,
@@ -1156,7 +1156,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
       if (!Number.isFinite(existing) || existing <= 0) {
         window.localStorage.setItem(phaseKey, String(Date.now()));
       }
-    } catch {}
+    } catch { }
   }, [currentSubTab, resolvedIdentity.isolationKey, localTodayIso, currentClockPhase]);
 
   const phaseElapsedMs = useMemo(() => {
@@ -1230,17 +1230,39 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
   const activeGreetingSlide =
     greetingSequence.slides[activeScenarioStep] || greetingSequence.slides[0];
 
+  // Measure floating Dashboard matte-glass header height so the scroll canvas starts cleanly below it at y=0
+  const dashboardHeaderRef = useRef<HTMLElement>(null);
+  const [dashboardHeaderHeight, setDashboardHeaderHeight] = useState<number>(84);
+
+  useEffect(() => {
+    if (currentSubTab !== 'dashboard') return;
+    const headerEl = dashboardHeaderRef.current;
+    if (!headerEl) return;
+    const syncHeight = () => {
+      const nextHeight = Math.ceil(headerEl.getBoundingClientRect().height);
+      if (nextHeight > 0) setDashboardHeaderHeight(nextHeight);
+    };
+    syncHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(syncHeight);
+    observer.observe(headerEl);
+    return () => observer.disconnect();
+  }, [currentSubTab, activeGreetingSlide.id, isPipoOpen]);
+
   return (
     <div
       data-tahoe-tooltip-scope="true"
-      className={`flex-1 flex flex-col h-full min-w-0 overflow-hidden ${bentoStyles.salonCashfreeCanvas} text-slate-900 dark:text-zinc-100 font-sans`}
+      className="relative flex-1 flex flex-col h-full min-w-0 overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
     >
       <TahoeDelegatedTooltips />
-      {/* ── UNIFIED SALON ACTION HEADER BAR (Greetings take top header slot on Dashboard) ── */}
+      {/* ── UNIFIED SALON ACTION HEADER BAR (Floating Sequoia Matte Vibrancy Overlay on Dashboard; Classic Header on Sub-Modules) ── */}
       <header
-        className={`px-3 sm:px-6 ${
-          currentSubTab === 'dashboard' ? 'py-3 sm:py-3.5' : 'py-2.5'
-        } bg-white/68 dark:bg-[#121216]/72 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0`}
+        ref={dashboardHeaderRef}
+        className={
+          currentSubTab === 'dashboard'
+            ? 'absolute top-0 left-0 right-0 z-[35] px-3 sm:px-6 py-3 sm:py-3.5 salon-tahoe-header flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+            : 'px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 sm:gap-3 min-w-0 shrink-0'
+        }
       >
         {/* Left: Greeting Hero on Dashboard, Active Module Identity on Sub-Modules */}
         <div className="min-w-0 flex-1 py-0.5">
@@ -1321,7 +1343,7 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
 
           {/* Unified Header Date Stepper + Picker (replaces schedule-level date stepper) */}
           <div className="flex items-center gap-1.5">
-            <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl border border-slate-200/80 dark:border-white/[0.09] bg-white dark:bg-[#14161c]/95 text-xs font-semibold text-slate-700 dark:text-zinc-200 shadow-2xs">
+            <div className="flex items-center gap-0.5 px-1 py-1 rounded-xl salon-tahoe-control-pill text-xs font-semibold text-slate-700 dark:text-zinc-200">
               <button
                 type="button"
                 onClick={() => handleShiftHeaderDate('prev')}
@@ -1329,8 +1351,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   currentSubTab === 'schedule' && scheduleScale === 'month'
                     ? 'Previous Month'
                     : currentSubTab === 'schedule' && scheduleScale === 'week'
-                    ? 'Previous Week'
-                    : 'Previous Day'
+                      ? 'Previous Week'
+                      : 'Previous Day'
                 }
                 aria-label="Previous date"
                 className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
@@ -1357,8 +1379,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   currentSubTab === 'schedule' && scheduleScale === 'month'
                     ? 'Next Month'
                     : currentSubTab === 'schedule' && scheduleScale === 'week'
-                    ? 'Next Week'
-                    : 'Next Day'
+                      ? 'Next Week'
+                      : 'Next Day'
                 }
                 aria-label="Next date"
                 className="w-6 h-6 flex items-center justify-center rounded-lg text-slate-600 dark:text-zinc-300 hover:bg-slate-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
@@ -1387,8 +1409,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
             const widgetTooltipLabel = !tabHasKpiWidgets
               ? 'No summary widgets on this view'
               : showKpiWidgets
-              ? 'Hide Widgets'
-              : 'Show Widgets';
+                ? 'Hide Widgets'
+                : 'Show Widgets';
             return (
               <button
                 type="button"
@@ -1401,22 +1423,20 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                 data-tahoe-tooltip={widgetTooltipLabel}
                 title={widgetTooltipLabel}
                 aria-label={widgetTooltipLabel}
-                className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition shrink-0 ${
-                  !tabHasKpiWidgets
-                    ? 'border-slate-200/75 dark:border-white/[0.06] bg-slate-100/75 dark:bg-white/[0.03] text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
-                    : showKpiWidgets
-                    ? 'border-slate-200/80 dark:border-white/[0.09] bg-white dark:bg-[#14161c]/95 hover:bg-slate-100 dark:hover:bg-white/[0.08] text-slate-700 dark:text-zinc-200 cursor-pointer'
-                    : 'border-slate-300 dark:border-white/20 bg-slate-100/90 dark:bg-white/[0.08] hover:bg-slate-200/70 dark:hover:bg-white/[0.12] text-slate-800 dark:text-zinc-100 cursor-pointer'
-                }`}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 ${!tabHasKpiWidgets
+                  ? 'border border-slate-200/75 dark:border-white/[0.06] bg-slate-100/75 dark:bg-white/[0.03] text-slate-400 dark:text-zinc-500 opacity-50 cursor-not-allowed'
+                  : showKpiWidgets
+                    ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer'
+                    : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white cursor-pointer'
+                  }`}
               >
                 <LayoutGrid
-                  className={`w-3.5 h-3.5 shrink-0 ${
-                    !tabHasKpiWidgets
-                      ? 'text-slate-400 dark:text-zinc-500'
-                      : showKpiWidgets
+                  className={`w-3.5 h-3.5 shrink-0 ${!tabHasKpiWidgets
+                    ? 'text-slate-400 dark:text-zinc-500'
+                    : showKpiWidgets
                       ? 'text-slate-600 dark:text-slate-300'
                       : 'text-teal-600 dark:text-teal-400'
-                  }`}
+                    }`}
                 />
                 {!isPipoOpen && (
                   <span className="hidden md:inline whitespace-nowrap">
@@ -1427,9 +1447,8 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                   <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" />
                 ) : (
                   <ChevronDown
-                    className={`w-3.5 h-3.5 shrink-0 ${
-                      tabHasKpiWidgets ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-zinc-500'
-                    }`}
+                    className={`w-3.5 h-3.5 shrink-0 ${tabHasKpiWidgets ? 'text-teal-600 dark:text-teal-400' : 'text-slate-400 dark:text-zinc-500'
+                      }`}
                   />
                 )}
               </button>
@@ -1447,43 +1466,49 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
           className={
             currentSubTab !== 'dashboard'
               ? 'flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden lg:overflow-hidden lg:flex lg:flex-col px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-4 space-y-3 lg:space-y-0 scrollbar-none'
-              : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pt-2.5 sm:pt-3 pb-3 sm:pb-5 space-y-3 scrollbar-none'
+              : 'flex-1 overflow-y-auto overflow-x-hidden min-w-0 px-3 sm:px-5 pb-5 sm:pb-6 space-y-3 scrollbar-none'
+          }
+          style={
+            currentSubTab === 'dashboard'
+              ? { paddingTop: `${dashboardHeaderHeight + 12}px` }
+              : undefined
           }
         >
-        {/* Subtab: Dashboard */}
-        {currentSubTab === 'dashboard' && (
-          <div className="flex items-start min-w-0">
-          <div className="flex-1 min-w-0 space-y-3 animate-in fade-in duration-200">
-            {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L/XL, STACKS & GALLERY) ── */}
-            <DashboardWidgetGrid
-              vertical="salon"
-              isSuperAdmin={isSuperAdmin}
-              branchId={currentBranch?.id}
-              isMultiBranch={isMultiBranch}
-              timeScope={timeScope}
-              isDarkMode={isDarkMode}
-              liveData={salonLiveData}
-              handlers={{
-                onNavigateSubTab: handleWidgetSubTabNavigate,
-                onUpdateSalonApptStatus: handleUpdateApptStatus,
-                onSeatSalonWaitlist: handleSeatWaitlistClient,
-                onOpenGoogleConfig: () => setIsGoogleConfigOpen((prev) => !prev),
-                onCopyReviewLink: handleCopyReviewLink,
-                copiedReviewLink,
-              }}
-            />
-          </div>
+          {/* Subtab: Dashboard */}
+          {currentSubTab === 'dashboard' && (
+            <div className="flex items-start min-w-0">
+              <div className="flex-1 min-w-0 space-y-3 animate-in fade-in duration-200">
+                {/* ── MODULAR APPLE-GRADE DASHBOARD WIDGET ENGINE (S/M/L/XL, STACKS & GALLERY) ── */}
+                <DashboardWidgetGrid
+                  vertical="salon"
+                  isSuperAdmin={isSuperAdmin}
+                  branchId={currentBranch?.id}
+                  isMultiBranch={isMultiBranch}
+                  timeScope={timeScope}
+                  isDarkMode={isDarkMode}
+                  liveData={salonLiveData}
+                  handlers={{
+                    onNavigateSubTab: handleWidgetSubTabNavigate,
+                    onUpdateSalonApptStatus: handleUpdateApptStatus,
+                    onSeatSalonWaitlist: handleSeatWaitlistClient,
+                    onOpenGoogleConfig: () => setIsGoogleConfigOpen((prev) => !prev),
+                    onCopyReviewLink: handleCopyReviewLink,
+                    copiedReviewLink,
+                  }}
+                />
+              </div>
 
-            {/* ── GOOGLE MAPS LINK & LIVE STATS INSPECTOR / MOBILE SHEET ── */}
-            <SalonSplitInspector
-              isOpen={isGoogleConfigOpen}
-              panelKey="google-business-config"
-              onClose={() => setIsGoogleConfigOpen(false)}
-              ariaLabel="Connect Google Business Profile"
-            >
-              <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
-                {/* Modal Header */}
-                <div className="p-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
+              {/* ── GOOGLE MAPS LINK & LIVE STATS INSPECTOR / MOBILE SHEET ── */}
+              <SalonSplitInspector
+                isOpen={isGoogleConfigOpen}
+                panelKey="google-business-config"
+                onClose={() => setIsGoogleConfigOpen(false)}
+                surface="glass"
+                ariaLabel="Connect Google Business Profile"
+              >
+                <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
+                  {/* Modal Header */}
+                  <div className="p-4 border-b border-slate-200/80 dark:border-white/10 flex items-center justify-between shrink-0">
                     <div className="flex items-center gap-2.5">
                       <div className="w-9 h-9 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/80 dark:border-amber-800/80 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
                         <Globe className="w-4 h-4" />
@@ -1660,199 +1685,199 @@ export const SalonHubView: React.FC<SalonHubViewProps> = ({
                     </button>
                   </div>
                 </div>
-            </SalonSplitInspector>
-          </div>
-        )}
-
-        {/* Subtab: Services (Module 1) */}
-        {currentSubTab === 'services' && (
-          <SalonServicesView
-            key={`services-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToSchedule={() => onSubTabChange?.('schedule')}
-            onNavigateToChats={onNavigateToChats}
-          />
-        )}
-
-        {/* Subtab: Clients CRM (Module 2) */}
-        {currentSubTab === 'clients' && (
-          <SalonClientsView
-            key={`clients-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToChats={onNavigateToChats}
-            onNavigateToSchedule={(client) => {
-              if (client) setSchedulePrefillClient(client);
-              onSubTabChange?.('schedule');
-            }}
-          />
-        )}
-
-        {/* Subtab: Schedule & Stylist Stations (Module 3) */}
-        {currentSubTab === 'schedule' && (
-          <SalonScheduleView
-            key={`schedule-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            selectedDate={selectedDate}
-            onDateChange={setSelectedDate}
-            calendarScale={scheduleScale}
-            onCalendarScaleChange={setScheduleScale}
-            prefillClient={schedulePrefillClient}
-            onConsumePrefillClient={() => setSchedulePrefillClient(null)}
-            onNavigateToChats={onNavigateToChats}
-          />
-        )}
-
-        {/* Subtab: Staff & Shifts (Module 4) */}
-        {currentSubTab === 'staff' && (
-          <SalonStaffView
-            key={`staff-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToPayroll={() => onSubTabChange?.('payroll')}
-          />
-        )}
-
-        {/* Subtab: Payroll & Commissions (Dedicated Operation) */}
-        {currentSubTab === 'payroll' && (
-          <SalonPayrollView
-            key={`payroll-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToStaff={() => onSubTabChange?.('staff')}
-            onNavigateToExpenses={() => onSubTabChange?.('expenses')}
-          />
-        )}
-
-        {/* Subtab: Point of Sale (POS) Checkout (Module 5) */}
-        {currentSubTab === 'pos' && (
-          <SalonPOSView
-            key={`pos-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToChats={onNavigateToChats}
-            onOpenSettings={onOpenSettings}
-          />
-        )}
-
-        {/* Subtab: Invoices, Receipts & GST Billing (Module 6) */}
-        {currentSubTab === 'invoices' && (
-          <SalonInvoicesView
-            key={`invoices-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToPOS={() => onSubTabChange?.('pos')}
-            onNavigateToChats={onNavigateToChats}
-          />
-        )}
-
-        {/* Subtab: Inventory & Product Stock (Module 7) */}
-        {currentSubTab === 'inventory' && (
-          <SalonInventoryView
-            key={`inventory-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToPOS={(product) => {
-              if (product?._id) {
-                try {
-                  sessionStorage.setItem('tharo_salon_pos_preselect_product', product._id);
-                } catch {}
-              }
-              onSubTabChange?.('pos');
-            }}
-            onNavigateToExpenses={() => onSubTabChange?.('expenses')}
-          />
-        )}
-
-        {/* Subtab: Operational Expenses & Cash Flow (Module 8) */}
-        {currentSubTab === 'expenses' && (
-          <SalonExpensesView
-            key={`expenses-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-          />
-        )}
-
-        {/* Subtab: Waitlist & Slot Openings (Module 9) */}
-        {currentSubTab === 'waitlist' && (
-          <SalonWaitlistView
-            key={`waitlist-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToChats={onNavigateToChats}
-            onNavigateToSchedule={() => onSubTabChange?.('schedule')}
-          />
-        )}
-
-        {/* Subtab: Loyalty & Packages (Module 10) */}
-        {currentSubTab === 'loyalty' && (
-          <SalonLoyaltyView
-            key={`loyalty-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToPOS={() => onSubTabChange?.('pos')}
-            onNavigateToChats={onNavigateToChats}
-          />
-        )}
-
-        {/* Subtab: Digital Forms & Consultations (Module 11) */}
-        {currentSubTab === 'forms' && (
-          <SalonFormsView
-            key={`forms-${currentBranch?.id || 'main'}`}
-            tenant={tenant}
-            isDarkMode={isDarkMode}
-            showKpiWidgets={showKpiWidgets}
-            onNavigateToChats={onNavigateToChats}
-            onNavigateToSchedule={() => onSubTabChange?.('schedule')}
-          />
-        )}
-
-        {/* Other Subtabs Placeholder (Governance & System Logs) */}
-        {currentSubTab !== 'dashboard' &&
-          currentSubTab !== 'services' &&
-          currentSubTab !== 'clients' &&
-          currentSubTab !== 'schedule' &&
-          currentSubTab !== 'staff' &&
-          currentSubTab !== 'payroll' &&
-          currentSubTab !== 'pos' &&
-          currentSubTab !== 'invoices' &&
-          currentSubTab !== 'inventory' &&
-          currentSubTab !== 'expenses' &&
-          currentSubTab !== 'waitlist' &&
-          currentSubTab !== 'loyalty' &&
-          currentSubTab !== 'forms' && (
-          <div className="flex-1 flex flex-col items-center justify-center p-12 text-center bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs">
-            <div className="w-14 h-14 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4 shadow-2xs">
-              <Scissors className="w-7 h-7" />
+              </SalonSplitInspector>
             </div>
-            <h2 className="text-base font-bold text-slate-900 dark:text-white capitalize">
-              {currentSubTab} Module
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1">
-              Module scaffolded cleanly inside the Salon adapter. Next up in our module implementation queue.
-            </p>
-            <button
-              type="button"
-              onClick={() => onSubTabChange?.('dashboard')}
-              className="mt-4 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-[#22242c] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition shadow-2xs cursor-pointer"
-            >
-              Return to Dashboard
-            </button>
-          </div>
-        )}
+          )}
+
+          {/* Subtab: Services (Module 1) */}
+          {currentSubTab === 'services' && (
+            <SalonServicesView
+              key={`services-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToSchedule={() => onSubTabChange?.('schedule')}
+              onNavigateToChats={onNavigateToChats}
+            />
+          )}
+
+          {/* Subtab: Clients CRM (Module 2) */}
+          {currentSubTab === 'clients' && (
+            <SalonClientsView
+              key={`clients-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToChats={onNavigateToChats}
+              onNavigateToSchedule={(client) => {
+                if (client) setSchedulePrefillClient(client);
+                onSubTabChange?.('schedule');
+              }}
+            />
+          )}
+
+          {/* Subtab: Schedule & Stylist Stations (Module 3) */}
+          {currentSubTab === 'schedule' && (
+            <SalonScheduleView
+              key={`schedule-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              selectedDate={selectedDate}
+              onDateChange={setSelectedDate}
+              calendarScale={scheduleScale}
+              onCalendarScaleChange={setScheduleScale}
+              prefillClient={schedulePrefillClient}
+              onConsumePrefillClient={() => setSchedulePrefillClient(null)}
+              onNavigateToChats={onNavigateToChats}
+            />
+          )}
+
+          {/* Subtab: Staff & Shifts (Module 4) */}
+          {currentSubTab === 'staff' && (
+            <SalonStaffView
+              key={`staff-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToPayroll={() => onSubTabChange?.('payroll')}
+            />
+          )}
+
+          {/* Subtab: Payroll & Commissions (Dedicated Operation) */}
+          {currentSubTab === 'payroll' && (
+            <SalonPayrollView
+              key={`payroll-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToStaff={() => onSubTabChange?.('staff')}
+              onNavigateToExpenses={() => onSubTabChange?.('expenses')}
+            />
+          )}
+
+          {/* Subtab: Point of Sale (POS) Checkout (Module 5) */}
+          {currentSubTab === 'pos' && (
+            <SalonPOSView
+              key={`pos-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToChats={onNavigateToChats}
+              onOpenSettings={onOpenSettings}
+            />
+          )}
+
+          {/* Subtab: Invoices, Receipts & GST Billing (Module 6) */}
+          {currentSubTab === 'invoices' && (
+            <SalonInvoicesView
+              key={`invoices-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToPOS={() => onSubTabChange?.('pos')}
+              onNavigateToChats={onNavigateToChats}
+            />
+          )}
+
+          {/* Subtab: Inventory & Product Stock (Module 7) */}
+          {currentSubTab === 'inventory' && (
+            <SalonInventoryView
+              key={`inventory-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToPOS={(product) => {
+                if (product?._id) {
+                  try {
+                    sessionStorage.setItem('tharo_salon_pos_preselect_product', product._id);
+                  } catch { }
+                }
+                onSubTabChange?.('pos');
+              }}
+              onNavigateToExpenses={() => onSubTabChange?.('expenses')}
+            />
+          )}
+
+          {/* Subtab: Operational Expenses & Cash Flow (Module 8) */}
+          {currentSubTab === 'expenses' && (
+            <SalonExpensesView
+              key={`expenses-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+            />
+          )}
+
+          {/* Subtab: Waitlist & Slot Openings (Module 9) */}
+          {currentSubTab === 'waitlist' && (
+            <SalonWaitlistView
+              key={`waitlist-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToChats={onNavigateToChats}
+              onNavigateToSchedule={() => onSubTabChange?.('schedule')}
+            />
+          )}
+
+          {/* Subtab: Loyalty & Packages (Module 10) */}
+          {currentSubTab === 'loyalty' && (
+            <SalonLoyaltyView
+              key={`loyalty-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToPOS={() => onSubTabChange?.('pos')}
+              onNavigateToChats={onNavigateToChats}
+            />
+          )}
+
+          {/* Subtab: Digital Forms & Consultations (Module 11) */}
+          {currentSubTab === 'forms' && (
+            <SalonFormsView
+              key={`forms-${currentBranch?.id || 'main'}`}
+              tenant={tenant}
+              isDarkMode={isDarkMode}
+              showKpiWidgets={showKpiWidgets}
+              onNavigateToChats={onNavigateToChats}
+              onNavigateToSchedule={() => onSubTabChange?.('schedule')}
+            />
+          )}
+
+          {/* Other Subtabs Placeholder (Governance & System Logs) */}
+          {currentSubTab !== 'dashboard' &&
+            currentSubTab !== 'services' &&
+            currentSubTab !== 'clients' &&
+            currentSubTab !== 'schedule' &&
+            currentSubTab !== 'staff' &&
+            currentSubTab !== 'payroll' &&
+            currentSubTab !== 'pos' &&
+            currentSubTab !== 'invoices' &&
+            currentSubTab !== 'inventory' &&
+            currentSubTab !== 'expenses' &&
+            currentSubTab !== 'waitlist' &&
+            currentSubTab !== 'loyalty' &&
+            currentSubTab !== 'forms' && (
+              <div className="flex-1 flex flex-col items-center justify-center p-12 text-center salon-tahoe-table-shell rounded-2xl">
+                <div className="w-14 h-14 rounded-2xl bg-teal-50 dark:bg-teal-950/60 border border-teal-200/80 dark:border-teal-800/80 text-teal-600 dark:text-teal-400 flex items-center justify-center mb-4 shadow-2xs">
+                  <Scissors className="w-7 h-7" />
+                </div>
+                <h2 className="text-base font-bold text-slate-900 dark:text-white capitalize">
+                  {currentSubTab} Module
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mt-1">
+                  Module scaffolded cleanly inside the Salon adapter. Next up in our module implementation queue.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onSubTabChange?.('dashboard')}
+                  className="mt-4 px-3.5 py-1.5 rounded-xl text-xs font-semibold bg-white dark:bg-[#22242c] border border-slate-200 dark:border-white/[0.12] text-slate-700 dark:text-slate-200 hover:bg-slate-100 transition shadow-2xs cursor-pointer"
+                >
+                  Return to Dashboard
+                </button>
+              </div>
+            )}
         </div>
       </div>
     </div>

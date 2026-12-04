@@ -25,7 +25,12 @@ import {
   ArrowUpRight,
   StickyNote,
   Target,
-  Webhook
+  Webhook,
+  CalendarCheck,
+  CalendarX,
+  ClipboardCheck,
+  PackageX,
+  FileWarning
 } from 'lucide-react';
 import { getPaletteDef } from './AutomationTypes';
 
@@ -50,6 +55,21 @@ export function renderNodeLucideIcon(type: string, className = 'w-4 h-4 text-whi
       return <Clock className={className} />;
     case 'trigger_manual':
       return <Play className={className} />;
+    case 'appointment_booked':
+    case 'trigger_appointment_booked':
+      return <CalendarCheck className={className} />;
+    case 'appointment_noshow':
+    case 'trigger_appointment_noshow':
+      return <CalendarX className={className} />;
+    case 'appointment_completed':
+    case 'trigger_appointment_completed':
+      return <ClipboardCheck className={className} />;
+    case 'low_stock':
+    case 'trigger_low_stock':
+      return <PackageX className={className} />;
+    case 'claim_overdue':
+    case 'trigger_claim_overdue':
+      return <FileWarning className={className} />;
     case 'send_text':
       return <Send className={className} />;
     case 'send_media':

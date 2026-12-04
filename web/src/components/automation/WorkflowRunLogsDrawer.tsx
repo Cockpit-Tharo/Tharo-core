@@ -6,13 +6,24 @@ import { apiClient } from '@/lib/api';
 import { WorkflowRunRecord } from './AutomationTypes';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import { X, RefreshCw, ChevronDown, ChevronRight } from 'lucide-react';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
 import styles from './AutomationStudio.module.css';
+
+type RunStatusFilter =
+  | 'all'
+  | 'running'
+  | 'completed'
+  | 'waiting_reply'
+  | 'scheduled_delay'
+  | 'failed'
+  | 'cancelled';
 
 interface WorkflowRunLogsDrawerProps {
   workflowId: string;
   workflowName: string;
   initialRunId?: string | null;
-  initialStatusFilter?: 'all' | 'completed' | 'waiting_reply' | 'scheduled_delay' | 'failed';
+  initialStatusFilter?: RunStatusFilter;
   onFocusNode?: (nodeId: string) => void;
   onRunsChanged?: () => void;
   onClose: () => void;
@@ -42,11 +53,14 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
   const [loading, setLoading] = useState(true);
   const [expandedRunId, setExpandedRunId] = useState<string | null>(initialRunId);
   const [showVarsRunId, setShowVarsRunId] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState<
-    'all' | 'completed' | 'waiting_reply' | 'scheduled_delay' | 'failed'
-  >(initialStatusFilter);
+  const [statusFilter, setStatusFilter] = useState<RunStatusFilter>(initialStatusFilter);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [cancellingId, setCancellingId] = useState<string | null>(null);
+  const [confirmCancelRun, setConfirmCancelRun] = useState<{
+    runId: string;
+    customerName: string;
+    anchorEl: HTMLButtonElement | null;
+  } | null>(null);
   const [retryingId, setRetryingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -56,9 +70,12 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
       .then((res) => {
         if (!active) return;
         setRuns(Array.isArray(res.runs) ? res.runs : []);
+        setActionError(null);
       })
-      .catch(() => {
-        if (active) setRuns([]);
+      .catch((err: unknown) => {
+        if (!active) return;
+        setRuns([]);
+        setActionError(err instanceof Error ? err.message : 'Could not load execution runs');
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -114,14 +131,14 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
       exit={{ x: 380, opacity: 0 }}
       transition={DRAWER_SPRING}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`fixed md:absolute top-16 md:top-3 right-3 bottom-3 w-[380px] max-w-[calc(100vw-1.5rem)] z-40 rounded-3xl flex flex-col overflow-hidden ${styles.glassPanel}`}
+      className={`fixed md:absolute top-16 md:top-3 right-3 bottom-3 w-[380px] max-w-[calc(100vw-1.5rem)] z-40 rounded-3xl flex flex-col overflow-hidden bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-xl`}
     >
       <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white truncate">
+          <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
             Execution History
           </h3>
-          <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 truncate">
+          <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 leading-snug whitespace-normal break-words">
             {workflowName}
           </p>
         </div>
@@ -129,64 +146,61 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
           <button
             type="button"
             onClick={loadRuns}
-            title="Refresh execution logs"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            data-tahoe-tooltip="Refresh execution logs"
+            aria-label="Refresh execution logs"
+            className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
           </button>
           <button
             type="button"
             onClick={onClose}
-            title="Close history"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            data-tahoe-tooltip="Close execution history"
+            aria-label="Close execution history"
+            className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      <div className="px-4 pb-3 overflow-x-auto">
-        <div className={`inline-flex p-0.5 rounded-xl gap-0.5 ${styles.segmentedTrack}`}>
-          {(
-            [
-              { id: 'all', label: 'All' },
-              { id: 'completed', label: 'Completed' },
-              { id: 'waiting_reply', label: 'Waiting' },
-              { id: 'scheduled_delay', label: 'Scheduled' },
-              { id: 'failed', label: 'Failed' }
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setStatusFilter(f.id)}
-              className={`px-2.5 py-1 text-[11px] font-medium rounded-[9px] whitespace-nowrap cursor-pointer transition ${
-                statusFilter === f.id
-                  ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                  : 'text-slate-600 dark:text-zinc-400'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+      <div className="px-4 pb-3 overflow-x-auto scrollbar-none">
+        <SalonSegmentedControl
+          layoutId="automation-run-logs-filter"
+          ariaLabel="Filter execution runs by status"
+          compact={false}
+          equalWidth={false}
+          className="w-fit"
+          buttonClassName="px-2.5"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'running', label: 'Running' },
+            { value: 'completed', label: 'Done' },
+            { value: 'waiting_reply', label: 'Waiting' },
+            { value: 'scheduled_delay', label: 'Delayed' },
+            { value: 'failed', label: 'Failed' },
+            { value: 'cancelled', label: 'Cancelled' }
+          ]}
+        />
       </div>
 
       <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-2.5 ${styles.customScroll}`}>
         {actionError && (
-          <div className="p-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 text-[11.5px]">
+          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.07] border border-amber-300/70 dark:border-amber-500/30 text-amber-900 dark:text-amber-200 text-[11.5px]">
             {actionError}
           </div>
         )}
         {loading ? (
           <div className="py-12 text-center text-[12px] text-slate-500 dark:text-zinc-400">
-            Loading execution runs...
+            Loading execution runs
           </div>
         ) : visibleRuns.length === 0 ? (
           <div className="py-12 text-center px-4 text-[12.5px] text-slate-500 dark:text-zinc-400 leading-relaxed">
             {runs.length === 0
-              ? 'No live customer runs recorded yet. Activate this workflow or enroll contacts from Contacts and Chats.'
-              : 'No execution runs match the selected status filter.'}
+              ? 'No live customer runs recorded yet. Activate this workflow or enroll contacts from Contacts and Chats'
+              : 'No execution runs match the selected status filter'}
           </div>
         ) : (
           visibleRuns.map((run) => {
@@ -197,6 +211,8 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
                 ? 'text-emerald-700 dark:text-emerald-400'
                 : run.status === 'failed'
                 ? 'text-rose-600 dark:text-rose-400'
+                : run.status === 'cancelled'
+                ? 'text-slate-500 dark:text-zinc-400'
                 : 'text-sky-700 dark:text-sky-400';
 
             return (
@@ -210,13 +226,13 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
                   className="w-full p-3.5 text-left flex items-start justify-between gap-2 cursor-pointer hover:bg-black/[0.02] dark:hover:bg-white/[0.03]"
                 >
                   <div className="min-w-0">
-                    <div className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                    <div className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
                       {run.customerName}
                     </div>
-                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
                       {run.customerPhone} · {run.triggerEvent}
                     </div>
-                    <div className="text-[11px] font-medium mt-1 flex items-center gap-2">
+                    <div className="text-[11px] font-medium mt-1 flex items-center gap-2 tabular-nums">
                       <span className={statusTone}>{statusText}</span>
                       <span className="text-slate-600 dark:text-zinc-400">
                         {new Date(run.startedAt).toLocaleString()}
@@ -242,10 +258,16 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
                         <button
                           type="button"
                           disabled={cancellingId === run._id}
-                          onClick={() => handleCancelRun(run._id)}
+                          onClick={(e) =>
+                            setConfirmCancelRun({
+                              runId: run._id,
+                              customerName: run.customerName,
+                              anchorEl: e.currentTarget
+                            })
+                          }
                           className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-rose-600/10 text-rose-600 dark:text-rose-400 hover:bg-rose-600/20 cursor-pointer disabled:opacity-50"
                         >
-                          {cancellingId === run._id ? 'Cancelling...' : 'Cancel Active Run'}
+                          {cancellingId === run._id ? 'Cancelling' : 'Cancel Active Run'}
                         </button>
                       )}
                       {run.status === 'failed' && (
@@ -255,7 +277,7 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
                           onClick={() => handleRetryRun(run._id)}
                           className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#008069] hover:bg-[#006a56] text-white cursor-pointer disabled:opacity-50"
                         >
-                          {retryingId === run._id ? 'Retrying...' : 'Retry Failed Step'}
+                          {retryingId === run._id ? 'Retrying' : 'Retry Failed Step'}
                         </button>
                       )}
                       {run.variables && Object.keys(run.variables).length > 0 && (
@@ -277,7 +299,7 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
                             <span className="font-semibold text-slate-700 dark:text-zinc-300">
                               {k}
                             </span>
-                            <span className="text-slate-600 dark:text-zinc-400 text-right break-all">
+                            <span className="text-slate-600 dark:text-zinc-400 text-right break-all tabular-nums">
                               {String(v)}
                             </span>
                           </div>
@@ -285,21 +307,22 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
                       </div>
                     )}
                     {run.steps.map((step, idx) => (
-                      <div
+                      <button
                         key={`${step.nodeId}-${idx}`}
+                        type="button"
                         onClick={() => onFocusNode?.(step.nodeId)}
-                        className={`text-[11.5px] rounded-xl p-1.5 -mx-1.5 ${
+                        className={`w-full text-left text-[11.5px] rounded-xl p-1.5 -mx-1.5 ${
                           onFocusNode
                             ? 'cursor-pointer hover:bg-black/[0.03] dark:hover:bg-white/[0.04]'
-                            : ''
+                            : 'cursor-default'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-800 dark:text-zinc-200">
+                          <span className="font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
                             {idx + 1}. {step.nodeLabel}
                           </span>
                           <span
-                            className={`text-[10.5px] font-medium ${
+                            className={`text-[10.5px] font-medium tabular-nums ${
                               step.status === 'failed'
                                 ? 'text-rose-600 dark:text-rose-400'
                                 : 'text-slate-500 dark:text-zinc-400'
@@ -312,7 +335,7 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
                         {step.detail && (
                           <p className="text-slate-600 dark:text-zinc-400 mt-0.5">{step.detail}</p>
                         )}
-                      </div>
+                      </button>
                     ))}
                   </div>
                 )}
@@ -321,6 +344,28 @@ export const WorkflowRunLogsDrawer: React.FC<WorkflowRunLogsDrawerProps> = ({
           })
         )}
       </div>
+
+      <TahoeConfirmPopover
+        open={Boolean(confirmCancelRun)}
+        title="Cancel Active Run"
+        description={
+          confirmCancelRun
+            ? `Stop the in-progress workflow run for ${confirmCancelRun.customerName}? Pending delayed or reply steps will not execute.`
+            : ''
+        }
+        confirmLabel="Cancel Run"
+        tone="danger"
+        accentTheme="teal"
+        isBusy={Boolean(confirmCancelRun && cancellingId === confirmCancelRun.runId)}
+        anchorEl={confirmCancelRun?.anchorEl ?? null}
+        onCancel={() => setConfirmCancelRun(null)}
+        onConfirm={async () => {
+          if (!confirmCancelRun) return;
+          const targetId = confirmCancelRun.runId;
+          setConfirmCancelRun(null);
+          await handleCancelRun(targetId);
+        }}
+      />
     </motion.aside>
   );
 };

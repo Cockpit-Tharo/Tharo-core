@@ -20,6 +20,7 @@ import {
   Layers,
   Check
 } from 'lucide-react';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 import styles from './AutomationStudio.module.css';
 
 interface WorkflowsLibraryDrawerProps {
@@ -102,7 +103,7 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
       exit={{ x: -380, opacity: 0 }}
       transition={DRAWER_SPRING}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`fixed md:absolute top-16 md:top-3 left-3 bottom-3 w-[380px] max-w-[calc(100vw-1.5rem)] z-40 rounded-3xl flex flex-col overflow-hidden ${styles.glassPanel}`}
+      className={`fixed md:absolute top-16 md:top-3 left-3 bottom-3 w-[380px] max-w-[calc(100vw-1.5rem)] z-40 rounded-3xl flex flex-col overflow-hidden salon-tahoe-drawer-glass`}
     >
       {/* Header */}
       <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2">
@@ -110,7 +111,7 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
           <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">
             Workflow Library
           </h3>
-          <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
+          <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
             {workflows.length} saved {workflows.length === 1 ? 'automation' : 'automations'}
           </p>
         </div>
@@ -121,7 +122,7 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
               onCreateBlank();
               onClose();
             }}
-            className="flex items-center gap-1 h-7 px-2.5 rounded-full bg-[#008069] hover:bg-[#006a56] text-white text-[11.5px] font-semibold cursor-pointer transition"
+            className="flex items-center gap-1 h-8 px-2.5 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-[11.5px] font-semibold cursor-pointer transition"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>New Blank</span>
@@ -129,8 +130,9 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
-            title="Close library"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            data-tahoe-tooltip="Close library"
+            aria-label="Close library"
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -139,66 +141,66 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
 
       {/* Mode Switcher */}
       <div className="px-4 pb-3">
-        <div className={`grid grid-cols-3 p-0.5 rounded-xl ${styles.segmentedTrack}`}>
-          {(
-            [
-              { id: 'saved', label: 'Saved Flows' },
-              { id: 'templates', label: 'Starter Gallery' },
-              { id: 'import', label: 'Import JSON' }
-            ] as const
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setViewTab(tab.id)}
-              className={`py-1.5 text-[11.5px] font-medium rounded-[10px] cursor-pointer transition ${
-                viewTab === tab.id
-                  ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                  : 'text-slate-600 dark:text-zinc-400'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        <SalonSegmentedControl
+          layoutId="automation-library-mode"
+          ariaLabel="Workflow library sections"
+          compact={false}
+          value={viewTab}
+          onChange={setViewTab}
+          options={[
+            { value: 'saved', label: 'Saved Flows' },
+            { value: 'templates', label: 'Starters' },
+            { value: 'import', label: 'Import JSON' }
+          ]}
+        />
       </div>
 
       {viewTab === 'saved' && (
         <>
           <div className="px-4 pb-3 space-y-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <div className="salon-tahoe-search-well h-8 px-2.5 rounded-xl flex items-center gap-2">
+              <Search className="w-3.5 h-3.5 text-slate-400 dark:text-zinc-400 shrink-0" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search saved workflows..."
-                className="w-full pl-8 pr-3 py-1.5 text-[12px] rounded-xl bg-white/85 dark:bg-[#141418]/85 border border-slate-200/80 dark:border-white/[0.1] text-slate-900 dark:text-white outline-none"
+                placeholder="Search saved workflows"
+                aria-label="Search saved workflows"
+                className="flex-1 min-w-0 bg-transparent text-xs font-medium text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
               />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  aria-label="Clear workflow search"
+                  className="w-4 h-4 rounded-full bg-slate-300/75 dark:bg-white/15 flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-400/60 dark:hover:bg-white/25 cursor-pointer shrink-0"
+                >
+                  <X className="w-2.5 h-2.5" />
+                </button>
+              )}
             </div>
 
-            <div className={`inline-flex p-0.5 rounded-xl ${styles.segmentedTrack}`}>
-              {(['all', 'active', 'paused'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setFilterMode(mode)}
-                  className={`px-3 py-1 text-[11px] font-medium rounded-[9px] capitalize cursor-pointer transition ${
-                    filterMode === mode
-                      ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                      : 'text-slate-600 dark:text-zinc-400'
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
+            <SalonSegmentedControl
+              layoutId="automation-library-status"
+              ariaLabel="Filter saved workflows by status"
+              compact={false}
+              equalWidth={false}
+              className="w-fit"
+              buttonClassName="px-3"
+              value={filterMode}
+              onChange={setFilterMode}
+              options={[
+                { value: 'all', label: 'All' },
+                { value: 'active', label: 'Active' },
+                { value: 'paused', label: 'Paused' }
+              ]}
+            />
           </div>
 
           <div className={`flex-1 overflow-y-auto px-4 pb-4 space-y-2.5 ${styles.customScroll}`}>
             {filtered.length === 0 ? (
               <div className="py-12 text-center text-[12.5px] text-slate-500 dark:text-zinc-400">
-                No workflows match your filter.
+                No workflows match your filter
               </div>
             ) : (
               filtered.map((wf) => {
@@ -209,8 +211,16 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
                 return (
                   <div
                     key={wf._id}
+                    role="button"
+                    tabIndex={0}
                     onClick={() => onSelectWorkflow(wf)}
-                    className={`rounded-2xl p-3.5 cursor-pointer transition ${
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onSelectWorkflow(wf);
+                      }
+                    }}
+                    className={`rounded-2xl p-3.5 cursor-pointer transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400/50 ${
                       isActiveTab
                         ? 'bg-white dark:bg-[#23232b] ring-2 ring-[#008069] dark:ring-emerald-500 shadow-sm'
                         : 'bg-white/85 dark:bg-[#1c1c22]/90 border border-slate-200/70 dark:border-white/[0.08] hover:bg-white dark:hover:bg-[#222229]'
@@ -218,10 +228,10 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-slate-900 dark:text-white truncate">
+                        <div className="text-[13px] font-semibold text-slate-900 dark:text-white leading-snug whitespace-normal break-words">
                           {wf.name}
                         </div>
-                        <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5">
+                        <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 tabular-nums">
                           <span
                             className={
                               wf.enabled
@@ -240,12 +250,13 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
 
                       <button
                         type="button"
-                        title={wf.enabled ? 'Pause workflow' : 'Activate workflow'}
+                        data-tahoe-tooltip={wf.enabled ? 'Pause workflow' : 'Activate workflow'}
+                        aria-label={wf.enabled ? 'Pause workflow' : 'Activate workflow'}
                         onClick={(e) => {
                           e.stopPropagation();
                           onToggleEnabled(wf);
                         }}
-                        className={`w-7 h-7 rounded-full flex items-center justify-center transition cursor-pointer ${
+                        className={`w-7 h-7 rounded-xl flex items-center justify-center transition cursor-pointer shrink-0 ${
                           wf.enabled
                             ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-400'
                             : 'bg-black/5 dark:bg-white/10 text-slate-500 dark:text-zinc-400'
@@ -337,30 +348,20 @@ export const WorkflowsLibraryDrawer: React.FC<WorkflowsLibraryDrawerProps> = ({
       {viewTab === 'templates' && (
         <>
           <div className="px-4 pb-3">
-            <div className={`grid grid-cols-5 p-0.5 rounded-xl gap-0.5 ${styles.segmentedTrack}`}>
-              {(
-                [
-                  { id: 'All', label: 'All' },
-                  { id: 'Acquisition', label: 'Leads' },
-                  { id: 'Appointments', label: 'Visits' },
-                  { id: 'Payments', label: 'Pay' },
-                  { id: 'CRM & Support', label: 'CRM' }
-                ] as const
-              ).map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => setTemplateCategory(cat.id)}
-                  className={`py-1 text-[11px] font-medium rounded-[9px] text-center cursor-pointer transition ${
-                    templateCategory === cat.id
-                      ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                      : 'text-slate-600 dark:text-zinc-400'
-                  }`}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
+            <SalonSegmentedControl
+              layoutId="automation-library-template-cat"
+              ariaLabel="Starter gallery category"
+              compact={false}
+              value={templateCategory}
+              onChange={setTemplateCategory}
+              options={[
+                { value: 'All', label: 'All' },
+                { value: 'Acquisition', label: 'Leads' },
+                { value: 'Appointments', label: 'Visits' },
+                { value: 'Payments', label: 'Pay' },
+                { value: 'CRM & Support', label: 'CRM' }
+              ]}
+            />
           </div>
 
           <div className={`flex-1 overflow-y-auto px-4 pb-5 space-y-2.5 ${styles.customScroll}`}>

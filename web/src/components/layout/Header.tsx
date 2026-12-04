@@ -7,6 +7,7 @@ import { apiClient } from '@/lib/api';
 import { useBranch } from '@/context/BranchContext';
 import { CommandSearchModal } from './CommandSearchModal';
 import { TahoeAnchoredPopover } from '@/components/shared/TahoeAnchoredPopover';
+import { PipoAIIcon } from '@/components/pipo/PipoAIIcon';
 import {
   Wallet,
   Plug,
@@ -15,7 +16,6 @@ import {
   Search,
   Bell,
   Menu,
-  Cpu,
   X,
   Phone,
   Settings
@@ -52,14 +52,75 @@ const WHATSAPP_TABS: { id: TabType; label: string }[] = [
   { id: 'broadcast', label: 'Broadcast' }
 ];
 
-const WhatsAppGlyph: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+const TahoeWhatsAppAppIcon: React.FC<{ isDarkMode?: boolean; className?: string }> = ({
+  isDarkMode = false,
+  className = 'w-[30px] h-[30px]'
+}) => (
   <svg
-    viewBox="0 0 24 24"
-    fill="currentColor"
+    viewBox="0 0 36 36"
+    fill="none"
     aria-hidden="true"
     className={className}
   >
-    <path d="M12.04 2a9.9 9.9 0 0 0-8.46 15.05L2 22l5.09-1.54A9.9 9.9 0 1 0 12.04 2Zm5.78 14.07c-.24.67-1.4 1.29-1.93 1.37-.5.08-1.13.11-1.83-.11-.42-.13-.96-.31-1.66-.61-2.92-1.26-4.82-4.2-4.96-4.4-.15-.19-1.18-1.57-1.18-2.99 0-1.42.75-2.12 1.01-2.41.27-.29.58-.36.77-.36h.56c.18 0 .42-.07.66.5.24.59.82 2.02.9 2.17.07.15.12.32.02.52-.1.19-.15.32-.29.49-.15.17-.3.38-.44.51-.15.15-.3.31-.13.6.17.3.76 1.26 1.63 2.04 1.12 1 2.07 1.31 2.36 1.46.3.14.47.12.64-.07.18-.2.74-.86.94-1.16.2-.3.4-.25.67-.15.27.1 1.72.81 2.02.96.3.15.49.22.56.34.08.13.08.73-.16 1.4Z" />
+    <defs>
+      <linearGradient id="tahoe-wa-bg-light" x1="18" y1="1" x2="18" y2="35" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#3EF283" />
+        <stop offset="52%" stopColor="#22D462" />
+        <stop offset="100%" stopColor="#14B64E" />
+      </linearGradient>
+      <linearGradient id="tahoe-wa-bg-dark" x1="18" y1="1" x2="18" y2="35" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#26272C" />
+        <stop offset="55%" stopColor="#16171B" />
+        <stop offset="100%" stopColor="#0E0F12" />
+      </linearGradient>
+      <linearGradient id="tahoe-wa-rim-light" x1="18" y1="1" x2="18" y2="35" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.48" />
+        <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.08" />
+        <stop offset="100%" stopColor="#095C26" stopOpacity="0.24" />
+      </linearGradient>
+      <linearGradient id="tahoe-wa-rim-dark" x1="18" y1="1" x2="18" y2="35" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.22" />
+        <stop offset="45%" stopColor="#FFFFFF" stopOpacity="0.05" />
+        <stop offset="100%" stopColor="#000000" stopOpacity="0.45" />
+      </linearGradient>
+      <linearGradient id="tahoe-wa-glyph-dark" x1="18" y1="7" x2="18" y2="29" gradientUnits="userSpaceOnUse">
+        <stop offset="0%" stopColor="#3AF27C" />
+        <stop offset="100%" stopColor="#1FD15C" />
+      </linearGradient>
+    </defs>
+
+    {/* macOS 26 Tahoe / Golden Gate Squircle App Plate */}
+    <rect
+      x="1"
+      y="1"
+      width="34"
+      height="34"
+      rx="9"
+      fill={isDarkMode ? 'url(#tahoe-wa-bg-dark)' : 'url(#tahoe-wa-bg-light)'}
+    />
+    <rect
+      x="1.5"
+      y="1.5"
+      width="33"
+      height="33"
+      rx="8.5"
+      stroke={isDarkMode ? 'url(#tahoe-wa-rim-dark)' : 'url(#tahoe-wa-rim-light)'}
+      strokeWidth="1"
+    />
+
+    {/* WhatsApp Speech Bubble Ring & Handset Glyph */}
+    <g transform="translate(6.2, 6.2) scale(0.985)">
+      <path
+        fill={isDarkMode ? 'url(#tahoe-wa-glyph-dark)' : '#FFFFFF'}
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M12.04 2C6.57 2 2.13 6.44 2.13 11.9c0 1.94.56 3.74 1.52 5.27L2 22l4.98-1.51a9.86 9.86 0 0 0 5.06 1.38c5.47 0 9.91-4.44 9.91-9.92C21.95 6.44 17.51 2 12.04 2Zm0 18.08a8.18 8.18 0 0 1-4.18-1.15l-.3-.18-3.09.94.96-3.01-.2-.31a8.15 8.15 0 0 1-1.26-4.42c0-4.51 3.67-8.18 8.18-8.18 4.51 0 8.18 3.67 8.18 8.18 0 4.51-3.67 8.13-8.29 8.13Z"
+      />
+      <path
+        fill={isDarkMode ? 'url(#tahoe-wa-glyph-dark)' : '#FFFFFF'}
+        d="M16.58 14.32c-.25-.13-1.48-.73-1.71-.81-.23-.09-.4-.13-.56.13-.17.25-.65.81-.79.98-.15.17-.29.19-.54.06-.25-.13-1.06-.39-2.02-1.25-.75-.67-1.25-1.49-1.4-1.74-.15-.25-.02-.39.11-.51.11-.11.25-.29.38-.44.13-.15.17-.25.25-.42.08-.17.04-.31-.02-.44-.06-.13-.56-1.36-.77-1.86-.2-.49-.41-.42-.56-.43h-.48c-.17 0-.44.06-.67.31-.23.25-.88.86-.88 2.09s.9 2.43 1.03 2.59c.13.17 1.77 2.7 4.29 3.79.6.26 1.07.41 1.43.53.6.19 1.15.16 1.58.1.48-.07 1.48-.61 1.69-1.19.21-.59.21-1.09.15-1.19-.06-.11-.23-.17-.48-.3Z"
+      />
+    </g>
   </svg>
 );
 
@@ -279,13 +340,17 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label={isWhatsAppExpanded ? 'Collapse WhatsApp suite' : 'Expand WhatsApp suite'}
             title={isWhatsAppExpanded ? 'Collapse WhatsApp tools' : 'Expand WhatsApp tools'}
             data-testid="whatsapp-pill-toggle"
-            className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors duration-150 cursor-pointer ${
+            className={`w-[30px] h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
+              isDarkMode
+                ? 'shadow-[0_3px_10px_-2px_rgba(0,0,0,0.68)]'
+                : 'shadow-[0_2px_7px_-1px_rgba(20,182,78,0.36)]'
+            } ${
               isWhatsAppExpanded || isWhatsAppTabActive
-                ? 'bg-[#25D366] text-white'
-                : 'bg-[#25D366]/85 hover:bg-[#25D366] text-white'
+                ? 'opacity-100'
+                : 'opacity-90 hover:opacity-100'
             }`}
           >
-            <WhatsAppGlyph className="w-4 h-4" />
+            <TahoeWhatsAppAppIcon isDarkMode={isDarkMode} className="w-[30px] h-[30px]" />
           </button>
 
           <AnimatePresence initial={false}>
@@ -667,7 +732,7 @@ export const Header: React.FC<HeaderProps> = ({
           data-testid="topbar-pipo-btn"
           className={`${actionPillClass(isPipoOpen)} w-8 justify-center`}
         >
-          <Cpu className="w-4 h-4 shrink-0" />
+          <PipoAIIcon isRotated={isPipoOpen} className="w-4 h-4 shrink-0" />
         </button>
 
         {/* 5. Notifications Bell */}

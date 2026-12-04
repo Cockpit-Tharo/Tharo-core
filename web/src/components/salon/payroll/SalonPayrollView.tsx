@@ -61,7 +61,7 @@ import {
   RefreshCw,
   Send,
   ShieldCheck,
-  Table as TableIcon,
+  List,
   UserCheck,
   Wallet,
   X,
@@ -952,7 +952,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                     value: viewMode,
                     onChange: (next) => setViewMode(next as SalonViewMode),
                     options: appendAtlasViewOption([
-                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                       { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                     ]),
                   }}
@@ -1027,7 +1027,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                 />
               </div>
             ) : viewMode === 'table' ? (
-              <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+              <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                 <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -1166,10 +1166,10 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                       <div
                         key={rec._id}
                         onClick={() => handleOpenInspector(rec)}
-                        className={`p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border shadow-2xs flex flex-col justify-between gap-3 cursor-pointer transition ${
+                        className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
                           isSel
-                            ? 'border-teal-600/80 ring-1 ring-teal-600/20'
-                            : 'border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/35'
+                            ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
+                            : ''
                         } ${highlightedPayrollId === rec._id ? 'salon-atlas-target-ring' : ''}`}
                       >
                         <div>
@@ -1188,7 +1188,7 @@ export const SalonPayrollView: React.FC<SalonPayrollViewProps> = ({
                               {statusMeta.label}
                             </span>
                           </div>
-                          <div className="mt-2.5 p-2.5 rounded-xl bg-slate-50/75 dark:bg-[#181920]/70 border border-slate-200/60 dark:border-white/[0.09] space-y-1 text-[11px] tabular-nums">
+                          <div className="mt-2.5 p-2.5 rounded-xl salon-tahoe-inset-well space-y-1 text-[11px] tabular-nums">
                             <div className="flex justify-between">
                               <span className="text-slate-500">Fixed (50% Basic)</span>
                               <span className="font-semibold text-slate-800 dark:text-zinc-200">

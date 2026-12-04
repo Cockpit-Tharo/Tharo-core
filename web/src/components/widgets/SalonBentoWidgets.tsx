@@ -68,8 +68,42 @@ function resolveSpotlightThemeClass(theme?: string): string {
   return bentoStyles.spotlightBlue;
 }
 
+function resolveBentoTintClass(widgetId: string): string {
+  switch (widgetId) {
+    case 'salon_revenue_today':
+    case 'salon_payment_methods':
+    case 'salon_revenue_vs_expenses':
+      return bentoStyles.bentoTintBlue;
+    case 'salon_staff_leaderboard':
+    case 'salon_payroll_pulse':
+    case 'salon_top_treatments':
+    case 'salon_retail_mix':
+      return bentoStyles.bentoTintTeal;
+    case 'salon_booking_flow':
+    case 'salon_chair_utilization':
+    case 'salon_live_queue':
+      return bentoStyles.bentoTintIndigo;
+    case 'salon_net_profit':
+    case 'salon_operating_expenses':
+    case 'salon_expenses_pulse':
+    case 'salon_waitlist_count':
+    case 'salon_inventory_low':
+      return bentoStyles.bentoTintAmber;
+    case 'salon_rebook_retention_prompt':
+      return bentoStyles.bentoTintRose;
+    case 'salon_forms_compliance':
+    case 'salon_avg_waiting_time':
+    case 'salon_lounge_sla':
+    case 'salon_google_reviews':
+    case 'salon_loyalty_packages':
+      return bentoStyles.bentoTintSky;
+    default:
+      return bentoStyles.bentoTintNeutral;
+  }
+}
+
 /**
- * Resolves the 60fps Porcelain / Neutral Obsidian surface class for Salon OS widgets.
+ * Resolves the 60fps Tahoe Liquid Glass + subtle Bento tonal gradient surface class for Salon OS widgets.
  * CRITICAL: overflow:visible preserves the unclipped 3-dots corner trigger.
  */
 export function getSalonWidgetSurfaceClass(
@@ -86,7 +120,7 @@ export function getSalonWidgetSurfaceClass(
     return `${bentoStyles.salonBentoSurface} ${resolveSpotlightThemeClass(firstTheme)}`;
   }
 
-  return `${bentoStyles.salonBentoSurface} ${isDarkMode ? bentoStyles.matteDark : bentoStyles.matteLight}`;
+  return `${bentoStyles.salonBentoSurface} ${isDarkMode ? bentoStyles.matteDark : bentoStyles.matteLight} ${resolveBentoTintClass(widgetId)}`;
 }
 
 /* ── Shared Clean Editorial Primitives (Calm Monochrome Pills + Subtle Domain Dot) ── */
@@ -449,7 +483,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const totalLeakage = Number(d.totalLeakage || 0);
     const leakageItems: Array<{ id: string; label: string; amount: number; count: number; pct: number }> =
       Array.isArray(d.leakageItems) ? d.leakageItems : [];
-    const leakTones: SalonChartTone[] = ['coral', 'amber', 'purple', 'slate'];
+    const leakTones: SalonChartTone[] = ['amber', 'indigo', 'sky', 'slate'];
 
     if (isSm) {
       return (
@@ -556,7 +590,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const expAmt = Number(d.amount || 0);
     const cats: Array<{ label: string; amount: number }> = Array.isArray(d.categories) ? d.categories : [];
     const catSum = Math.max(cats.reduce((s, c) => s + Number(c.amount || 0), 0), 1);
-    const tones: SalonChartTone[] = ['coral', 'purple', 'amber', 'slate'];
+    const tones: SalonChartTone[] = ['amber', 'indigo', 'sky', 'slate'];
     const pendingAmt = Number(d.pendingExpensesAmount || 0);
 
     if (isSm) {
@@ -564,7 +598,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
         <div className="relative z-10 h-full w-full flex flex-col justify-between min-w-0">
           <BentoHeader
             title="Operating Spend"
-            right={<DeltaChip text={`${d.backbarBurnPct ?? 0}% backbar`} dotTone="coral" />}
+            right={<DeltaChip text={`${d.backbarBurnPct ?? 0}% backbar`} dotTone="amber" />}
           />
           <div>
             <div className="text-[24px] font-bold tabular-nums tracking-[-0.025em] text-slate-950 dark:text-white leading-none">
@@ -828,7 +862,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const waiting = Number(d.currentlyWaiting || 0);
     const breaches = Number(d.slaBreachCount || 0);
     const dotBuckets: DotBucketDatum[] = Array.isArray(d.dotBuckets) ? d.dotBuckets : [];
-    const activeTone: SalonChartTone = breaches > 0 ? 'coral' : 'sky';
+    const activeTone: SalonChartTone = breaches > 0 ? 'amber' : 'sky';
 
     if (isSm) {
       return (
@@ -1018,7 +1052,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
     const servicesList: Array<{ name: string; category: string; count: number; revenue: string; revenueNum?: number; pct: number; revenuePerMin?: number }> =
       Array.isArray(d.services) ? d.services : [];
     const totalRev = Number(d.totalRev || 0);
-    const toneOrder: SalonChartTone[] = ['pink', 'purple', 'blue', 'sky', 'slate'];
+    const toneOrder: SalonChartTone[] = ['teal', 'blue', 'indigo', 'sky', 'amber'];
     const slices: DonutSliceDatum[] = rawSlices.map((sl, idx) => ({
       id: sl.id,
       name: sl.name,
@@ -1137,10 +1171,10 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             title="Revenue vs Expenses"
             right={<DeltaChip text={fmtCompactInr(totalRev)} dotTone="blue" />}
           />
-          <DualCurveBenchmarkSpline data={splineData} primaryTone="blue" secondaryTone="coral" compact isDarkMode={isDarkMode} />
+          <DualCurveBenchmarkSpline data={splineData} primaryTone="blue" secondaryTone="amber" compact isDarkMode={isDarkMode} />
           <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-zinc-400 tabular-nums">
             <span>Rev <strong className="text-slate-900 dark:text-white">{fmtCompactInr(totalRev)}</strong></span>
-            <span>Exp <strong className="text-rose-600 dark:text-rose-400">{fmtCompactInr(totalExp)}</strong></span>
+            <span>Exp <strong className="text-amber-600 dark:text-amber-400">{fmtCompactInr(totalExp)}</strong></span>
           </div>
         </div>
       );
@@ -1174,7 +1208,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
               Revenue <strong className="text-slate-950 dark:text-white">{fmtCompactInr(totalRev)}</strong>
             </span>
             <span className="flex items-center gap-1.5 text-slate-600 dark:text-zinc-300">
-              <span className="w-2 h-2 rounded-full bg-[#E11D48]" />
+              <span className="w-2 h-2 rounded-full bg-[#D97706]" />
               Expenses <strong className="text-slate-950 dark:text-white">{fmtCompactInr(totalExp)}</strong>
             </span>
           </div>
@@ -1188,7 +1222,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 primaryLabel="Revenue"
                 secondaryLabel="Expenses"
                 primaryTone="blue"
-                secondaryTone="coral"
+                secondaryTone="amber"
                 isDarkMode={isDarkMode}
               />
             </div>
@@ -1198,7 +1232,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
                 primaryLabel="Revenue"
                 secondaryLabel="Expenses"
                 primaryTone="blue"
-                secondaryTone="coral"
+                secondaryTone="amber"
                 insightText={`Net: ${fmtCompactInr(totalRev - totalExp)} across period`}
                 isDarkMode={isDarkMode}
               />
@@ -1210,7 +1244,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             primaryLabel="Revenue"
             secondaryLabel="Expenses"
             primaryTone="blue"
-            secondaryTone="coral"
+            secondaryTone="amber"
             insightText={`Peak interval: ${String(d.peakLabel || 'Active')}`}
             isDarkMode={isDarkMode}
           />
@@ -1220,7 +1254,7 @@ const SalonBentoCardContentInner: React.FC<SalonBentoProps> = ({
             primaryLabel="Revenue"
             secondaryLabel="Expenses"
             primaryTone="blue"
-            secondaryTone="coral"
+            secondaryTone="amber"
             isDarkMode={isDarkMode}
           />
         )}

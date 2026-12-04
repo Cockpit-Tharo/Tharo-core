@@ -355,7 +355,23 @@ export interface DonutSliceDatum {
   cases?: number;
 }
 
-const SLICE_TONE_ORDER: SalonChartTone[] = ['pink', 'purple', 'blue', 'sky', 'slate'];
+const SLICE_TONE_ORDER: SalonChartTone[] = ['teal', 'blue', 'indigo', 'sky', 'amber'];
+
+function polarPoint(cx: number, cy: number, radius: number, angleDeg: number): { x: number; y: number } {
+  const rad = (angleDeg * Math.PI) / 180;
+  return {
+    x: cx + radius * Math.cos(rad),
+    y: cy + radius * Math.sin(rad)
+  };
+}
+
+function describeArcPath(cx: number, cy: number, radius: number, startDeg: number, endDeg: number): string {
+  const span = Math.max(0.5, endDeg - startDeg);
+  const start = polarPoint(cx, cy, radius, startDeg);
+  const end = polarPoint(cx, cy, radius, startDeg + span);
+  const largeArc = span > 180 ? 1 : 0;
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
 
 export const HeroMultiSegmentRing: React.FC<{
   slices: DonutSliceDatum[];
@@ -378,36 +394,66 @@ export const HeroMultiSegmentRing: React.FC<{
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const safe =
     slices.length > 0
-      ? slices
+      ? slices.filter((sl) => sl.pctRevenue > 0)
+      : [];
+  const effectiveSlices =
+    safe.length > 0
+      ? safe
       : [{ id: 'empty', name: 'No Data', pctRevenue: 100, tone: 'slate' as SalonChartTone }];
-  const totalPct = safe.reduce((s, sl) => s + Math.max(sl.pctRevenue, 0), 0) || 100;
+  const totalPct = effectiveSlices.reduce((s, sl) => s + Math.max(sl.pctRevenue, 0), 0) || 100;
 
   const box = 164;
+  const cx = box / 2;
+  const cy = box / 2;
   const r = 64;
-  const c = 2 * Math.PI * r;
-  // Exact geometric gap so rounded endcaps (which add strokeWidth/2 on each end) NEVER overlap!
-  const capSafeGap = safe.length > 1 ? Math.max(strokeWidth + 8, 22) : 0;
 
-  const arcs = safe.reduce<
-    Array<{ sl: DonutSliceDatum; dash: number; offset: number; gradId: string; tone: SalonChartTone }>
-  >((acc, sl, idx) => {
-    const share = Math.max(sl.pctRevenue, 0) / totalPct;
-    const prev = acc[acc.length - 1];
-    const currOffset = prev ? prev.offset + (Math.max(prev.sl.pctRevenue, 0) / totalPct) * c : 0;
+  // Exact polar angular budgeting so rounded caps have 100% identical gaps and NEVER collide
+  const n = effectiveSlices.length;
+  const capDeg = ((strokeWidth / 2) / r) * (180 / Math.PI);
+  const visualGapDeg = (6 / r) * (180 / Math.PI);
+  const gapDeg = n > 1 ? Math.min(capDeg * 2 + visualGapDeg, 300 / n) : 0;
+  const availableDeg = Math.max(24, 360 - n * gapDeg);
+  const minArcDeg = n > 1 ? Math.min(8, availableDeg / (n * 2)) : availableDeg;
+
+  const rawDegs = effectiveSlices.map((sl) => (Math.max(sl.pctRevenue, 0) / totalPct) * availableDeg);
+  const deficit = rawDegs.reduce((sum, deg) => sum + Math.max(0, minArcDeg - deg), 0);
+  const surplusPool = rawDegs.reduce((sum, deg) => sum + Math.max(0, deg - minArcDeg), 0);
+
+  const normalizedDegs = rawDegs.map((deg) => {
+    if (deg < minArcDeg) return minArcDeg;
+    if (deficit > 0 && surplusPool > 0) {
+      return deg - ((deg - minArcDeg) / surplusPool) * deficit;
+    }
+    return deg;
+  });
+
+  const arcs = normalizedDegs.reduce<
+    Array<{
+      sl: DonutSliceDatum;
+      startDeg: number;
+      endDeg: number;
+      nextCursor: number;
+      gradId: string;
+      tone: SalonChartTone;
+    }>
+  >((acc, spanDeg, idx) => {
+    const prevCursor = acc.length > 0 ? acc[acc.length - 1].nextCursor : -90;
+    const startDeg = prevCursor + gapDeg / 2;
+    const endDeg = startDeg + spanDeg;
+    const sl = effectiveSlices[idx];
     const tone = sl.tone || SLICE_TONE_ORDER[idx % SLICE_TONE_ORDER.length];
-    const segLen = share * c;
-    const dash = Math.max(2, segLen - capSafeGap);
     acc.push({
       sl,
-      dash,
-      offset: currOffset + capSafeGap / 2,
+      startDeg,
+      endDeg,
+      nextCursor: prevCursor + spanDeg + gapDeg,
       gradId: `ring-${uid}-${idx}`,
       tone
     });
     return acc;
   }, []);
 
-  const hovered = hoveredId ? safe.find((s) => s.id === hoveredId) || null : null;
+  const hovered = hoveredId ? effectiveSlices.find((s) => s.id === hoveredId) || null : null;
   const isLarge = sizePx >= 156;
   const isSmall = sizePx <= 96;
 
@@ -420,7 +466,7 @@ export const HeroMultiSegmentRing: React.FC<{
         onHoverSlice?.(null);
       }}
     >
-      <svg viewBox={`0 0 ${box} ${box}`} className="w-full h-full -rotate-90 overflow-visible">
+      <svg viewBox={`0 0 ${box} ${box}`} className="w-full h-full overflow-visible">
         <defs>
           {arcs.map(({ gradId, tone }) => {
             const g = SALON_TONE_GRADIENTS[tone];
@@ -434,41 +480,54 @@ export const HeroMultiSegmentRing: React.FC<{
         </defs>
 
         <circle
-          cx={box / 2}
-          cy={box / 2}
+          cx={cx}
+          cy={cy}
           r={r}
           fill="transparent"
-          stroke={isDarkMode ? 'rgba(255,255,255,0.06)' : 'rgba(15,23,42,0.05)'}
+          stroke={isDarkMode ? 'rgba(255,255,255,0.065)' : 'rgba(15,23,42,0.055)'}
           strokeWidth={strokeWidth}
         />
 
-        {arcs.map(({ sl, dash, offset, gradId }) => {
-          const isActive = hoveredId === sl.id;
-          const isDimmed = hoveredId !== null && !isActive;
-          return (
-            <circle
-              key={sl.id}
-              cx={box / 2}
-              cy={box / 2}
-              r={r}
-              fill="transparent"
-              stroke={`url(#${gradId})`}
-              strokeWidth={isActive ? strokeWidth + 3 : strokeWidth}
-              strokeLinecap="round"
-              strokeDasharray={`${dash} ${c}`}
-              strokeDashoffset={-offset}
-              style={{
-                opacity: isDimmed ? 0.38 : 1,
-                transition: 'stroke-width 140ms ease, opacity 140ms ease'
-              }}
-              className="cursor-pointer"
-              onMouseEnter={() => {
-                setHoveredId(sl.id);
-                onHoverSlice?.(sl);
-              }}
-            />
-          );
-        })}
+        {n === 1 ? (
+          <circle
+            cx={cx}
+            cy={cy}
+            r={r}
+            fill="transparent"
+            stroke={`url(#${arcs[0].gradId})`}
+            strokeWidth={hoveredId === arcs[0].sl.id ? strokeWidth + 2.5 : strokeWidth}
+            style={{ transition: 'stroke-width 140ms ease' }}
+            className="cursor-pointer"
+            onMouseEnter={() => {
+              setHoveredId(arcs[0].sl.id);
+              onHoverSlice?.(arcs[0].sl);
+            }}
+          />
+        ) : (
+          arcs.map(({ sl, startDeg, endDeg, gradId }) => {
+            const isActive = hoveredId === sl.id;
+            const isDimmed = hoveredId !== null && !isActive;
+            return (
+              <path
+                key={sl.id}
+                d={describeArcPath(cx, cy, r, startDeg, endDeg)}
+                fill="none"
+                stroke={`url(#${gradId})`}
+                strokeWidth={isActive ? strokeWidth + 2.5 : strokeWidth}
+                strokeLinecap="round"
+                style={{
+                  opacity: isDimmed ? 0.38 : 1,
+                  transition: 'stroke-width 140ms ease, opacity 140ms ease'
+                }}
+                className="cursor-pointer"
+                onMouseEnter={() => {
+                  setHoveredId(sl.id);
+                  onHoverSlice?.(sl);
+                }}
+              />
+            );
+          })
+        )}
       </svg>
 
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">

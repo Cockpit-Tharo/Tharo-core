@@ -140,9 +140,9 @@ export const SalonKpiCard: React.FC<SalonKpiCardProps> = ({
 
   const baseClass = `${bentoStyles.salonBentoSurface} ${surfaceClass} px-3 py-2.5 @[680px]:px-3.5 @[680px]:py-2.5 rounded-[18px] border flex flex-col justify-between min-h-[82px] @[680px]:min-h-[88px] text-left min-w-0 ${
     isActive
-      ? 'ring-2 ring-slate-900/18 dark:ring-white/24 border-slate-400/80 dark:border-white/28 shadow-xs'
+      ? 'ring-1 ring-slate-900/18 dark:ring-white/25 border-slate-400/75 dark:border-white/25'
       : ''
-  } ${onClick ? 'group cursor-pointer hover:-translate-y-[1px] hover:shadow-xs' : ''} ${className}`;
+  } ${onClick ? 'group cursor-pointer hover:-translate-y-[1px]' : ''} ${className}`;
 
   const content = (
     <div className="relative z-10 flex flex-col justify-between h-full min-w-0 gap-1">

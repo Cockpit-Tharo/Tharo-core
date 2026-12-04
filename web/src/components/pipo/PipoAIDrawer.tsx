@@ -15,13 +15,13 @@ import {
   AlertCircle,
   ThumbsUp,
   ThumbsDown,
-  Sparkles,
   Clock,
   X,
   Zap,
   Send,
   FileCheck2
 } from 'lucide-react';
+import { PipoAIIcon } from './PipoAIIcon';
 import { apiClient, getAuthToken, getStoredTenantId } from '@/lib/api';
 import { usePipoVoiceRecorder } from './usePipoVoiceRecorder';
 import styles from '../layout/TahoeShell.module.css';
@@ -1183,9 +1183,10 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
           {visibleMessages.length === 0 ? (
             <div className="py-6 space-y-4">
               <div className="space-y-1.5">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/12 text-[#008069] dark:text-emerald-400 flex items-center justify-center">
-                  <Sparkles className="w-4 h-4" />
-                </div>
+                <PipoAIIcon
+                  isRotated={isOpen}
+                  className="w-9 h-9 shrink-0 drop-shadow-[0_4px_10px_rgba(17,50,126,0.26)]"
+                />
                 <h3 className="text-[14px] font-semibold text-slate-900 dark:text-zinc-100">
                   Pipo Voice & Action Copilot
                 </h3>
@@ -1509,7 +1510,7 @@ export const PipoAIDrawer: React.FC<PipoAIDrawerProps> = ({
 
           {isPipoWorking && (
             <div className="flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-white/75 dark:bg-white/[0.06] border border-slate-200/70 dark:border-white/[0.08] text-xs text-slate-600 dark:text-zinc-300 shadow-2xs w-fit">
-              <Sparkles className="w-3.5 h-3.5 text-[#0f766e] dark:text-teal-400 animate-pulse shrink-0" />
+              <PipoAIIcon isRotated={isOpen} className="w-4 h-4 animate-pulse shrink-0" />
               <span className="font-medium tracking-tight animate-pulse">
                 {isProcessing
                   ? 'Listening & transcribing…'

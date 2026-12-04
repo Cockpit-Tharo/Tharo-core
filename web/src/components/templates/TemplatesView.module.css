@@ -1,109 +1,10 @@
-/* Scoped macOS 26 (Tahoe / Golden Gate) 5-Layer Optical Liquid Glass Styles for Templates Studio */
-
-/*
- * LAYER 1: Seamless Ultra-Transparent Feathered Outer Tray (Sibling Backdrop Pattern)
- * Mounted as a pointer-events-none aria-hidden sibling behind content stack.
- * Zero hard outline / border / box-shadow. Soft 2-axis perimeter feather mask
- * dissolves outer glass mist into 100% transparency around workspace edges.
+/* Scoped macOS 26 Tahoe utility styles for Templates Workspace
+ * Content cards use 60fps monochrome .salon-tahoe-grid-card (zero blur on cards).
+ * Viewing inspector uses crisp non-glass SalonSplitInspector surface="slate".
  */
-.trayGlassDark {
-  background-color: rgba(18, 18, 22, 0.16);
-  -webkit-backdrop-filter: blur(14px) saturate(135%);
-  backdrop-filter: blur(14px) saturate(135%);
-  border: none;
-  box-shadow: none;
-  -webkit-mask-image:
-    linear-gradient(
-      to right,
-      transparent 0px,
-      rgba(0, 0, 0, 0.5) 16px,
-      #000 34px,
-      #000 calc(100% - 16px),
-      rgba(0, 0, 0, 0.55) calc(100% - 6px),
-      transparent 100%
-    ),
-    linear-gradient(
-      to bottom,
-      transparent 0px,
-      rgba(0, 0, 0, 0.55) 12px,
-      #000 28px,
-      #000 calc(100% - 28px),
-      rgba(0, 0, 0, 0.45) calc(100% - 12px),
-      transparent 100%
-    );
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(
-      to right,
-      transparent 0px,
-      rgba(0, 0, 0, 0.5) 16px,
-      #000 34px,
-      #000 calc(100% - 16px),
-      rgba(0, 0, 0, 0.55) calc(100% - 6px),
-      transparent 100%
-    ),
-    linear-gradient(
-      to bottom,
-      transparent 0px,
-      rgba(0, 0, 0, 0.55) 12px,
-      #000 28px,
-      #000 calc(100% - 28px),
-      rgba(0, 0, 0, 0.45) calc(100% - 12px),
-      transparent 100%
-    );
-  mask-composite: intersect;
-}
-
-.trayGlassLight {
-  background-color: rgba(255, 255, 255, 0.14);
-  -webkit-backdrop-filter: blur(14px) saturate(140%);
-  backdrop-filter: blur(14px) saturate(140%);
-  border: none;
-  box-shadow: none;
-  -webkit-mask-image:
-    linear-gradient(
-      to right,
-      transparent 0px,
-      rgba(0, 0, 0, 0.5) 16px,
-      #000 34px,
-      #000 calc(100% - 16px),
-      rgba(0, 0, 0, 0.55) calc(100% - 6px),
-      transparent 100%
-    ),
-    linear-gradient(
-      to bottom,
-      transparent 0px,
-      rgba(0, 0, 0, 0.55) 12px,
-      #000 28px,
-      #000 calc(100% - 28px),
-      rgba(0, 0, 0, 0.45) calc(100% - 12px),
-      transparent 100%
-    );
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(
-      to right,
-      transparent 0px,
-      rgba(0, 0, 0, 0.5) 16px,
-      #000 34px,
-      #000 calc(100% - 16px),
-      rgba(0, 0, 0, 0.55) calc(100% - 6px),
-      transparent 100%
-    ),
-    linear-gradient(
-      to bottom,
-      transparent 0px,
-      rgba(0, 0, 0, 0.55) 12px,
-      #000 28px,
-      #000 calc(100% - 28px),
-      rgba(0, 0, 0, 0.45) calc(100% - 12px),
-      transparent 100%
-    );
-  mask-composite: intersect;
-}
 
 /*
- * LAYER 2: Dynamic Scroll Edge Fading
+ * Dynamic Scroll Edge Fading & Thin Scrollbars
  */
 .scrollViewport {
   overflow-y: auto;
@@ -120,15 +21,15 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    #000 18px,
-    #000 calc(100% - 22px),
+    #000 16px,
+    #000 calc(100% - 20px),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    #000 18px,
-    #000 calc(100% - 22px),
+    #000 16px,
+    #000 calc(100% - 20px),
     transparent 100%
   );
 }
@@ -137,13 +38,13 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    #000 18px,
+    #000 16px,
     #000 100%
   );
   mask-image: linear-gradient(
     to bottom,
     transparent 0px,
-    #000 18px,
+    #000 16px,
     #000 100%
   );
 }
@@ -152,113 +53,31 @@
   -webkit-mask-image: linear-gradient(
     to bottom,
     #000 0%,
-    #000 calc(100% - 22px),
+    #000 calc(100% - 20px),
     transparent 100%
   );
   mask-image: linear-gradient(
     to bottom,
     #000 0%,
-    #000 calc(100% - 22px),
+    #000 calc(100% - 20px),
     transparent 100%
   );
 }
 
 /*
- * LAYER 3: Tier-2 High-Density Template Cards
- * Directional top-left specular bevel via perimeter inset box-shadows (zero gradients).
- */
-.cardGlassDarkSelected {
-  background-color: rgba(42, 42, 46, 0.82);
-  -webkit-backdrop-filter: blur(36px) saturate(180%);
-  backdrop-filter: blur(36px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.26),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.18),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.05),
-    inset -1px 0 0 0 rgba(255, 255, 255, 0.06),
-    0 8px 26px rgba(0, 0, 0, 0.32);
-}
-
-.cardGlassDark {
-  background-color: rgba(34, 34, 38, 0.6);
-  -webkit-backdrop-filter: blur(32px) saturate(170%);
-  backdrop-filter: blur(32px) saturate(170%);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.14),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.08),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.03),
-    inset -1px 0 0 0 rgba(255, 255, 255, 0.04),
-    0 6px 18px rgba(0, 0, 0, 0.22);
-}
-
-.cardGlassDark:hover {
-  background-color: rgba(42, 42, 46, 0.74);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.2),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.12),
-    inset 0 -1px 0 0 rgba(255, 255, 255, 0.04),
-    inset -1px 0 0 0 rgba(255, 255, 255, 0.05),
-    0 8px 24px rgba(0, 0, 0, 0.26);
-}
-
-.cardGlassLightSelected {
-  background-color: rgba(255, 255, 255, 0.94);
-  -webkit-backdrop-filter: blur(36px) saturate(180%);
-  backdrop-filter: blur(36px) saturate(180%);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 1),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.88),
-    inset 0 -1px 0 0 rgba(15, 23, 42, 0.06),
-    inset -1px 0 0 0 rgba(15, 23, 42, 0.04),
-    0 8px 24px rgba(15, 23, 42, 0.1);
-}
-
-.cardGlassLight {
-  background-color: rgba(255, 255, 255, 0.72);
-  -webkit-backdrop-filter: blur(32px) saturate(170%);
-  backdrop-filter: blur(32px) saturate(170%);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.86),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.62),
-    inset 0 -1px 0 0 rgba(15, 23, 42, 0.04),
-    inset -1px 0 0 0 rgba(15, 23, 42, 0.03),
-    0 4px 16px rgba(15, 23, 42, 0.06);
-}
-
-.cardGlassLight:hover {
-  background-color: rgba(255, 255, 255, 0.86);
-  box-shadow:
-    inset 0 1px 0 0 rgba(255, 255, 255, 0.94),
-    inset 1px 0 0 0 rgba(255, 255, 255, 0.72),
-    inset 0 -1px 0 0 rgba(15, 23, 42, 0.05),
-    inset -1px 0 0 0 rgba(15, 23, 42, 0.04),
-    0 6px 20px rgba(15, 23, 42, 0.08);
-}
-
-/*
- * Stationary Hover Invariant & Corner Hover Bridge
- * Strictly set transform: none on corner and hover actions.
+ * Stationary Hover Invariant (Zero overhang pseudo-elements, zero layout shift)
  */
 .cardWrapper {
   position: relative;
 }
 
-.cardWrapper::before {
-  content: '';
-  position: absolute;
-  top: -12px;
-  right: -12px;
-  width: 44px;
-  height: 44px;
-  border-radius: 9999px;
-  z-index: 0;
-  pointer-events: auto;
-  background: transparent;
-}
-
 .stationaryAction {
   transform: none !important;
-  transition: opacity 120ms ease, background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition:
+    opacity 120ms ease,
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -267,7 +86,8 @@
     pointer-events: none;
   }
 
-  .cardWrapper:hover .hoverOnlyAction {
+  .cardWrapper:hover .hoverOnlyAction,
+  .cardWrapper:focus-within .hoverOnlyAction {
     opacity: 1;
     pointer-events: auto;
   }
@@ -281,64 +101,7 @@
 }
 
 /*
- * LAYER 4: Floating Specular Liquid Glass Pills, Lenses & Segmented Controls
- */
-.specularGlassDark {
-  background-color: rgba(255, 255, 255, 0.1);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  backdrop-filter: blur(16px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.specularGlassDark:hover {
-  background-color: rgba(255, 255, 255, 0.18);
-  border-color: rgba(255, 255, 255, 0.26);
-}
-
-.specularGlassLight {
-  background-color: rgba(255, 255, 255, 0.72);
-  -webkit-backdrop-filter: blur(16px) saturate(170%);
-  backdrop-filter: blur(16px) saturate(170%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.07);
-  transition: background-color 140ms ease, border-color 140ms ease;
-}
-
-.specularGlassLight:hover {
-  background-color: rgba(255, 255, 255, 0.92);
-  border-color: rgba(255, 255, 255, 0.96);
-}
-
-.segmentedTrackDark {
-  background-color: rgba(255, 255, 255, 0.08);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.segmentedTrackLight {
-  background-color: rgba(15, 23, 42, 0.055);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  backdrop-filter: blur(16px) saturate(150%);
-  border: 1px solid rgba(255, 255, 255, 0.72);
-}
-
-.activeSegmentDark {
-  background-color: rgba(255, 255, 255, 0.18);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
-}
-
-.activeSegmentLight {
-  background-color: rgba(255, 255, 255, 0.94);
-  border: 1px solid rgba(255, 255, 255, 0.98);
-  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.09);
-}
-
-/*
- * Chat Canvas & Simulator Momentum Scroll
+ * Preview Canvas & Crisp Non-Glass Parameter Drawer Surface
  */
 .chatCanvas {
   scrollbar-width: thin;
@@ -351,90 +114,48 @@
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
 }
 
-.parameterDrawerGlassDark {
-  background-color: rgba(20, 20, 24, 0.94);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.parameterDrawerGlassLight {
-  background-color: rgba(255, 255, 255, 0.94);
-  -webkit-backdrop-filter: blur(20px) saturate(180%);
-  backdrop-filter: blur(20px) saturate(180%);
+.parameterDrawerSurfaceLight {
+  background-color: #f8fafc;
   border-top: 1px solid rgba(15, 23, 42, 0.08);
 }
 
+.parameterDrawerSurfaceDark {
+  background-color: #16181f;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
 /*
- * Accessibility & Hardware Fallbacks
+ * Accessibility Fallbacks (Light and Dark modes strictly separated)
  */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .trayGlassDark,
-  .trayGlassLight {
-    background-color: #121216;
-  }
-
-  .cardGlassDark,
-  .cardGlassDarkSelected {
-    background-color: #1c1c20;
-    border: 1px solid rgba(255, 255, 255, 0.12);
-  }
-
-  .cardGlassLight,
-  .cardGlassLightSelected {
+  .parameterDrawerSurfaceLight {
     background-color: #ffffff;
-    border: 1px solid rgba(15, 23, 42, 0.12);
   }
 
-  .specularGlassDark {
-    background-color: #27272c;
-  }
-
-  .specularGlassLight {
-    background-color: #f1f5f9;
+  .parameterDrawerSurfaceDark {
+    background-color: #16181f;
   }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .trayGlassDark,
-  .trayGlassLight {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
+  .scrollViewport {
     -webkit-mask-image: none !important;
     mask-image: none !important;
   }
 
-  .trayGlassDark {
-    background-color: #121216 !important;
-  }
-
-  .trayGlassLight {
-    background-color: #f8fafc !important;
-  }
-
-  .cardGlassDark,
-  .cardGlassDarkSelected {
-    background-color: #1a1a1e !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.22) !important;
-  }
-
-  .cardGlassLight,
-  .cardGlassLightSelected {
+  .parameterDrawerSurfaceLight {
     background-color: #ffffff !important;
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.14) !important;
+    border-top-color: rgba(15, 23, 42, 0.2) !important;
+  }
+
+  .parameterDrawerSurfaceDark {
+    background-color: #14151a !important;
+    border-top-color: rgba(255, 255, 255, 0.22) !important;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .stationaryAction,
-  .specularGlassDark,
-  .specularGlassLight,
-  .activeSegmentDark,
-  .activeSegmentLight {
+  .stationaryAction {
     transition-duration: 0.01ms !important;
   }
 }

@@ -12,6 +12,8 @@ import {
 import { X, Play, RotateCcw, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
 import styles from './AutomationStudio.module.css';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 
 interface ChatPreviewItem {
   direction: 'inbound' | 'outbound' | 'system';
@@ -72,6 +74,8 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
 
   const onHighlightRef = useRef(onHighlightNode);
   const onTraceRef = useRef(onTraceUpdate);
+  const onSimulationOutcomeRef = useRef(onSimulationOutcome);
+  const workflowNameRef = useRef(workflowName);
   const latestSimPayloadRef = useRef({
     nodes: serializeNodesForApi(nodes),
     edges,
@@ -88,6 +92,8 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
   useEffect(() => {
     onHighlightRef.current = onHighlightNode;
     onTraceRef.current = onTraceUpdate;
+    onSimulationOutcomeRef.current = onSimulationOutcome;
+    workflowNameRef.current = workflowName;
     latestSimPayloadRef.current = {
       nodes: serializeNodesForApi(nodes),
       edges,
@@ -195,9 +201,18 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
       .then((res) => {
         if (!active) return;
         applySimulationResponse(res);
+        const simPassed = typeof res.failedNodeId !== 'string' || !res.failedNodeId;
+        onSimulationOutcomeRef.current?.(workflowId, simPassed);
+        emitWorkspaceAction('workflow_tested', {
+          workflowId,
+          targetName: workflowNameRef.current,
+          passed: simPassed,
+        });
       })
       .catch((err: unknown) => {
-        if (active) setErrorMsg(getErrorMessage(err, 'Simulation failed'));
+        if (!active) return;
+        onSimulationOutcomeRef.current?.(workflowId, false);
+        setErrorMsg(getErrorMessage(err, 'Simulation failed'));
       })
       .finally(() => {
         if (active) setIsRunning(false);
@@ -220,7 +235,7 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
       exit={{ x: 400, opacity: 0 }}
       transition={SIM_SPRING}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`fixed md:absolute top-16 md:top-3 right-3 bottom-3 w-[400px] max-w-[calc(100vw-1.5rem)] z-40 rounded-3xl flex flex-col overflow-hidden ${styles.glassPanel}`}
+      className={`fixed md:absolute top-16 md:top-3 right-3 bottom-3 w-[400px] max-w-[calc(100vw-1.5rem)] z-40 rounded-3xl flex flex-col overflow-hidden bg-[#eef1f6]/95 dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/10 shadow-xl`}
     >
       {/* Header */}
       <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2">
@@ -228,7 +243,7 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
           <h3 className="text-[15px] font-semibold text-slate-900 dark:text-white">
             Test Simulator
           </h3>
-          <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 truncate">
+          <p className="text-[11.5px] text-slate-500 dark:text-zinc-400 tabular-nums whitespace-normal break-words leading-snug">
             {workflowName} · {nodes.length} steps
           </p>
         </div>
@@ -237,10 +252,10 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
             type="button"
             disabled={isRunning}
             onClick={() => runSimulation()}
-            className="flex items-center gap-1 h-7 px-3 rounded-full bg-[#008069] hover:bg-[#006a56] text-white text-[11.5px] font-semibold cursor-pointer transition disabled:opacity-50"
+            className="flex items-center gap-1 h-8 px-3 rounded-xl bg-[#008069] hover:bg-[#006a56] text-white text-[11.5px] font-semibold cursor-pointer transition disabled:opacity-50"
           >
             <Play className="w-3 h-3" />
-            <span>{isRunning ? 'Running...' : 'Run Trace'}</span>
+            <span>{isRunning ? 'Running' : 'Run Trace'}</span>
           </button>
           <button
             type="button"
@@ -249,8 +264,9 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
               onTraceRef.current?.({ executedIds: [], failedId: null });
               onClose();
             }}
-            title="Close simulator"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            data-tahoe-tooltip="Close simulator"
+            aria-label="Close simulator"
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -264,7 +280,7 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
             <label className="block text-[11px] font-medium text-amber-700 dark:text-amber-400 mb-1">
               Start Trigger ({triggerNodes.length} triggers on canvas)
             </label>
-            <select
+            <SalonSelect hoverHighlightTone="default"
               value={selectedTriggerId || triggerNodes[0]?.id || ''}
               onChange={(e) => setSelectedTriggerId(e.target.value)}
               className={inputCls}
@@ -274,7 +290,7 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
                   Trigger {idx + 1}: {t.label}
                 </option>
               ))}
-            </select>
+            </SalonSelect>
           </div>
         )}
 
@@ -294,28 +310,17 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
             <label className="block text-[11px] font-medium text-slate-600 dark:text-zinc-400 mb-1">
               Condition Outcome
             </label>
-            <div className={`grid grid-cols-2 p-0.5 rounded-xl ${styles.segmentedTrack}`}>
-              <button
-                type="button"
-                onClick={() => setConditionResult(true)}
-                className={`py-1 text-[11px] font-medium rounded-[9px] cursor-pointer ${conditionResult
-                  ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                  : 'text-slate-500 dark:text-zinc-400'
-                  }`}
-              >
-                True
-              </button>
-              <button
-                type="button"
-                onClick={() => setConditionResult(false)}
-                className={`py-1 text-[11px] font-medium rounded-[9px] cursor-pointer ${!conditionResult
-                  ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                  : 'text-slate-500 dark:text-zinc-400'
-                  }`}
-              >
-                False
-              </button>
-            </div>
+            <SalonSegmentedControl
+              layoutId="automation-sim-condition"
+              ariaLabel="Condition outcome"
+              compact={false}
+              value={conditionResult ? 'true' : 'false'}
+              onChange={(v) => setConditionResult(v === 'true')}
+              options={[
+                { value: 'true', label: 'True' },
+                { value: 'false', label: 'False' }
+              ]}
+            />
           </div>
         </div>
 
@@ -337,28 +342,17 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
               <span className="text-[11px] font-medium text-slate-600 dark:text-zinc-400">
                 Wait-for-Reply Outcome
               </span>
-              <div className={`grid grid-cols-2 p-0.5 rounded-xl ${styles.segmentedTrack}`}>
-                <button
-                  type="button"
-                  onClick={() => setWaitOutcome('replied')}
-                  className={`py-1 text-[11px] font-medium rounded-[9px] cursor-pointer ${waitOutcome === 'replied'
-                    ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                    : 'text-slate-500 dark:text-zinc-400'
-                    }`}
-                >
-                  Replied
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWaitOutcome('timeout')}
-                  className={`py-1 text-[11px] font-medium rounded-[9px] cursor-pointer ${waitOutcome === 'timeout'
-                    ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                    : 'text-slate-500 dark:text-zinc-400'
-                    }`}
-                >
-                  Timeout
-                </button>
-              </div>
+              <SalonSegmentedControl
+                layoutId="automation-sim-wait-outcome"
+                ariaLabel="Wait for reply outcome"
+                compact={false}
+                value={waitOutcome}
+                onChange={setWaitOutcome}
+                options={[
+                  { value: 'replied', label: 'Replied' },
+                  { value: 'timeout', label: 'Timeout' }
+                ]}
+              />
             </div>
             {waitOutcome === 'replied' && (
               <input
@@ -373,27 +367,18 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
         )}
 
         <div className="flex items-center justify-between gap-2">
-          <div className={`flex-1 grid grid-cols-2 p-0.5 rounded-xl ${styles.segmentedTrack}`}>
-            <button
-              type="button"
-              onClick={() => setWorkingHoursOpen(true)}
-              className={`py-1 text-[11px] font-medium rounded-[9px] cursor-pointer ${workingHoursOpen
-                ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                : 'text-slate-500 dark:text-zinc-400'
-                }`}
-            >
-              Business Hours
-            </button>
-            <button
-              type="button"
-              onClick={() => setWorkingHoursOpen(false)}
-              className={`py-1 text-[11px] font-medium rounded-[9px] cursor-pointer ${!workingHoursOpen
-                ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                : 'text-slate-500 dark:text-zinc-400'
-                }`}
-            >
-              After Hours
-            </button>
+          <div className="flex-1 min-w-0">
+            <SalonSegmentedControl
+              layoutId="automation-sim-hours"
+              ariaLabel="Simulated business hours"
+              compact={false}
+              value={workingHoursOpen ? 'open' : 'closed'}
+              onChange={(v) => setWorkingHoursOpen(v === 'open')}
+              options={[
+                { value: 'open', label: 'Business Hours' },
+                { value: 'closed', label: 'After Hours' }
+              ]}
+            />
           </div>
           <button
             type="button"
@@ -401,8 +386,9 @@ export const WorkflowSimulatorModal: React.FC<WorkflowSimulatorModalProps> = ({
               setButtonIndex(0);
               runSimulation(0);
             }}
-            title="Reset branch trace"
-            className="p-1.5 rounded-xl text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
+            data-tahoe-tooltip="Reset branch trace"
+            aria-label="Reset branch trace"
+            className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
           </button>

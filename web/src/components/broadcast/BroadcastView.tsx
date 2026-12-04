@@ -1,167 +1,693 @@
 'use client';
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { Tenant, MetaTemplate } from '@/types';
-import { apiClient } from '@/lib/api';
-import { TahoeSwitch } from '@/components/shared/TahoeSwitch';
-import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
-import { useBranch } from '@/context/BranchContext';
-import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
-import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { MotionConfig } from 'framer-motion';
 import {
-  BroadcastPresetItem,
-  getVerticalWhatsAppProfile
-} from '../chats/verticalWhatsAppPresets';
-
-const TAB_SPRING = { type: 'spring' as const, stiffness: 460, damping: 34, mass: 0.7 };
-import {
+  AlertCircle,
+  ArrowLeft,
+  CheckCheck,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  LayoutGrid,
+  List,
+  ListChecks,
   Megaphone,
+  Pause,
+  Play,
   Plus,
   RotateCw,
   Search,
-  CheckCircle2,
-  Clock,
-  AlertCircle,
-  Users,
   Send,
-  X,
-  Sparkles,
-  BarChart2,
-  Wallet,
-  Calendar,
-  Activity,
   ShieldCheck,
-  CheckCheck,
-  ArrowUpRight,
-  Layers,
-  ChevronRight,
-  FileText,
-  Sliders,
   Smartphone,
-  ArrowLeft,
-  Pause,
-  Play,
-  Copy,
-  Download,
+  Trash2,
   UploadCloud,
-  Check,
-  ExternalLink,
-  ShieldAlert,
-  Info,
-  ChevronDown,
-  Trash2
+  X,
 } from 'lucide-react';
+import { MetaTemplate, TabType, Tenant } from '@/types';
+import { apiClient } from '@/lib/api';
+import { TahoeSwitch, TahoeSwitchRow } from '@/components/shared/TahoeSwitch';
+import { TahoeConfirmPopover } from '@/components/shared/TahoeConfirmPopover';
+import { TahoeDelegatedTooltips } from '@/components/shared/TahoeHoverPill';
+import { emitWorkspaceAction } from '@/components/suggestions/useSuggestionsEngine';
+import { useBranch } from '@/context/BranchContext';
+import { SalonKpiCard, SalonKpiStrip } from '@/components/salon/shared/SalonKpiStrip';
+import {
+  SalonListPagination,
+  SalonToolbarBar,
+  SalonToolbarOverflowMenu,
+  SalonToolbarPrimaryButton,
+  SalonToolbarSearch,
+  paginateSalonItems,
+  useSalonDynamicPageSize,
+} from '@/components/salon/shared/SalonToolbarPrimitives';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
+import { SalonSplitInspector } from '@/components/salon/shared/SalonSplitInspector';
+import { SalonNoticeToast } from '@/components/salon/shared/SalonConfirmPopover';
+import {
+  MicroGradientRing,
+  MicroProportionalTrack,
+  MicroSmoothSparkline,
+} from '@/components/widgets/SalonBentoCharts';
+import { WhatsAppThreadPreview } from '../chats/WhatsAppThreadPreview';
+import {
+  BroadcastPresetItem,
+  getVerticalWhatsAppProfile,
+} from '../chats/verticalWhatsAppPresets';
 import { RoleGuard } from '../auth/RoleGuard';
 import styles from './BroadcastView.module.css';
 
-interface BroadcastViewProps {
-  tenant: Tenant | null;
-  onRefreshWallet: () => void;
-  initialSegmentRules?: any;
+export interface BroadcastInitialSegmentRules {
+  templateName?: string;
+  tags?: string[];
+  customerIds?: string[];
+  inactiveDays?: number | string;
 }
 
-// Enterprise default playbooks for zero-state demonstration and quick 1-click execution
-const DEFAULT_PLAYBOOKS = [
-  {
-    _id: 'pb-1',
-    name: 'VIP Recall: Bi-Annual Hygiene & Polish',
-    templateName: 'appointment_recall_v2',
-    category: 'MARKETING',
-    status: 'COMPLETED',
-    totalRecipients: 342,
-    deliveredCount: 338,
-    readCount: 284,
-    estimatedCost: 290.70,
-    tags: ['vip', 'recall-due'],
-    scheduledAt: new Date(Date.now() - 86400000 * 2).toISOString(),
-    domain: 'dental',
-    isPlaybook: true
-  },
-  {
-    _id: 'pb-2',
-    name: 'Festive Smile Makeover & Aligners Offer',
-    templateName: 'festival_promo_offer',
-    category: 'MARKETING',
-    status: 'COMPLETED',
-    totalRecipients: 520,
-    deliveredCount: 508,
-    readCount: 396,
-    estimatedCost: 442.00,
-    tags: ['inquiries', 'cosmetic'],
-    scheduledAt: new Date(Date.now() - 86400000 * 5).toISOString(),
-    domain: 'dental',
-    isPlaybook: true
-  },
-  {
-    _id: 'pb-3',
-    name: 'Post-Care Review & Patient Recovery Check',
-    templateName: 'patient_post_care_review',
-    category: 'UTILITY',
-    status: 'SCHEDULED',
-    totalRecipients: 118,
-    deliveredCount: 118,
-    readCount: 104,
-    estimatedCost: 47.20,
-    tags: ['treated', 'follow-up'],
-    scheduledAt: new Date(Date.now() + 3600000 * 4).toISOString(),
-    domain: 'dental',
-    isPlaybook: true
+export interface BroadcastViewProps {
+  tenant: Tenant | null;
+  onRefreshWallet: () => void;
+  initialSegmentRules?: BroadcastInitialSegmentRules | null;
+  isDarkMode?: boolean;
+  onNavigateTab?: (tab: TabType) => void;
+}
+
+type CampaignStatusNormalized =
+  | 'running'
+  | 'scheduled'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'draft';
+
+type PipelineStatusFilter = 'all' | 'running' | 'scheduled' | 'paused' | 'completed' | 'failed';
+type AuditStatusFilter = 'all' | 'delivered' | 'read' | 'failed' | 'pending';
+
+interface CampaignSegmentFilters {
+  customerIds?: string[];
+  tags?: string[];
+  leadStages?: string[];
+  chatStatus?: string[];
+  excludeOptedOut?: boolean;
+  lastInteractionBeforeDays?: number;
+  lastInteractionAfterDays?: number;
+  channelLabel?: string;
+}
+
+interface CampaignDomainFilters {
+  dentalTreatments?: string[];
+  dentalRecallOverdueDays?: string;
+  hasPendingBalance?: boolean;
+  salonServices?: string[];
+  membershipExpiring?: boolean;
+  propertyTags?: string[];
+  budgetTier?: string;
+}
+
+interface CampaignLiveStats {
+  sentCount: number;
+  failedCount: number;
+  pendingCount: number;
+}
+
+interface BroadcastCampaignItem {
+  _id: string;
+  name: string;
+  description?: string;
+  templateName: string;
+  templateLanguage?: string;
+  templateParams?: string[];
+  category?: string;
+  mediaHeaderUrl?: string;
+  status: string;
+  totalRecipients: number;
+  queuedCount?: number;
+  sentCount?: number;
+  deliveredCount: number;
+  readCount: number;
+  failedCount?: number;
+  optOutCount?: number;
+  estimatedCost?: number;
+  failureReason?: string;
+  tags?: string[];
+  scheduledAt?: string;
+  startedAt?: string;
+  completedAt?: string;
+  createdAt?: string;
+  pacing?: {
+    ratePerSecond?: number;
+    quietHoursEnabled?: boolean;
+  };
+  domainContext?: {
+    industry?: string;
+    filters?: CampaignDomainFilters;
+  };
+  segmentFilters?: CampaignSegmentFilters;
+  liveStats?: CampaignLiveStats;
+}
+
+interface CampaignAuditRecipient {
+  phone?: string | null;
+  status?: string | null;
+  error?: string | null;
+  timestamp?: string | null;
+}
+
+interface CampaignAuditResponse {
+  campaignId: string;
+  name: string;
+  status: string;
+  totalRecipients: number;
+  deliveredCount: number;
+  readCount: number;
+  failedCount: number;
+  recipients: CampaignAuditRecipient[];
+}
+
+interface CsvRecipient {
+  phone: string;
+  name?: string;
+}
+
+interface CsvParseSummary {
+  recipients: CsvRecipient[];
+  totalDataRows: number;
+  invalidCount: number;
+  duplicateCount: number;
+}
+
+interface ParamMapping {
+  source: string;
+  customValue: string;
+  fallback: string;
+}
+
+interface TagOption {
+  name: string;
+  count?: number;
+}
+
+interface NoticeState {
+  id: string;
+  message: string;
+  tone: 'info' | 'success' | 'error';
+}
+
+const KPI_WIDGETS_STORAGE_KEY = 'tharo_broadcast_show_kpi_widgets';
+const KPI_WIDGETS_STORAGE_EVENT = 'tharo-broadcast-widgets-storage';
+const AUDIT_PAGE_SIZE = 25;
+
+const DEFAULT_PARAM_MAPPINGS: Record<number, ParamMapping> = {
+  1: { source: 'name', customValue: '', fallback: 'Valued Client' },
+  2: { source: 'date', customValue: 'Tomorrow at 11:30 AM', fallback: 'Soon' },
+  3: { source: 'doctor', customValue: 'Our Team', fallback: 'Our Specialist Team' },
+  4: { source: 'treatment', customValue: 'Consultation', fallback: 'Scheduled Service' },
+};
+
+const INPUT_CLASS =
+  'w-full h-9 px-3 text-xs rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-zinc-100 placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none focus:border-slate-400 dark:focus:border-white/25 transition';
+
+const SELECT_CLASS =
+  'w-full px-3 py-2 text-xs rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-zinc-100 font-medium';
+
+const PICKER_CLASS =
+  'w-full h-9 px-3 text-xs rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-900 dark:text-zinc-100 font-medium';
+
+function subscribeDocumentDark(callback: () => void): () => void {
+  if (typeof document === 'undefined') return () => {};
+  const observer = new MutationObserver(callback);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['class'],
+  });
+  return () => observer.disconnect();
+}
+
+function getDocumentDarkSnapshot(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.classList.contains('dark');
+}
+
+function subscribeKpiWidgetsPref(callback: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.addEventListener('storage', callback);
+  window.addEventListener(KPI_WIDGETS_STORAGE_EVENT, callback);
+  return () => {
+    window.removeEventListener('storage', callback);
+    window.removeEventListener(KPI_WIDGETS_STORAGE_EVENT, callback);
+  };
+}
+
+function getKpiWidgetsSnapshot(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const saved = window.localStorage.getItem(KPI_WIDGETS_STORAGE_KEY);
+    if (saved === 'false') return false;
+    if (saved === 'true') return true;
+  } catch {
+    // Ignore storage access restrictions
   }
-];
+  return true;
+}
+
+function normalizeCampaignStatus(status?: string | null): CampaignStatusNormalized {
+  const normalized = String(status || 'draft').trim().toLowerCase();
+  if (
+    normalized === 'running' ||
+    normalized === 'scheduled' ||
+    normalized === 'paused' ||
+    normalized === 'completed' ||
+    normalized === 'failed' ||
+    normalized === 'cancelled' ||
+    normalized === 'draft'
+  ) {
+    return normalized;
+  }
+  return 'draft';
+}
+
+const CAMPAIGN_STATUS_META: Record<
+  CampaignStatusNormalized,
+  { label: string; badgeClass: string; dotClass: string }
+> = {
+  completed: {
+    label: 'Completed',
+    badgeClass:
+      'bg-emerald-500/12 text-emerald-700 border-emerald-500/20 dark:bg-emerald-400/12 dark:text-emerald-300 dark:border-emerald-400/20',
+    dotClass: 'bg-emerald-500 dark:bg-emerald-400',
+  },
+  running: {
+    label: 'Running',
+    badgeClass:
+      'bg-sky-500/12 text-sky-700 border-sky-500/20 dark:bg-sky-400/12 dark:text-sky-300 dark:border-sky-400/20',
+    dotClass: 'bg-sky-500 dark:bg-sky-400 animate-pulse',
+  },
+  scheduled: {
+    label: 'Scheduled',
+    badgeClass:
+      'bg-amber-500/12 text-amber-700 border-amber-500/20 dark:bg-amber-400/12 dark:text-amber-300 dark:border-amber-400/20',
+    dotClass: 'bg-amber-500 dark:bg-amber-400',
+  },
+  paused: {
+    label: 'Paused',
+    badgeClass:
+      'bg-slate-500/10 text-slate-700 border-slate-400/25 dark:bg-white/[0.08] dark:text-zinc-200 dark:border-white/15',
+    dotClass: 'bg-slate-500 dark:bg-zinc-400',
+  },
+  failed: {
+    label: 'Failed',
+    badgeClass:
+      'bg-rose-500/12 text-rose-700 border-rose-500/20 dark:bg-rose-400/14 dark:text-rose-300 dark:border-rose-400/25',
+    dotClass: 'bg-rose-500 dark:bg-rose-400',
+  },
+  cancelled: {
+    label: 'Cancelled',
+    badgeClass:
+      'bg-rose-500/10 text-rose-700 border-rose-500/20 dark:bg-rose-400/12 dark:text-rose-300 dark:border-rose-400/20',
+    dotClass: 'bg-rose-400 dark:bg-rose-400',
+  },
+  draft: {
+    label: 'Draft',
+    badgeClass:
+      'bg-slate-500/10 text-slate-600 border-slate-400/20 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/12',
+    dotClass: 'bg-slate-400 dark:bg-zinc-500',
+  },
+};
+
+function formatAuditStatusMeta(rawStatus?: string | null): { label: string; badgeClass: string } {
+  const s = String(rawStatus || 'pending').trim().toLowerCase();
+  if (s === 'read') {
+    return {
+      label: 'Read',
+      badgeClass:
+        'bg-sky-500/12 text-sky-700 border-sky-500/20 dark:bg-sky-400/14 dark:text-sky-300 dark:border-sky-400/25',
+    };
+  }
+  if (s === 'delivered') {
+    return {
+      label: 'Delivered',
+      badgeClass:
+        'bg-emerald-500/12 text-emerald-700 border-emerald-500/20 dark:bg-emerald-400/14 dark:text-emerald-300 dark:border-emerald-400/25',
+    };
+  }
+  if (s === 'sent') {
+    return {
+      label: 'Sent',
+      badgeClass:
+        'bg-teal-500/12 text-teal-700 border-teal-500/20 dark:bg-teal-400/14 dark:text-teal-300 dark:border-teal-400/25',
+    };
+  }
+  if (s === 'failed') {
+    return {
+      label: 'Failed',
+      badgeClass:
+        'bg-rose-500/12 text-rose-700 border-rose-500/20 dark:bg-rose-400/14 dark:text-rose-300 dark:border-rose-400/25',
+    };
+  }
+  if (s === 'cancelled') {
+    return {
+      label: 'Cancelled',
+      badgeClass:
+        'bg-slate-500/12 text-slate-600 border-slate-400/20 dark:bg-white/[0.08] dark:text-zinc-300 dark:border-white/15',
+    };
+  }
+  if (s === 'pending' || s === 'queued' || s === 'processing') {
+    return {
+      label: s === 'queued' ? 'Queued' : s === 'processing' ? 'Processing' : 'Pending',
+      badgeClass:
+        'bg-amber-500/12 text-amber-700 border-amber-500/20 dark:bg-amber-400/14 dark:text-amber-300 dark:border-amber-400/25',
+    };
+  }
+  const title = s ? `${s.charAt(0).toUpperCase()}${s.slice(1)}` : 'Pending';
+  return {
+    label: title,
+    badgeClass:
+      'bg-slate-500/10 text-slate-600 border-slate-400/20 dark:bg-white/[0.06] dark:text-zinc-300 dark:border-white/12',
+  };
+}
+
+function formatMessagingTier(tier?: string | null): string {
+  if (!tier) return 'Standard Tier';
+  const map: Record<string, string> = {
+    TIER_250: '250 / day',
+    TIER_1K: '1K / day',
+    TIER_10K: '10K / day',
+    TIER_100K: '100K / day',
+    UNLIMITED: 'Unlimited',
+  };
+  return map[tier.toUpperCase()] || tier.replace(/_/g, ' ');
+}
+
+function formatQualityRating(rating?: 'GREEN' | 'YELLOW' | 'RED'): string | null {
+  if (rating === 'GREEN') return 'High Quality';
+  if (rating === 'YELLOW') return 'Medium Quality';
+  if (rating === 'RED') return 'Low Quality';
+  return null;
+}
+
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message.trim()) {
+    return err.message.replace(/\.+$/, '');
+  }
+  if (typeof err === 'object' && err !== null) {
+    const rec = err as { error?: unknown; message?: unknown };
+    if (typeof rec.error === 'string' && rec.error.trim()) {
+      return rec.error.replace(/\.+$/, '');
+    }
+    if (typeof rec.message === 'string' && rec.message.trim()) {
+      return rec.message.replace(/\.+$/, '');
+    }
+  }
+  return fallback;
+}
+
+function getLocalTodayIso(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(
+    now.getDate()
+  ).padStart(2, '0')}`;
+}
+
+function getDefaultScheduleSlot(): { date: string; time: string } {
+  const future = new Date(Date.now() + 30 * 60 * 1000);
+  const roundedMin = Math.ceil(future.getMinutes() / 5) * 5;
+  future.setMinutes(roundedMin, 0, 0);
+  return {
+    date: `${future.getFullYear()}-${String(future.getMonth() + 1).padStart(2, '0')}-${String(
+      future.getDate()
+    ).padStart(2, '0')}`,
+    time: `${String(future.getHours()).padStart(2, '0')}:${String(future.getMinutes()).padStart(
+      2,
+      '0'
+    )}`,
+  };
+}
+
+function formatDateTimeShort(raw?: string | null): string {
+  if (!raw) return 'Immediate';
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return String(raw);
+  return parsed.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function escapeCsvCell(value: unknown): string {
+  const str = value === null || value === undefined ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function parseRfc4180Csv(rawText: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field.trim());
+      field = '';
+    } else if (ch === '\r') {
+      row.push(field.trim());
+      field = '';
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+      if (text[i + 1] === '\n') i += 1;
+    } else if (ch === '\n') {
+      row.push(field.trim());
+      field = '';
+      if (row.some((c) => c.length > 0)) rows.push(row);
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+
+  row.push(field.trim());
+  if (row.some((c) => c.length > 0)) {
+    rows.push(row);
+  }
+  return rows;
+}
+
+function normalizePhoneForCsv(raw: string): string {
+  const cleaned = String(raw || '').trim().replace(/[^0-9+]/g, '');
+  if (!cleaned) return '';
+  if (cleaned.startsWith('+')) {
+    const digits = cleaned.slice(1).replace(/[^0-9]/g, '');
+    if (digits.length < 8 || digits.length > 15) return '';
+    return `+${digits}`;
+  }
+  const digits = cleaned.replace(/[^0-9]/g, '');
+  if (digits.length < 8 || digits.length > 15) return '';
+  return digits.length === 10 ? `+91${digits}` : `+${digits}`;
+}
+
+function parseBroadcastCsv(rawText: string): CsvParseSummary {
+  const rows = parseRfc4180Csv(rawText);
+  if (rows.length === 0) {
+    return { recipients: [], totalDataRows: 0, invalidCount: 0, duplicateCount: 0 };
+  }
+
+  const firstRow = rows[0];
+  const phoneHeaderPattern = /(phone|mobile|whatsapp|contact[\s_-]?no|number|tel|msisdn)/i;
+  const nameHeaderPattern = /(full[\s_-]?name|first[\s_-]?name|contact[\s_-]?name|name|customer|client|patient|buyer)/i;
+
+  let phoneIdx = firstRow.findIndex((c) => phoneHeaderPattern.test(c));
+  let nameIdx = firstRow.findIndex((c, idx) => idx !== phoneIdx && nameHeaderPattern.test(c));
+
+  const firstRowHasPhoneValue = firstRow.some((c) => normalizePhoneForCsv(c) !== '');
+  const looksLikeHeader =
+    !firstRowHasPhoneValue &&
+    (phoneIdx >= 0 || nameIdx >= 0 || firstRow.some((c) => /[a-zA-Z]{2,}/.test(c)));
+
+  const dataRows = looksLikeHeader ? rows.slice(1) : rows;
+
+  if (phoneIdx < 0) {
+    const maxCols = dataRows.reduce((m, r) => Math.max(m, r.length), 0);
+    let bestCol = 0;
+    let bestHits = -1;
+    for (let col = 0; col < maxCols; col++) {
+      let hits = 0;
+      for (let r = 0; r < Math.min(dataRows.length, 20); r++) {
+        if (normalizePhoneForCsv(dataRows[r]?.[col] || '')) hits += 1;
+      }
+      if (hits > bestHits) {
+        bestHits = hits;
+        bestCol = col;
+      }
+    }
+    phoneIdx = bestCol;
+  }
+
+  if (nameIdx < 0) {
+    const candidateCols = [0, 1, 2].filter((c) => c !== phoneIdx);
+    const matchedCol = candidateCols.find((col) =>
+      dataRows.slice(0, 10).some((r) => Boolean(r[col] && /[a-zA-Z]/.test(r[col])))
+    );
+    if (matchedCol !== undefined) {
+      nameIdx = matchedCol;
+    }
+  }
+
+  const seen = new Map<string, string | undefined>();
+  let invalidCount = 0;
+  let duplicateCount = 0;
+
+  for (const r of dataRows) {
+    const rawPhone = r[phoneIdx] || '';
+    const normPhone = normalizePhoneForCsv(rawPhone);
+    if (!normPhone) {
+      invalidCount += 1;
+      continue;
+    }
+    const rawName = nameIdx >= 0 ? (r[nameIdx] || '').trim() : '';
+    if (seen.has(normPhone)) {
+      duplicateCount += 1;
+      if (!seen.get(normPhone) && rawName) {
+        seen.set(normPhone, rawName);
+      }
+    } else {
+      seen.set(normPhone, rawName || undefined);
+    }
+  }
+
+  const recipients: CsvRecipient[] = Array.from(seen.entries()).map(([phone, name]) =>
+    name ? { phone, name } : { phone }
+  );
+
+  return {
+    recipients,
+    totalDataRows: dataRows.length,
+    invalidCount,
+    duplicateCount,
+  };
+}
 
 export const BroadcastView: React.FC<BroadcastViewProps> = ({
   tenant,
   onRefreshWallet,
-  initialSegmentRules
+  initialSegmentRules,
+  isDarkMode,
+  onNavigateTab,
 }) => {
   const { activeVertical } = useBranch();
   const activeDomain = activeVertical || tenant?.vertical || 'dental';
   const verticalProfile = getVerticalWhatsAppProfile(activeDomain);
 
-  // Theme detector for Tahoe Optical Glass (follows app-level .dark class on <html>)
-  const [isDark, setIsDark] = useState(false);
-  useEffect(() => {
-    const checkDark = () => {
-      setIsDark(document.documentElement.classList.contains('dark'));
-    };
-    checkDark();
-    const observer = new MutationObserver(checkDark);
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
-    return () => observer.disconnect();
-  }, []);
+  // Dark mode sync without effect-body setState
+  const domDark = useSyncExternalStore(
+    subscribeDocumentDark,
+    getDocumentDarkSnapshot,
+    () => false
+  );
+  const isDark = isDarkMode !== undefined ? isDarkMode : domDark;
 
-  // Main navigation & workspace state
+  // Persistent KPI Widgets visibility
+  const showKpiWidgets = useSyncExternalStore(
+    subscribeKpiWidgetsPref,
+    getKpiWidgetsSnapshot,
+    () => true
+  );
+  const toggleKpiWidgets = useCallback(() => {
+    const next = !showKpiWidgets;
+    try {
+      window.localStorage.setItem(KPI_WIDGETS_STORAGE_KEY, String(next));
+      window.dispatchEvent(new Event(KPI_WIDGETS_STORAGE_EVENT));
+    } catch {
+      // Ignore storage access restrictions
+    }
+  }, [showKpiWidgets]);
+
+  // Notice toast
+  const [notice, setNotice] = useState<NoticeState | null>(null);
+  const pushNotice = useCallback(
+    (message: string, tone: 'info' | 'success' | 'error' = 'info') => {
+      setNotice({
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        message: message.replace(/\.+$/, ''),
+        tone,
+      });
+    },
+    []
+  );
+  const dismissNotice = useCallback(() => setNotice(null), []);
+
+  // Main workspace navigation & list state
   const [viewMode, setViewMode] = useState<'pipeline' | 'composer'>('pipeline');
-  const [campaigns, setCampaigns] = useState<any[]>([]);
+  const [pipelineLayoutMode, setPipelineLayoutMode] = useState<'table' | 'grid'>('table');
+  const [campaigns, setCampaigns] = useState<BroadcastCampaignItem[]>([]);
   const [templates, setTemplates] = useState<MetaTemplate[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [activeTabFilter, setActiveTabFilter] = useState<'all' | 'running' | 'scheduled' | 'completed'>('all');
+  const [activeTabFilter, setActiveTabFilter] = useState<PipelineStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedCampaignForAnalytics, setSelectedCampaignForAnalytics] = useState<any | null>(null);
-  const [campaignAuditData, setCampaignAuditData] = useState<any | null>(null);
+  const [currentPage, setCurrentPage] = useState(1);
+
+  // Inspector & delivery audit state
+  const [selectedCampaignForAnalytics, setSelectedCampaignForAnalytics] =
+    useState<BroadcastCampaignItem | null>(null);
+  const [campaignAuditData, setCampaignAuditData] = useState<CampaignAuditResponse | null>(null);
   const [isLoadingAudit, setIsLoadingAudit] = useState(false);
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
+  const [auditStatusFilter, setAuditStatusFilter] = useState<AuditStatusFilter>('all');
+  const [auditPage, setAuditPage] = useState(1);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
 
-  // Two-step destructive morph state for cancelling campaigns
-  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
+  // Anchored Tahoe confirmation popover for destructive campaign cancel
+  const [cancelConfirmState, setCancelConfirmState] = useState<{
+    campaign: BroadcastCampaignItem;
+    anchorEl: HTMLElement | null;
+  } | null>(null);
+  const [isCancelling, setIsCancelling] = useState(false);
 
   // Available labels from contacts
-  const [availableTags, setAvailableTags] = useState<{ name: string; count?: number }[]>([]);
+  const [availableTags, setAvailableTags] = useState<TagOption[]>([]);
 
   // ── Composer Studio State ──
   const [campaignTitle, setCampaignTitle] = useState('');
   const [selectedTemplateName, setSelectedTemplateName] = useState('');
   const [mediaHeaderUrl, setMediaHeaderUrl] = useState('');
-  const [mediaHeaderType, setMediaHeaderType] = useState<'IMAGE' | 'DOCUMENT' | 'VIDEO' | 'NONE'>('NONE');
-
-  // Variable Parameter Mappings: { 1: { source: 'name' | 'doctor' | 'date' | 'custom', customValue: '', fallback: 'Valued Client' } }
-  const [paramMappings, setParamMappings] = useState<Record<number, { source: string; customValue: string; fallback: string }>>({
-    1: { source: 'name', customValue: '', fallback: 'Valued Client' },
-    2: { source: 'date', customValue: 'Tomorrow at 11:30 AM', fallback: 'Soon' },
-    3: { source: 'doctor', customValue: 'Dr. Saachi Sharma', fallback: 'Our Clinical Team' },
-    4: { source: 'treatment', customValue: 'Hygiene Check', fallback: 'Routine Care' }
-  });
+  const [paramMappings, setParamMappings] =
+    useState<Record<number, ParamMapping>>(DEFAULT_PARAM_MAPPINGS);
 
   // Adaptive Domain Targeting State
   const [targetTags, setTargetTags] = useState<string[]>([]);
@@ -178,183 +704,251 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
   const [salonServices, setSalonServices] = useState<string[]>([]);
   const [membershipExpiring, setMembershipExpiring] = useState<boolean>(false);
 
-  // Real estate-specific filter extensions
+  // Real estate / developer / broker filter extensions
   const [propertyTags, setPropertyTags] = useState<string[]>([]);
   const [budgetTier, setBudgetTier] = useState<string>('');
 
-  // CSV Contacts upload
-  const [csvRecipientCount, setCsvRecipientCount] = useState<number>(0);
+  // Real RFC-4180 CSV Contacts upload
+  const [csvRecipients, setCsvRecipients] = useState<CsvRecipient[]>([]);
   const [csvFileName, setCsvFileName] = useState<string | null>(null);
+  const [csvParseMeta, setCsvParseMeta] = useState<{
+    totalDataRows: number;
+    invalidCount: number;
+    duplicateCount: number;
+  } | null>(null);
+  const csvInputRef = useRef<HTMLInputElement>(null);
 
-  // Safety Pacing & Trigger
+  // Safety Pacing & Schedule
   const [pacingRate, setPacingRate] = useState<number>(80);
   const [quietHoursEnabled, setQuietHoursEnabled] = useState<boolean>(true);
   const [scheduleType, setScheduleType] = useState<'immediate' | 'later'>('immediate');
-  const [scheduledDateTime, setScheduledDateTime] = useState<string>('');
+  const [scheduledDate, setScheduledDate] = useState<string>(() => getDefaultScheduleSlot().date);
+  const [scheduledTime, setScheduledTime] = useState<string>(() => getDefaultScheduleSlot().time);
 
-  // Audience & Cost Live Calculation
-  const [audienceCount, setAudienceCount] = useState<number>(340);
+  // Audience & Cost Live Calculation (starts null — never fake 340)
+  const [audienceCount, setAudienceCount] = useState<number | null>(null);
+  const [optOutExcluded, setOptOutExcluded] = useState<number>(0);
   const [isCalculatingAudience, setIsCalculatingAudience] = useState<boolean>(false);
   const [activePreviewSampleIndex, setActivePreviewSampleIndex] = useState<number>(0);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [composerError, setComposerError] = useState<string | null>(null);
 
-  // Scroll edge detection ref
-  const listScrollRef = useRef<HTMLDivElement>(null);
+  // Scroll edge fade tracking
   const [hasScrollTop, setHasScrollTop] = useState(false);
   const [hasScrollBottom, setHasScrollBottom] = useState(false);
 
-  const handleScroll = (e: React.UIEvent<HTMLDivElement>) => {
+  const handleListScroll = (e: React.UIEvent<HTMLDivElement>) => {
     const target = e.currentTarget;
     setHasScrollTop(target.scrollTop > 8);
     setHasScrollBottom(target.scrollHeight - target.scrollTop - target.clientHeight > 8);
   };
 
-  // ── Fetching Data ──
-  const fetchCampaigns = async () => {
+  // Dynamic page size matching Salon OS standards
+  const dynamicPageSize = useSalonDynamicPageSize({
+    viewMode: pipelineLayoutMode,
+    isRightInspectorOpen: Boolean(selectedCampaignForAnalytics),
+    hasKpiRow: showKpiWidgets,
+    tableRowHeight: 62,
+    gridCardHeight: 210,
+    maxGridCols: 3,
+  });
+
+  // ── Data Fetching ──
+  const fetchCampaigns = useCallback(async () => {
     if (!tenant) return;
     setIsLoading(true);
     try {
-      const res = await apiClient(`/api/campaigns?tenantId=${tenant.id}`);
+      const res = await apiClient<{ campaigns?: BroadcastCampaignItem[] }>(
+        `/api/campaigns?tenantId=${tenant.id}`
+      );
       setCampaigns(res.campaigns || []);
     } catch (err) {
-      console.error('Failed to load campaigns:', err);
+      pushNotice(extractErrorMessage(err, 'Unable to load broadcast campaigns'), 'error');
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [tenant, pushNotice]);
 
-  const fetchTemplates = async () => {
+  const fetchTemplates = useCallback(async () => {
     if (!tenant) return;
     try {
-      const res = await apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`);
+      const res = await apiClient<{ templates?: MetaTemplate[] }>(
+        `/api/tenants/${tenant.slug}/templates?status=APPROVED`
+      );
       const approved = res.templates || [];
       setTemplates(approved);
-      if (approved.length > 0 && !selectedTemplateName) {
-        setSelectedTemplateName(approved[0].name);
-      }
+      setSelectedTemplateName((prev) => {
+        if (prev && approved.some((t) => t.name === prev)) return prev;
+        return approved[0]?.name || '';
+      });
     } catch (err) {
-      console.error('Failed to load templates:', err);
+      pushNotice(extractErrorMessage(err, 'Unable to load approved templates'), 'error');
     }
-  };
+  }, [tenant, pushNotice]);
 
-  const fetchTags = async () => {
+  const fetchTags = useCallback(async () => {
     if (!tenant) return;
     try {
-      const res = await apiClient(`/api/customers/tags?tenantId=${tenant.id}`);
+      const res = await apiClient<{ tags?: Array<string | { name?: string; count?: number }> }>(
+        `/api/customers/tags?tenantId=${tenant.id}`
+      );
       const raw = res.tags || [];
       setAvailableTags(
-        raw.map((t: any) =>
-          typeof t === 'string' ? { name: t } : { name: t.name || String(t), count: t.count }
+        raw.map((t) =>
+          typeof t === 'string'
+            ? { name: t }
+            : { name: t.name || String(t), count: t.count }
         )
       );
     } catch {
       setAvailableTags([]);
     }
-  };
+  }, [tenant]);
 
   useEffect(() => {
-    fetchCampaigns();
-    fetchTemplates();
-    fetchTags();
+    if (!tenant) return;
+    let active = true;
+    const rafId = window.requestAnimationFrame(() => {
+      if (!active) return;
+      void fetchCampaigns();
+      void fetchTemplates();
+      void fetchTags();
+    });
 
-    // Event bus listener for cross-tab metadata synchronization
     const handleMetadataSync = () => {
-      fetchTemplates();
-      fetchTags();
-      fetchCampaigns();
+      void fetchTemplates();
+      void fetchTags();
+      void fetchCampaigns();
     };
     window.addEventListener('tharo:metadata_updated', handleMetadataSync);
     window.addEventListener('tharo:vertical_changed', handleMetadataSync);
     return () => {
+      active = false;
+      window.cancelAnimationFrame(rafId);
       window.removeEventListener('tharo:metadata_updated', handleMetadataSync);
       window.removeEventListener('tharo:vertical_changed', handleMetadataSync);
     };
-  }, [tenant]);
+  }, [tenant, fetchCampaigns, fetchTemplates, fetchTags]);
 
-  // Initial contacts rule populated from Contacts view or Templates view
+  // Initial segment rules passed from Contacts or Templates view
   useEffect(() => {
-    if (initialSegmentRules) {
+    if (!initialSegmentRules) return;
+    const rafId = window.requestAnimationFrame(() => {
       if (initialSegmentRules.templateName) {
         setSelectedTemplateName(initialSegmentRules.templateName);
       }
-      setCampaignTitle(`Broadcast: ${new Date().toLocaleDateString('en-IN')}`);
+      setCampaignTitle(`Broadcast ${new Date().toLocaleDateString('en-IN')}`);
       setTargetTags(initialSegmentRules.tags || []);
       setTargetCustomerIds(initialSegmentRules.customerIds || []);
       setTargetInactiveDays(
         initialSegmentRules.inactiveDays ? String(initialSegmentRules.inactiveDays) : ''
       );
+      setCsvRecipients([]);
+      setCsvFileName(null);
+      setCsvParseMeta(null);
+      setSelectedCampaignForAnalytics(null);
       setViewMode('composer');
-    }
+    });
+    return () => window.cancelAnimationFrame(rafId);
   }, [initialSegmentRules]);
 
-  // Selected template object
+  // Selected template & derived header format
   const currentTemplate = useMemo(() => {
-    return templates.find(t => t.name === selectedTemplateName) || templates[0];
+    return templates.find((t) => t.name === selectedTemplateName) || templates[0] || null;
   }, [templates, selectedTemplateName]);
 
-  // Detect header type of selected template
-  useEffect(() => {
-    if (currentTemplate) {
-      const headerComp = currentTemplate.components?.find(c => c.type === 'HEADER');
-      if (headerComp?.format && headerComp.format !== 'TEXT') {
-        setMediaHeaderType(headerComp.format as any);
-      } else {
-        setMediaHeaderType('NONE');
+  const mediaHeaderType = useMemo<'IMAGE' | 'DOCUMENT' | 'VIDEO' | 'NONE'>(() => {
+    const headerComp = currentTemplate?.components?.find((c) => c.type === 'HEADER');
+    if (
+      headerComp?.format === 'IMAGE' ||
+      headerComp?.format === 'DOCUMENT' ||
+      headerComp?.format === 'VIDEO'
+    ) {
+      return headerComp.format;
+    }
+    return 'NONE';
+  }, [currentTemplate]);
+
+  // Deduplicated body variable indices (returns 0 when template has zero {{N}} placeholders)
+  const detectedVariableIndices = useMemo(() => {
+    if (!currentTemplate) return [] as number[];
+    const bodyComp = currentTemplate.components?.find((c) => c.type === 'BODY');
+    if (!bodyComp?.text) return [] as number[];
+    const matches = bodyComp.text.match(/\{\{(\d+)\}\}/g);
+    if (!matches || matches.length === 0) return [] as number[];
+    const unique = new Set<number>();
+    for (const token of matches) {
+      const idx = parseInt(token.replace(/[^\d]/g, ''), 10);
+      if (Number.isFinite(idx) && idx >= 1) {
+        unique.add(idx);
       }
     }
+    return Array.from(unique).sort((a, b) => a - b);
   }, [currentTemplate]);
 
-  // Extract body variable count
-  const detectedVariableCount = useMemo(() => {
-    if (!currentTemplate) return 1;
-    const bodyComp = currentTemplate.components?.find(c => c.type === 'BODY');
-    if (!bodyComp?.text) return 1;
-    const matches = bodyComp.text.match(/\{\{\d+\}\}/g);
-    return matches ? matches.length : 1;
-  }, [currentTemplate]);
+  const detectedVariableCount = detectedVariableIndices.length;
 
-  // Real database audience calculation
+  // Real database audience calculation (forwards csvRecipients AND segmentFilters)
   useEffect(() => {
     if (viewMode !== 'composer' || !tenant) return;
 
-    if (csvRecipientCount > 0) {
-      setAudienceCount(csvRecipientCount);
-      return;
-    }
-
-    if (targetCustomerIds.length > 0) {
-      setAudienceCount(targetCustomerIds.length);
-      return;
-    }
-
-    // Call live MongoDB audience resolution with 250ms debounce
-    setIsCalculatingAudience(true);
-    const timer = setTimeout(async () => {
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      if (cancelled) return;
+      setIsCalculatingAudience(true);
       try {
-        const res = await apiClient('/api/campaigns/preview-audience', {
+        const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
+        const payload: {
+          tenantId: string;
+          segmentFilters: CampaignSegmentFilters;
+          csvRecipients?: CsvRecipient[];
+        } = {
+          tenantId: tenant.id,
+          segmentFilters:
+            csvRecipients.length > 0
+              ? { excludeOptedOut: true }
+              : {
+                  customerIds: targetCustomerIds.length > 0 ? targetCustomerIds : undefined,
+                  tags: targetTags.length > 0 ? targetTags : undefined,
+                  leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
+                  excludeOptedOut: true,
+                  lastInteractionBeforeDays:
+                    Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
+                      ? parsedInactiveDays
+                      : undefined,
+                },
+          ...(csvRecipients.length > 0 ? { csvRecipients } : {}),
+        };
+
+        const res = await apiClient<{
+          audienceSize?: number;
+          matchingAudienceCount?: number;
+          optOutExcluded?: number;
+        }>('/api/campaigns/preview-audience', {
           method: 'POST',
-          body: JSON.stringify({
-            tenantId: tenant.id,
-            segmentFilters: {
-              tags: targetTags.length > 0 ? targetTags : undefined,
-              leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
-              excludeOptedOut: true,
-              lastInteractionBeforeDays: targetInactiveDays ? parseInt(targetInactiveDays, 10) : undefined
-            }
-          })
+          body: JSON.stringify(payload),
         });
 
+        if (cancelled) return;
         const realCount = res.audienceSize ?? res.matchingAudienceCount ?? 0;
         setAudienceCount(realCount);
+        setOptOutExcluded(Number(res.optOutExcluded || 0));
       } catch (err) {
-        console.warn('Audience preview error:', err);
+        if (cancelled) return;
+        setAudienceCount(null);
+        setOptOutExcluded(0);
+        pushNotice(extractErrorMessage(err, 'Unable to preview audience size'), 'error');
       } finally {
-        setIsCalculatingAudience(false);
+        if (!cancelled) {
+          setIsCalculatingAudience(false);
+        }
       }
     }, 250);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [
     viewMode,
     tenant,
@@ -362,76 +956,301 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     targetLeadStages,
     targetInactiveDays,
     targetCustomerIds,
-    csvRecipientCount
+    csvRecipients,
+    pushNotice,
   ]);
 
-  // ── Telemetry & Analytics Fetch ──
-  const loadCampaignAudit = async (camp: any) => {
-    setSelectedCampaignForAnalytics(camp);
-    setIsLoadingAudit(true);
-    try {
-      if (camp.isPlaybook) {
-        // Mock audit data for preloaded playbooks
-        setTimeout(() => {
-          setCampaignAuditData({
-            campaignId: camp._id,
-            name: camp.name,
-            status: camp.status,
-            totalRecipients: camp.totalRecipients,
-            deliveredCount: camp.deliveredCount,
-            readCount: camp.readCount,
-            failedCount: Math.max(0, camp.totalRecipients - camp.deliveredCount),
-            recipients: Array.from({ length: 25 }, (_, i) => ({
-              phone: `+91 9820${i} ${10000 + i * 37}`,
-              status: i < 20 ? 'read' : i < 23 ? 'delivered' : 'failed',
-              error: i >= 23 ? 'Number not registered on WhatsApp (131026)' : null,
-              timestamp: new Date(Date.now() - i * 180000).toLocaleTimeString('en-IN', {
-                hour: '2-digit',
-                minute: '2-digit'
-              })
-            }))
-          });
-          setIsLoadingAudit(false);
-        }, 180);
-      } else {
-        const res = await apiClient(`/api/campaigns/${camp._id}/audit`);
+  // ── Telemetry & Delivery Audit Fetch ──
+  const loadCampaignAudit = useCallback(
+    async (camp: BroadcastCampaignItem, silent = false) => {
+      setSelectedCampaignForAnalytics(camp);
+      if (!silent) {
+        setAuditSearchQuery('');
+        setAuditStatusFilter('all');
+        setAuditPage(1);
+        setIsLoadingAudit(true);
+      }
+      try {
+        const res = await apiClient<CampaignAuditResponse>(`/api/campaigns/${camp._id}/audit`);
         setCampaignAuditData(res);
-        setIsLoadingAudit(false);
+      } catch (err) {
+        if (!silent) {
+          pushNotice(extractErrorMessage(err, 'Unable to load campaign delivery audit'), 'error');
+        }
+      } finally {
+        if (!silent) {
+          setIsLoadingAudit(false);
+        }
       }
+    },
+    [pushNotice]
+  );
+
+  // Live 6s status polling when inspecting a running campaign
+  const inspectedCampaignId = selectedCampaignForAnalytics?._id || null;
+  const inspectedCampaignStatus = selectedCampaignForAnalytics
+    ? normalizeCampaignStatus(selectedCampaignForAnalytics.status)
+    : null;
+
+  useEffect(() => {
+    if (
+      viewMode !== 'pipeline' ||
+      !inspectedCampaignId ||
+      inspectedCampaignStatus !== 'running'
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const pollStatus = async () => {
+      try {
+        const live = await apiClient<BroadcastCampaignItem>(
+          `/api/campaigns/${inspectedCampaignId}/status`
+        );
+        if (cancelled) return;
+        setSelectedCampaignForAnalytics((prev) =>
+          prev && prev._id === inspectedCampaignId ? { ...prev, ...live } : prev
+        );
+        setCampaigns((prev) =>
+          prev.map((c) => (c._id === inspectedCampaignId ? { ...c, ...live } : c))
+        );
+        const auditRes = await apiClient<CampaignAuditResponse>(
+          `/api/campaigns/${inspectedCampaignId}/audit`
+        );
+        if (!cancelled) {
+          setCampaignAuditData(auditRes);
+        }
+      } catch {
+        // Keep silent during background polling; next tick retries cleanly
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void pollStatus();
+    }, 6000);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, [viewMode, inspectedCampaignId, inspectedCampaignStatus]);
+
+  // In-flight Pause / Resume (case-normalized)
+  const handleTogglePause = async (camp: BroadcastCampaignItem) => {
+    const normalized = normalizeCampaignStatus(camp.status);
+    const isResuming = normalized === 'paused';
+    const endpoint = isResuming ? 'resume' : 'pause';
+    setBusyActionId(camp._id);
+    try {
+      await apiClient(`/api/campaigns/${camp._id}/${endpoint}`, { method: 'POST' });
+      const nextStatus = isResuming ? 'scheduled' : 'paused';
+      if (selectedCampaignForAnalytics?._id === camp._id) {
+        setSelectedCampaignForAnalytics((prev) => (prev ? { ...prev, status: nextStatus } : prev));
+      }
+      await fetchCampaigns();
+      pushNotice(
+        isResuming ? `Resumed "${camp.name}"` : `Paused "${camp.name}"`,
+        'success'
+      );
     } catch (err) {
-      console.error('Failed to load campaign audit:', err);
-      setIsLoadingAudit(false);
+      pushNotice(
+        extractErrorMessage(
+          err,
+          isResuming ? 'Unable to resume campaign' : 'Unable to pause campaign'
+        ),
+        'error'
+      );
+    } finally {
+      setBusyActionId(null);
     }
   };
 
-  // In-flight Pause / Resume
-  const handleTogglePause = async (campaignId: string, currentStatus: string) => {
+  // In-flight Cancel (confirmed via TahoeConfirmPopover)
+  const handleConfirmCancelCampaign = async () => {
+    if (!cancelConfirmState) return;
+    const target = cancelConfirmState.campaign;
+    setIsCancelling(true);
     try {
-      const endpoint = currentStatus === 'PAUSED' ? 'resume' : 'pause';
-      await apiClient(`/api/campaigns/${campaignId}/${endpoint}`, { method: 'POST' });
-      await fetchCampaigns();
-      if (selectedCampaignForAnalytics?._id === campaignId) {
-        setSelectedCampaignForAnalytics((prev: any) => ({
-          ...prev,
-          status: currentStatus === 'PAUSED' ? 'RUNNING' : 'PAUSED'
-        }));
+      await apiClient(`/api/campaigns/${target._id}/cancel`, { method: 'POST' });
+      setCancelConfirmState(null);
+      if (selectedCampaignForAnalytics?._id === target._id) {
+        setSelectedCampaignForAnalytics((prev) =>
+          prev ? { ...prev, status: 'cancelled' } : prev
+        );
+        void loadCampaignAudit({ ...target, status: 'cancelled' }, true);
       }
+      await fetchCampaigns();
+      pushNotice(`Cancelled remaining dispatches for "${target.name}"`, 'success');
     } catch (err) {
-      console.error('Failed to toggle campaign status:', err);
+      pushNotice(extractErrorMessage(err, 'Unable to cancel campaign'), 'error');
+    } finally {
+      setIsCancelling(false);
     }
   };
 
-  // In-flight Cancel
-  const handleCancelCampaign = async (campaignId: string) => {
+  // Reset composer draft helper
+  const resetComposerDraft = useCallback(() => {
+    const slot = getDefaultScheduleSlot();
+    setCampaignTitle(`Broadcast ${new Date().toLocaleDateString('en-IN')}`);
+    setMediaHeaderUrl('');
+    setParamMappings(DEFAULT_PARAM_MAPPINGS);
+    setTargetTags([]);
+    setTargetLeadStages([]);
+    setTargetCustomerIds([]);
+    setTargetInactiveDays('');
+    setDentalTreatments([]);
+    setDentalRecallOverdueDays('');
+    setHasPendingBalance(false);
+    setSalonServices([]);
+    setMembershipExpiring(false);
+    setPropertyTags([]);
+    setBudgetTier('');
+    setCsvRecipients([]);
+    setCsvFileName(null);
+    setCsvParseMeta(null);
+    if (csvInputRef.current) csvInputRef.current.value = '';
+    setPacingRate(80);
+    setQuietHoursEnabled(true);
+    setScheduleType('immediate');
+    setScheduledDate(slot.date);
+    setScheduledTime(slot.time);
+    setAudienceCount(null);
+    setOptOutExcluded(0);
+    setComposerError(null);
+  }, []);
+
+  const openFreshComposer = useCallback(() => {
+    resetComposerDraft();
+    setSelectedCampaignForAnalytics(null);
+    setViewMode('composer');
+  }, [resetComposerDraft]);
+
+  // Full Clone Campaign (fetches full config including segmentFilters, templateParams, pacing, media)
+  const handleCloneCampaign = async (camp: BroadcastCampaignItem) => {
+    setBusyActionId(camp._id);
+    let full: BroadcastCampaignItem = camp;
     try {
-      await apiClient(`/api/campaigns/${campaignId}/cancel`, { method: 'POST' });
-      setConfirmCancelId(null);
-      await fetchCampaigns();
-      if (selectedCampaignForAnalytics?._id === campaignId) {
-        setSelectedCampaignForAnalytics((prev: any) => ({ ...prev, status: 'CANCELLED' }));
+      const detailed = await apiClient<BroadcastCampaignItem>(
+        `/api/campaigns/${camp._id}/status`
+      );
+      if (detailed && detailed._id) {
+        full = detailed;
       }
-    } catch (err) {
-      console.error('Failed to cancel campaign:', err);
+    } catch {
+      // Fallback to list record if status endpoint is unreachable
+    } finally {
+      setBusyActionId(null);
+    }
+
+    const slot = getDefaultScheduleSlot();
+    setCampaignTitle(`${full.name} (Copy)`);
+    if (full.templateName) {
+      setSelectedTemplateName(full.templateName);
+    }
+    setMediaHeaderUrl(full.mediaHeaderUrl || '');
+
+    // Restore template parameters into paramMappings
+    if (Array.isArray(full.templateParams) && full.templateParams.length > 0) {
+      const restored: Record<number, ParamMapping> = { ...DEFAULT_PARAM_MAPPINGS };
+      full.templateParams.forEach((rawParam, idx) => {
+        const varNum = idx + 1;
+        const trimmed = String(rawParam || '').trim();
+        if (/^\{\{\s*name\s*\}\}$/i.test(trimmed)) {
+          restored[varNum] = { source: 'name', customValue: '', fallback: 'Valued Client' };
+        } else if (/^\{\{\s*first_name\s*\}\}$/i.test(trimmed)) {
+          restored[varNum] = { source: 'first_name', customValue: '', fallback: 'Valued Client' };
+        } else if (/^\{\{\s*phone\s*\}\}$/i.test(trimmed)) {
+          restored[varNum] = { source: 'phone', customValue: '', fallback: '' };
+        } else {
+          restored[varNum] = { source: 'custom', customValue: trimmed, fallback: trimmed };
+        }
+      });
+      setParamMappings(restored);
+    } else {
+      setParamMappings(DEFAULT_PARAM_MAPPINGS);
+    }
+
+    const seg = full.segmentFilters;
+    setTargetTags(seg?.tags || full.tags || []);
+    setTargetLeadStages(seg?.leadStages || []);
+    setTargetCustomerIds(seg?.customerIds || []);
+    setTargetInactiveDays(
+      seg?.lastInteractionBeforeDays ? String(seg.lastInteractionBeforeDays) : ''
+    );
+
+    const domainFilters = full.domainContext?.filters;
+    setDentalTreatments(domainFilters?.dentalTreatments || []);
+    setDentalRecallOverdueDays(domainFilters?.dentalRecallOverdueDays || '');
+    setHasPendingBalance(Boolean(domainFilters?.hasPendingBalance));
+    setSalonServices(domainFilters?.salonServices || []);
+    setMembershipExpiring(Boolean(domainFilters?.membershipExpiring));
+    setPropertyTags(domainFilters?.propertyTags || []);
+    setBudgetTier(domainFilters?.budgetTier || '');
+
+    setPacingRate(full.pacing?.ratePerSecond || 80);
+    setQuietHoursEnabled(full.pacing?.quietHoursEnabled ?? true);
+    setScheduleType('immediate');
+    setScheduledDate(slot.date);
+    setScheduledTime(slot.time);
+
+    setCsvRecipients([]);
+    setCsvFileName(null);
+    setCsvParseMeta(null);
+    if (csvInputRef.current) csvInputRef.current.value = '';
+    setAudienceCount(null);
+    setOptOutExcluded(0);
+    setComposerError(null);
+    setSelectedCampaignForAnalytics(null);
+    setViewMode('composer');
+    pushNotice(`Cloned settings from "${full.name}"`, 'info');
+  };
+
+  // Real RFC-4180 CSV Upload Handler
+  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    setCsvFileName(file.name);
+    setComposerError(null);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const text = typeof event.target?.result === 'string' ? event.target.result : '';
+      if (!text.trim()) {
+        setCsvRecipients([]);
+        setCsvParseMeta({ totalDataRows: 0, invalidCount: 0, duplicateCount: 0 });
+        pushNotice('Uploaded CSV file is empty', 'error');
+        return;
+      }
+
+      const parsed = parseBroadcastCsv(text);
+      setCsvRecipients(parsed.recipients);
+      setCsvParseMeta({
+        totalDataRows: parsed.totalDataRows,
+        invalidCount: parsed.invalidCount,
+        duplicateCount: parsed.duplicateCount,
+      });
+
+      if (parsed.recipients.length === 0) {
+        pushNotice('No valid phone numbers detected in CSV file', 'error');
+      } else {
+        pushNotice(
+          `Parsed ${parsed.recipients.length.toLocaleString('en-IN')} valid contacts from ${file.name}`,
+          'success'
+        );
+      }
+    };
+    reader.onerror = () => {
+      pushNotice('Unable to read the selected CSV file', 'error');
+    };
+    reader.readAsText(file);
+  };
+
+  const handleClearCsv = () => {
+    setCsvRecipients([]);
+    setCsvFileName(null);
+    setCsvParseMeta(null);
+    if (csvInputRef.current) {
+      csvInputRef.current.value = '';
     }
   };
 
@@ -440,28 +1259,54 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     e.preventDefault();
     if (!tenant || !selectedTemplateName) return;
 
-    setIsSubmitting(true);
     setComposerError(null);
 
+    if (audienceCount === null || audienceCount === 0) {
+      setComposerError('No eligible recipients match this audience selection');
+      return;
+    }
+
+    let scheduledDateObj: Date;
+    if (scheduleType === 'immediate') {
+      scheduledDateObj = new Date(Date.now() + 60 * 1000);
+    } else {
+      if (!scheduledDate || !scheduledTime) {
+        setComposerError('Choose both a date and time for a scheduled broadcast');
+        return;
+      }
+      scheduledDateObj = new Date(`${scheduledDate}T${scheduledTime}:00`);
+      if (Number.isNaN(scheduledDateObj.getTime()) || scheduledDateObj.getTime() <= Date.now()) {
+        setComposerError('Scheduled date and time must be in the future');
+        return;
+      }
+    }
+
+    setIsSubmitting(true);
     try {
       const paramsArray: string[] = [];
-      for (let i = 1; i <= detectedVariableCount; i++) {
-        const mapping = paramMappings[i] || { source: 'name', customValue: '', fallback: 'Valued Client' };
-        if (mapping.source === 'name') paramsArray.push('{{name}}');
-        else if (mapping.source === 'first_name') paramsArray.push('{{first_name}}');
-        else if (mapping.source === 'phone') paramsArray.push('{{phone}}');
-        else paramsArray.push(mapping.customValue || mapping.fallback);
+      if (detectedVariableIndices.length > 0) {
+        const maxVarIndex = Math.max(...detectedVariableIndices);
+        for (let i = 1; i <= maxVarIndex; i++) {
+          const mapping = paramMappings[i] || {
+            source: 'name',
+            customValue: '',
+            fallback: 'Valued Client',
+          };
+          if (mapping.source === 'name') paramsArray.push('{{name}}');
+          else if (mapping.source === 'first_name') paramsArray.push('{{first_name}}');
+          else if (mapping.source === 'phone') paramsArray.push('{{phone}}');
+          else paramsArray.push(mapping.customValue || mapping.fallback);
+        }
       }
 
-      const futureDate = scheduleType === 'immediate'
-        ? new Date(Date.now() + 60 * 1000)
-        : scheduledDateTime ? new Date(scheduledDateTime) : new Date(Date.now() + 15 * 60 * 1000);
+      const parsedInactiveDays = targetInactiveDays ? parseInt(targetInactiveDays, 10) : NaN;
+      const finalName = campaignTitle.trim() || `Broadcast ${selectedTemplateName}`;
 
       await apiClient('/api/campaigns', {
         method: 'POST',
         body: JSON.stringify({
           tenantId: tenant.id,
-          name: campaignTitle.trim() || `Broadcast: ${selectedTemplateName}`,
+          name: finalName,
           templateName: selectedTemplateName,
           templateLanguage: currentTemplate?.language || 'en',
           templateParams: paramsArray,
@@ -475,61 +1320,61 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
               salonServices,
               membershipExpiring,
               propertyTags,
-              budgetTier
-            }
+              budgetTier,
+            },
           },
           pacing: {
             ratePerSecond: pacingRate,
-            quietHoursEnabled
+            quietHoursEnabled,
           },
-          segmentFilters: {
-            customerIds: targetCustomerIds.length > 0 ? targetCustomerIds : undefined,
-            tags: targetTags.length > 0 ? targetTags : undefined,
-            leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
-            excludeOptedOut: true,
-            lastInteractionBeforeDays: targetInactiveDays ? parseInt(targetInactiveDays, 10) : undefined
-          },
-          scheduledAt: futureDate.toISOString(),
-          timezone: 'Asia/Kolkata'
-        })
+          segmentFilters:
+            csvRecipients.length > 0
+              ? { excludeOptedOut: true }
+              : {
+                  customerIds: targetCustomerIds.length > 0 ? targetCustomerIds : undefined,
+                  tags: targetTags.length > 0 ? targetTags : undefined,
+                  leadStages: targetLeadStages.length > 0 ? targetLeadStages : undefined,
+                  excludeOptedOut: true,
+                  lastInteractionBeforeDays:
+                    Number.isFinite(parsedInactiveDays) && parsedInactiveDays > 0
+                      ? parsedInactiveDays
+                      : undefined,
+                },
+          csvRecipients: csvRecipients.length > 0 ? csvRecipients : undefined,
+          scheduledAt: scheduledDateObj.toISOString(),
+          timezone: 'Asia/Kolkata',
+        }),
       });
 
       setViewMode('pipeline');
       onRefreshWallet();
       await fetchCampaigns();
-      emitWorkspaceAction('campaign_launched', { targetName: campaignTitle.trim() });
-    } catch (err: any) {
-      const msg = err.error ? (typeof err.error === 'string' ? err.error : JSON.stringify(err.error)) : err.message;
-      setComposerError(msg || 'Failed to dispatch broadcast batch.');
+      emitWorkspaceAction('campaign_launched', { targetName: finalName });
+      pushNotice(
+        scheduleType === 'immediate'
+          ? `Broadcast "${finalName}" queued for dispatch`
+          : `Broadcast "${finalName}" scheduled`,
+        'success'
+      );
+    } catch (err) {
+      const msg = extractErrorMessage(err, 'Failed to queue broadcast campaign');
+      setComposerError(msg);
+      pushNotice(msg, 'error');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  // CSV drag-and-drop parser
-  const handleCsvUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    setCsvFileName(file.name);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const text = event.target?.result as string;
-      if (!text) return;
-      const lines = text.split('\n').filter(l => l.trim().length > 0);
-      // Assume first line is header, count remaining rows
-      const count = Math.max(0, lines.length - 1);
-      setCsvRecipientCount(count);
-    };
-    reader.readAsText(file);
-  };
-
-  // Quick Preset Handlers (4-OS Vertical Registry)
+  // Quick Vertical Preset Handlers
   const applyDomainPreset = (preset: BroadcastPresetItem) => {
     setCampaignTitle(preset.title);
     setTargetTags(preset.tags);
+    setTargetCustomerIds([]);
+    handleClearCsv();
     if (preset.inactiveDays) {
       setTargetInactiveDays(preset.inactiveDays);
+    } else {
+      setTargetInactiveDays('');
     }
     if (preset.id === 'hygiene_recall') {
       setDentalTreatments(['Hygiene & Scaling']);
@@ -543,1415 +1388,2442 @@ export const BroadcastView: React.FC<BroadcastViewProps> = ({
     if (matchedTpl) setSelectedTemplateName(matchedTpl.name);
   };
 
-  // Filtered campaigns for table
-  const displayCampaigns = useMemo(() => {
-    const list = campaigns.length > 0 ? campaigns : DEFAULT_PLAYBOOKS;
-    return list.filter((c) => {
-      if (activeTabFilter === 'running' && c.status !== 'RUNNING') return false;
-      if (activeTabFilter === 'scheduled' && c.status !== 'SCHEDULED') return false;
-      if (activeTabFilter === 'completed' && c.status !== 'COMPLETED') return false;
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        return (
-          c.name.toLowerCase().includes(q) ||
-          c.templateName.toLowerCase().includes(q) ||
-          (c.tags && c.tags.some((t: string) => t.toLowerCase().includes(q)))
-        );
+  // ── Real Live Aggregates from DB Campaigns (zero mock data) ──
+  const pipelineMetrics = useMemo(() => {
+    let runningCount = 0;
+    let scheduledCount = 0;
+    let pausedCount = 0;
+    let completedCount = 0;
+    let failedCampaignCount = 0;
+    let totalRecipients = 0;
+    let totalSent = 0;
+    let totalDelivered = 0;
+    let totalRead = 0;
+    let totalFailedMessages = 0;
+    let totalEstimatedSpend = 0;
+
+    for (const c of campaigns) {
+      const st = normalizeCampaignStatus(c.status);
+      if (st === 'running') runningCount += 1;
+      else if (st === 'scheduled') scheduledCount += 1;
+      else if (st === 'paused') pausedCount += 1;
+      else if (st === 'completed') completedCount += 1;
+      else if (st === 'failed') failedCampaignCount += 1;
+
+      const recipients = Number(c.totalRecipients || 0);
+      const delivered = Number(c.deliveredCount || 0);
+      const sent = Math.max(Number(c.sentCount || 0), delivered);
+      const read = Number(c.readCount || 0);
+      const failed = Number(c.failedCount || 0);
+      const cost =
+        typeof c.estimatedCost === 'number' && Number.isFinite(c.estimatedCost)
+          ? c.estimatedCost
+          : 0;
+
+      totalRecipients += recipients;
+      totalSent += sent;
+      totalDelivered += delivered;
+      totalRead += read;
+      totalFailedMessages += failed;
+      totalEstimatedSpend += cost;
+    }
+
+    const deliveryRatePct =
+      totalRecipients > 0
+        ? Math.min(100, Math.round((totalDelivered / totalRecipients) * 100))
+        : null;
+    const readRatePct =
+      totalDelivered > 0
+        ? Math.min(100, Math.round((totalRead / totalDelivered) * 100))
+        : null;
+
+    const recentDispatches = campaigns
+      .slice(0, 7)
+      .reverse()
+      .map((c) => Math.max(Number(c.sentCount || 0), Number(c.deliveredCount || 0), Number(c.totalRecipients || 0)));
+
+    return {
+      totalCampaigns: campaigns.length,
+      runningCount,
+      scheduledCount,
+      pausedCount,
+      completedCount,
+      failedCampaignCount,
+      totalRecipients,
+      totalSent,
+      totalDelivered,
+      totalRead,
+      totalFailedMessages,
+      totalEstimatedSpend,
+      deliveryRatePct,
+      readRatePct,
+      recentDispatches,
+    };
+  }, [campaigns]);
+
+  // Real tenant default WhatsApp channel metadata
+  const defaultChannel = useMemo(() => {
+    if (!tenant?.channels || tenant.channels.length === 0) return null;
+    return tenant.channels.find((ch) => ch.isDefault) || tenant.channels[0] || null;
+  }, [tenant]);
+
+  // Filtered campaigns (strictly case-normalized status!)
+  const filteredCampaigns = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return campaigns.filter((c) => {
+      const normalized = normalizeCampaignStatus(c.status);
+      if (activeTabFilter !== 'all' && normalized !== activeTabFilter) {
+        return false;
+      }
+      if (q) {
+        const tagList = c.tags || c.segmentFilters?.tags || [];
+        const matchName = (c.name || '').toLowerCase().includes(q);
+        const matchTemplate = (c.templateName || '').toLowerCase().includes(q);
+        const matchStatus = normalized.includes(q);
+        const matchTag = tagList.some((t) => t.toLowerCase().includes(q));
+        if (!matchName && !matchTemplate && !matchStatus && !matchTag) {
+          return false;
+        }
       }
       return true;
     });
   }, [campaigns, activeTabFilter, searchQuery]);
 
-  // Aggregate stats
-  const totalSent = useMemo(() => {
-    const list = campaigns.length > 0 ? campaigns : DEFAULT_PLAYBOOKS;
-    return list.reduce((acc, c) => acc + (c.totalRecipients || 0), 0);
-  }, [campaigns]);
+  const { pagedItems: paginatedCampaigns, safePage } = useMemo(
+    () => paginateSalonItems(filteredCampaigns, currentPage, dynamicPageSize),
+    [filteredCampaigns, currentPage, dynamicPageSize]
+  );
 
-  const totalDelivered = useMemo(() => {
-    const list = campaigns.length > 0 ? campaigns : DEFAULT_PLAYBOOKS;
-    return list.reduce((acc, c) => acc + (c.deliveredCount || 0), 0);
-  }, [campaigns]);
+  // Audit table filtering & pagination (null-safe on r.phone, zero silent .slice(0, 30) truncation)
+  const filteredAuditRecipients = useMemo(() => {
+    const all = campaignAuditData?.recipients || [];
+    const q = auditSearchQuery.trim().toLowerCase();
+    return all.filter((r) => {
+      const st = String(r.status || 'pending').trim().toLowerCase();
+      if (auditStatusFilter !== 'all') {
+        if (auditStatusFilter === 'pending') {
+          if (st !== 'pending' && st !== 'queued' && st !== 'processing') return false;
+        } else if (st !== auditStatusFilter) {
+          return false;
+        }
+      }
+      if (q) {
+        const phoneStr = String(r.phone || '').toLowerCase();
+        const errStr = String(r.error || '').toLowerCase();
+        if (!phoneStr.includes(q) && !st.includes(q) && !errStr.includes(q)) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [campaignAuditData, auditSearchQuery, auditStatusFilter]);
 
-  const totalRead = useMemo(() => {
-    const list = campaigns.length > 0 ? campaigns : DEFAULT_PLAYBOOKS;
-    return list.reduce((acc, c) => acc + (c.readCount || 0), 0);
-  }, [campaigns]);
+  const {
+    pagedItems: paginatedAuditRecipients,
+    safePage: safeAuditPage,
+    totalPages: totalAuditPages,
+  } = useMemo(
+    () => paginateSalonItems(filteredAuditRecipients, auditPage, AUDIT_PAGE_SIZE),
+    [filteredAuditRecipients, auditPage]
+  );
 
-  // Meta Pay-As-You-Go Estimated Rate Card
+  // Export Audit CSV (strict RFC-4180 quoting)
+  const handleExportAuditCsv = () => {
+    if (!selectedCampaignForAnalytics) return;
+    const rows = filteredAuditRecipients;
+    const lines = [
+      ['Phone', 'Status', 'Timestamp', 'Error'].map(escapeCsvCell).join(','),
+      ...rows.map((r) =>
+        [
+          r.phone || '',
+          formatAuditStatusMeta(r.status).label,
+          r.timestamp ? formatDateTimeShort(r.timestamp) : '',
+          r.error || '',
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      ),
+    ];
+
+    const blob = new Blob([lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const safeFileName = (selectedCampaignForAnalytics.name || 'broadcast')
+      .replace(/[^a-z0-9-_]+/gi, '_')
+      .toLowerCase();
+    link.href = url;
+    link.download = `${safeFileName}_delivery_audit.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    pushNotice(
+      `Exported ${rows.length.toLocaleString('en-IN')} audit rows to CSV`,
+      'success'
+    );
+  };
+
+  // Meta Pay-As-You-Go Estimated Rate Card (Composer Forecast)
   const templateCategory = currentTemplate?.category || 'MARKETING';
-  const metaCategoryRate = templateCategory === 'MARKETING' ? 0.85 : templateCategory === 'UTILITY' ? 0.40 : 0.15;
-  const estimatedTentativeSpend = (audienceCount * metaCategoryRate).toFixed(2);
-  const estimatedTentativeMax = (audienceCount * metaCategoryRate * 1.05).toFixed(2);
+  const metaCategoryRate =
+    templateCategory === 'MARKETING' ? 0.85 : templateCategory === 'UTILITY' ? 0.4 : 0.15;
+  const estimatedTentativeSpend =
+    audienceCount !== null ? (audienceCount * metaCategoryRate).toFixed(2) : null;
+  const estimatedTentativeMax =
+    audienceCount !== null ? (audienceCount * metaCategoryRate * 1.05).toFixed(2) : null;
 
-  // Active sample for right pane preview substitution
+  // Live preview sample substitution
   const currentPreviewSample =
     verticalProfile.previewSamples[activePreviewSampleIndex] || verticalProfile.previewSamples[0];
 
-  // Hydrated text preview for live simulator
   const previewBodyText = useMemo(() => {
-    const bodyComp = currentTemplate?.components?.find(c => c.type === 'BODY');
+    const sample =
+      verticalProfile.previewSamples[activePreviewSampleIndex] || verticalProfile.previewSamples[0];
+    const bodyComp = currentTemplate?.components?.find((c) => c.type === 'BODY');
     if (!bodyComp?.text) {
-      return `Hello ${currentPreviewSample.name}, this is a message from ${tenant?.name || 'our practice'}.`;
+      return `Hello ${sample.name}, select an approved WhatsApp template to preview message formatting`;
     }
 
     let hydrated = bodyComp.text;
-    for (let i = 1; i <= detectedVariableCount; i++) {
-      const mapping = paramMappings[i] || { source: 'name', customValue: '', fallback: 'Valued Client' };
+    for (const varNum of detectedVariableIndices) {
+      const mapping = paramMappings[varNum] || {
+        source: 'name',
+        customValue: '',
+        fallback: 'Valued Client',
+      };
       let val = mapping.fallback;
-      if (mapping.source === 'name') val = currentPreviewSample.name;
-      else if (mapping.source === 'first_name') val = currentPreviewSample.name.split(' ')[0];
-      else if (mapping.source === 'phone') val = currentPreviewSample.phone;
-      else if (mapping.source === 'doctor') val = currentPreviewSample.doctor;
-      else if (mapping.source === 'date') val = currentPreviewSample.date;
-      else if (mapping.source === 'treatment') val = currentPreviewSample.treatment;
+      if (mapping.source === 'name') val = sample.name;
+      else if (mapping.source === 'first_name') val = sample.name.split(' ')[0];
+      else if (mapping.source === 'phone') val = sample.phone;
+      else if (mapping.source === 'doctor') val = sample.doctor;
+      else if (mapping.source === 'date') val = sample.date;
+      else if (mapping.source === 'treatment') val = sample.treatment;
       else if (mapping.source === 'custom') val = mapping.customValue || mapping.fallback;
 
-      const regex = new RegExp(`\\{\\{${i}\\}\\}`, 'g');
+      const regex = new RegExp(`\\{\\{${varNum}\\}\\}`, 'g');
       hydrated = hydrated.replace(regex, val);
     }
     return hydrated;
-  }, [currentTemplate, paramMappings, currentPreviewSample, detectedVariableCount, tenant]);
+  }, [
+    currentTemplate,
+    paramMappings,
+    verticalProfile.previewSamples,
+    activePreviewSampleIndex,
+    detectedVariableIndices,
+  ]);
+
+  const inspectedStatusMeta = selectedCampaignForAnalytics
+    ? CAMPAIGN_STATUS_META[normalizeCampaignStatus(selectedCampaignForAnalytics.status)]
+    : null;
+
+  const todayIso = useMemo(() => getLocalTodayIso(), []);
+  const tierDisplay = formatMessagingTier(defaultChannel?.messagingLimitTier);
+  const qualityDisplay = formatQualityRating(defaultChannel?.qualityRating);
 
   return (
-    <div
-      data-tahoe-tooltip-scope="true"
-      className="relative flex-1 flex flex-col h-full bg-transparent select-none overflow-hidden font-sans"
-    >
-      <TahoeDelegatedTooltips />
-      {/*
-        LAYER 1: Sibling Backdrop Outer Tray Blur
-        Mounted behind relative content stack to isolate Chromium Backdrop Root.
-      */}
+    <MotionConfig reducedMotion="user">
       <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute -top-3 -right-3 -bottom-3 -left-3 rounded-[34px] z-0 ${
-          isDark ? styles.trayGlassDark : styles.trayGlassLight
-        }`}
-      />
+        id="broadcast-workspace"
+        data-tahoe-tooltip-scope="true"
+        className="@container relative flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden salon-tahoe-canvas text-slate-900 dark:text-zinc-100 font-sans"
+      >
+        <TahoeDelegatedTooltips />
+        <SalonNoticeToast notice={notice} onDismiss={dismissNotice} />
 
-      {/* ── WORKSPACE CONTENT CONTAINER ── */}
-      <div className="relative z-10 flex-1 flex flex-col h-full overflow-hidden">
-        {/* ── HEADER BAR ── */}
-        <div className="px-5 md:px-8 py-3.5 shrink-0 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-200/50 dark:border-slate-800/60 bg-transparent">
-          <div>
-            <div className="flex items-center gap-2">
-              {viewMode === 'composer' && (
-                <button
-                  type="button"
-                  onClick={() => setViewMode('pipeline')}
-                  className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition cursor-pointer mr-1"
-                >
-                  <ArrowLeft className="w-3.5 h-3.5" />
-                  <span>Back</span>
-                </button>
-              )}
-              <h1 className="text-base font-semibold text-slate-900 dark:text-white tracking-normal">
-                {viewMode === 'composer' ? 'Broadcast Campaign Studio' : 'Broadcasts'}
+        {/* Anchored macOS Tahoe Confirmation Popover for Campaign Cancellation */}
+        <TahoeConfirmPopover
+          open={Boolean(cancelConfirmState)}
+          title="Cancel Broadcast Campaign"
+          description={
+            cancelConfirmState
+              ? `Stop remaining queued messages for "${cancelConfirmState.campaign.name}"? Messages already sent cannot be recalled`
+              : ''
+          }
+          confirmLabel="Cancel Remaining"
+          cancelLabel="Keep Active"
+          tone="danger"
+          accentTheme="teal"
+          isBusy={isCancelling}
+          anchorEl={cancelConfirmState?.anchorEl ?? null}
+          onConfirm={handleConfirmCancelCampaign}
+          onCancel={() => {
+            if (!isCancelling) setCancelConfirmState(null);
+          }}
+        />
+
+        {/* ── CLASSIC NON-STICKY TOP ACTION HEADER ── */}
+        <header className="px-3 sm:px-6 py-2.5 bg-white/75 dark:bg-[#121215]/80 backdrop-blur-xl border-b border-white/60 dark:border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0">
+          <div className="min-w-0 flex items-center gap-2.5">
+            {viewMode === 'composer' && (
+              <button
+                type="button"
+                onClick={() => setViewMode('pipeline')}
+                data-tahoe-tooltip="Back to Broadcast Pipeline"
+                aria-label="Back to Broadcast Pipeline"
+                className="w-8 h-8 rounded-xl salon-tahoe-control-pill inline-flex items-center justify-center text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4" />
+              </button>
+            )}
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white leading-tight truncate">
+                {viewMode === 'composer' ? 'Broadcast Studio' : 'Broadcasts'}
               </h1>
+              <p className="text-xs sm:text-[13px] font-medium text-slate-500 dark:text-zinc-400 mt-0.5 leading-snug whitespace-normal break-words">
+                {viewMode === 'composer'
+                  ? 'Target segmented audiences or CSV lists with Meta pacing and live variable substitution'
+                  : 'Schedule, pace, and audit WhatsApp template campaigns across customer segments'}
+              </p>
             </div>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {viewMode === 'composer'
-                ? 'Target segmented contacts with Meta rate pacing and live parameter substitution'
-                : 'Schedule, pace, and manage WhatsApp broadcasts across customer segments'}
-            </p>
           </div>
 
-          {/* Action Group */}
-          <div className="flex items-center gap-2 flex-wrap text-xs">
-            {viewMode === 'pipeline' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={fetchCampaigns}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ${
-                    isDark ? styles.specularControlDark : styles.specularControlLight
-                  }`}
-                  title="Sync live Meta delivery status"
-                >
-                  <RotateCw className={`w-3.5 h-3.5 text-slate-500 ${isLoading ? 'animate-spin' : ''}`} />
-                  <span>Sync</span>
-                </button>
+          {/* Trailing Header Controls */}
+          <div className="flex items-center flex-wrap gap-2 shrink-0">
+            <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+              <SalonSegmentedControl<'pipeline' | 'composer'>
+                layoutId="broadcast-header-mode"
+                ariaLabel="Broadcast workspace mode"
+                compact={false}
+                equalWidth={false}
+                buttonClassName="px-3"
+                value={viewMode}
+                onChange={(next) => {
+                  if (next === 'composer') {
+                    if (!campaignTitle.trim()) {
+                      setCampaignTitle(`Broadcast ${new Date().toLocaleDateString('en-IN')}`);
+                    }
+                    setSelectedCampaignForAnalytics(null);
+                  }
+                  setViewMode(next);
+                }}
+                options={[
+                  { value: 'pipeline', label: 'Pipeline' },
+                  { value: 'composer', label: 'Studio' },
+                ]}
+              />
+            </RoleGuard>
 
-                <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCampaignTitle(`Broadcast: ${new Date().toLocaleDateString('en-IN')}`);
-                      setViewMode('composer');
-                    }}
-                    className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-[#008069] hover:bg-[#00725c] text-white shadow-xs cursor-pointer transition"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>New Broadcast</span>
-                  </button>
-                </RoleGuard>
-              </>
+            {viewMode === 'pipeline' ? (
+              <button
+                type="button"
+                onClick={toggleKpiWidgets}
+                aria-pressed={showKpiWidgets}
+                data-tahoe-tooltip={showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                aria-label={showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                className={`px-2.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 transition shrink-0 cursor-pointer ${
+                  showKpiWidgets
+                    ? 'salon-tahoe-control-pill text-slate-700 dark:text-zinc-200'
+                    : 'salon-tahoe-control-pill ring-1 ring-slate-900/12 dark:ring-white/20 text-slate-900 dark:text-white'
+                }`}
+              >
+                <LayoutGrid
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    showKpiWidgets
+                      ? 'text-slate-600 dark:text-zinc-300'
+                      : 'text-teal-600 dark:text-teal-400'
+                  }`}
+                />
+                <span className="hidden sm:inline whitespace-nowrap">
+                  {showKpiWidgets ? 'Hide Widgets' : 'Show Widgets'}
+                </span>
+                {showKpiWidgets ? (
+                  <ChevronUp className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0 text-teal-600 dark:text-teal-400" />
+                )}
+              </button>
             ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCampaignTitle(`Broadcast: ${new Date().toLocaleDateString('en-IN')}`);
-                    setTargetTags([]);
-                    setTargetCustomerIds([]);
-                    setTargetInactiveDays('');
-                    setCsvRecipientCount(0);
-                    setCsvFileName(null);
-                    setMediaHeaderUrl('');
-                  }}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-200/40 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Reset Draft
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('pipeline')}
-                  className="px-3 py-1.5 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-slate-800 transition cursor-pointer"
-                >
-                  Close Studio
-                </button>
-              </div>
+              <button
+                type="button"
+                onClick={resetComposerDraft}
+                className="px-3 py-1.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer shrink-0"
+              >
+                Reset Draft
+              </button>
             )}
           </div>
-        </div>
+        </header>
 
-        {/* ── VIEW SWITCHER: PIPELINE VS COMPOSER ── */}
+        {/* ── MAIN WORKSPACE CONTENT ── */}
         {viewMode === 'pipeline' ? (
           /* ══════════════════════════════════════════════════════════════════
              VIEW MODE 1: CAMPAIGN PIPELINE & OBSERVABILITY
              ══════════════════════════════════════════════════════════════════ */
-          <div
-            ref={listScrollRef}
-            onScroll={handleScroll}
-            data-scroll-top={hasScrollTop}
-            data-scroll-bottom={hasScrollBottom}
-            className={`flex-1 p-5 md:p-8 overflow-y-auto space-y-6 ${styles.tahoeScrollbar} ${styles.scrollEdgeFade}`}
-          >
-            {/* ── 1. UNBOXED METRICS STRIP ── */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-              {/* Card 1: WABA Daily Quota & Pacing Telemetry */}
-              <div
-                className={`lg:col-span-5 p-4 rounded-xl flex flex-col justify-between ${
-                  isDark ? styles.metricCardDark : styles.metricCardLight
-                }`}
-              >
-                <div className="flex items-start justify-between">
-                  <div>
-                    <div className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                      <Activity className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Daily Quota</span>
-                    </div>
-                    <div className="text-xl font-semibold text-slate-900 dark:text-white mt-1">
-                      10,000 <span className="text-xs font-normal text-slate-400">recipients / 24h</span>
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs text-slate-500 dark:text-slate-400">
-                      Tier 2 Active
-                    </span>
-                  </div>
-                </div>
+          <div className="flex-1 min-h-0 min-w-0 flex flex-col overflow-hidden px-3 sm:px-5 pt-3 pb-3 sm:pb-4">
+            {/* Collapsible Real-Data 4-Card KPI Strip (pb-3 inside SalonKpiStrip keeps exact 12px rhythm) */}
+            <SalonKpiStrip visible={showKpiWidgets} columns={4}>
+              <SalonKpiCard
+                label="Total Campaigns"
+                value={pipelineMetrics.totalCampaigns.toLocaleString('en-IN')}
+                tone="blue"
+                badge={
+                  pipelineMetrics.runningCount > 0
+                    ? `${pipelineMetrics.runningCount} running`
+                    : pipelineMetrics.scheduledCount > 0
+                    ? `${pipelineMetrics.scheduledCount} scheduled`
+                    : `${pipelineMetrics.completedCount} completed`
+                }
+                subtext={`${pipelineMetrics.runningCount} active · ${pipelineMetrics.scheduledCount} scheduled · ${pipelineMetrics.completedCount} done`}
+                tooltip={`Total broadcasts: ${pipelineMetrics.totalCampaigns} · Running: ${pipelineMetrics.runningCount} · Scheduled: ${pipelineMetrics.scheduledCount} · Completed: ${pipelineMetrics.completedCount}`}
+                bottomVisual={
+                  pipelineMetrics.totalCampaigns > 0 ? (
+                    <MicroProportionalTrack
+                      segments={[
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.runningCount / pipelineMetrics.totalCampaigns) * 100
+                          ),
+                          tone: 'sky',
+                          label: 'Running',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.scheduledCount / pipelineMetrics.totalCampaigns) * 100
+                          ),
+                          tone: 'amber',
+                          label: 'Scheduled',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.completedCount / pipelineMetrics.totalCampaigns) * 100
+                          ),
+                          tone: 'teal',
+                          label: 'Completed',
+                        },
+                        {
+                          pct: Math.round(
+                            (pipelineMetrics.failedCampaignCount /
+                              pipelineMetrics.totalCampaigns) *
+                              100
+                          ),
+                          tone: 'coral',
+                          label: 'Failed',
+                        },
+                      ]}
+                    />
+                  ) : undefined
+                }
+                onClick={() => {
+                  setActiveTabFilter('all');
+                  setCurrentPage(1);
+                }}
+                isActive={activeTabFilter === 'all'}
+              />
 
-                <div className="space-y-1.5 my-3">
-                  <div className="w-full bg-slate-200/60 dark:bg-slate-700/60 h-1.5 rounded-md overflow-hidden">
-                    <div className="bg-[#008069] h-full rounded-md w-[4.3%]" />
-                  </div>
-                  <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
-                    <span>Used today: <strong className="text-slate-800 dark:text-slate-200 font-medium">428 contacts</strong></span>
-                    <span>Pacing: <strong className="text-slate-800 dark:text-slate-200 font-medium">80 msg/sec</strong></span>
-                  </div>
-                </div>
+              <SalonKpiCard
+                label="Messages Dispatched"
+                value={pipelineMetrics.totalSent.toLocaleString('en-IN')}
+                tone="teal"
+                badge={`${pipelineMetrics.totalRecipients.toLocaleString('en-IN')} targeted`}
+                subtext={
+                  pipelineMetrics.totalRecipients > 0
+                    ? `${pipelineMetrics.totalDelivered.toLocaleString('en-IN')} delivered across ${pipelineMetrics.totalCampaigns.toLocaleString('en-IN')} campaigns`
+                    : 'No dispatches recorded yet'
+                }
+                tooltip={`Dispatched: ${pipelineMetrics.totalSent.toLocaleString('en-IN')} · Targeted recipients: ${pipelineMetrics.totalRecipients.toLocaleString('en-IN')} · Delivered: ${pipelineMetrics.totalDelivered.toLocaleString('en-IN')}`}
+                microVisual={
+                  pipelineMetrics.recentDispatches.length >= 2 ? (
+                    <MicroSmoothSparkline
+                      values={pipelineMetrics.recentDispatches}
+                      tone="teal"
+                    />
+                  ) : undefined
+                }
+              />
 
-                <div className="grid grid-cols-3 gap-2 pt-2.5 border-t border-slate-200/50 dark:border-slate-800/60 text-[11px]">
-                  <div>
-                    <div className="text-slate-400 text-[10px]">Delivery Rate</div>
-                    <div className="font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3" />
-                      <span>98.6%</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400 text-[10px]">Read Rate</div>
-                    <div className="font-semibold text-sky-600 dark:text-sky-400 flex items-center gap-1">
-                      <CheckCheck className="w-3 h-3 text-[#53bdeb]" />
-                      <span>76.4%</span>
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-slate-400 text-[10px]">Quality Score</div>
-                    <div className="font-semibold text-slate-800 dark:text-slate-200">
-                      High (Green)
-                    </div>
-                  </div>
-                </div>
-              </div>
+              <SalonKpiCard
+                label="Delivery & Read Rate"
+                value={
+                  pipelineMetrics.deliveryRatePct !== null
+                    ? `${pipelineMetrics.deliveryRatePct}%`
+                    : '—'
+                }
+                tone="sky"
+                badge={
+                  pipelineMetrics.readRatePct !== null
+                    ? `${pipelineMetrics.readRatePct}% read`
+                    : 'No reads yet'
+                }
+                subtext={
+                  pipelineMetrics.totalDelivered > 0
+                    ? `${pipelineMetrics.totalRead.toLocaleString('en-IN')} read of ${pipelineMetrics.totalDelivered.toLocaleString('en-IN')} delivered`
+                    : 'Awaiting delivery receipts'
+                }
+                tooltip={
+                  pipelineMetrics.deliveryRatePct !== null
+                    ? `Delivery rate: ${pipelineMetrics.deliveryRatePct}% (${pipelineMetrics.totalDelivered.toLocaleString('en-IN')}/${pipelineMetrics.totalRecipients.toLocaleString('en-IN')}) · Read rate: ${pipelineMetrics.readRatePct ?? 0}%`
+                    : 'Delivery and read rates populate from live Meta webhook receipts'
+                }
+                microVisual={
+                  pipelineMetrics.deliveryRatePct !== null ? (
+                    <MicroGradientRing pct={pipelineMetrics.deliveryRatePct} tone="sky" />
+                  ) : undefined
+                }
+              />
 
-              {/* Card 2: Meta Pay-As-You-Go Cost & Rate Card Forecaster */}
-              <div
-                className={`lg:col-span-4 p-4 rounded-xl flex flex-col justify-between ${
-                  isDark ? styles.metricCardDark : styles.metricCardLight
-                }`}
-              >
-                <div>
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-1 flex items-center justify-between">
-                    <span>Meta Usage Forecaster</span>
-                    <span className="text-[10px] text-slate-400">Monthly Billing</span>
-                  </div>
-                  <div className="text-xl font-semibold text-slate-900 dark:text-white">
-                    ₹779.90 <span className="text-xs font-normal text-slate-400">tentative spend</span>
-                  </div>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                    Direct Meta Cloud API billing based on conversation category.
-                  </p>
-                </div>
+              <SalonKpiCard
+                label="Channel & Estimate"
+                value={`₹${pipelineMetrics.totalEstimatedSpend.toLocaleString('en-IN', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2,
+                })}`}
+                tone={pipelineMetrics.totalFailedMessages > 0 ? 'coral' : 'amber'}
+                badge={
+                  pipelineMetrics.totalFailedMessages > 0
+                    ? `${pipelineMetrics.totalFailedMessages.toLocaleString('en-IN')} failed`
+                    : tierDisplay
+                }
+                subtext={
+                  defaultChannel
+                    ? `${defaultChannel.label || defaultChannel.displayPhoneNumber} · ${tierDisplay}${
+                        qualityDisplay ? ` · ${qualityDisplay}` : ''
+                      }`
+                    : 'Estimated Meta conversation spend'
+                }
+                tooltip={
+                  defaultChannel
+                    ? `Channel: ${defaultChannel.label} (${defaultChannel.displayPhoneNumber}) · Tier: ${tierDisplay} · Failed dispatches: ${pipelineMetrics.totalFailedMessages.toLocaleString('en-IN')}`
+                    : `Estimated spend: ₹${pipelineMetrics.totalEstimatedSpend.toFixed(2)} · Failed dispatches: ${pipelineMetrics.totalFailedMessages.toLocaleString('en-IN')}`
+                }
+                onClick={
+                  pipelineMetrics.failedCampaignCount > 0
+                    ? () => {
+                        setActiveTabFilter((prev) => (prev === 'failed' ? 'all' : 'failed'));
+                        setCurrentPage(1);
+                      }
+                    : undefined
+                }
+                isActive={activeTabFilter === 'failed'}
+              />
+            </SalonKpiStrip>
 
-                <div className="p-2.5 rounded-lg bg-black/5 dark:bg-white/5 space-y-1 text-[11px] mt-2">
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                    <span>Marketing Template:</span>
-                    <span className="font-medium text-slate-900 dark:text-white">₹0.85/msg</span>
-                  </div>
-                  <div className="flex justify-between text-slate-600 dark:text-slate-300">
-                    <span>Utility Template:</span>
-                    <span className="font-medium text-slate-900 dark:text-white">₹0.40/msg</span>
-                  </div>
-                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-medium">
-                    <span>Free Care Tier:</span>
-                    <span>1,000/mo included</span>
-                  </div>
-                </div>
-              </div>
+            {/* Lower Split Row: Main Pipeline Column + Adaptive Right Split Inspector */}
+            <div className="relative flex items-start lg:items-stretch flex-1 min-h-0 overflow-hidden min-w-0">
+              <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden gap-3 @container">
+                {/* Detached Single-Surface Tahoe Toolbar */}
+                <SalonToolbarBar workspaceId="broadcast-workspace" className="shrink-0">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    <SalonSegmentedControl<PipelineStatusFilter>
+                      layoutId="broadcast-pipeline-status"
+                      ariaLabel="Filter broadcasts by status"
+                      equalWidth={false}
+                      buttonClassName="px-2.5"
+                      value={activeTabFilter}
+                      onChange={(next) => {
+                        setActiveTabFilter(next);
+                        setCurrentPage(1);
+                      }}
+                      options={[
+                        { value: 'all', label: 'All' },
+                        { value: 'running', label: 'Running' },
+                        { value: 'scheduled', label: 'Scheduled' },
+                        { value: 'paused', label: 'Paused' },
+                        { value: 'completed', label: 'Completed' },
+                        { value: 'failed', label: 'Failed' },
+                      ]}
+                    />
 
-              {/* Card 3: Anti-Ban Dispatch Safety Engine */}
-              <div
-                className={`lg:col-span-3 p-4 rounded-xl flex flex-col justify-between ${
-                  isDark ? styles.metricCardDark : styles.metricCardLight
-                }`}
-              >
-                <div>
-                  <div className="flex items-center gap-1.5 mb-1.5">
-                    <ShieldCheck className="w-4 h-4 text-[#008069] dark:text-emerald-400" />
-                    <span className="text-xs font-medium text-slate-700 dark:text-slate-300">Dispatch Protection</span>
-                  </div>
-                  <div className="text-sm font-semibold text-slate-900 dark:text-white">
-                    Rate & Quality Guard
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
-                    Auto-pacing and quiet-hours guard active to protect your WABA reputation.
-                  </p>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCampaignTitle(`Broadcast: ${new Date().toLocaleDateString('en-IN')}`);
-                    setViewMode('composer');
-                  }}
-                  className="mt-3 w-full py-2 px-3 rounded-lg bg-[#008069] hover:bg-[#00725c] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer shadow-xs"
-                >
-                  <Sparkles className="w-3.5 h-3.5" />
-                  <span>Launch Broadcast Studio</span>
-                </button>
-              </div>
-            </div>
-
-            {/* ── 2. CAMPAIGN PIPELINE GRID ── */}
-            <div
-              className={`rounded-xl overflow-hidden ${
-                isDark ? styles.pipelineCardDark : styles.pipelineCardLight
-              }`}
-            >
-              {/* Controller Bar */}
-              <div className="px-5 py-3 border-b border-slate-200/50 dark:border-slate-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                {/* Segmented Filter */}
-                <div
-                  className={`inline-flex items-center p-0.5 rounded-[11px] text-xs ${
-                    isDark ? styles.segmentedTrackDark : styles.segmentedTrackLight
-                  }`}
-                >
-                  {[
-                    { id: 'all', label: 'All' },
-                    { id: 'running', label: 'Running' },
-                    { id: 'scheduled', label: 'Scheduled' },
-                    { id: 'completed', label: 'Completed' }
-                  ].map((tab) => {
-                    const isActive = activeTabFilter === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setActiveTabFilter(tab.id as 'all' | 'running' | 'scheduled' | 'completed')}
-                        className={`relative px-3 py-1 rounded-[9px] text-xs font-medium transition-colors cursor-pointer ${
-                          isActive
-                            ? 'text-slate-900 dark:text-white'
-                            : 'text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
-                        }`}
-                      >
-                        {isActive && (
-                          <motion.span
-                            layoutId="broadcast-pipeline-tab"
-                            transition={TAB_SPRING}
-                            className={`absolute inset-0 rounded-[9px] bg-white dark:bg-white/15 shadow-xs`}
-                          />
-                        )}
-                        <span className="relative z-10">{tab.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Search Bar */}
-                <div className="relative w-full sm:w-64">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    placeholder="Search campaigns or tags"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-700/50 rounded-lg text-slate-900 dark:text-white outline-none focus:border-[#008069]"
-                  />
-                </div>
-              </div>
-
-              {/* Data Table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="border-b border-slate-200/50 dark:border-slate-800/60 text-xs font-medium text-slate-500 dark:text-slate-400 bg-black/5 dark:bg-white/5">
-                      <th className="py-3 px-5">Campaign</th>
-                      <th className="py-3 px-5">Template</th>
-                      <th className="py-3 px-5">Status</th>
-                      <th className="py-3 px-5">Delivery</th>
-                      <th className="py-3 px-5">Reads</th>
-                      <th className="py-3 px-5">Spend</th>
-                      <th className="py-3 px-5">Date</th>
-                      <th className="py-3 px-5 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40">
-                    {isLoading ? (
-                      <tr>
-                        <td colSpan={8} className="py-12 text-center text-slate-400">
-                          Loading broadcast telemetry...
-                        </td>
-                      </tr>
-                    ) : displayCampaigns.length === 0 ? (
-                      <tr>
-                        <td colSpan={8} className="py-16 text-center text-slate-400">
-                          <Megaphone className="w-8 h-8 mx-auto mb-2 opacity-30 text-slate-500" />
-                          <div className="font-semibold text-sm text-slate-800 dark:text-slate-200">
-                            No campaigns match this filter
-                          </div>
-                          <div className="text-xs text-slate-400 mt-1">
-                            Launch a new broadcast or adjust your search filter above.
-                          </div>
-                        </td>
-                      </tr>
-                    ) : (
-                      displayCampaigns.map((camp) => {
-                        const deliveredPct = camp.totalRecipients > 0
-                          ? Math.round((camp.deliveredCount / camp.totalRecipients) * 100)
-                          : 100;
-                        const readPct = camp.deliveredCount > 0
-                          ? Math.round((camp.readCount / camp.deliveredCount) * 100)
-                          : 0;
-
-                        return (
-                          <tr
-                            key={camp._id}
-                            onClick={() => loadCampaignAudit(camp)}
-                            className="hover:bg-black/5 dark:hover:bg-white/5 transition cursor-pointer"
-                          >
-                            <td className="py-3.5 px-5">
-                              <div className="font-semibold text-slate-900 dark:text-white text-xs">
-                                {camp.name}
-                              </div>
-                              {camp.tags && camp.tags.length > 0 && (
-                                <div className="text-[11px] text-slate-400 mt-0.5">
-                                  {camp.tags.join(', ')}
-                                </div>
-                              )}
-                            </td>
-
-                            <td className="py-3.5 px-5">
-                              <div className="text-xs text-slate-700 dark:text-slate-300 font-medium">
-                                {camp.templateName}
-                              </div>
-                              <div className="text-[10px] text-slate-400">
-                                {camp.category || 'MARKETING'}
-                              </div>
-                            </td>
-
-                            <td className="py-3.5 px-5">
-                              <span
-                                className={`inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-medium ${
-                                  camp.status === 'COMPLETED'
-                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                    : camp.status === 'RUNNING'
-                                    ? 'bg-sky-50 text-sky-700 dark:bg-sky-950/50 dark:text-sky-300'
-                                    : camp.status === 'PAUSED'
-                                    ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                                    : camp.status === 'CANCELLED'
-                                    ? 'bg-rose-50 text-rose-700 dark:bg-rose-950/50 dark:text-rose-300'
-                                    : 'bg-amber-50 text-amber-700 dark:bg-amber-950/50 dark:text-amber-300'
-                                }`}
-                              >
-                                {camp.status === 'COMPLETED'
-                                  ? 'Completed'
-                                  : camp.status === 'RUNNING'
-                                  ? 'Running'
-                                  : camp.status === 'PAUSED'
-                                  ? 'Paused'
-                                  : camp.status === 'CANCELLED'
-                                  ? 'Cancelled'
-                                  : 'Scheduled'}
-                              </span>
-                            </td>
-
-                            {/* Delivery Progress */}
-                            <td className="py-3.5 px-5">
-                              <div className="flex items-center gap-2">
-                                <div className="w-16 bg-slate-200/80 dark:bg-slate-700/80 h-1.5 rounded-md overflow-hidden">
-                                  <div
-                                    className="bg-[#008069] h-full rounded-md"
-                                    style={{ width: `${deliveredPct}%` }}
-                                  />
-                                </div>
-                                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
-                                  {camp.deliveredCount}/{camp.totalRecipients}
-                                </span>
-                              </div>
-                              <span className="text-[10px] text-slate-400">{deliveredPct}% delivered</span>
-                            </td>
-
-                            {/* Read Rate */}
-                            <td className="py-3.5 px-5">
-                              <div className="flex items-center gap-1 text-xs font-medium text-slate-800 dark:text-slate-200">
-                                <CheckCheck className="w-3.5 h-3.5 text-[#53bdeb]" />
-                                <span>{readPct}%</span>
-                              </div>
-                              <span className="text-[10px] text-slate-400">
-                                {camp.readCount || Math.round(camp.deliveredCount * 0.75)} read
-                              </span>
-                            </td>
-
-                            {/* Tentative Spend */}
-                            <td className="py-3.5 px-5 text-xs font-medium text-slate-900 dark:text-white">
-                              ₹{(camp.estimatedCost || camp.totalRecipients * 0.85).toFixed(2)}
-                            </td>
-
-                            {/* Date */}
-                            <td className="py-3.5 px-5 text-slate-500 dark:text-slate-400 text-xs">
-                              {camp.scheduledAt
-                                ? new Date(camp.scheduledAt).toLocaleString('en-IN', {
-                                    dateStyle: 'short',
-                                    timeStyle: 'short'
-                                  })
-                                : 'Immediate'}
-                            </td>
-
-                            {/* Actions */}
-                            <td className="py-3.5 px-5 text-right" onClick={(e) => e.stopPropagation()}>
-                              <div className="inline-flex items-center gap-1.5">
-                                {camp.status === 'RUNNING' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTogglePause(camp._id, camp.status)}
-                                    className="p-1.5 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition cursor-pointer"
-                                    title="Pause Campaign"
-                                  >
-                                    <Pause className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {camp.status === 'PAUSED' && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleTogglePause(camp._id, camp.status)}
-                                    className="p-1.5 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition cursor-pointer"
-                                    title="Resume Campaign"
-                                  >
-                                    <Play className="w-3.5 h-3.5" />
-                                  </button>
-                                )}
-                                {(camp.status === 'SCHEDULED' || camp.status === 'RUNNING' || camp.status === 'PAUSED') && (
-                                  confirmCancelId === camp._id ? (
-                                    <div className="flex items-center gap-1">
-                                      <button
-                                        type="button"
-                                        onClick={() => handleCancelCampaign(camp._id)}
-                                        className="px-2 py-1 rounded-md text-[11px] font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer"
-                                      >
-                                        Confirm
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={() => setConfirmCancelId(null)}
-                                        className="px-1.5 py-1 rounded-md text-[11px] text-slate-400 hover:text-slate-200 transition cursor-pointer"
-                                      >
-                                        Keep
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmCancelId(camp._id)}
-                                      className="p-1.5 rounded-md hover:bg-rose-500/10 text-rose-500 hover:text-rose-600 transition cursor-pointer"
-                                      title="Cancel Campaign"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  )
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setCampaignTitle(`${camp.name} (Copy)`);
-                                    setSelectedTemplateName(camp.templateName);
-                                    setViewMode('composer');
-                                  }}
-                                  className="p-1.5 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition cursor-pointer"
-                                  title="Clone Campaign"
-                                >
-                                  <Copy className="w-3.5 h-3.5" />
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => loadCampaignAudit(camp)}
-                                  className="p-1.5 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition cursor-pointer"
-                                  title="View Telemetry Drawer"
-                                >
-                                  <BarChart2 className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* ══════════════════════════════════════════════════════════════════
-             VIEW MODE 2: SPLIT-PANE BROADCAST CAMPAIGN STUDIO
-             ══════════════════════════════════════════════════════════════════ */
-          <div className="flex-1 overflow-hidden grid grid-cols-1 lg:grid-cols-[1.1fr_420px] xl:grid-cols-[1.2fr_460px] 2xl:grid-cols-[1.3fr_500px]">
-            {/* ── LEFT PANE: COMPOSER & ADAPTIVE TARGETING ── */}
-            <form
-              onSubmit={handleLaunchBroadcast}
-              className={`p-6 overflow-y-auto space-y-6 ${styles.tahoeScrollbar} border-r border-slate-200/50 dark:border-slate-800/60`}
-            >
-              {composerError && (
-                <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/60 rounded-lg text-xs text-rose-700 dark:text-rose-200 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
-                  <span>{composerError}</span>
-                </div>
-              )}
-
-              {/* Campaign Title & Quick Domain Presets */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-800 dark:text-white">
-                    Campaign Title
-                  </label>
-                  <span className="text-[11px] text-slate-400">
-                    Active Domain: <strong className="text-slate-700 dark:text-slate-300 capitalize">{activeDomain} OS</strong>
-                  </span>
-                </div>
-                <input
-                  type="text"
-                  placeholder="e.g. Festival Smile Makeover & Aligners Offer"
-                  value={campaignTitle}
-                  onChange={(e) => setCampaignTitle(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-slate-700/60 rounded-lg text-slate-900 dark:text-white outline-none focus:border-[#008069] transition"
-                  required
-                />
-
-                {/* 1-Click 4-OS Domain Smart Presets */}
-                <div className="flex items-center gap-1.5 flex-wrap pt-1">
-                  <span className="text-[11px] text-slate-400">
-                    {verticalProfile.osDisplayName} Presets:
-                  </span>
-                  {verticalProfile.broadcastPresets.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => applyDomainPreset(preset)}
-                      className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-black/5 dark:bg-white/5 hover:bg-[#008069]/12 hover:text-[#008069] dark:hover:text-emerald-400 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Step 1: Approved Meta Template Selector */}
-              <div className="space-y-2 pt-2 border-t border-slate-200/50 dark:border-slate-800/60">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-800 dark:text-white">
-                    1. Meta-Approved Template
-                  </label>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium">
-                    {templates.length} Approved Available
-                  </span>
-                </div>
-                <select
-                  value={selectedTemplateName}
-                  onChange={(e) => setSelectedTemplateName(e.target.value)}
-                  className="w-full px-3.5 py-2 text-xs bg-black/5 dark:bg-white/5 border border-slate-200/60 dark:border-slate-700/60 rounded-lg text-slate-900 dark:text-white outline-none focus:border-[#008069] transition font-medium"
-                  required
-                >
-                  {templates.map((tpl) => (
-                    <option key={tpl._id} value={tpl.name} className="dark:bg-slate-900 text-slate-900 dark:text-white">
-                      {tpl.displayName || tpl.name} — ({tpl.category}) [{tpl.language}]
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Step 2: Dynamic Variable Mapping & Media Header */}
-              <div className="space-y-3 pt-2 border-t border-slate-200/50 dark:border-slate-800/60">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-800 dark:text-white">
-                    2. Personalization Variables & Media
-                  </label>
-                  <span className="text-[11px] text-slate-400">
-                    {detectedVariableCount} Variable{detectedVariableCount > 1 ? 's' : ''} Detected
-                  </span>
-                </div>
-
-                {/* Media Header URL input if template has media format */}
-                {mediaHeaderType !== 'NONE' && (
-                  <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 space-y-1.5 border border-slate-200/50 dark:border-slate-800/50">
-                    <label className="text-[11px] font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
-                      <FileText className="w-3.5 h-3.5 text-[#008069]" />
-                      <span>Campaign Media Header ({mediaHeaderType})</span>
-                    </label>
-                    <input
-                      type="url"
-                      placeholder="https://example.com/assets/promotional-banner.jpg"
-                      value={mediaHeaderUrl}
-                      onChange={(e) => setMediaHeaderUrl(e.target.value)}
-                      className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white outline-none focus:border-[#008069]"
+                    <SalonToolbarSearch
+                      value={searchQuery}
+                      onChange={(val) => {
+                        setSearchQuery(val);
+                        setCurrentPage(1);
+                      }}
+                      placeholder="Search campaigns, templates, tags"
+                      enableSlashShortcut={true}
+                      className="flex-1 min-w-0 max-w-[300px]"
                     />
                   </div>
-                )}
 
-                {/* Variable Mappings */}
-                <div className="space-y-2.5">
-                  {Array.from({ length: detectedVariableCount }).map((_, idx) => {
-                    const varNum = idx + 1;
-                    const mapping = paramMappings[varNum] || { source: 'name', customValue: '', fallback: 'Valued Client' };
+                  <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                    <SalonListPagination
+                      totalItems={filteredCampaigns.length}
+                      currentPage={safePage}
+                      pageSize={dynamicPageSize}
+                      onPageChange={setCurrentPage}
+                      isAtlasMode={false}
+                    />
 
-                    return (
-                      <div
-                        key={varNum}
-                        className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                            Variable {'{{' + varNum + '}}'}
-                          </span>
-                          <span className="text-[10px] text-slate-400">Substituted per contact</span>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 items-end">
-                          <div className="flex flex-col justify-end">
-                            <label className="block text-[10px] text-slate-400 mb-1">Data Source</label>
-                            <select
-                              value={mapping.source}
-                              onChange={(e) => {
-                                const newSource = e.target.value;
-                                setParamMappings((prev) => ({
-                                  ...prev,
-                                  [varNum]: { ...mapping, source: newSource }
-                                }));
-                              }}
-                              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200 outline-none"
-                            >
-                              <option value="name">Customer Full Name</option>
-                              <option value="first_name">First Name Only</option>
-                              <option value="phone">Contact Phone</option>
-                              <option value="doctor">Assigned Provider / Doctor</option>
-                              <option value="date">Appointment / Next Date</option>
-                              <option value="treatment">Treatment Category</option>
-                              <option value="custom">Static Text</option>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="block text-[10px] text-slate-400 mb-1">
-                              {mapping.source === 'custom' ? 'Custom Value' : 'Fallback (If Empty)'}
-                            </label>
-                            <input
-                              type="text"
-                              value={mapping.source === 'custom' ? mapping.customValue : mapping.fallback}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setParamMappings((prev) => ({
-                                  ...prev,
-                                  [varNum]: {
-                                    ...mapping,
-                                    [mapping.source === 'custom' ? 'customValue' : 'fallback']: val
-                                  }
-                                }));
-                              }}
-                              placeholder={mapping.source === 'custom' ? 'e.g. Special Offer' : 'Valued Client'}
-                              className="w-full px-2.5 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200 outline-none"
+                    <SalonToolbarOverflowMenu
+                      hoverHighlightTone="default"
+                      items={[
+                        {
+                          id: 'refresh-broadcasts',
+                          label: 'Refresh',
+                          title: 'Sync live Meta delivery status',
+                          icon: (
+                            <RotateCw
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isLoading ? 'animate-spin text-teal-600 dark:text-teal-400' : ''
+                              }`}
                             />
-                          </div>
-                        </div>
+                          ),
+                          onClick: () => {
+                            void fetchCampaigns();
+                          },
+                        },
+                      ]}
+                      viewToggle={{
+                        layoutId: 'broadcast-pipeline-layout',
+                        ariaLabel: 'Broadcast list layout',
+                        value: pipelineLayoutMode,
+                        onChange: (next) => {
+                          setPipelineLayoutMode(next as 'table' | 'grid');
+                          setCurrentPage(1);
+                        },
+                        options: [
+                          {
+                            value: 'table',
+                            label: 'Table View',
+                            icon: <List className="w-3.5 h-3.5 shrink-0" />,
+                          },
+                          {
+                            value: 'grid',
+                            label: 'Grid View',
+                            icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" />,
+                          },
+                        ],
+                      }}
+                    />
+
+                    <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                      <SalonToolbarPrimaryButton
+                        icon={<Plus className="w-3.5 h-3.5" />}
+                        label="New Broadcast"
+                        mobileLabel="New"
+                        onClick={openFreshComposer}
+                      />
+                    </RoleGuard>
+                  </div>
+                </SalonToolbarBar>
+
+                {/* Pipeline Data Surface (Table or Grid) */}
+                <div
+                  className={`flex-1 min-h-0 flex flex-col rounded-2xl overflow-hidden ${
+                    pipelineLayoutMode === 'table' ||
+                    isLoading ||
+                    filteredCampaigns.length === 0
+                      ? 'salon-tahoe-table-shell'
+                      : ''
+                  }`}
+                >
+                  {isLoading && campaigns.length === 0 ? (
+                    <div className="flex-1 p-12 text-center text-slate-400 dark:text-zinc-400 flex flex-col items-center justify-center gap-2">
+                      <RotateCw className="w-5 h-5 animate-spin text-teal-600 dark:text-teal-400" />
+                      <span className="text-xs font-medium salon-active-shimmer">
+                        Loading broadcast campaigns
+                      </span>
+                    </div>
+                  ) : filteredCampaigns.length === 0 ? (
+                    <div className="flex-1 p-12 text-center flex flex-col items-center justify-center gap-2.5">
+                      <div className="w-11 h-11 rounded-2xl bg-slate-900/[0.04] dark:bg-white/[0.06] border border-slate-200/80 dark:border-white/10 flex items-center justify-center text-slate-400 dark:text-zinc-400">
+                        <Megaphone className="w-5 h-5" />
                       </div>
-                    );
-                  })}
+                      <div className="text-sm font-semibold text-slate-800 dark:text-zinc-100">
+                        {campaigns.length === 0
+                          ? 'No broadcast campaigns yet'
+                          : 'No campaigns match this filter'}
+                      </div>
+                      <p className="text-xs text-slate-500 dark:text-zinc-400 max-w-sm">
+                        {campaigns.length === 0
+                          ? 'Launch your first WhatsApp template broadcast to segmented contacts or an uploaded CSV list'
+                          : 'Try switching status tabs or clearing your search query'}
+                      </p>
+                      <div className="pt-1 flex items-center gap-2">
+                        {campaigns.length > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTabFilter('all');
+                              setSearchQuery('');
+                              setCurrentPage(1);
+                            }}
+                            className="h-8 px-3.5 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 cursor-pointer"
+                          >
+                            Reset Filters
+                          </button>
+                        ) : (
+                          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                            <button
+                              type="button"
+                              onClick={openFreshComposer}
+                              className="h-8 px-3.5 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white inline-flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
+                            >
+                              <Plus className="w-3.5 h-3.5" />
+                              <span>New Broadcast</span>
+                            </button>
+                          </RoleGuard>
+                        )}
+                      </div>
+                    </div>
+                  ) : pipelineLayoutMode === 'grid' ? (
+                    <div
+                      onScroll={handleListScroll}
+                      data-scroll-top={hasScrollTop}
+                      data-scroll-bottom={hasScrollBottom}
+                      className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${styles.tahoeScrollbar}`}
+                    >
+                      <div className="grid grid-cols-1 @[600px]:grid-cols-2 @[1020px]:grid-cols-3 gap-3 p-0.5">
+                        {paginatedCampaigns.map((camp) => {
+                          const normStatus = normalizeCampaignStatus(camp.status);
+                          const statusMeta = CAMPAIGN_STATUS_META[normStatus];
+                          const totalRecipients = Number(camp.totalRecipients || 0);
+                          const deliveredCount = Number(camp.deliveredCount || 0);
+                          const readCount = Number(camp.readCount || 0);
+                          const deliveredPct =
+                            totalRecipients > 0
+                              ? Math.min(100, Math.round((deliveredCount / totalRecipients) * 100))
+                              : 0;
+                          const readPct =
+                            deliveredCount > 0
+                              ? Math.min(100, Math.round((readCount / deliveredCount) * 100))
+                              : 0;
+                          const estimatedSpend =
+                            typeof camp.estimatedCost === 'number' &&
+                            Number.isFinite(camp.estimatedCost)
+                              ? camp.estimatedCost
+                              : 0;
+                          const isSelected = selectedCampaignForAnalytics?._id === camp._id;
+                          const canPause = normStatus === 'running' || normStatus === 'scheduled';
+                          const canResume = normStatus === 'paused';
+                          const canCancel =
+                            normStatus === 'scheduled' ||
+                            normStatus === 'running' ||
+                            normStatus === 'paused';
+
+                          return (
+                            <div
+                              key={camp._id}
+                              onClick={() => void loadCampaignAudit(camp)}
+                              className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
+                                isSelected
+                                  ? 'ring-1 ring-teal-600/45 dark:ring-teal-400/45'
+                                  : ''
+                              }`}
+                            >
+                              <div className="space-y-2.5">
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-semibold text-xs text-slate-900 dark:text-zinc-100 leading-snug break-words">
+                                      {camp.name}
+                                    </div>
+                                    <div className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5 break-words">
+                                      {camp.templateName}
+                                    </div>
+                                  </div>
+                                  <span
+                                    className={`shrink-0 inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10.5px] font-semibold border ${statusMeta.badgeClass}`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                                    />
+                                    <span>{statusMeta.label}</span>
+                                  </span>
+                                </div>
+
+                                {/* Delivery Progress Well */}
+                                <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1.5">
+                                  <div className="flex items-center justify-between text-[11px] tabular-nums">
+                                    <span className="text-slate-500 dark:text-zinc-400">
+                                      Delivered
+                                    </span>
+                                    <span className="font-semibold text-slate-900 dark:text-zinc-100">
+                                      {deliveredCount.toLocaleString('en-IN')} /{' '}
+                                      {totalRecipients.toLocaleString('en-IN')} ({deliveredPct}%)
+                                    </span>
+                                  </div>
+                                  <div className="w-full h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-teal-600 dark:bg-teal-400 transition-all"
+                                      style={{ width: `${deliveredPct}%` }}
+                                    />
+                                  </div>
+                                  <div className="flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums pt-0.5">
+                                    <span className="inline-flex items-center gap-1">
+                                      <CheckCheck className="w-3 h-3 text-sky-500 dark:text-sky-400" />
+                                      {readCount.toLocaleString('en-IN')} read ({readPct}%)
+                                    </span>
+                                    <span className="font-semibold text-slate-700 dark:text-zinc-200">
+                                      ₹{estimatedSpend.toLocaleString('en-IN', {
+                                        minimumFractionDigits: 2,
+                                        maximumFractionDigits: 2,
+                                      })}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div
+                                className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-white/[0.08]"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <span className="text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                                  {formatDateTimeShort(camp.scheduledAt)}
+                                </span>
+                                <div className="inline-flex items-center gap-1">
+                                  <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                    {canPause && (
+                                      <button
+                                        type="button"
+                                        disabled={busyActionId === camp._id}
+                                        onClick={() => void handleTogglePause(camp)}
+                                        data-tahoe-tooltip="Pause Campaign"
+                                        aria-label="Pause Campaign"
+                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
+                                      >
+                                        <Pause className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    {canResume && (
+                                      <button
+                                        type="button"
+                                        disabled={busyActionId === camp._id}
+                                        onClick={() => void handleTogglePause(camp)}
+                                        data-tahoe-tooltip="Resume Campaign"
+                                        aria-label="Resume Campaign"
+                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 transition cursor-pointer disabled:opacity-40"
+                                      >
+                                        <Play className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    {canCancel && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) =>
+                                          setCancelConfirmState({
+                                            campaign: camp,
+                                            anchorEl: e.currentTarget,
+                                          })
+                                        }
+                                        data-tahoe-tooltip="Cancel Campaign"
+                                        aria-label="Cancel Campaign"
+                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={busyActionId === camp._id}
+                                      onClick={() => void handleCloneCampaign(camp)}
+                                      data-tahoe-tooltip="Clone Campaign"
+                                      aria-label="Clone Campaign"
+                                      className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
+                                    >
+                                      <Copy className="w-3.5 h-3.5" />
+                                    </button>
+                                  </RoleGuard>
+                                  <button
+                                    type="button"
+                                    onClick={() => void loadCampaignAudit(camp)}
+                                    data-tahoe-tooltip="Delivery Audit & Telemetry"
+                                    aria-label="Delivery Audit & Telemetry"
+                                    className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:text-teal-700 dark:hover:text-teal-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer"
+                                  >
+                                    <ListChecks className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    /* Pipeline Data Table */
+                    <div
+                      onScroll={handleListScroll}
+                      data-scroll-top={hasScrollTop}
+                      data-scroll-bottom={hasScrollBottom}
+                      className={`flex-1 min-h-0 overflow-x-auto overflow-y-auto overscroll-contain ${styles.tahoeScrollbar}`}
+                    >
+                      <table
+                        data-tahoe-grid-table="true"
+                        className="w-full text-left text-xs border-collapse"
+                      >
+                        <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
+                          <tr className="text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+                            <th className="py-2.5 px-3 @[960px]:px-4 text-center align-middle whitespace-nowrap">
+                              Campaign
+                            </th>
+                            <th className="hidden @[700px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                              Template
+                            </th>
+                            <th className="hidden @[540px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                              Status
+                            </th>
+                            <th className="hidden @[620px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                              Delivery
+                            </th>
+                            <th className="hidden @[840px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                              Reads
+                            </th>
+                            <th className="hidden @[940px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                              Estimate
+                            </th>
+                            <th className="hidden @[1040px]:table-cell py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                              Scheduled
+                            </th>
+                            <th className="py-2.5 px-3 text-center align-middle whitespace-nowrap">
+                              Actions
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {paginatedCampaigns.map((camp) => {
+                            const normStatus = normalizeCampaignStatus(camp.status);
+                            const statusMeta = CAMPAIGN_STATUS_META[normStatus];
+                            const totalRecipients = Number(camp.totalRecipients || 0);
+                            const deliveredCount = Number(camp.deliveredCount || 0);
+                            const readCount = Number(camp.readCount || 0);
+                            const failedCount = Number(camp.failedCount || 0);
+                            const deliveredPct =
+                              totalRecipients > 0
+                                ? Math.min(
+                                    100,
+                                    Math.round((deliveredCount / totalRecipients) * 100)
+                                  )
+                                : 0;
+                            const readPct =
+                              deliveredCount > 0
+                                ? Math.min(100, Math.round((readCount / deliveredCount) * 100))
+                                : 0;
+                            const estimatedSpend =
+                              typeof camp.estimatedCost === 'number' &&
+                              Number.isFinite(camp.estimatedCost)
+                                ? camp.estimatedCost
+                                : 0;
+                            const tagList = camp.tags || camp.segmentFilters?.tags || [];
+                            const isSelected = selectedCampaignForAnalytics?._id === camp._id;
+                            const canPause =
+                              normStatus === 'running' || normStatus === 'scheduled';
+                            const canResume = normStatus === 'paused';
+                            const canCancel =
+                              normStatus === 'scheduled' ||
+                              normStatus === 'running' ||
+                              normStatus === 'paused';
+
+                            return (
+                              <tr
+                                key={camp._id}
+                                onClick={() => void loadCampaignAudit(camp)}
+                                className={`transition-colors cursor-pointer ${
+                                  isSelected
+                                    ? 'bg-teal-500/[0.06] dark:bg-teal-400/[0.08]'
+                                    : 'hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.04]'
+                                }`}
+                              >
+                                {/* Campaign (+ @container labeled fallbacks when columns merge) */}
+                                <td className="py-2.5 px-3 @[960px]:px-4 align-middle text-left">
+                                  <div className="font-semibold text-slate-900 dark:text-zinc-100 text-xs leading-snug break-words">
+                                    {camp.name}
+                                  </div>
+                                  {tagList.length > 0 && (
+                                    <div className="text-[10.5px] text-slate-400 dark:text-zinc-500 mt-0.5 break-words">
+                                      {tagList.join(', ')}
+                                    </div>
+                                  )}
+                                  {normStatus === 'failed' && camp.failureReason && (
+                                    <div className="text-[10.5px] text-rose-600 dark:text-rose-400 mt-0.5 break-words">
+                                      {camp.failureReason}
+                                    </div>
+                                  )}
+                                  <div className="mt-1 space-y-0.5 text-[10.5px] text-slate-500 dark:text-zinc-400">
+                                    <div className="@[700px]:hidden break-words">
+                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                        Template:
+                                      </span>{' '}
+                                      {camp.templateName}
+                                    </div>
+                                    <div className="@[540px]:hidden">
+                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                        Status:
+                                      </span>{' '}
+                                      <span>{statusMeta.label}</span>
+                                    </div>
+                                    <div className="@[620px]:hidden tabular-nums">
+                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                        Sent:
+                                      </span>{' '}
+                                      {deliveredCount.toLocaleString('en-IN')}/
+                                      {totalRecipients.toLocaleString('en-IN')} ({deliveredPct}%)
+                                    </div>
+                                    <div className="@[1040px]:hidden tabular-nums">
+                                      <span className="font-semibold text-slate-600 dark:text-zinc-300">
+                                        Scheduled:
+                                      </span>{' '}
+                                      {formatDateTimeShort(camp.scheduledAt)}
+                                    </div>
+                                  </div>
+                                </td>
+
+                                {/* Template */}
+                                <td className="hidden @[700px]:table-cell py-2.5 px-3 align-middle text-center">
+                                  <div className="text-xs font-medium text-slate-700 dark:text-zinc-200 break-words">
+                                    {camp.templateName}
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5 uppercase tracking-wide">
+                                    {camp.category || camp.templateLanguage || 'Template'}
+                                  </div>
+                                </td>
+
+                                {/* Status */}
+                                <td className="hidden @[540px]:table-cell py-2.5 px-3 align-middle text-center whitespace-nowrap">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-semibold border ${statusMeta.badgeClass}`}
+                                  >
+                                    <span
+                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${statusMeta.dotClass}`}
+                                    />
+                                    <span>{statusMeta.label}</span>
+                                  </span>
+                                </td>
+
+                                {/* Delivery */}
+                                <td className="hidden @[620px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                  <div className="inline-flex items-center gap-2">
+                                    <div className="w-14 h-1.5 rounded-full bg-slate-200/80 dark:bg-white/10 overflow-hidden">
+                                      <div
+                                        className="h-full rounded-full bg-teal-600 dark:bg-teal-400"
+                                        style={{ width: `${deliveredPct}%` }}
+                                      />
+                                    </div>
+                                    <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 whitespace-nowrap">
+                                      {deliveredCount.toLocaleString('en-IN')}/
+                                      {totalRecipients.toLocaleString('en-IN')}
+                                    </span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                                    {deliveredPct}% delivered
+                                    {failedCount > 0
+                                      ? ` · ${failedCount.toLocaleString('en-IN')} failed`
+                                      : ''}
+                                  </div>
+                                </td>
+
+                                {/* Reads (strictly real readCount, zero fabricated * 0.75) */}
+                                <td className="hidden @[840px]:table-cell py-2.5 px-3 align-middle text-center tabular-nums">
+                                  <div className="inline-flex items-center justify-center gap-1 text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                                    <CheckCheck className="w-3.5 h-3.5 text-sky-500 dark:text-sky-400 shrink-0" />
+                                    <span>{readPct}%</span>
+                                  </div>
+                                  <div className="text-[10px] text-slate-400 dark:text-zinc-500 mt-0.5">
+                                    {readCount.toLocaleString('en-IN')} read
+                                  </div>
+                                </td>
+
+                                {/* Estimated Spend */}
+                                <td className="hidden @[940px]:table-cell py-2.5 px-3 align-middle text-center text-xs font-semibold text-slate-900 dark:text-zinc-100 tabular-nums whitespace-nowrap">
+                                  ₹
+                                  {estimatedSpend.toLocaleString('en-IN', {
+                                    minimumFractionDigits: 2,
+                                    maximumFractionDigits: 2,
+                                  })}
+                                </td>
+
+                                {/* Scheduled */}
+                                <td className="hidden @[1040px]:table-cell py-2.5 px-3 align-middle text-center text-xs text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                                  {formatDateTimeShort(camp.scheduledAt)}
+                                </td>
+
+                                {/* Actions (28×28 hit targets with data-tahoe-tooltip) */}
+                                <td
+                                  className="py-2.5 px-3 align-middle text-center whitespace-nowrap"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <div className="inline-flex flex-nowrap items-center justify-center gap-1">
+                                    <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                                      {canPause && (
+                                        <button
+                                          type="button"
+                                          disabled={busyActionId === camp._id}
+                                          onClick={() => void handleTogglePause(camp)}
+                                          data-tahoe-tooltip="Pause Campaign"
+                                          aria-label="Pause Campaign"
+                                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
+                                        >
+                                          <Pause className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                      {canResume && (
+                                        <button
+                                          type="button"
+                                          disabled={busyActionId === camp._id}
+                                          onClick={() => void handleTogglePause(camp)}
+                                          data-tahoe-tooltip="Resume Campaign"
+                                          aria-label="Resume Campaign"
+                                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-teal-700 dark:text-teal-300 hover:bg-teal-500/10 transition cursor-pointer disabled:opacity-40"
+                                        >
+                                          <Play className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                      {canCancel && (
+                                        <button
+                                          type="button"
+                                          onClick={(e) =>
+                                            setCancelConfirmState({
+                                              campaign: camp,
+                                              anchorEl: e.currentTarget,
+                                            })
+                                          }
+                                          data-tahoe-tooltip="Cancel Campaign"
+                                          aria-label="Cancel Campaign"
+                                          className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-rose-500 hover:text-rose-600 hover:bg-rose-500/10 transition cursor-pointer"
+                                        >
+                                          <X className="w-3.5 h-3.5" />
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={busyActionId === camp._id}
+                                        onClick={() => void handleCloneCampaign(camp)}
+                                        data-tahoe-tooltip="Clone Campaign"
+                                        aria-label="Clone Campaign"
+                                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer disabled:opacity-40"
+                                      >
+                                        <Copy className="w-3.5 h-3.5" />
+                                      </button>
+                                    </RoleGuard>
+                                    <button
+                                      type="button"
+                                      onClick={() => void loadCampaignAudit(camp)}
+                                      data-tahoe-tooltip="Delivery Audit & Telemetry"
+                                      aria-label="Delivery Audit & Telemetry"
+                                      className={`w-7 h-7 rounded-lg inline-flex items-center justify-center transition cursor-pointer ${
+                                        isSelected
+                                          ? 'bg-teal-600/15 text-teal-700 dark:bg-teal-400/15 dark:text-teal-300'
+                                          : 'text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10'
+                                      }`}
+                                    >
+                                      <ListChecks className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
 
-              {/* Step 3: Adaptive Cross-Domain Segmentation */}
-              <div className="space-y-3 pt-2 border-t border-slate-200/50 dark:border-slate-800/60">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-800 dark:text-white">
-                    3. Audience Segmentation & Targeting
-                  </label>
-                  {targetCustomerIds.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setTargetCustomerIds([])}
-                      className="text-xs text-[#008069] hover:underline cursor-pointer"
-                    >
-                      Clear {targetCustomerIds.length} checked contacts
-                    </button>
-                  )}
-                </div>
+              {/* ── ANALYTICS & DELIVERY AUDIT INSPECTOR (Non-Glass Surface) ── */}
+              <SalonSplitInspector
+                isOpen={Boolean(selectedCampaignForAnalytics)}
+                panelKey={selectedCampaignForAnalytics?._id ?? null}
+                onClose={() => setSelectedCampaignForAnalytics(null)}
+                ariaLabel="Campaign Delivery Audit Inspector"
+                workspaceId="broadcast-workspace"
+                surface="slate"
+                size="wide"
+              >
+                {selectedCampaignForAnalytics && inspectedStatusMeta && (
+                  <div className="flex flex-col h-full min-h-0 overflow-hidden">
+                    {/* Inspector Header */}
+                    <div className="px-4 py-3 border-b border-slate-200/80 dark:border-white/10 flex items-start justify-between gap-2.5 shrink-0">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h2 className="text-sm font-semibold text-slate-900 dark:text-white leading-snug break-words">
+                            {selectedCampaignForAnalytics.name}
+                          </h2>
+                        </div>
+                        <div className="mt-1 flex items-center gap-2 flex-wrap text-[11px] text-slate-500 dark:text-zinc-400">
+                          <span className="break-words">
+                            {selectedCampaignForAnalytics.templateName}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${inspectedStatusMeta.badgeClass}`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full shrink-0 ${inspectedStatusMeta.dotClass}`}
+                            />
+                            <span>{inspectedStatusMeta.label}</span>
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCampaignForAnalytics(null)}
+                        data-tahoe-tooltip="Close Inspector"
+                        aria-label="Close Inspector"
+                        className="w-7 h-7 rounded-lg inline-flex items-center justify-center text-slate-500 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/[0.06] dark:hover:bg-white/10 transition cursor-pointer shrink-0"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
 
-                {targetCustomerIds.length > 0 ? (
-                  <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800/50 rounded-lg text-xs text-emerald-800 dark:text-emerald-200">
-                    Sending explicitly to <strong>{targetCustomerIds.length}</strong> checked contact(s) from your Contacts view.
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {/* Universal Contact Labels */}
-                    <div>
-                      <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1.5">
-                        Filter by Contact Labels (Click to toggle)
-                      </label>
-                      {availableTags.length === 0 ? (
-                        <p className="text-xs text-slate-400">No tags configured yet</p>
-                      ) : (
-                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                          {availableTags.map((t) => {
-                            const isSelected = targetTags.includes(t.name);
+                    {/* Inspector Body */}
+                    <div
+                      className={`p-4 flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-4 ${styles.tahoeScrollbar}`}
+                    >
+                      {/* Failure reason banner if failed */}
+                      {selectedCampaignForAnalytics.failureReason && (
+                        <div className="p-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2">
+                          <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                          <span className="break-words">
+                            {selectedCampaignForAnalytics.failureReason}
+                          </span>
+                        </div>
+                      )}
+
+                      {/* 1. Delivery & Engagement Funnel */}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                            Delivery Funnel
+                          </span>
+                          {normalizeCampaignStatus(selectedCampaignForAnalytics.status) ===
+                            'running' && (
+                            <span className="inline-flex items-center gap-1.5 text-[10.5px] font-medium text-sky-700 dark:text-sky-300">
+                              <span className="w-1.5 h-1.5 rounded-full bg-sky-500 animate-pulse" />
+                              Live updates every 6s
+                            </span>
+                          )}
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              Targeted
+                            </div>
+                            <div className="text-base font-bold text-slate-900 dark:text-white mt-0.5 tabular-nums">
+                              {Number(
+                                campaignAuditData?.totalRecipients ??
+                                  selectedCampaignForAnalytics.totalRecipients ??
+                                  0
+                              ).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              Delivered
+                            </div>
+                            <div className="text-base font-bold text-emerald-700 dark:text-emerald-400 mt-0.5 tabular-nums">
+                              {Number(
+                                campaignAuditData?.deliveredCount ??
+                                  selectedCampaignForAnalytics.deliveredCount ??
+                                  0
+                              ).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              Read
+                            </div>
+                            <div className="text-base font-bold text-sky-700 dark:text-sky-400 mt-0.5 tabular-nums">
+                              {Number(
+                                campaignAuditData?.readCount ??
+                                  selectedCampaignForAnalytics.readCount ??
+                                  0
+                              ).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                          <div className="p-2.5 rounded-xl bg-white/85 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10">
+                            <div className="text-[10px] font-medium text-slate-500 dark:text-zinc-400">
+                              Failed
+                            </div>
+                            <div className="text-base font-bold text-rose-600 dark:text-rose-400 mt-0.5 tabular-nums">
+                              {Number(
+                                campaignAuditData?.failedCount ??
+                                  selectedCampaignForAnalytics.failedCount ??
+                                  0
+                              ).toLocaleString('en-IN')}
+                            </div>
+                          </div>
+                        </div>
+
+                        {selectedCampaignForAnalytics.liveStats && (
+                          <div className="px-2.5 py-2 rounded-xl bg-white/70 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] flex items-center justify-between text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                            <span>
+                              Sent:{' '}
+                              <strong className="text-slate-900 dark:text-white">
+                                {selectedCampaignForAnalytics.liveStats.sentCount.toLocaleString(
+                                  'en-IN'
+                                )}
+                              </strong>
+                            </span>
+                            <span>
+                              Pending:{' '}
+                              <strong className="text-slate-900 dark:text-white">
+                                {selectedCampaignForAnalytics.liveStats.pendingCount.toLocaleString(
+                                  'en-IN'
+                                )}
+                              </strong>
+                            </span>
+                            <span>
+                              Failed:{' '}
+                              <strong className="text-rose-600 dark:text-rose-400">
+                                {selectedCampaignForAnalytics.liveStats.failedCount.toLocaleString(
+                                  'en-IN'
+                                )}
+                              </strong>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 2. In-Flight Controls (normalized status check + TahoeConfirmPopover) */}
+                      {(() => {
+                        const st = normalizeCampaignStatus(selectedCampaignForAnalytics.status);
+                        if (st !== 'running' && st !== 'paused' && st !== 'scheduled') {
+                          return null;
+                        }
+                        return (
+                          <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                            <div className="p-3 rounded-xl bg-white/80 dark:bg-white/[0.04] border border-slate-200/75 dark:border-white/10 space-y-2">
+                              <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                                In-Flight Controls
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                {(st === 'running' || st === 'scheduled') && (
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === selectedCampaignForAnalytics._id}
+                                    onClick={() =>
+                                      void handleTogglePause(selectedCampaignForAnalytics)
+                                    }
+                                    className="h-8 px-3 rounded-xl text-xs font-semibold bg-slate-900/[0.06] hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-800 dark:text-zinc-100 transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40"
+                                  >
+                                    <Pause className="w-3.5 h-3.5" />
+                                    <span>Pause Dispatch</span>
+                                  </button>
+                                )}
+                                {st === 'paused' && (
+                                  <button
+                                    type="button"
+                                    disabled={busyActionId === selectedCampaignForAnalytics._id}
+                                    onClick={() =>
+                                      void handleTogglePause(selectedCampaignForAnalytics)
+                                    }
+                                    className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-40"
+                                  >
+                                    <Play className="w-3.5 h-3.5" />
+                                    <span>Resume Dispatch</span>
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) =>
+                                    setCancelConfirmState({
+                                      campaign: selectedCampaignForAnalytics,
+                                      anchorEl: e.currentTarget,
+                                    })
+                                  }
+                                  className="h-8 px-3 rounded-xl text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer inline-flex items-center gap-1.5"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Cancel Remaining</span>
+                                </button>
+                              </div>
+                            </div>
+                          </RoleGuard>
+                        );
+                      })()}
+
+                      {/* 3. Recipient Delivery Telemetry Audit */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100 tabular-nums">
+                            Recipient Audit ({filteredAuditRecipients.length.toLocaleString('en-IN')})
+                          </span>
+                          <button
+                            type="button"
+                            disabled={filteredAuditRecipients.length === 0}
+                            onClick={handleExportAuditCsv}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                          >
+                            <Download className="w-3 h-3" />
+                            <span>Export CSV</span>
+                          </button>
+                        </div>
+
+                        {/* Tahoe Search Well (null-safe filter) */}
+                        <div className="relative flex items-center h-8 rounded-xl salon-tahoe-search-well">
+                          <Search className="w-3.5 h-3.5 absolute left-2.5 text-slate-400 dark:text-zinc-400 pointer-events-none" />
+                          <input
+                            type="text"
+                            placeholder="Filter by phone, status, or error"
+                            value={auditSearchQuery}
+                            onChange={(e) => {
+                              setAuditSearchQuery(e.target.value);
+                              setAuditPage(1);
+                            }}
+                            aria-label="Filter recipient audit records"
+                            className="w-full h-full pl-8 pr-7 bg-transparent border-0 text-xs font-medium text-slate-800 dark:text-zinc-100 placeholder:font-normal placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:outline-none"
+                          />
+                          {auditSearchQuery && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setAuditSearchQuery('');
+                                setAuditPage(1);
+                              }}
+                              aria-label="Clear audit filter"
+                              className="absolute right-1.5 w-4 h-4 rounded-full bg-slate-300/75 hover:bg-slate-400/90 dark:bg-white/16 dark:hover:bg-white/28 text-slate-700 dark:text-zinc-200 inline-flex items-center justify-center cursor-pointer"
+                            >
+                              <X className="w-2.5 h-2.5" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Quick Audit Status Filter Chips */}
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {(
+                            [
+                              { id: 'all', label: 'All' },
+                              { id: 'delivered', label: 'Delivered' },
+                              { id: 'read', label: 'Read' },
+                              { id: 'failed', label: 'Failed' },
+                              { id: 'pending', label: 'Pending' },
+                            ] as const
+                          ).map((chip) => {
+                            const active = auditStatusFilter === chip.id;
                             return (
                               <button
-                                key={t.name}
+                                key={chip.id}
                                 type="button"
                                 onClick={() => {
-                                  setTargetTags((prev) =>
-                                    isSelected ? prev.filter((item) => item !== t.name) : [...prev, t.name]
-                                  );
+                                  setAuditStatusFilter(chip.id);
+                                  setAuditPage(1);
                                 }}
-                                className={`px-2.5 py-1 rounded-md text-xs border transition cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-[#008069] border-[#008069] text-white font-medium'
-                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                                className={`px-2 py-0.5 rounded-lg text-[10.5px] font-semibold border transition cursor-pointer ${
+                                  active
+                                    ? 'bg-slate-900/[0.08] dark:bg-white/[0.14] border-slate-300 dark:border-white/25 text-slate-900 dark:text-white'
+                                    : 'bg-white/70 dark:bg-white/[0.04] border-slate-200/75 dark:border-white/10 text-slate-600 dark:text-zinc-400 hover:text-slate-900 dark:hover:text-white'
                                 }`}
                               >
-                                {t.name}
-                                {t.count !== undefined ? ` (${t.count})` : ''}
+                                {chip.label}
                               </button>
                             );
                           })}
                         </div>
+
+                        {/* Scrollable Paginated Audit Table (all rows accessible, visible error details) */}
+                        <div className="rounded-xl bg-white/90 dark:bg-[#14151a] border border-slate-200/80 dark:border-white/10 overflow-hidden">
+                          {isLoadingAudit ? (
+                            <div className="p-6 text-center text-xs text-slate-400 dark:text-zinc-500">
+                              Loading delivery records
+                            </div>
+                          ) : filteredAuditRecipients.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-slate-400 dark:text-zinc-500">
+                              No recipient delivery records match this filter
+                            </div>
+                          ) : (
+                            <div
+                              className={`max-h-[300px] overflow-y-auto overflow-x-auto ${styles.tahoeScrollbar}`}
+                            >
+                              <table
+                                data-tahoe-grid-table="true"
+                                className="w-full text-left text-[11px] border-collapse"
+                              >
+                                <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#181920]/95">
+                                  <tr className="text-[10px] font-semibold text-slate-500 dark:text-zinc-400">
+                                    <th className="py-2 px-2.5 text-center align-middle whitespace-nowrap">
+                                      Recipient
+                                    </th>
+                                    <th className="py-2 px-2.5 text-center align-middle whitespace-nowrap">
+                                      Status
+                                    </th>
+                                    <th className="py-2 px-2.5 text-center align-middle whitespace-nowrap">
+                                      Time
+                                    </th>
+                                  </tr>
+                                </thead>
+                                <tbody>
+                                  {paginatedAuditRecipients.map((r, idx) => {
+                                    const badge = formatAuditStatusMeta(r.status);
+                                    return (
+                                      <tr
+                                        key={`${r.phone || 'row'}-${safeAuditPage}-${idx}`}
+                                        className="hover:bg-slate-900/[0.025] dark:hover:bg-white/[0.04]"
+                                      >
+                                        <td className="py-2 px-2.5 align-middle text-left">
+                                          <div className="font-medium text-slate-800 dark:text-zinc-100 tabular-nums whitespace-nowrap">
+                                            {r.phone || 'Unknown'}
+                                          </div>
+                                          {r.error && (
+                                            <div className="text-[10px] text-rose-600 dark:text-rose-400 mt-0.5 break-words leading-snug">
+                                              {r.error}
+                                            </div>
+                                          )}
+                                        </td>
+                                        <td className="py-2 px-2.5 align-middle text-center whitespace-nowrap">
+                                          <span
+                                            className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold border ${badge.badgeClass}`}
+                                          >
+                                            {badge.label}
+                                          </span>
+                                        </td>
+                                        <td className="py-2 px-2.5 align-middle text-center text-slate-500 dark:text-zinc-400 tabular-nums whitespace-nowrap">
+                                          {r.timestamp ? formatDateTimeShort(r.timestamp) : '—'}
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+
+                          {/* Audit Pagination Bar */}
+                          {filteredAuditRecipients.length > AUDIT_PAGE_SIZE && (
+                            <div className="px-2.5 py-1.5 border-t border-slate-200/75 dark:border-white/10 bg-slate-50/70 dark:bg-white/[0.02] flex items-center justify-between text-[10.5px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                              <span>
+                                {((safeAuditPage - 1) * AUDIT_PAGE_SIZE + 1).toLocaleString(
+                                  'en-IN'
+                                )}
+                                –
+                                {Math.min(
+                                  safeAuditPage * AUDIT_PAGE_SIZE,
+                                  filteredAuditRecipients.length
+                                ).toLocaleString('en-IN')}{' '}
+                                of {filteredAuditRecipients.length.toLocaleString('en-IN')}
+                              </span>
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  disabled={safeAuditPage <= 1}
+                                  onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                                  aria-label="Previous audit page"
+                                  className="w-6 h-6 rounded-md inline-flex items-center justify-center hover:bg-slate-900/[0.06] dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <span>
+                                  {safeAuditPage}/{totalAuditPages}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={safeAuditPage >= totalAuditPages}
+                                  onClick={() =>
+                                    setAuditPage((p) => Math.min(totalAuditPages, p + 1))
+                                  }
+                                  aria-label="Next audit page"
+                                  className="w-6 h-6 rounded-md inline-flex items-center justify-center hover:bg-slate-900/[0.06] dark:hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Inspector Footer */}
+                    <div className="px-4 py-3 border-t border-slate-200/80 dark:border-white/10 flex items-center justify-between text-xs shrink-0">
+                      <span className="text-slate-500 dark:text-zinc-400 tabular-nums">
+                        Estimate ₹
+                        {Number(selectedCampaignForAnalytics.estimatedCost || 0).toLocaleString(
+                          'en-IN',
+                          { minimumFractionDigits: 2, maximumFractionDigits: 2 }
+                        )}
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <RoleGuard allowed={['TENANT_ADMIN', 'SUPER_ADMIN']}>
+                          <button
+                            type="button"
+                            onClick={() => void handleCloneCampaign(selectedCampaignForAnalytics)}
+                            className="h-8 px-3 rounded-xl text-xs font-semibold salon-tahoe-control-pill text-slate-700 dark:text-zinc-200 inline-flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            <span>Clone</span>
+                          </button>
+                        </RoleGuard>
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCampaignForAnalytics(null)}
+                          className="h-8 px-3 rounded-xl text-xs font-semibold bg-slate-900/[0.06] hover:bg-slate-900/[0.1] dark:bg-white/[0.08] dark:hover:bg-white/[0.14] text-slate-700 dark:text-zinc-200 transition cursor-pointer"
+                        >
+                          Close
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </SalonSplitInspector>
+            </div>
+          </div>
+        ) : (
+          /* ══════════════════════════════════════════════════════════════════
+             VIEW MODE 2: @CONTAINER SPLIT-PANE BROADCAST CAMPAIGN STUDIO
+             ══════════════════════════════════════════════════════════════════ */
+          <div className="flex-1 min-h-0 overflow-y-auto @[920px]:overflow-hidden px-3 sm:px-5 py-3">
+            <div className="min-h-full @[920px]:h-full min-h-0 grid grid-cols-1 @[920px]:grid-cols-[1.15fr_390px] gap-3">
+              {/* ── LEFT PANE: COMPOSER & ADAPTIVE TARGETING ── */}
+              <form
+                onSubmit={handleLaunchBroadcast}
+                className="rounded-2xl salon-tahoe-table-shell flex flex-col min-h-0 overflow-hidden"
+              >
+                <div
+                  className={`flex-1 min-h-0 p-4 sm:p-5 overflow-y-auto overscroll-contain space-y-5 ${styles.tahoeScrollbar}`}
+                >
+                  {/* Calm Amber/White Tahoe Validation Banner */}
+                  {composerError && (
+                    <div className="px-3.5 py-2.5 bg-amber-50/90 dark:bg-amber-500/10 border border-amber-200/85 dark:border-amber-400/25 rounded-xl text-xs text-amber-900 dark:text-amber-200 flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 mt-0.5" />
+                        <span className="break-words">{composerError}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setComposerError(null)}
+                        aria-label="Dismiss warning"
+                        className="p-0.5 rounded-md text-amber-700/70 hover:text-amber-900 dark:text-amber-300/70 dark:hover:text-amber-100 cursor-pointer shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Campaign Title & Vertical Smart Presets */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="broadcast-campaign-title"
+                        className="text-xs font-semibold text-slate-800 dark:text-zinc-100"
+                      >
+                        Campaign Title
+                      </label>
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Workspace:{' '}
+                        <strong className="text-slate-700 dark:text-zinc-200">
+                          {verticalProfile.osDisplayName}
+                        </strong>
+                      </span>
+                    </div>
+                    <input
+                      id="broadcast-campaign-title"
+                      type="text"
+                      placeholder={`e.g. ${verticalProfile.broadcastPresets[0]?.title || 'Seasonal Campaign'}`}
+                      value={campaignTitle}
+                      onChange={(e) => setCampaignTitle(e.target.value)}
+                      className={INPUT_CLASS}
+                      required
+                    />
+
+                    {/* 1-Click Vertical Smart Presets */}
+                    <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Quick Presets:
+                      </span>
+                      {verticalProfile.broadcastPresets.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          onClick={() => applyDomainPreset(preset)}
+                          className="px-2.5 py-1 rounded-full text-[11px] font-medium bg-slate-900/[0.045] dark:bg-white/[0.06] hover:bg-teal-600/12 hover:text-teal-700 dark:hover:bg-teal-400/15 dark:hover:text-teal-300 text-slate-700 dark:text-zinc-300 transition cursor-pointer"
+                        >
+                          {preset.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Step 1: Approved Meta Template Selector */}
+                  <div className="space-y-2.5 pt-3 border-t border-slate-200/75 dark:border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                        1. Meta-Approved Template
+                      </label>
+                      <span className="text-[11px] text-teal-700 dark:text-teal-300 font-semibold tabular-nums">
+                        {templates.length.toLocaleString('en-IN')} approved
+                      </span>
+                    </div>
+
+                    {templates.length === 0 ? (
+                      <div className="p-3.5 rounded-xl bg-amber-50/80 dark:bg-amber-500/10 border border-amber-200/80 dark:border-amber-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                        <div className="space-y-0.5">
+                          <div className="text-xs font-semibold text-amber-900 dark:text-amber-200">
+                            No approved WhatsApp templates available
+                          </div>
+                          <p className="text-[11px] text-amber-800/85 dark:text-amber-200/80">
+                            Submit and sync at least one Meta-approved template before dispatching a
+                            broadcast
+                          </p>
+                        </div>
+                        {onNavigateTab && (
+                          <button
+                            type="button"
+                            onClick={() => onNavigateTab('templates')}
+                            className="h-8 px-3 rounded-xl text-xs font-semibold bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 text-white transition cursor-pointer shrink-0"
+                          >
+                            Open Templates
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <SalonSelect
+                        value={selectedTemplateName}
+                        onChange={(e) => setSelectedTemplateName(e.target.value)}
+                        hoverHighlightTone="default"
+                        aria-label="Select Meta-approved template"
+                        className={SELECT_CLASS}
+                        required
+                      >
+                        {templates.map((tpl) => (
+                          <option key={tpl._id} value={tpl.name}>
+                            {tpl.displayName || tpl.name} — {tpl.category} ({tpl.language})
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    )}
+                  </div>
+
+                  {/* Step 2: Dynamic Variable Mapping & Media Header */}
+                  <div className="space-y-3 pt-3 border-t border-slate-200/75 dark:border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                        2. Personalization Variables &amp; Media
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400 tabular-nums">
+                        {detectedVariableCount === 0
+                          ? 'No variables required'
+                          : `${detectedVariableCount} variable${
+                              detectedVariableCount === 1 ? '' : 's'
+                            } detected`}
+                      </span>
+                    </div>
+
+                    {/* Media Header URL input if template has media format */}
+                    {mediaHeaderType !== 'NONE' && (
+                      <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-1.5">
+                        <label
+                          htmlFor="broadcast-media-header"
+                          className="text-[11px] font-semibold text-slate-700 dark:text-zinc-200 flex items-center gap-1.5"
+                        >
+                          <FileText className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400" />
+                          <span>Campaign Media Header ({mediaHeaderType})</span>
+                        </label>
+                        <input
+                          id="broadcast-media-header"
+                          type="url"
+                          placeholder="https://example.com/assets/promotional-banner.jpg"
+                          value={mediaHeaderUrl}
+                          onChange={(e) => setMediaHeaderUrl(e.target.value)}
+                          className={INPUT_CLASS}
+                        />
+                      </div>
+                    )}
+
+                    {/* Variable Mappings (only rendered for actual detected {{N}} placeholders) */}
+                    {detectedVariableIndices.length === 0 ? (
+                      mediaHeaderType === 'NONE' && (
+                        <div className="px-3 py-2.5 rounded-xl salon-tahoe-inset-well text-[11.5px] text-slate-500 dark:text-zinc-400">
+                          This template uses static body copy with no dynamic parameters
+                        </div>
+                      )
+                    ) : (
+                      <div className="space-y-2.5">
+                        {detectedVariableIndices.map((varNum) => {
+                          const mapping = paramMappings[varNum] || {
+                            source: 'name',
+                            customValue: '',
+                            fallback: 'Valued Client',
+                          };
+
+                          return (
+                            <div
+                              key={varNum}
+                              className="p-3 rounded-xl salon-tahoe-inset-well space-y-2"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-xs font-semibold text-slate-800 dark:text-zinc-200 tabular-nums">
+                                  Variable {`{{${varNum}}}`}
+                                </span>
+                                <span className="text-[10.5px] text-slate-400 dark:text-zinc-500">
+                                  Substituted per recipient
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
+                                <div className="flex flex-col justify-end">
+                                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                    Data Source
+                                  </label>
+                                  <SalonSelect
+                                    value={mapping.source}
+                                    onChange={(e) => {
+                                      const newSource = e.target.value;
+                                      setParamMappings((prev) => ({
+                                        ...prev,
+                                        [varNum]: { ...mapping, source: newSource },
+                                      }));
+                                    }}
+                                    hoverHighlightTone="default"
+                                    aria-label={`Data source for variable ${varNum}`}
+                                    className={SELECT_CLASS}
+                                  >
+                                    <option value="name">Customer Full Name</option>
+                                    <option value="first_name">First Name Only</option>
+                                    <option value="phone">Contact Phone</option>
+                                    <option value="doctor">{verticalProfile.staffRoleLabel}</option>
+                                    <option value="date">Appointment / Next Date</option>
+                                    <option value="treatment">Service / Treatment</option>
+                                    <option value="custom">Static Text</option>
+                                  </SalonSelect>
+                                </div>
+
+                                <div>
+                                  <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                    {mapping.source === 'custom'
+                                      ? 'Static Value'
+                                      : 'Fallback (If Empty)'}
+                                  </label>
+                                  <input
+                                    type="text"
+                                    value={
+                                      mapping.source === 'custom'
+                                        ? mapping.customValue
+                                        : mapping.fallback
+                                    }
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setParamMappings((prev) => ({
+                                        ...prev,
+                                        [varNum]: {
+                                          ...mapping,
+                                          [mapping.source === 'custom'
+                                            ? 'customValue'
+                                            : 'fallback']: val,
+                                        },
+                                      }));
+                                    }}
+                                    placeholder={
+                                      mapping.source === 'custom'
+                                        ? 'e.g. Special Offer'
+                                        : 'Valued Client'
+                                    }
+                                    className={INPUT_CLASS}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Step 3: Adaptive Audience Segmentation & Real CSV Upload */}
+                  <div className="space-y-3 pt-3 border-t border-slate-200/75 dark:border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                        3. Audience Segmentation &amp; CSV List
+                      </span>
+                      {targetCustomerIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setTargetCustomerIds([])}
+                          className="text-xs font-semibold text-teal-700 dark:text-teal-300 hover:underline cursor-pointer tabular-nums"
+                        >
+                          Clear {targetCustomerIds.length.toLocaleString('en-IN')} selected
+                        </button>
                       )}
                     </div>
 
-                    {/* Universal Inactivity Window */}
-                    <div className="grid grid-cols-2 gap-2 items-end">
-                      <div className="flex flex-col justify-end">
-                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                          Inactive Dormancy Days
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          placeholder="e.g. 30 (inactive 30+ days)"
-                          value={targetInactiveDays}
-                          onChange={(e) => setTargetInactiveDays(e.target.value)}
-                          className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white outline-none tabular-nums"
-                        />
+                    {targetCustomerIds.length > 0 && csvRecipients.length === 0 ? (
+                      <div className="p-3 bg-teal-500/10 dark:bg-teal-400/10 border border-teal-500/20 dark:border-teal-400/20 rounded-xl text-xs text-teal-800 dark:text-teal-200 tabular-nums">
+                        Targeting <strong>{targetCustomerIds.length.toLocaleString('en-IN')}</strong>{' '}
+                        checked contact{targetCustomerIds.length === 1 ? '' : 's'} from Contacts
                       </div>
-
-                      {/* CSV File Upload for Custom Batches */}
-                      <div className="flex flex-col justify-end">
-                        <label className="block text-xs text-slate-500 dark:text-slate-400 mb-1">
-                          Upload Custom CSV (Optional)
-                        </label>
-                        <label className="flex items-center gap-1.5 px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-700 dark:text-slate-300 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800 transition overflow-hidden text-ellipsis whitespace-nowrap">
-                          <UploadCloud className="w-3.5 h-3.5 text-[#008069] shrink-0" />
-                          <span className="truncate">
-                            {csvFileName ? `${csvFileName} (${csvRecipientCount})` : 'Choose CSV...'}
-                          </span>
-                          <input type="file" accept=".csv" onChange={handleCsvUpload} className="hidden" />
-                        </label>
-                      </div>
-                    </div>
-
-                    {/* Dynamic 4-OS Domain Specific Controls */}
-                    {activeDomain === 'dental' && (
-                      <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2">
-                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Clinic OS Smart Connectors
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 items-end">
-                          <div className="flex flex-col justify-end">
-                            <label className="block text-[10px] text-slate-400 mb-1">Hygiene Recall Due</label>
-                            <select
-                              value={dentalRecallOverdueDays}
-                              onChange={(e) => setDentalRecallOverdueDays(e.target.value)}
-                              className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
-                            >
-                              <option value="">Any Hygiene Status</option>
-                              <option value="180">Overdue &gt; 6 Months</option>
-                              <option value="365">Overdue &gt; 1 Year</option>
-                            </select>
+                    ) : (
+                      <div className="space-y-3">
+                        {/* Real RFC-4180 CSV Upload Zone */}
+                        <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-semibold text-slate-800 dark:text-zinc-100 flex items-center gap-1.5">
+                                <FileSpreadsheet className="w-3.5 h-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                <span>Upload Custom CSV Audience (Optional)</span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 dark:text-zinc-400 mt-0.5">
+                                Columns: phone (required) and name (optional), overrides CRM filters
+                                when attached
+                              </p>
+                            </div>
+                            {csvFileName && (
+                              <button
+                                type="button"
+                                onClick={handleClearCsv}
+                                className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer shrink-0"
+                              >
+                                Remove CSV
+                              </button>
+                            )}
                           </div>
-                          <div className="flex items-center gap-2 pb-1">
+
+                          <label className="flex items-start gap-2 px-3 py-2 text-xs bg-white/90 dark:bg-[#14161c] border border-dashed border-slate-300 dark:border-white/20 rounded-xl text-slate-700 dark:text-zinc-200 cursor-pointer hover:border-teal-600/60 dark:hover:border-teal-400/50 transition">
+                            <UploadCloud className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                            <span className="min-w-0 flex-1 whitespace-normal break-words leading-snug">
+                              {csvFileName ? (
+                                <>
+                                  <strong className="font-semibold text-slate-900 dark:text-white">
+                                    {csvFileName}
+                                  </strong>{' '}
+                                  <span className="text-teal-700 dark:text-teal-300 font-semibold tabular-nums">
+                                    ({csvRecipients.length.toLocaleString('en-IN')} valid)
+                                  </span>
+                                </>
+                              ) : (
+                                'Choose CSV file'
+                              )}
+                            </span>
                             <input
-                              type="checkbox"
-                              id="pendingLedger"
-                              checked={hasPendingBalance}
-                              onChange={(e) => setHasPendingBalance(e.target.checked)}
-                              className="rounded border-slate-300 text-[#008069] focus:ring-0"
+                              ref={csvInputRef}
+                              type="file"
+                              accept=".csv,text/csv"
+                              onChange={handleCsvUpload}
+                              className="hidden"
                             />
-                            <label htmlFor="pendingLedger" className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                              Pending Ledger Balance
-                            </label>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                          </label>
 
-                    {activeDomain === 'salon' && (
-                      <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2">
-                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          Salon OS Smart Connectors
-                        </div>
-                        <div className="grid grid-cols-2 gap-2 items-end">
-                          <div className="flex flex-col justify-end">
-                            <label className="block text-[10px] text-slate-400 mb-1">Service Category</label>
-                            <select
-                              value={salonServices[0] || ''}
-                              onChange={(e) => setSalonServices(e.target.value ? [e.target.value] : [])}
-                              className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
-                            >
-                              <option value="">All Salon &amp; Spa Treatments</option>
-                              <option value="Hair Color & Balayage">Hair Color &amp; Balayage</option>
-                              <option value="Keratin & Hair Spa">Keratin &amp; Hair Spa</option>
-                              <option value="Bridal & Grooming">Bridal &amp; Grooming</option>
-                            </select>
-                          </div>
-                          <div className="flex items-center gap-2 pb-1">
-                            <input
-                              type="checkbox"
-                              id="salonMembershipExpiring"
-                              checked={membershipExpiring}
-                              onChange={(e) => setMembershipExpiring(e.target.checked)}
-                              className="rounded border-slate-300 text-[#008069] focus:ring-0"
-                            />
-                            <label htmlFor="salonMembershipExpiring" className="text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                              VIP Membership Expiring
-                            </label>
-                          </div>
-                        </div>
-                      </div>
-                    )}
+                          {/* Parsed CSV Summary & Preview Sample */}
+                          {csvFileName && csvParseMeta && (
+                            <div className="space-y-2 pt-0.5">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 dark:text-zinc-300 tabular-nums">
+                                <span>
+                                  Valid:{' '}
+                                  <strong className="text-teal-700 dark:text-teal-300">
+                                    {csvRecipients.length.toLocaleString('en-IN')}
+                                  </strong>
+                                </span>
+                                {csvParseMeta.duplicateCount > 0 && (
+                                  <span>
+                                    Duplicates merged:{' '}
+                                    <strong>
+                                      {csvParseMeta.duplicateCount.toLocaleString('en-IN')}
+                                    </strong>
+                                  </span>
+                                )}
+                                {csvParseMeta.invalidCount > 0 && (
+                                  <span className="text-amber-700 dark:text-amber-300">
+                                    Skipped invalid:{' '}
+                                    <strong>
+                                      {csvParseMeta.invalidCount.toLocaleString('en-IN')}
+                                    </strong>
+                                  </span>
+                                )}
+                              </div>
 
-                    {(activeDomain === 'developer_os' || activeDomain === 'real_estate' || activeDomain === 'broker_os') && (
-                      <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2">
-                        <div className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          {verticalProfile.osDisplayName} Smart Connectors
+                              {csvRecipients.length > 0 && (
+                                <div className="rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/75 dark:border-white/10 divide-y divide-slate-100 dark:divide-white/[0.06]">
+                                  {csvRecipients.slice(0, 4).map((r) => (
+                                    <div
+                                      key={r.phone}
+                                      className="px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]"
+                                    >
+                                      <span className="font-medium text-slate-800 dark:text-zinc-200 truncate">
+                                        {r.name || 'No name'}
+                                      </span>
+                                      <span className="text-slate-500 dark:text-zinc-400 tabular-nums shrink-0">
+                                        {r.phone}
+                                      </span>
+                                    </div>
+                                  ))}
+                                  {csvRecipients.length > 4 && (
+                                    <div className="px-2.5 py-1 text-[10.5px] text-slate-400 dark:text-zinc-500 tabular-nums">
+                                      +{(csvRecipients.length - 4).toLocaleString('en-IN')} more
+                                      recipients in CSV
+                                    </div>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
-                        <div className="grid grid-cols-2 gap-2 items-end">
-                          <div className="flex flex-col justify-end">
-                            <label className="block text-[10px] text-slate-400 mb-1">
-                              {activeDomain === 'broker_os' ? 'Mandate / Listing Focus' : 'Project & Tower Focus'}
-                            </label>
-                            <select
-                              value={propertyTags[0] || ''}
-                              onChange={(e) => setPropertyTags(e.target.value ? [e.target.value] : [])}
-                              className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
-                            >
-                              <option value="">All Inventory Inquiries</option>
-                              <option value="3BHK Luxury">3BHK Luxury Residences</option>
-                              <option value="Penthouse">Skyline Penthouses</option>
-                              <option value="Commercial Lease">Commercial &amp; Retail</option>
-                            </select>
-                          </div>
-                          <div className="flex flex-col justify-end">
-                            <label className="block text-[10px] text-slate-400 mb-1">Ticket Budget Band</label>
-                            <select
-                              value={budgetTier}
-                              onChange={(e) => setBudgetTier(e.target.value)}
-                              className="w-full px-2 py-1 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-800 dark:text-slate-200"
-                            >
-                              <option value="">All Budgets</option>
-                              <option value="1Cr-3Cr">₹1 Cr – ₹3 Cr</option>
-                              <option value="3Cr+">₹3 Cr+ Luxury</option>
-                            </select>
-                          </div>
-                        </div>
+
+                        {/* CRM Segment Controls (shown when no CSV overrides) */}
+                        {csvRecipients.length === 0 && (
+                          <>
+                            {/* Contact Labels */}
+                            <div>
+                              <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1.5">
+                                Filter by Contact Labels
+                              </label>
+                              {availableTags.length === 0 ? (
+                                <p className="text-xs text-slate-400 dark:text-zinc-500">
+                                  No contact labels configured yet
+                                </p>
+                              ) : (
+                                <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                                  {availableTags.map((t) => {
+                                    const isSelected = targetTags.includes(t.name);
+                                    return (
+                                      <button
+                                        key={t.name}
+                                        type="button"
+                                        onClick={() => {
+                                          setTargetTags((prev) =>
+                                            isSelected
+                                              ? prev.filter((item) => item !== t.name)
+                                              : [...prev, t.name]
+                                          );
+                                        }}
+                                        className={`px-2.5 py-1 rounded-lg text-xs border transition cursor-pointer tabular-nums ${
+                                          isSelected
+                                            ? 'bg-teal-700 border-teal-700 dark:bg-teal-600 dark:border-teal-600 text-white font-semibold'
+                                            : 'bg-white/90 dark:bg-[#14161c] border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-300 hover:border-slate-300 dark:hover:border-white/25'
+                                        }`}
+                                      >
+                                        {t.name}
+                                        {t.count !== undefined
+                                          ? ` (${t.count.toLocaleString('en-IN')})`
+                                          : ''}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Dormancy Window */}
+                            <div>
+                              <label
+                                htmlFor="broadcast-inactive-days"
+                                className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1"
+                              >
+                                Inactive Dormancy Days
+                              </label>
+                              <input
+                                id="broadcast-inactive-days"
+                                type="number"
+                                min={1}
+                                placeholder="e.g. 30 (inactive 30+ days)"
+                                value={targetInactiveDays}
+                                onChange={(e) => setTargetInactiveDays(e.target.value)}
+                                className={`${INPUT_CLASS} tabular-nums`}
+                              />
+                            </div>
+
+                            {/* Dynamic 4-OS Domain Smart Connectors */}
+                            {activeDomain === 'dental' && (
+                              <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+                                <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                                  Clinic OS Smart Connectors
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                                  <div className="flex flex-col justify-end">
+                                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                      Hygiene Recall Due
+                                    </label>
+                                    <SalonSelect
+                                      value={dentalRecallOverdueDays}
+                                      onChange={(e) => setDentalRecallOverdueDays(e.target.value)}
+                                      hoverHighlightTone="default"
+                                      aria-label="Hygiene recall due filter"
+                                      className={SELECT_CLASS}
+                                    >
+                                      <option value="">Any Hygiene Status</option>
+                                      <option value="180">Overdue &gt; 6 Months</option>
+                                      <option value="365">Overdue &gt; 1 Year</option>
+                                    </SalonSelect>
+                                  </div>
+                                  <div className="pb-1">
+                                    <TahoeSwitchRow
+                                      checked={hasPendingBalance}
+                                      onChange={setHasPendingBalance}
+                                      title="Pending Ledger Balance"
+                                      size="mini"
+                                      accent="teal"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {activeDomain === 'salon' && (
+                              <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+                                <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                                  Salon OS Smart Connectors
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                                  <div className="flex flex-col justify-end">
+                                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                      Service Category
+                                    </label>
+                                    <SalonSelect
+                                      value={salonServices[0] || ''}
+                                      onChange={(e) =>
+                                        setSalonServices(e.target.value ? [e.target.value] : [])
+                                      }
+                                      hoverHighlightTone="default"
+                                      aria-label="Salon service category filter"
+                                      className={SELECT_CLASS}
+                                    >
+                                      <option value="">All Salon &amp; Spa Treatments</option>
+                                      <option value="Hair Color & Balayage">
+                                        Hair Color &amp; Balayage
+                                      </option>
+                                      <option value="Keratin & Hair Spa">
+                                        Keratin &amp; Hair Spa
+                                      </option>
+                                      <option value="Bridal & Grooming">
+                                        Bridal &amp; Grooming
+                                      </option>
+                                    </SalonSelect>
+                                  </div>
+                                  <div className="pb-1">
+                                    <TahoeSwitchRow
+                                      checked={membershipExpiring}
+                                      onChange={setMembershipExpiring}
+                                      title="VIP Membership Expiring"
+                                      size="mini"
+                                      accent="teal"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+
+                            {(activeDomain === 'developer_os' ||
+                              activeDomain === 'real_estate' ||
+                              activeDomain === 'broker_os') && (
+                              <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2.5">
+                                <div className="text-xs font-semibold text-slate-800 dark:text-zinc-200">
+                                  {verticalProfile.osDisplayName} Smart Connectors
+                                </div>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                                  <div className="flex flex-col justify-end">
+                                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                      {activeDomain === 'broker_os'
+                                        ? 'Mandate / Listing Focus'
+                                        : 'Project & Tower Focus'}
+                                    </label>
+                                    <SalonSelect
+                                      value={propertyTags[0] || ''}
+                                      onChange={(e) =>
+                                        setPropertyTags(e.target.value ? [e.target.value] : [])
+                                      }
+                                      hoverHighlightTone="default"
+                                      aria-label="Property focus filter"
+                                      className={SELECT_CLASS}
+                                    >
+                                      <option value="">All Inventory Inquiries</option>
+                                      <option value="3BHK Luxury">3BHK Luxury Residences</option>
+                                      <option value="Penthouse">Skyline Penthouses</option>
+                                      <option value="Commercial Lease">
+                                        Commercial &amp; Retail
+                                      </option>
+                                    </SalonSelect>
+                                  </div>
+                                  <div className="flex flex-col justify-end">
+                                    <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                      Ticket Budget Band
+                                    </label>
+                                    <SalonSelect
+                                      value={budgetTier}
+                                      onChange={(e) => setBudgetTier(e.target.value)}
+                                      hoverHighlightTone="default"
+                                      aria-label="Ticket budget band filter"
+                                      className={SELECT_CLASS}
+                                    >
+                                      <option value="">All Budgets</option>
+                                      <option value="1Cr-3Cr">₹1 Cr – ₹3 Cr</option>
+                                      <option value="3Cr+">₹3 Cr+ Luxury</option>
+                                    </SalonSelect>
+                                  </div>
+                                </div>
+                              </div>
+                            )}
+                          </>
+                        )}
                       </div>
                     )}
                   </div>
-                )}
-              </div>
 
-              {/* Step 4: Intelligent Safety Pacing & Trigger */}
-              <div className="space-y-3 pt-2 border-t border-slate-200/50 dark:border-slate-800/60">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-semibold text-slate-800 dark:text-white">
-                    4. Anti-Ban Safety Pacing & Schedule
-                  </label>
-                  <span className="text-[11px] text-slate-400">Meta Quality Protection</span>
-                </div>
+                  {/* Step 4: Anti-Ban Safety Pacing & Schedule */}
+                  <div className="space-y-3 pt-3 border-t border-slate-200/75 dark:border-white/10">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-800 dark:text-zinc-100">
+                        4. Safety Pacing &amp; Schedule
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-zinc-400">
+                        Meta Quality Protection
+                      </span>
+                    </div>
 
-                <div className="grid grid-cols-2 gap-3 items-end">
-                  <div className="flex flex-col justify-end">
-                    <label className="block text-[11px] text-slate-500 dark:text-slate-400 mb-1">
-                      Dispatch Rate Limit
-                    </label>
-                    <select
-                      value={pacingRate}
-                      onChange={(e) => setPacingRate(Number(e.target.value))}
-                      className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white outline-none"
-                    >
-                      <option value={40}>40 msg/sec (Conservative)</option>
-                      <option value={80}>80 msg/sec (Safe Rate Recommended)</option>
-                      <option value={120}>120 msg/sec (High Volume Tier)</option>
-                    </select>
-                  </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                      <div className="flex flex-col justify-end">
+                        <label className="block text-[11px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                          Dispatch Rate Limit
+                        </label>
+                        <SalonSelect
+                          value={String(pacingRate)}
+                          onChange={(e) => setPacingRate(Number(e.target.value))}
+                          hoverHighlightTone="default"
+                          aria-label="Dispatch rate limit"
+                          className={SELECT_CLASS}
+                        >
+                          <option value="40">40 msg/sec (Conservative)</option>
+                          <option value="80">80 msg/sec (Recommended)</option>
+                          <option value="120">120 msg/sec (High Volume)</option>
+                        </SalonSelect>
+                      </div>
 
-                  <div className="flex flex-col justify-end">
-                    <div
-                      onClick={() => setQuietHoursEnabled(!quietHoursEnabled)}
-                      className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none py-1.5"
-                    >
-                      <span>Quiet Hours Guard (9 PM - 8 AM)</span>
-                      <TahoeSwitch
-                        checked={quietHoursEnabled}
-                        onChange={setQuietHoursEnabled}
-                        label="Quiet Hours Guard (9 PM - 8 AM)"
-                        size="mini"
-                        accent="emerald"
+                      <div className="p-2.5 rounded-xl salon-tahoe-inset-well">
+                        <div
+                          onClick={() => setQuietHoursEnabled((prev) => !prev)}
+                          className="flex items-center justify-between gap-2 text-xs text-slate-700 dark:text-zinc-200 cursor-pointer select-none"
+                        >
+                          <span className="font-medium">Quiet Hours (9 PM – 8 AM)</span>
+                          <TahoeSwitch
+                            checked={quietHoursEnabled}
+                            onChange={setQuietHoursEnabled}
+                            label="Quiet Hours Guard (9 PM to 8 AM)"
+                            size="mini"
+                            accent="teal"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Scheduling Mode Segmented Control */}
+                    <div className="space-y-2.5">
+                      <SalonSegmentedControl<'immediate' | 'later'>
+                        layoutId="broadcast-schedule-mode"
+                        ariaLabel="Broadcast dispatch timing"
+                        compact={false}
+                        equalWidth={true}
+                        className="w-full"
+                        value={scheduleType}
+                        onChange={(next) => {
+                          setScheduleType(next);
+                          if (next === 'later' && (!scheduledDate || !scheduledTime)) {
+                            const slot = getDefaultScheduleSlot();
+                            setScheduledDate(slot.date);
+                            setScheduledTime(slot.time);
+                          }
+                        }}
+                        options={[
+                          {
+                            value: 'immediate',
+                            label: (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Send className="w-3.5 h-3.5 shrink-0" />
+                                <span>Send Now</span>
+                              </span>
+                            ),
+                          },
+                          {
+                            value: 'later',
+                            label: (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Clock className="w-3.5 h-3.5 shrink-0" />
+                                <span>Schedule Later</span>
+                              </span>
+                            ),
+                          },
+                        ]}
                       />
+
+                      {scheduleType === 'later' && (
+                        <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-2">
+                          <div className="text-[11px] font-medium text-slate-500 dark:text-zinc-400">
+                            Broadcast Schedule (Asia/Kolkata)
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <div>
+                              <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                Date
+                              </label>
+                              <SalonDatePicker
+                                value={scheduledDate}
+                                onValueChange={setScheduledDate}
+                                min={todayIso}
+                                required
+                                aria-label="Broadcast date"
+                                className={PICKER_CLASS}
+                              />
+                            </div>
+                            <div>
+                              <label className="block text-[10.5px] font-medium text-slate-500 dark:text-zinc-400 mb-1">
+                                Time
+                              </label>
+                              <SalonTimePicker
+                                value={scheduledTime}
+                                onValueChange={setScheduledTime}
+                                step={300}
+                                required
+                                aria-label="Broadcast time"
+                                className={PICKER_CLASS}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
 
-                {/* Scheduling Trigger */}
-                <div>
-                  <div className="grid grid-cols-2 gap-2 mt-2">
-                    <button
-                      type="button"
-                      onClick={() => setScheduleType('immediate')}
-                      className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer ${
-                        scheduleType === 'immediate'
-                          ? 'border-[#008069] bg-[#008069] text-white shadow-xs'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <Send className="w-3.5 h-3.5" />
-                      <span>Send Immediately</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setScheduleType('later')}
-                      className={`py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-2 transition cursor-pointer ${
-                        scheduleType === 'later'
-                          ? 'border-[#008069] bg-[#008069] text-white shadow-xs'
-                          : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300'
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      <span>Schedule for Later</span>
-                    </button>
-                  </div>
-
-                  {scheduleType === 'later' && (
-                    <div className="mt-2.5">
-                      <label className="block text-[11px] text-slate-400 mb-1">
-                        Select Future Broadcast Date & Time (Asia/Kolkata)
-                      </label>
-                      <input
-                        type="datetime-local"
-                        value={scheduledDateTime}
-                        onChange={(e) => setScheduledDateTime(e.target.value)}
-                        className="w-full px-3 py-1.5 text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-md text-slate-900 dark:text-white outline-none"
-                        required={scheduleType === 'later'}
-                      />
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Submit & Cancel Buttons */}
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-200/50 dark:border-slate-800/60">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('pipeline')}
-                  disabled={isSubmitting}
-                  className="px-4 py-2 text-xs font-medium text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={isSubmitting || !selectedTemplateName || audienceCount === 0}
-                  className="flex items-center gap-2 px-5 py-2 text-xs font-semibold text-white bg-[#008069] hover:bg-[#00725c] rounded-lg shadow-xs transition cursor-pointer disabled:opacity-50"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>
-                    {isSubmitting
-                      ? 'Queueing Dispatches...'
-                      : scheduleType === 'immediate'
-                      ? `Dispatch to ${audienceCount} Contacts`
-                      : `Schedule for ${audienceCount} Contacts`}
-                  </span>
-                </button>
-              </div>
-            </form>
-
-            {/* ── RIGHT PANE: LIVE WHATSAPP SIMULATOR & TELEMETRY ── */}
-            <div className="p-6 bg-black/5 dark:bg-white/5 flex flex-col justify-between overflow-y-auto space-y-4">
-              <div className="space-y-4">
-                {/* Simulator Header & Contact Switcher */}
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-white">
-                    <Smartphone className="w-4 h-4 text-[#008069]" />
-                    <span>Live WhatsApp Preview</span>
-                  </div>
-
-                  {/* Sample Switcher */}
-                  <select
-                    value={activePreviewSampleIndex}
-                    onChange={(e) => setActivePreviewSampleIndex(Number(e.target.value))}
-                    className="px-2.5 py-1 text-[11px] bg-white/80 dark:bg-white/10 border border-slate-200/80 dark:border-white/15 rounded-full text-slate-700 dark:text-slate-200 outline-none cursor-pointer"
+                {/* Form Sticky Footer */}
+                <div className="px-4 sm:px-5 py-3 border-t border-slate-200/75 dark:border-white/10 flex items-center justify-between gap-3 shrink-0 bg-white/60 dark:bg-[#14151a]/70">
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('pipeline')}
+                    disabled={isSubmitting}
+                    className="h-8 px-3.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-zinc-300 hover:bg-slate-900/[0.05] dark:hover:bg-white/[0.08] transition cursor-pointer disabled:opacity-40"
                   >
-                    {verticalProfile.previewSamples.map((s, idx) => (
-                      <option key={s.name} value={idx}>
-                        Preview: {s.name}
-                      </option>
-                    ))}
-                  </select>
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      isSubmitting ||
+                      !selectedTemplateName ||
+                      isCalculatingAudience ||
+                      audienceCount === null ||
+                      audienceCount === 0
+                    }
+                    className="h-8 px-4 rounded-xl text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-700 shadow-2xs transition inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed tabular-nums"
+                  >
+                    <Send className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {isSubmitting
+                        ? 'Queueing dispatches'
+                        : isCalculatingAudience || audienceCount === null
+                        ? 'Calculating audience'
+                        : scheduleType === 'immediate'
+                        ? `Dispatch to ${audienceCount.toLocaleString('en-IN')} Contacts`
+                        : `Schedule for ${audienceCount.toLocaleString('en-IN')} Contacts`}
+                    </span>
+                  </button>
+                </div>
+              </form>
+
+              {/* ── RIGHT PANE: WHATSAPP SIMULATOR & AUDIENCE FORECAST ── */}
+              <div
+                className={`rounded-2xl salon-tahoe-table-shell p-4 flex flex-col justify-between gap-4 @[920px]:min-h-0 @[920px]:overflow-y-auto overscroll-contain ${styles.tahoeScrollbar}`}
+              >
+                <div className="space-y-3.5">
+                  {/* Simulator Header & Sample Switcher */}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-zinc-100 shrink-0">
+                      <Smartphone className="w-4 h-4 text-teal-600 dark:text-teal-400" />
+                      <span>WhatsApp Preview</span>
+                    </div>
+
+                    <div className="w-44 min-w-0">
+                      <SalonSelect
+                        value={String(activePreviewSampleIndex)}
+                        onChange={(e) => setActivePreviewSampleIndex(Number(e.target.value))}
+                        hoverHighlightTone="default"
+                        aria-label="Select preview contact sample"
+                        className="w-full px-2.5 py-1 text-[11px] rounded-xl bg-white/90 dark:bg-[#14161c] border border-slate-200/85 dark:border-white/12 text-slate-700 dark:text-zinc-200 font-medium"
+                      >
+                        {verticalProfile.previewSamples.map((s, idx) => (
+                          <option key={s.name} value={String(idx)}>
+                            Sample: {s.name}
+                          </option>
+                        ))}
+                      </SalonSelect>
+                    </div>
+                  </div>
+
+                  {/* Shared WhatsApp Thread Preview (zero decorative "Live" pill) */}
+                  <WhatsAppThreadPreview
+                    isDarkMode={isDark}
+                    businessName={tenant?.name || verticalProfile.defaultOrgFallback}
+                    subtitle="Official Business Account"
+                    headerFormat={
+                      mediaHeaderType !== 'NONE'
+                        ? mediaHeaderType
+                        : currentTemplate?.components?.find((c) => c.type === 'HEADER')?.format ||
+                          'TEXT'
+                    }
+                    headerText={
+                      currentTemplate?.components?.find((c) => c.type === 'HEADER')?.text ||
+                      currentTemplate?.displayName ||
+                      currentTemplate?.name
+                    }
+                    mediaHeaderUrl={mediaHeaderUrl.trim() || undefined}
+                    bodyContent={previewBodyText}
+                    footerText={
+                      currentTemplate?.components?.find((c) => c.type === 'FOOTER')?.text ||
+                      `${templateCategory} Campaign`
+                    }
+                    timestamp="12:00 PM"
+                    buttons={currentTemplate?.components?.find((c) => c.type === 'BUTTONS')?.buttons}
+                    showComposerPreview={true}
+                    className="min-h-[320px]"
+                  />
+
+                  {/* Audience & Cost Forecast Card */}
+                  <div className="p-3.5 rounded-xl bg-white/85 dark:bg-[#14161c] border border-slate-200/80 dark:border-white/10 space-y-2 text-xs tabular-nums">
+                    <div className="flex items-center justify-between pb-1.5 border-b border-slate-200/70 dark:border-white/[0.08]">
+                      <span className="font-semibold text-slate-800 dark:text-zinc-100">
+                        Audience &amp; Cost Forecast
+                      </span>
+                      <span className="text-[10.5px] font-medium text-slate-500 dark:text-zinc-400">
+                        {isCalculatingAudience
+                          ? 'Calculating'
+                          : audienceCount === null
+                          ? 'Pending'
+                          : 'Ready'}
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-zinc-400">
+                        {csvRecipients.length > 0 ? 'Eligible CSV Contacts' : 'Target Contacts'}
+                      </span>
+                      <span className="font-semibold text-slate-900 dark:text-white">
+                        {audienceCount === null
+                          ? '—'
+                          : audienceCount.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+
+                    {optOutExcluded > 0 && (
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-slate-500 dark:text-zinc-400">
+                          Opted-out Excluded
+                        </span>
+                        <span className="font-medium text-amber-700 dark:text-amber-300">
+                          {optOutExcluded.toLocaleString('en-IN')}
+                        </span>
+                      </div>
+                    )}
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-500 dark:text-zinc-400">Rate Tier</span>
+                      <span className="font-medium text-slate-700 dark:text-zinc-200">
+                        {templateCategory} (₹{metaCategoryRate.toFixed(2)}/msg)
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between pt-1.5 border-t border-slate-200/70 dark:border-white/[0.08]">
+                      <span className="text-slate-500 dark:text-zinc-400">
+                        Estimated Meta Spend
+                      </span>
+                      <span className="font-semibold text-teal-700 dark:text-teal-300">
+                        {estimatedTentativeSpend !== null && estimatedTentativeMax !== null
+                          ? `₹${estimatedTentativeSpend} – ₹${estimatedTentativeMax}`
+                          : '—'}
+                      </span>
+                    </div>
+
+                    <p className="text-[10.5px] text-slate-400 dark:text-zinc-500 pt-0.5 leading-snug">
+                      Service conversations inside an active 24h customer window are billed at
+                      ₹0.00 by Meta
+                    </p>
+                  </div>
                 </div>
 
-                {/* Shared macOS Tahoe WhatsApp Device Preview */}
-                <WhatsAppThreadPreview
-                  isDarkMode={isDark}
-                  businessName={tenant?.name || verticalProfile.defaultOrgFallback}
-                  subtitle="Official Business Account"
-                  headerRightSlot={
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-medium bg-[#008069]/12 dark:bg-emerald-500/20 text-[#008069] dark:text-emerald-300 border border-[#008069]/20">
-                      Live
-                    </span>
-                  }
-                  headerFormat={
-                    mediaHeaderType !== 'NONE'
-                      ? mediaHeaderType
-                      : currentTemplate?.components?.find((c) => c.type === 'HEADER')?.format || 'TEXT'
-                  }
-                  headerText={
-                    currentTemplate?.components?.find((c) => c.type === 'HEADER')?.text ||
-                    currentTemplate?.displayName ||
-                    currentTemplate?.name
-                  }
-                  mediaHeaderUrl={mediaHeaderUrl.trim() || undefined}
-                  bodyContent={previewBodyText}
-                  footerText={
-                    currentTemplate?.components?.find((c) => c.type === 'FOOTER')?.text ||
-                    `${templateCategory} Campaign`
-                  }
-                  timestamp="12:00 PM"
-                  buttons={currentTemplate?.components?.find((c) => c.type === 'BUTTONS')?.buttons}
-                  showComposerPreview={true}
-                  className="min-h-[340px]"
-                />
-
-                {/* ── Meta Pay-As-You-Go Cost & Audience Forecaster ── */}
-                <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/60 dark:border-slate-800 space-y-2 text-xs">
-                  <div className="flex items-center justify-between pb-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="font-semibold text-slate-800 dark:text-white">
-                      Live Audience & Cost Forecast
-                    </span>
-                    <span className="text-[10px] text-slate-400">
-                      {isCalculatingAudience ? 'Calculating...' : 'Ready'}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Target Contacts</span>
-                    <span className="font-semibold text-slate-900 dark:text-white">
-                      {audienceCount}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-500 dark:text-slate-400">Rate Tier</span>
-                    <span className="font-medium text-slate-700 dark:text-slate-300">
-                      {templateCategory} (~₹{metaCategoryRate.toFixed(2)}/msg)
-                    </span>
-                  </div>
-
-                  <div className="flex items-center justify-between pt-1 border-t border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500 dark:text-slate-400">Tentative Meta Billing</span>
-                    <span className="font-semibold text-[#008069] dark:text-emerald-400">
-                      ~₹{estimatedTentativeSpend} – ₹{estimatedTentativeMax}
-                    </span>
-                  </div>
-
-                  <p className="text-[10px] text-slate-400 pt-1 leading-normal">
-                    Free care conversations (within active 24h windows) are billed at ₹0.00 by Meta.
-                  </p>
+                {/* Anti-Ban Safety Notice */}
+                <div className="p-3 rounded-xl bg-teal-500/[0.07] dark:bg-teal-400/[0.08] border border-teal-500/20 dark:border-teal-400/20 text-[11px] text-teal-900 dark:text-teal-200 flex items-start gap-2">
+                  <ShieldCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0 mt-0.5" />
+                  <span className="tabular-nums leading-snug">
+                    Dispatch guard paces traffic at <strong>{pacingRate} msg/sec</strong> with
+                    automatic pause if delivery errors exceed 2%
+                  </span>
                 </div>
-              </div>
-
-              {/* Anti-Ban Safety Notice */}
-              <div className="p-3 rounded-lg bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-800/40 text-[11px] text-emerald-800 dark:text-emerald-200 flex items-start gap-2">
-                <ShieldCheck className="w-4 h-4 text-[#008069] shrink-0 mt-0.5" />
-                <span>
-                  Anti-ban protection will pace dispatches at <strong>{pacingRate} msg/sec</strong> with an automatic circuit breaker if error rates exceed 2%.
-                </span>
               </div>
             </div>
           </div>
         )}
       </div>
-
-      {/* ══════════════════════════════════════════════════════════════════
-         SLIDE-OVER TAHOE ANALYTICS DRAWER
-         ══════════════════════════════════════════════════════════════════ */}
-      <AnimatePresence>
-        {selectedCampaignForAnalytics && (
-          <div className="fixed inset-0 z-50 flex justify-end">
-            {/* Backdrop click dismiss */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedCampaignForAnalytics(null)}
-              className="absolute inset-0 bg-black/[0.08] dark:bg-black/[0.2] cursor-pointer"
-            />
-
-            {/* Slide-in drawer container */}
-            <motion.div
-              initial={{ x: '100%' }}
-              animate={{ x: 0 }}
-              exit={{ x: '100%' }}
-              transition={{ type: 'spring', stiffness: 420, damping: 36 }}
-              className={`relative z-10 w-full sm:w-[460px] md:w-[520px] h-full shadow-2xl flex flex-col justify-between overflow-hidden ${
-                isDark ? styles.drawerSurfaceDark : styles.drawerSurfaceLight
-              }`}
-            >
-              {/* Drawer Header */}
-              <div className="p-5 border-b border-slate-200/50 dark:border-slate-800/60 flex items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-                    {selectedCampaignForAnalytics.name}
-                  </h2>
-                  <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 flex items-center gap-2">
-                    <span>Template: {selectedCampaignForAnalytics.templateName}</span>
-                    <span>•</span>
-                    <span className="capitalize">{selectedCampaignForAnalytics.status?.toLowerCase()}</span>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => setSelectedCampaignForAnalytics(null)}
-                  className="p-1.5 rounded-md hover:bg-black/10 dark:hover:bg-white/10 text-slate-400 hover:text-slate-700 dark:hover:text-white transition cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Drawer Content */}
-              <div className={`p-5 overflow-y-auto space-y-5 flex-1 ${styles.tahoeScrollbar}`}>
-                {/* 1. Delivery & Read Funnel */}
-                <div className="space-y-2">
-                  <div className="text-xs font-semibold text-slate-800 dark:text-white">
-                    Delivery & Engagement Funnel
-                  </div>
-                  <div className="grid grid-cols-3 gap-2">
-                    <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50">
-                      <div className="text-[10px] text-slate-400">Total Sent</div>
-                      <div className="text-base font-semibold text-slate-900 dark:text-white mt-0.5">
-                        {selectedCampaignForAnalytics.totalRecipients}
-                      </div>
-                    </div>
-                    <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50">
-                      <div className="text-[10px] text-slate-400">Delivered</div>
-                      <div className="text-base font-semibold text-emerald-600 dark:text-emerald-400 mt-0.5">
-                        {selectedCampaignForAnalytics.deliveredCount}
-                      </div>
-                    </div>
-                    <div className="p-3 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50">
-                      <div className="text-[10px] text-slate-400">Read</div>
-                      <div className="text-base font-semibold text-sky-600 dark:text-sky-400 mt-0.5">
-                        {selectedCampaignForAnalytics.readCount}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* 2. In-Flight Live Controls (If Running or Scheduled) */}
-                {(selectedCampaignForAnalytics.status === 'RUNNING' ||
-                  selectedCampaignForAnalytics.status === 'PAUSED' ||
-                  selectedCampaignForAnalytics.status === 'SCHEDULED') && (
-                  <div className="p-3.5 rounded-lg bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-800/50 space-y-2">
-                    <div className="text-xs font-semibold text-slate-800 dark:text-white">
-                      In-Flight Campaign Management
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {selectedCampaignForAnalytics.status === 'RUNNING' && (
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePause(selectedCampaignForAnalytics._id, 'RUNNING')}
-                          className="px-3 py-1.5 rounded-md text-xs font-medium bg-slate-200 dark:bg-slate-800 hover:bg-slate-300 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 transition cursor-pointer flex items-center gap-1.5"
-                        >
-                          <Pause className="w-3.5 h-3.5" />
-                          <span>Pause Dispatch</span>
-                        </button>
-                      )}
-                      {selectedCampaignForAnalytics.status === 'PAUSED' && (
-                        <button
-                          type="button"
-                          onClick={() => handleTogglePause(selectedCampaignForAnalytics._id, 'PAUSED')}
-                          className="px-3 py-1.5 rounded-md text-xs font-semibold bg-[#008069] text-white hover:bg-[#00725c] transition cursor-pointer flex items-center gap-1.5"
-                        >
-                          <Play className="w-3.5 h-3.5" />
-                          <span>Resume Dispatch</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleCancelCampaign(selectedCampaignForAnalytics._id)}
-                        className="px-3 py-1.5 rounded-md text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white transition cursor-pointer flex items-center gap-1.5"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Cancel Remaining</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {/* 3. Recipient Telemetry Audit Table */}
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="text-xs font-semibold text-slate-800 dark:text-white">
-                      Recipient Delivery Telemetry
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const csvContent =
-                          'data:text/csv;charset=utf-8,' +
-                          ['Phone,Status,Timestamp,Error']
-                            .concat(
-                              (campaignAuditData?.recipients || []).map(
-                                (r: any) => `${r.phone},${r.status},${r.timestamp || ''},${r.error || ''}`
-                              )
-                            )
-                            .join('\n');
-                        const encodedUri = encodeURI(csvContent);
-                        const link = document.createElement('a');
-                        link.setAttribute('href', encodedUri);
-                        link.setAttribute('download', `${selectedCampaignForAnalytics.name}-audit.csv`);
-                        document.body.appendChild(link);
-                        link.click();
-                        document.body.removeChild(link);
-                      }}
-                      className="flex items-center gap-1 text-[11px] font-medium text-[#008069] dark:text-emerald-400 hover:underline cursor-pointer"
-                    >
-                      <Download className="w-3 h-3" />
-                      <span>Export CSV</span>
-                    </button>
-                  </div>
-
-                  <input
-                    type="text"
-                    placeholder="Search recipient by phone"
-                    value={auditSearchQuery}
-                    onChange={(e) => setAuditSearchQuery(e.target.value)}
-                    className="w-full px-3 py-1.5 text-xs bg-black/5 dark:bg-white/5 border border-slate-200/50 dark:border-slate-700/50 rounded-md text-slate-900 dark:text-white outline-none"
-                  />
-
-                  <div className="border border-slate-200/50 dark:border-slate-800/60 rounded-lg overflow-hidden max-h-64 overflow-y-auto">
-                    {isLoadingAudit ? (
-                      <div className="p-6 text-center text-xs text-slate-400">Loading audit records...</div>
-                    ) : (
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-black/5 dark:bg-white/5 text-slate-400 text-[10px]">
-                          <tr>
-                            <th className="py-2 px-3">Phone</th>
-                            <th className="py-2 px-3">Status</th>
-                            <th className="py-2 px-3">Time</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-200/40 dark:divide-slate-800/40 text-[11px]">
-                          {(campaignAuditData?.recipients || [])
-                            .filter((r: any) =>
-                              auditSearchQuery ? r.phone.includes(auditSearchQuery) : true
-                            )
-                            .slice(0, 30)
-                            .map((r: any, idx: number) => (
-                              <tr key={idx} className="hover:bg-black/5 dark:hover:bg-white/5">
-                                <td className="py-2 px-3 font-medium text-slate-800 dark:text-slate-200">
-                                  {r.phone}
-                                </td>
-                                <td className="py-2 px-3">
-                                  <span
-                                    className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
-                                      r.status === 'read'
-                                        ? 'text-sky-600 bg-sky-50 dark:bg-sky-950/50 dark:text-sky-300'
-                                        : r.status === 'delivered'
-                                        ? 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 dark:text-emerald-300'
-                                        : r.status === 'failed'
-                                        ? 'text-rose-600 bg-rose-50 dark:bg-rose-950/50 dark:text-rose-300'
-                                        : 'text-slate-500'
-                                    }`}
-                                  >
-                                    {r.status}
-                                  </span>
-                                </td>
-                                <td className="py-2 px-3 text-slate-400">{r.timestamp || '—'}</td>
-                              </tr>
-                            ))}
-                        </tbody>
-                      </table>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Drawer Footer */}
-              <div className="p-4 border-t border-slate-200/50 dark:border-slate-800/60 flex items-center justify-between text-xs">
-                <span className="text-slate-400">
-                  Total Dispatches: {selectedCampaignForAnalytics.totalRecipients}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedCampaignForAnalytics(null)}
-                  className="px-3.5 py-1.5 rounded-md text-xs font-medium bg-black/5 dark:bg-white/5 hover:bg-black/10 dark:hover:bg-white/10 text-slate-700 dark:text-slate-300 transition cursor-pointer"
-                >
-                  Close Drawer
-                </button>
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
-    </div>
+    </MotionConfig>
   );
 };

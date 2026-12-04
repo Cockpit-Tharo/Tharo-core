@@ -19,6 +19,25 @@ import DentalInsuranceClaim from '../../models/dental/DentalInsuranceClaim';
 import { systemLogService, SystemEventLog } from '../logging';
 
 const CRON_SECRET = process.env.CRON_SECRET || 'kernel_cron_secret_123';
+const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function getIstDateParts(date: Date): { year: number; month: number; day: number; hour: number; minute: number } {
+  const istDate = new Date(date.getTime() + IST_OFFSET_MS);
+  return {
+    year: istDate.getUTCFullYear(),
+    month: istDate.getUTCMonth(),
+    day: istDate.getUTCDate(),
+    hour: istDate.getUTCHours(),
+    minute: istDate.getUTCMinutes()
+  };
+}
+
+function getNext0900Ist(fromDate: Date): Date {
+  const { year, month, day, hour } = getIstDateParts(fromDate);
+  // Hours 0..8 -> today 09:00 IST; hours 21..23 -> tomorrow 09:00 IST
+  const targetDay = hour >= 21 ? day + 1 : day;
+  return new Date(Date.UTC(year, month, targetDay, 9, 0, 0, 0) - IST_OFFSET_MS);
+}
 
 /**
  * Atomic Serverless Dispatcher & Maintenance Engine
@@ -103,6 +122,50 @@ export async function handleCronDispatch(req: Request, res: Response) {
         );
 
         if (!lockedJob) continue; // Another concurrent ticker instance already grabbed it
+
+        // ── BROADCAST CAMPAIGN GUARD: Pause, Cancel, Quiet Hours (IST 09:00–21:00) & Status Transition ──
+        if (lockedJob.jobType === 'broadcast' && lockedJob.campaignId) {
+          const parentCampaign = await BroadcastCampaign.findById(lockedJob.campaignId)
+            .select('status pacing startedAt name')
+            .lean();
+
+          if (!parentCampaign || parentCampaign.status === 'cancelled') {
+            lockedJob.status = 'cancelled';
+            lockedJob.lockedAt = undefined;
+            await lockedJob.save();
+            continue;
+          }
+
+          if (parentCampaign.status === 'paused') {
+            lockedJob.status = 'pending';
+            lockedJob.lockedAt = undefined;
+            lockedJob.scheduledAt = new Date(Date.now() + 60 * 1000);
+            await lockedJob.save();
+            continue;
+          }
+
+          if (parentCampaign.pacing?.quietHoursEnabled) {
+            const { hour: istHour } = getIstDateParts(now);
+            if (istHour < 9 || istHour >= 21) {
+              const nextMorningIst = getNext0900Ist(now);
+              lockedJob.status = 'pending';
+              lockedJob.lockedAt = undefined;
+              lockedJob.scheduledAt = nextMorningIst;
+              await lockedJob.save();
+              console.log(
+                `[Queue Quiet Hours] Deferred broadcast job ${lockedJob._id} (campaign "${parentCampaign.name}") to next 09:00 IST (${nextMorningIst.toISOString()}).`
+              );
+              continue;
+            }
+          }
+
+          if (parentCampaign.status === 'scheduled') {
+            await BroadcastCampaign.updateOne(
+              { _id: parentCampaign._id, status: 'scheduled' },
+              { $set: { status: 'running', startedAt: parentCampaign.startedAt || new Date() } }
+            );
+          }
+        }
 
         // Distributed Leaky Bucket Pacer with Dedicated 15% Headroom:
         // Priority <= 2 (OTPs, urgent appointment alerts) access full 80 msg/sec ceiling.
@@ -664,7 +727,7 @@ async function updateCampaignProgress(campaignId: string, type: 'sent' | 'failed
       { new: true }
     );
 
-    if (updated && (updated.sentCount + updated.failedCount >= updated.totalRecipients)) {
+    if (updated && updated.status !== 'cancelled' && (updated.sentCount + updated.failedCount >= updated.totalRecipients)) {
       updated.status = 'completed';
       updated.completedAt = new Date();
       await updated.save();

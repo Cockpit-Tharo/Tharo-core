@@ -40,7 +40,7 @@ import {
   DollarSign,
   PanelLeftClose,
   Edit2,
-  Table as TableIcon,
+  List,
   LayoutGrid,
 } from 'lucide-react';
 import { Tenant } from '@/types';
@@ -1574,7 +1574,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                     value: activeLoyaltyViewMode,
                     onChange: (next) => setActiveLoyaltyViewMode(next as SalonViewMode),
                     options: appendAtlasViewOption([
-                      { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                      { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                       { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                     ]),
                   }}
@@ -1609,7 +1609,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
       {activeTab === 'members' && (
         <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
           {/* Members Table / Grid */}
-          <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+          <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${membersViewMode === 'table' || members.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
             {membersViewMode === 'atlas' && members.length > 0 ? (
               <div ref={loyaltyCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                 <SalonSemanticAtlas
@@ -1655,7 +1655,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 {paginatedMembers.map(client => (
                   <div
                     key={`grid_${client._id}`}
-                    className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedLoyaltyId === `member-${client._id}` ? 'salon-atlas-target-ring' : ''}`}
+                    className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 ${highlightedLoyaltyId === `member-${client._id}` ? 'salon-atlas-target-ring' : ''}`}
                   >
                     <div className="space-y-2.5">
                       <div className="flex items-start justify-between gap-2">
@@ -1697,7 +1697,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                         </span>
                       </div>
 
-                      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-white dark:bg-[#14161c]/95 border border-slate-200/70 dark:border-white/[0.09] text-[11px] tabular-nums">
+                      <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl salon-tahoe-inset-well text-[11px] tabular-nums">
                         <div>
                           <span className="text-[10px] text-slate-400 dark:text-zinc-500 block">Points</span>
                           <span className="font-bold text-slate-900 dark:text-zinc-200">
@@ -1950,7 +1950,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
             />
           </div>
         ) : templatesViewMode === 'table' ? (
-          <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+          <div className="h-fit max-h-full lg:min-h-0 flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
             <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <table className="w-full text-left border-collapse text-xs">
                 <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -2044,11 +2044,11 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
           {paginatedTemplates.map(tmpl => (
             <div
               key={tmpl._id}
-              className={`p-4 rounded-3xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs flex flex-col justify-between space-y-3 relative group ${highlightedLoyaltyId === `tpl-${tmpl._id}` ? 'salon-atlas-target-ring' : ''}`}
+              className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between space-y-3 relative group ${highlightedLoyaltyId === `tpl-${tmpl._id}` ? 'salon-atlas-target-ring' : ''}`}
             >
               <div>
                 <div className="flex items-start justify-between gap-2">
-                  <span className="px-2 py-0.5 rounded-md text-[10.5px] font-semibold bg-teal-50 dark:bg-white/[0.06] text-teal-700 dark:text-zinc-300 border border-teal-200/80 dark:border-white/[0.1]">
+                  <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-slate-900/[0.05] dark:bg-white/[0.07] text-slate-700 dark:text-zinc-200">
                     {tmpl.badgeText || tmpl.category}
                   </span>
                   <div className="flex items-center gap-1 opacity-75 group-hover:opacity-100 transition">
@@ -2083,7 +2083,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
               </div>
 
               {/* Sessions & Pricing Details */}
-              <div className="p-3 rounded-2xl bg-slate-50 dark:bg-[#181920]/70 border border-slate-100 dark:border-white/[0.09] space-y-1.5 text-xs">
+              <div className="p-3 rounded-xl salon-tahoe-inset-well space-y-1.5 text-xs">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-500">Sessions:</span>
                   <span className="font-bold text-slate-900 dark:text-white">{tmpl.sessionsCount} Treatments</span>
@@ -2106,7 +2106,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                   </div>
                 </div>
                 {tmpl.savingsAmount > 0 && (
-                  <div className="text-[10.5px] font-semibold text-emerald-700 dark:text-zinc-300 text-center bg-emerald-50 dark:bg-white/[0.05] py-0.5 rounded-lg">
+                  <div className="text-[10.5px] font-semibold text-slate-700 dark:text-zinc-300 text-center bg-slate-900/[0.045] dark:bg-white/[0.06] py-0.5 rounded-lg">
                     Client saves ₹{tmpl.savingsAmount.toLocaleString()}
                   </div>
                 )}
@@ -2130,7 +2130,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
 
       {/* ── TAB 3: ACTIVE CLIENT PACKAGES & PASSES ── */}
       {activeTab === 'active_packages' && (
-        <div className="h-fit max-h-full lg:min-h-0 flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+        <div className={`h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl overflow-hidden ${passesViewMode === 'table' || filteredActivePackages.length === 0 ? 'salon-tahoe-table-shell' : ''}`}>
           {passesViewMode === 'atlas' && filteredActivePackages.length > 0 ? (
             <div ref={loyaltyCanvasRef} className="p-3.5 sm:p-4 lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
               <SalonSemanticAtlas
@@ -2185,7 +2185,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                 return (
                 <div
                   key={`grid_pass_${pkg.packageId || idx}`}
-                  className={`p-4 rounded-2xl bg-slate-50/50 dark:bg-[#181920]/50 border border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/40 transition flex flex-col justify-between gap-3 ${highlightedLoyaltyId === `pass-${(passesPage - 1) * dynamicPageSize + idx}` ? 'salon-atlas-target-ring' : ''}`}
+                  className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 ${highlightedLoyaltyId === `pass-${(passesPage - 1) * dynamicPageSize + idx}` ? 'salon-atlas-target-ring' : ''}`}
                 >
                   <div className="space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -2225,7 +2225,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
                       </span>
                     </div>
 
-                    <div className="p-2.5 rounded-xl bg-white dark:bg-[#14161c]/95 border border-slate-200/70 dark:border-white/[0.09] space-y-1 text-[11px]">
+                    <div className="p-2.5 rounded-xl salon-tahoe-inset-well space-y-1 text-[11px]">
                       <div className="font-semibold text-slate-800 dark:text-zinc-200 flex items-start gap-1.5">
                         <Gift className="w-3.5 h-3.5 text-slate-500 dark:text-zinc-400 shrink-0 mt-0.5" />
                         <span className="whitespace-normal break-words leading-snug">{pkg.packageName}</span>
@@ -2447,7 +2447,7 @@ export const SalonLoyaltyView: React.FC<SalonLoyaltyViewProps> = ({
         isOpen={isLoyaltyInspectorOpen}
         panelKey={loyaltyPanelKey}
         onClose={closeAllLoyaltyInspectors}
-        surface="slate"
+        surface="glass"
         size={isCreateTemplateModalOpen || isCouponModalOpen || isSellPackageModalOpen ? 'standard' : 'compact'}
         ariaLabel="Loyalty Inspector"
       >

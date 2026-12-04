@@ -17,14 +17,18 @@ import {
 import { NodeIconBadge } from './NodeIconBadge';
 import { X, Copy, Trash2, Plus } from 'lucide-react';
 import styles from './AutomationStudio.module.css';
+import { SalonSelect } from '@/components/salon/shared/SalonSelect';
+import { SalonTimePicker } from '@/components/salon/shared/SalonTimePicker';
+import { SalonDatePicker } from '@/components/salon/shared/SalonDatePicker';
+import { SalonSegmentedControl } from '@/components/salon/shared/SalonSegmentedControl';
 
-interface ApprovedTemplateOption {
+export interface ApprovedTemplateOption {
   name: string;
   language: string;
   category?: string;
 }
 
-interface WorkspaceAgentOption {
+export interface WorkspaceAgentOption {
   _id: string;
   name: string;
   role?: string;
@@ -33,6 +37,9 @@ interface WorkspaceAgentOption {
 interface NodeInspectorPanelProps {
   node: WorkflowNodeData;
   tenant: Tenant | null;
+  templates?: ApprovedTemplateOption[];
+  tenantTags?: string[];
+  tenantAgents?: WorkspaceAgentOption[];
   onChangeNode: (updated: WorkflowNodeData) => void;
   onDuplicateNode: (nodeId: string) => void;
   onDeleteNode: (nodeId: string) => void;
@@ -44,75 +51,93 @@ const INSPECTOR_SPRING = { type: 'spring' as const, stiffness: 440, damping: 38,
 export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   node,
   tenant,
+  templates: templatesProp,
+  tenantTags: tenantTagsProp,
+  tenantAgents: tenantAgentsProp,
   onChangeNode,
   onDuplicateNode,
   onDeleteNode,
   onClose
 }) => {
-  const [templates, setTemplates] = useState<ApprovedTemplateOption[]>([]);
-  const [tenantTags, setTenantTags] = useState<string[]>([]);
-  const [tenantAgents, setTenantAgents] = useState<WorkspaceAgentOption[]>([]);
+  const [fetchedTemplates, setFetchedTemplates] = useState<ApprovedTemplateOption[]>([]);
+  const [fetchedTags, setFetchedTags] = useState<string[]>([]);
+  const [fetchedAgents, setFetchedAgents] = useState<WorkspaceAgentOption[]>([]);
+
+  const templates = templatesProp ?? fetchedTemplates;
+  const tenantTags = tenantTagsProp ?? fetchedTags;
+  const tenantAgents = tenantAgentsProp ?? fetchedAgents;
 
   useEffect(() => {
     if (!tenant) return;
+    const needsTemplates = templatesProp === undefined;
+    const needsTags = tenantTagsProp === undefined;
+    const needsAgents = tenantAgentsProp === undefined;
+    if (!needsTemplates && !needsTags && !needsAgents) return;
+
     let active = true;
 
-    apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`)
-      .then((res) => {
-        if (!active) return;
-        const list: Array<{ name: string; language?: string; category?: string }> = Array.isArray(
-          res.templates
-        )
-          ? res.templates
-          : [];
-        setTemplates(
-          list.map((t) => ({
-            name: t.name,
-            language: t.language || 'en',
-            category: t.category
-          }))
-        );
-      })
-      .catch(() => {
-        if (active) setTemplates([]);
-      });
+    if (needsTemplates) {
+      apiClient(`/api/tenants/${tenant.slug}/templates?status=APPROVED`)
+        .then((res) => {
+          if (!active) return;
+          const list: Array<{ name: string; language?: string; category?: string }> = Array.isArray(
+            res.templates
+          )
+            ? res.templates
+            : [];
+          setFetchedTemplates(
+            list.map((t) => ({
+              name: t.name,
+              language: t.language || 'en',
+              category: t.category
+            }))
+          );
+        })
+        .catch(() => {
+          if (active) setFetchedTemplates([]);
+        });
+    }
 
-    apiClient(`/api/customers/tags?tenantId=${tenant.id}`)
-      .then((res) => {
-        if (!active) return;
-        const raw: Array<string | { name?: string }> = Array.isArray(res.tags) ? res.tags : [];
-        setTenantTags(
-          raw.map((t) => (typeof t === 'string' ? t : t.name || '')).filter(Boolean)
-        );
-      })
-      .catch(() => {
-        if (active) setTenantTags([]);
-      });
+    if (needsTags) {
+      apiClient(`/api/customers/tags?tenantId=${tenant.id}`)
+        .then((res) => {
+          if (!active) return;
+          const raw: Array<string | { name?: string }> = Array.isArray(res.tags) ? res.tags : [];
+          setFetchedTags(
+            raw.map((t) => (typeof t === 'string' ? t : t.name || '')).filter(Boolean)
+          );
+        })
+        .catch(() => {
+          if (active) setFetchedTags([]);
+        });
+    }
 
-    apiClient('/api/agents')
-      .then((res) => {
-        if (!active) return;
-        const raw: Array<{ _id?: string; id?: string; name?: string; role?: string }> = Array.isArray(
-          res.agents
-        )
-          ? res.agents
-          : Array.isArray(res.users)
-          ? res.users
-          : [];
-        setTenantAgents(
-          raw
-            .filter((a) => (a._id || a.id) && a.name)
-            .map((a) => ({ _id: String(a._id || a.id), name: String(a.name), role: a.role }))
-        );
-      })
-      .catch(() => {
-        if (active) setTenantAgents([]);
-      });
+    if (needsAgents) {
+      apiClient('/api/agents')
+        .then((res) => {
+          if (!active) return;
+          const raw: Array<{ _id?: string; id?: string; name?: string; role?: string }> = Array.isArray(
+            res.agents
+          )
+            ? res.agents
+            : Array.isArray(res.users)
+            ? res.users
+            : [];
+          setFetchedAgents(
+            raw
+              .filter((a) => (a._id || a.id) && a.name)
+              .map((a) => ({ _id: String(a._id || a.id), name: String(a.name), role: a.role }))
+          );
+        })
+        .catch(() => {
+          if (active) setFetchedAgents([]);
+        });
+    }
 
     return () => {
       active = false;
     };
-  }, [tenant]);
+  }, [tenant, templatesProp, tenantTagsProp, tenantAgentsProp]);
 
   const setConfig = (patch: Partial<WorkflowNodeConfig>) => {
     onChangeNode({
@@ -132,7 +157,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
   const def = getPaletteDef(node.type);
   const cfg = node.config || {};
   const inputCls =
-    'w-full px-3 py-2 text-[12.5px] rounded-xl bg-white/90 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none focus:border-[#008069] dark:focus:border-emerald-500 transition';
+    'w-full px-3 py-2 text-[12.5px] rounded-xl bg-white/90 dark:bg-[#141418]/90 border border-slate-200/90 dark:border-white/[0.12] text-slate-900 dark:text-zinc-100 outline-none focus:border-slate-400 dark:focus:border-white/25 transition';
   const labelCls = 'block text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400 mb-1.5';
 
   return (
@@ -142,14 +167,14 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
       exit={{ x: 340, opacity: 0 }}
       transition={INSPECTOR_SPRING}
       onPointerDown={(e) => e.stopPropagation()}
-      className={`fixed md:absolute top-16 md:top-3 right-3 bottom-3 w-[340px] max-w-[calc(100vw-1.5rem)] z-30 rounded-3xl flex flex-col overflow-hidden ${styles.glassPanel}`}
+      className={`fixed md:absolute top-16 md:top-3 right-3 bottom-3 w-[340px] max-w-[calc(100vw-1.5rem)] z-30 rounded-3xl flex flex-col overflow-hidden salon-tahoe-drawer-glass`}
     >
       {/* Inspector Header (Desktop controls grouped cleanly at top) */}
       <div className="px-4 pt-4 pb-3 flex items-start justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <NodeIconBadge type={node.type} size="md" />
           <div className="min-w-0">
-            <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white truncate">
+            <h3 className="text-[14px] font-semibold text-slate-900 dark:text-white leading-tight break-words">
               {def.label}
             </h3>
             <p className="text-[11.5px] text-slate-500 dark:text-zinc-400">
@@ -161,24 +186,27 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           <button
             type="button"
             onClick={() => onDuplicateNode(node.id)}
-            title="Duplicate node"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            aria-label="Duplicate node"
+            data-tahoe-tooltip="Duplicate node"
+            className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <Copy className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={() => onDeleteNode(node.id)}
-            title="Delete node"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 cursor-pointer"
+            aria-label="Delete node"
+            data-tahoe-tooltip="Delete node"
+            className="w-7 h-7 rounded-xl flex items-center justify-center text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
             onClick={onClose}
-            title="Close inspector"
-            className="w-7 h-7 rounded-full flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 cursor-pointer"
+            aria-label="Close inspector"
+            data-tahoe-tooltip="Close inspector"
+            className="w-7 h-7 rounded-xl flex items-center justify-center text-slate-600 dark:text-zinc-300 hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -275,7 +303,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           <>
             <div>
               <label className={labelCls}>Match Rule</label>
-              <select
+              <SalonSelect hoverHighlightTone="default"
                 value={cfg.matchMode || 'contains'}
                 onChange={(e) => setConfig({ matchMode: e.target.value })}
                 className={inputCls}
@@ -283,7 +311,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="contains">Contains Phrase</option>
                 <option value="starts_with">Starts With Phrase</option>
                 <option value="exact">Exact Match</option>
-              </select>
+              </SalonSelect>
             </div>
             <div>
               <label className={labelCls}>Keywords (comma-separated)</label>
@@ -324,30 +352,19 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         {node.type === 'trigger_message' && (
           <div>
             <label className={labelCls}>Trigger Scope</label>
-            <div className={`grid grid-cols-2 p-0.5 rounded-xl ${styles.segmentedTrack}`}>
-              <button
-                type="button"
-                onClick={() => setConfig({ onlyFirstMessage: true })}
-                className={`py-1.5 text-[11.5px] font-medium rounded-[10px] cursor-pointer transition ${
-                  cfg.onlyFirstMessage !== false
-                    ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                    : 'text-slate-600 dark:text-zinc-400'
-                }`}
-              >
-                First Inbound
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfig({ onlyFirstMessage: false })}
-                className={`py-1.5 text-[11.5px] font-medium rounded-[10px] cursor-pointer transition ${
-                  cfg.onlyFirstMessage === false
-                    ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                    : 'text-slate-600 dark:text-zinc-400'
-                }`}
-              >
-                Every Message
-              </button>
-            </div>
+            <SalonSegmentedControl
+              layoutId="automate-inspector-trigger-scope"
+              ariaLabel="Trigger scope"
+              compact
+              equalWidth
+              className="w-full"
+              value={cfg.onlyFirstMessage === false ? 'every' : 'first'}
+              onChange={(val) => setConfig({ onlyFirstMessage: val !== 'every' })}
+              options={[
+                { value: 'first', label: 'First Inbound' },
+                { value: 'every', label: 'Every Message' }
+              ]}
+            />
           </div>
         )}
 
@@ -397,6 +414,77 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           </div>
         )}
 
+        {(node.type === 'appointment_booked' ||
+          node.type === 'appointment_noshow' ||
+          node.type === 'appointment_completed' ||
+          node.type === 'low_stock' ||
+          node.type === 'claim_overdue') && (
+          <div className="space-y-3">
+            <div>
+              <label className={labelCls}>Branch Filter (optional)</label>
+              <input
+                type="text"
+                value={cfg.branchId || ''}
+                onChange={(e) => setConfig({ branchId: e.target.value })}
+                placeholder="Leave blank or enter all for every branch"
+                className={inputCls}
+              />
+            </div>
+            {(node.type === 'appointment_booked' ||
+              node.type === 'appointment_noshow' ||
+              node.type === 'appointment_completed') && (
+              <>
+                <div>
+                  <label className={labelCls}>Doctor / Specialist Filter (optional)</label>
+                  <input
+                    type="text"
+                    value={cfg.doctorName || ''}
+                    onChange={(e) => setConfig({ doctorName: e.target.value })}
+                    placeholder="e.g. Dr. Mehta (blank for any)"
+                    className={inputCls}
+                  />
+                </div>
+                <div>
+                  <label className={labelCls}>Service Category (optional)</label>
+                  <input
+                    type="text"
+                    value={cfg.serviceCategory || ''}
+                    onChange={(e) => setConfig({ serviceCategory: e.target.value })}
+                    placeholder="e.g. Root Canal, Consultation"
+                    className={inputCls}
+                  />
+                </div>
+              </>
+            )}
+            {node.type === 'low_stock' && (
+              <div>
+                <label className={labelCls}>Minimum Stock Ratio (0.1 – 1.0)</label>
+                <input
+                  type="number"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={cfg.minStockRatio ?? 0.25}
+                  onChange={(e) => setConfig({ minStockRatio: Number(e.target.value) })}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
+            )}
+            {node.type === 'claim_overdue' && (
+              <div>
+                <label className={labelCls}>Overdue Threshold (Days)</label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cfg.thresholdDays ?? 30}
+                  onChange={(e) => setConfig({ thresholdDays: Number(e.target.value) })}
+                  className={`${inputCls} tabular-nums`}
+                />
+              </div>
+            )}
+          </div>
+        )}
+
         {node.category === 'trigger' && node.type !== 'trigger_manual' && (
           <div
             onClick={() => setConfig({ preventReentryWhileActive: !Boolean(cfg.preventReentryWhileActive) })}
@@ -422,7 +510,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 rows={4}
                 value={cfg.message || ''}
                 onChange={(e) => setConfig({ message: e.target.value })}
-                placeholder="Write a personalized WhatsApp message..."
+                placeholder="Write a personalized WhatsApp message"
                 className={inputCls}
               />
               <div className="mt-2 flex flex-wrap gap-1.5">
@@ -441,7 +529,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             {tenant?.channels && tenant.channels.length > 0 && (
               <div>
                 <label className={labelCls}>Dispatch Line</label>
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={cfg.channelId || ''}
                   onChange={(e) => setConfig({ channelId: e.target.value })}
                   className={inputCls}
@@ -452,13 +540,13 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                       {ch.label} ({ch.displayPhoneNumber})
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
             )}
             <div>
               <label className={labelCls}>24h Closed Fallback Template (optional)</label>
               {templates.length > 0 ? (
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={cfg.fallbackTemplateName || ''}
                   onChange={(e) => {
                     const picked = templates.find((t) => t.name === e.target.value);
@@ -475,7 +563,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                       {t.name} ({t.language})
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               ) : (
                 <input
                   type="text"
@@ -493,7 +581,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           <>
             <div>
               <label className={labelCls}>Attachment Format</label>
-              <select
+              <SalonSelect hoverHighlightTone="default"
                 value={cfg.mediaType || 'image'}
                 onChange={(e) => setConfig({ mediaType: e.target.value })}
                 className={inputCls}
@@ -501,7 +589,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="image">Image (JPG / PNG)</option>
                 <option value="video">Video (MP4)</option>
                 <option value="document">Document (PDF Brochure)</option>
-              </select>
+              </SalonSelect>
             </div>
             <div>
               <label className={labelCls}>Hosted Media URL</label>
@@ -531,7 +619,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             <div>
               <label className={labelCls}>Approved Meta Template</label>
               {templates.length > 0 ? (
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={cfg.templateName || ''}
                   onChange={(e) => {
                     const picked = templates.find((t) => t.name === e.target.value);
@@ -542,13 +630,13 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   }}
                   className={inputCls}
                 >
-                  <option value="">Select approved template...</option>
+                  <option value="">Select approved template</option>
                   {templates.map((t) => (
                     <option key={t.name} value={t.name}>
                       {t.name} ({t.language})
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               ) : (
                 <input
                   type="text"
@@ -605,7 +693,9 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                           const prev = Array.isArray(cfg.templateParams) ? cfg.templateParams : [];
                           setConfig({ templateParams: prev.filter((_, idx) => idx !== pIdx) });
                         }}
-                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                        aria-label={`Remove variable ${pIdx + 1}`}
+                        data-tahoe-tooltip="Remove variable"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -695,7 +785,9 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                           const list = Array.isArray(cfg.buttons) ? cfg.buttons : [];
                           setConfig({ buttons: list.filter((_, i) => i !== idx) });
                         }}
-                        className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                        aria-label={`Remove button ${idx + 1}`}
+                        data-tahoe-tooltip="Remove button"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer shrink-0"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -791,7 +883,9 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                           const list = Array.isArray(cfg.rows) ? cfg.rows : [];
                           setConfig({ rows: list.filter((_, i) => i !== idx) });
                         }}
-                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                        aria-label={`Remove item ${idx + 1}`}
+                        data-tahoe-tooltip="Remove item"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -820,7 +914,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className={labelCls}>AI Model</label>
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={cfg.model || 'llama-3.3-70b-versatile'}
                   onChange={(e) => setConfig({ model: e.target.value })}
                   className={inputCls}
@@ -828,7 +922,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   <option value="llama-3.3-70b-versatile">Llama 3.3 70B</option>
                   <option value="llama-3.1-8b-instant">Llama 3.1 8B Fast</option>
                   <option value="gpt-4o-mini">OpenAI GPT-4o Mini</option>
-                </select>
+                </SalonSelect>
               </div>
               <div>
                 <label className={labelCls}>Max Tokens</label>
@@ -847,7 +941,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <label className="text-[11.5px] font-semibold text-slate-600 dark:text-zinc-400">
                   Creativity (Temperature)
                 </label>
-                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300">
+                <span className="text-[11px] font-semibold text-slate-700 dark:text-zinc-300 tabular-nums">
                   {Number(cfg.temperature ?? 0.4).toFixed(1)}
                 </span>
               </div>
@@ -867,7 +961,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 rows={4}
                 value={cfg.systemPrompt || ''}
                 onChange={(e) => setConfig({ systemPrompt: e.target.value })}
-                placeholder="Instructions for how the AI concierge should reply in this step..."
+                placeholder="Instructions for how the AI concierge should reply in this step"
                 className={inputCls}
               />
             </div>
@@ -877,7 +971,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 rows={2}
                 value={cfg.knowledgeOverride || ''}
                 onChange={(e) => setConfig({ knowledgeOverride: e.target.value })}
-                placeholder="Temporary pricing or offer notes for this step..."
+                placeholder="Temporary pricing or offer notes for this step"
                 className={inputCls}
               />
             </div>
@@ -898,7 +992,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           <>
             <div>
               <label className={labelCls}>Evaluation Rule</label>
-              <select
+              <SalonSelect hoverHighlightTone="default"
                 value={cfg.conditionRule || 'advance_paid'}
                 onChange={(e) => setConfig({ conditionRule: e.target.value })}
                 className={inputCls}
@@ -912,7 +1006,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="chatQueue">Assigned Team Queue</option>
                 <option value="inactive_hours">Inactive Hours Threshold</option>
                 <option value="customField">Contact Custom Field</option>
-              </select>
+              </SalonSelect>
             </div>
             {cfg.conditionRule === 'has_tag' && (
               <div>
@@ -948,7 +1042,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 {cfg.conditionRule !== 'inactive_hours' && (
                   <div>
                     <label className={labelCls}>Operator</label>
-                    <select
+                    <SalonSelect hoverHighlightTone="default"
                       value={cfg.operator || 'contains'}
                       onChange={(e) => setConfig({ operator: e.target.value })}
                       className={inputCls}
@@ -962,7 +1056,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                       {cfg.conditionRule === 'customField' && (
                         <option value="exists">Is Present / Non-Empty</option>
                       )}
-                    </select>
+                    </SalonSelect>
                   </div>
                 )}
                 <div>
@@ -1034,7 +1128,9 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                           const list = Array.isArray(cfg.routes) ? cfg.routes : [];
                           setConfig({ routes: list.filter((_, i) => i !== idx) });
                         }}
-                        className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                        aria-label={`Remove route ${idx + 1}`}
+                        data-tahoe-tooltip="Remove route"
+                        className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0 text-slate-400 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -1062,20 +1158,20 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <div>
                 <label className={labelCls}>Open Time</label>
-                <input
-                  type="time"
+                <SalonTimePicker
                   value={cfg.startTime || '09:00'}
                   onChange={(e) => setConfig({ startTime: e.target.value })}
                   className={inputCls}
+                  aria-label="Open time"
                 />
               </div>
               <div>
                 <label className={labelCls}>Close Time</label>
-                <input
-                  type="time"
+                <SalonTimePicker
                   value={cfg.endTime || '20:00'}
                   onChange={(e) => setConfig({ endTime: e.target.value })}
                   className={inputCls}
+                  aria-label="Close time"
                 />
               </div>
             </div>
@@ -1143,7 +1239,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             </div>
             <div>
               <label className={labelCls}>Unit</label>
-              <select
+              <SalonSelect hoverHighlightTone="default"
                 value={cfg.unit || 'minutes'}
                 onChange={(e) => setConfig({ unit: e.target.value })}
                 className={inputCls}
@@ -1152,7 +1248,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="minutes">Minutes</option>
                 <option value="hours">Hours</option>
                 <option value="days">Days</option>
-              </select>
+              </SalonSelect>
             </div>
           </div>
         )}
@@ -1188,12 +1284,30 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
         {node.type === 'wait_till' && (
           <div>
             <label className={labelCls}>Target Resume Date & Time</label>
-            <input
-              type="datetime-local"
-              value={cfg.targetDateTime || ''}
-              onChange={(e) => setConfig({ targetDateTime: e.target.value })}
-              className={inputCls}
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <SalonDatePicker
+                value={String(cfg.targetDateTime || '').split('T')[0] || ''}
+                onChange={(e) =>
+                  setConfig({
+                    targetDateTime: e.target.value
+                      ? `${e.target.value}T${String(cfg.targetDateTime || '').split('T')[1] || '09:00'}`
+                      : ''
+                  })
+                }
+                className={inputCls}
+                aria-label="Resume date"
+              />
+              <SalonTimePicker
+                value={String(cfg.targetDateTime || '').split('T')[1] || '09:00'}
+                onChange={(e) =>
+                  setConfig({
+                    targetDateTime: `${String(cfg.targetDateTime || '').split('T')[0] || new Date().toISOString().split('T')[0]}T${e.target.value}`
+                  })
+                }
+                className={inputCls}
+                aria-label="Resume time"
+              />
+            </div>
           </div>
         )}
 
@@ -1208,30 +1322,19 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           <>
             <div>
               <label className={labelCls}>Label Operation</label>
-              <div className={`grid grid-cols-2 p-0.5 rounded-xl ${styles.segmentedTrack}`}>
-                <button
-                  type="button"
-                  onClick={() => setConfig({ action: 'add' })}
-                  className={`py-1.5 text-[11.5px] font-medium rounded-[10px] cursor-pointer transition ${
-                    cfg.action !== 'remove'
-                      ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                      : 'text-slate-600 dark:text-zinc-400'
-                  }`}
-                >
-                  Apply Label
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfig({ action: 'remove' })}
-                  className={`py-1.5 text-[11.5px] font-medium rounded-[10px] cursor-pointer transition ${
-                    cfg.action === 'remove'
-                      ? `${styles.segmentedActivePill} text-slate-900 dark:text-white`
-                      : 'text-slate-600 dark:text-zinc-400'
-                  }`}
-                >
-                  Remove Label
-                </button>
-              </div>
+              <SalonSegmentedControl
+                layoutId="automate-inspector-tag-op"
+                ariaLabel="Label operation"
+                compact
+                equalWidth
+                className="w-full"
+                value={cfg.action === 'remove' ? 'remove' : 'add'}
+                onChange={(val) => setConfig({ action: val })}
+                options={[
+                  { value: 'add', label: 'Apply Label' },
+                  { value: 'remove', label: 'Remove Label' }
+                ]}
+              />
             </div>
             <div>
               <label className={labelCls}>Label(s) (comma-separated)</label>
@@ -1264,7 +1367,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           <>
             <div>
               <label className={labelCls}>Target Chat Status</label>
-              <select
+              <SalonSelect hoverHighlightTone="default"
                 value={cfg.chatStatus || ''}
                 onChange={(e) => setConfig({ chatStatus: e.target.value })}
                 className={inputCls}
@@ -1274,11 +1377,11 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="awaiting_reply">Awaiting Reply</option>
                 <option value="resolved">Resolved</option>
                 <option value="expired">Expired</option>
-              </select>
+              </SalonSelect>
             </div>
             <div>
               <label className={labelCls}>CRM Pipeline Lead Stage</label>
-              <select
+              <SalonSelect hoverHighlightTone="default"
                 value={cfg.leadStage || ''}
                 onChange={(e) => setConfig({ leadStage: e.target.value })}
                 className={inputCls}
@@ -1290,7 +1393,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="proposal_sent">Proposal Sent</option>
                 <option value="won">Won / Converted</option>
                 <option value="lost">Lost</option>
-              </select>
+              </SalonSelect>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -1335,7 +1438,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             {tenantAgents.length > 0 && (
               <div>
                 <label className={labelCls}>Assign Specific Staff Member</label>
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={cfg.assignedTo || ''}
                   onChange={(e) => setConfig({ assignedTo: e.target.value })}
                   className={inputCls}
@@ -1346,7 +1449,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                       {agent.name}
                     </option>
                   ))}
-                </select>
+                </SalonSelect>
               </div>
             )}
             <div>
@@ -1394,7 +1497,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               rows={3}
               value={cfg.note || ''}
               onChange={(e) => setConfig({ note: e.target.value })}
-              placeholder="Private team timeline note..."
+              placeholder="Private team timeline note"
               className={inputCls}
             />
           </div>
@@ -1454,7 +1557,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
           <>
             <div>
               <label className={labelCls}>Meta Conversions API Event</label>
-              <select
+              <SalonSelect hoverHighlightTone="default"
                 value={cfg.eventName || 'Lead'}
                 onChange={(e) => setConfig({ eventName: e.target.value })}
                 className={inputCls}
@@ -1464,7 +1567,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                 <option value="Contact">Contact</option>
                 <option value="CompleteRegistration">CompleteRegistration</option>
                 <option value="Purchase">Purchase</option>
-              </select>
+              </SalonSelect>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -1479,7 +1582,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               </div>
               <div>
                 <label className={labelCls}>Currency</label>
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={cfg.currency || 'INR'}
                   onChange={(e) => setConfig({ currency: e.target.value })}
                   className={inputCls}
@@ -1487,7 +1590,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   <option value="INR">INR</option>
                   <option value="AED">AED</option>
                   <option value="USD">USD</option>
-                </select>
+                </SalonSelect>
               </div>
             </div>
             <div>
@@ -1508,7 +1611,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className={labelCls}>Method</label>
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={cfg.method || 'POST'}
                   onChange={(e) => setConfig({ method: e.target.value })}
                   className={inputCls}
@@ -1517,7 +1620,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   <option value="PUT">PUT</option>
                   <option value="PATCH">PATCH</option>
                   <option value="GET">GET</option>
-                </select>
+                </SalonSelect>
               </div>
               <div className="col-span-2">
                 <label className={labelCls}>HTTPS Endpoint URL</label>
@@ -1566,7 +1669,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
               </div>
               <div>
                 <label className={labelCls}>Retries on Error</label>
-                <select
+                <SalonSelect hoverHighlightTone="default"
                   value={String(cfg.retries ?? 0)}
                   onChange={(e) => setConfig({ retries: Number(e.target.value) })}
                   className={inputCls}
@@ -1574,7 +1677,7 @@ export const NodeInspectorPanel: React.FC<NodeInspectorPanelProps> = ({
                   <option value="0">0 retries</option>
                   <option value="1">1 retry (300ms)</option>
                   <option value="2">2 retries (backoff)</option>
-                </select>
+                </SalonSelect>
               </div>
             </div>
           </>

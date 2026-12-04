@@ -582,10 +582,28 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
 
           {isExpanded && salonNavGroups
             ? salonNavGroups.map((group, groupIdx) => (
-                <div key={group.id} className={groupIdx === 0 ? 'space-y-0.5' : 'pt-2.5 space-y-0.5'}>
-                  <div className="px-2.5 pt-0.5 pb-1 text-[11px] font-semibold tracking-normal text-slate-400 dark:text-zinc-500">
+                <div key={group.id} className="space-y-0.5">
+                  {groupIdx > 0 && (
+                    <div
+                      className="mx-2.5 my-2 border-t border-slate-900/[0.075] dark:border-white/[0.08]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="px-2.5 pt-0.5 pb-1 text-[11px] font-semibold tracking-normal text-slate-400/95 dark:text-zinc-500">
                     {group.label}
                   </div>
+                  {group.items.map(renderDesktopNavItem)}
+                </div>
+              ))
+            : !isExpanded && salonNavGroups
+            ? salonNavGroups.map((group, groupIdx) => (
+                <div key={group.id} className="space-y-0.5">
+                  {groupIdx > 0 && (
+                    <div
+                      className="w-5 mx-auto my-1.5 border-t border-slate-900/[0.09] dark:border-white/[0.1]"
+                      aria-hidden="true"
+                    />
+                  )}
                   {group.items.map(renderDesktopNavItem)}
                 </div>
               ))
@@ -683,8 +701,14 @@ export const FloatingNavRail: React.FC<FloatingNavRailProps> = ({
             )}
             {salonNavGroups
               ? salonNavGroups.map((group, groupIdx) => (
-                  <div key={group.id} className={groupIdx === 0 ? 'space-y-0.5' : 'pt-2.5 space-y-0.5'}>
-                    <div className="px-2 pb-1 text-[11px] font-semibold tracking-normal text-slate-400 dark:text-zinc-500">
+                  <div key={group.id} className="space-y-0.5">
+                    {groupIdx > 0 && (
+                      <div
+                        className="mx-2 my-2 border-t border-slate-900/[0.075] dark:border-white/[0.08]"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <div className="px-2 pb-1 text-[11px] font-semibold tracking-normal text-slate-400/95 dark:text-zinc-500">
                       {group.label}
                     </div>
                     {group.items.map(renderMobileNavItem)}

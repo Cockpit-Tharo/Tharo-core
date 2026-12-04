@@ -7,7 +7,12 @@ export type WorkspaceId =
   | 'salon-os-workspace'
   | 'broker-os-workspace'
   | 'developer-os-workspace'
-  | 'contacts-os-workspace';
+  | 'contacts-os-workspace'
+  | 'contacts-workspace'
+  | 'templates-workspace'
+  | 'broadcast-workspace'
+  | 'automation-workspace'
+  | 'connectors-workspace';
 export type RightInspectorMode = 'docked' | 'floating' | 'sheet';
 export type LeftFilterMode = 'docked' | 'overlay' | 'mobile';
 

@@ -23,11 +23,15 @@ const GRAPH_URL = 'https://graph.facebook.com/v22.0';
 const META_LIBRARY_MEMORY_CACHE = new Map<string, { expiresAt: number; data: any[] }>();
 
 /**
- * Extracts the number of {{N}} variables in a template body text.
+ * Extracts the number of unique {{N}} variables in a template body text.
  */
 function countBodyVariables(text: string): number {
   const matches = text.match(/\{\{\d+\}\}/g);
-  return matches ? matches.length : 0;
+  return matches ? new Set(matches).size : 0;
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function isLiveMetaChannel(channel?: { wabaId?: string; accessToken?: string }): boolean {
@@ -108,20 +112,91 @@ async function upsertDualSnippetFromTemplate(params: {
  * Syncs all approved templates for a specific tenant from Meta's Graph API.
  * Should be called on tenant onboarding and daily via cron ticker.
  */
-export async function syncTenantTemplates(tenantId: string): Promise<{ synced: number; errors: number }> {
+export async function syncTenantTemplates(
+  tenantId: string,
+  activeVertical?: DemoOsVertical
+): Promise<{ synced: number; errors: number; warnings: string[] }> {
   const tenant = await Tenant.findById(tenantId);
   if (!tenant) throw new Error(`Tenant ${tenantId} not found.`);
 
   let totalSynced = 0;
   let totalErrors = 0;
+  const warnings: string[] = [];
 
-  // Each channel may belong to a different WABA :  sync all unique WABAs
-  const uniqueWabas = [...new Set(tenant.channels.map(c => ({ wabaId: c.wabaId, accessToken: c.accessToken })))];
+  // Each channel may belong to a different WABA : deduplicate strictly by wabaId string
+  const wabaMap = new Map<string, { wabaId: string; accessToken: string }>();
+  for (const ch of tenant.channels || []) {
+    if (!ch?.wabaId || !isLiveMetaChannel(ch)) continue;
+    if (!wabaMap.has(ch.wabaId)) {
+      wabaMap.set(ch.wabaId, { wabaId: ch.wabaId, accessToken: ch.accessToken });
+    }
+  }
+  const uniqueWabas = Array.from(wabaMap.values());
+
+  const upsertSyncedTemplate = async (tpl: any, wabaId: string) => {
+    const derived = computeTemplateDerivedFields(
+      tpl.components || [],
+      tpl.category as TemplateCategory
+    );
+
+    const updateDoc: Record<string, any> = {
+      $set: {
+        tenantId,
+        wabaId,
+        metaTemplateId: tpl.id,
+        name: tpl.name,
+        language: tpl.language,
+        category: tpl.category,
+        ...(tpl.previous_category ? { previousCategory: tpl.previous_category } : {}),
+        ...(tpl.library_template_name ? { libraryTemplateName: tpl.library_template_name } : {}),
+        status: tpl.status,
+        components: derived.components,
+        bodyVariableCount: derived.bodyVariableCount,
+        headerType: derived.headerType,
+        hasButtons: derived.hasButtons,
+        plainTextBody: derived.plainTextBody,
+        plainTextMenuPreview: derived.plainTextMenuPreview,
+        interactiveOptions: derived.interactiveOptions,
+        detectedIntentCategory: derived.intentAnalysis.recommendedCategory,
+        metaSubmissionStatus:
+          tpl.status === 'APPROVED'
+            ? 'approved'
+            : tpl.status === 'REJECTED'
+            ? 'rejected'
+            : 'submitted',
+        rejectionReason: tpl.rejected_reason,
+        syncedAt: new Date()
+      }
+    };
+
+    // Preserve existing vertical on stored templates; stamp active vertical on newly discovered ones
+    if (activeVertical) {
+      updateDoc.$setOnInsert = { vertical: activeVertical };
+    }
+
+    await MetaTemplate.findOneAndUpdate(
+      { tenantId, name: tpl.name, language: tpl.language },
+      updateDoc,
+      { upsert: true, new: true }
+    );
+
+    totalSynced++;
+
+    if (tpl.status === 'APPROVED' && (derived.plainTextMenuPreview || derived.plainTextBody)) {
+      await upsertDualSnippetFromTemplate({
+        tenantId,
+        name: tpl.name,
+        title: tpl.name.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
+        content: derived.plainTextMenuPreview || derived.plainTextBody,
+        category: tpl.category || 'General'
+      });
+    }
+  };
 
   for (const { wabaId, accessToken } of uniqueWabas) {
     try {
       console.log(`[Template Sync] Fetching templates for WABA ${wabaId} (Tenant: ${tenant.slug})`);
-      
+
       const response = await axios.get(`${GRAPH_URL}/${wabaId}/message_templates`, {
         headers: { Authorization: `Bearer ${accessToken}` },
         params: {
@@ -135,58 +210,10 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
 
       for (const tpl of templates) {
         try {
-          const derived = computeTemplateDerivedFields(
-            tpl.components || [],
-            tpl.category as TemplateCategory
-          );
-
-          await MetaTemplate.findOneAndUpdate(
-            { tenantId, name: tpl.name, language: tpl.language },
-            {
-              $set: {
-                tenantId,
-                wabaId,
-                metaTemplateId: tpl.id,
-                name: tpl.name,
-                language: tpl.language,
-                category: tpl.category,
-                ...(tpl.previous_category ? { previousCategory: tpl.previous_category } : {}),
-                ...(tpl.library_template_name ? { libraryTemplateName: tpl.library_template_name } : {}),
-                status: tpl.status,
-                components: derived.components,
-                bodyVariableCount: derived.bodyVariableCount,
-                headerType: derived.headerType,
-                hasButtons: derived.hasButtons,
-                plainTextBody: derived.plainTextBody,
-                plainTextMenuPreview: derived.plainTextMenuPreview,
-                interactiveOptions: derived.interactiveOptions,
-                detectedIntentCategory: derived.intentAnalysis.recommendedCategory,
-                metaSubmissionStatus:
-                  tpl.status === 'APPROVED'
-                    ? 'approved'
-                    : tpl.status === 'REJECTED'
-                    ? 'rejected'
-                    : 'submitted',
-                rejectionReason: tpl.rejected_reason,
-                syncedAt: new Date()
-              }
-            },
-            { upsert: true, new: true }
-          );
-
-          totalSynced++;
-
-          if (tpl.status === 'APPROVED' && (derived.plainTextMenuPreview || derived.plainTextBody)) {
-            await upsertDualSnippetFromTemplate({
-              tenantId,
-              name: tpl.name,
-              title: tpl.name.replace(/_/g, ' ').replace(/\b\w/g, (c: string) => c.toUpperCase()),
-              content: derived.plainTextMenuPreview || derived.plainTextBody,
-              category: tpl.category || 'General'
-            });
-          }
+          await upsertSyncedTemplate(tpl, wabaId);
         } catch (templateErr: any) {
           console.error(`[Template Sync] Error saving template "${tpl.name}":`, templateErr.message);
+          warnings.push(`Failed saving template "${tpl.name}": ${templateErr.message}`);
           totalErrors++;
         }
       }
@@ -205,38 +232,13 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
 
         const nextTemplates = nextPage.data?.data || [];
         for (const tpl of nextTemplates) {
-          const derived = computeTemplateDerivedFields(
-            tpl.components || [],
-            tpl.category as TemplateCategory
-          );
-
-          await MetaTemplate.findOneAndUpdate(
-            { tenantId, name: tpl.name, language: tpl.language },
-            {
-              $set: {
-                tenantId,
-                wabaId,
-                metaTemplateId: tpl.id,
-                name: tpl.name,
-                language: tpl.language,
-                category: tpl.category,
-                ...(tpl.previous_category ? { previousCategory: tpl.previous_category } : {}),
-                status: tpl.status,
-                components: derived.components,
-                bodyVariableCount: derived.bodyVariableCount,
-                headerType: derived.headerType,
-                hasButtons: derived.hasButtons,
-                plainTextBody: derived.plainTextBody,
-                plainTextMenuPreview: derived.plainTextMenuPreview,
-                interactiveOptions: derived.interactiveOptions,
-                detectedIntentCategory: derived.intentAnalysis.recommendedCategory,
-                rejectionReason: tpl.rejected_reason,
-                syncedAt: new Date()
-              }
-            },
-            { upsert: true, new: true }
-          );
-          totalSynced++;
+          try {
+            await upsertSyncedTemplate(tpl, wabaId);
+          } catch (templateErr: any) {
+            console.error(`[Template Sync] Error saving paginated template "${tpl.name}":`, templateErr.message);
+            warnings.push(`Failed saving template "${tpl.name}": ${templateErr.message}`);
+            totalErrors++;
+          }
         }
 
         nextCursor = nextPage.data?.paging?.cursors?.after;
@@ -244,13 +246,15 @@ export async function syncTenantTemplates(tenantId: string): Promise<{ synced: n
       }
 
     } catch (wabaErr: any) {
+      const wabaErrMsg = wabaErr.response?.data?.error?.message || wabaErr.message || 'Unknown Meta API error';
       console.error(`[Template Sync] Failed to fetch templates for WABA ${wabaId}:`, wabaErr.response?.data || wabaErr.message);
+      warnings.push(`WABA ${wabaId}: ${wabaErrMsg}`);
       totalErrors++;
     }
   }
 
   console.log(`[Template Sync] Complete for tenant ${tenant.slug}. Synced: ${totalSynced}, Errors: ${totalErrors}`);
-  return { synced: totalSynced, errors: totalErrors };
+  return { synced: totalSynced, errors: totalErrors, warnings };
 }
 
 /**
@@ -801,7 +805,7 @@ export async function submitTemplateToMeta(
     // Already exists on Meta WABA (subcode 2388024): pull latest status & category cleanly
     if (subcode === 2388024) {
       try {
-        await syncTenantTemplates(tenant._id.toString());
+        await syncTenantTemplates(tenant._id.toString(), templateDoc.vertical);
         const refreshed = await MetaTemplate.findOne({
           tenantId: tenant._id,
           name: templateDoc.name,
@@ -1067,6 +1071,7 @@ export async function installLibraryTemplates(params: {
   templateName?: string;
   pack?: SalonLibraryPack | 'all';
   submitToMeta?: boolean;
+  vertical?: DemoOsVertical;
 }) {
   const tenant = await Tenant.findById(params.tenantId);
   if (!tenant) throw new Error('Tenant not found.');
@@ -1087,13 +1092,14 @@ export async function installLibraryTemplates(params: {
   const wabaId = tenant.channels?.[0]?.wabaId || 'waba_mock_001';
   const hasLiveChannel = Boolean(tenant.channels?.some((c) => isLiveMetaChannel(c)));
   const installedResults: any[] = [];
+  const targetVertical: DemoOsVertical = params.vertical || 'salon';
 
   for (const entry of entries) {
     const doc = await upsertDualFormatTemplateEntry({
       tenantId: tenant._id.toString(),
       entry,
       wabaId,
-      vertical: 'salon',
+      vertical: targetVertical,
       defaultStatus: hasLiveChannel && params.submitToMeta ? 'PENDING' : 'APPROVED',
     });
 
@@ -1161,7 +1167,7 @@ export async function getTenantTemplatesList(
   }
 
   if (options.search && options.search.trim()) {
-    const term = options.search.trim();
+    const term = escapeRegex(options.search.trim());
     andConditions.push({
       $or: [
         { name: { $regex: term, $options: 'i' } },

@@ -40,7 +40,7 @@ import {
   RefreshCw,
   Scissors,
   ShieldCheck,
-  Table as TableIcon,
+  List,
   Trash2 as TrashIcon,
   UserCheck,
   Users,
@@ -1659,7 +1659,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           value: rosterViewMode,
                           onChange: (next) => setRosterViewMode(next as SalonViewMode),
                           options: appendAtlasViewOption([
-                            { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                            { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                             { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                           ]),
                         }
@@ -1736,7 +1736,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                     />
                   </div>
                 ) : rosterViewMode === 'table' ? (
-                  <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+                  <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                     <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                       <table className="w-full text-left text-xs border-collapse">
                         <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -1938,10 +1938,10 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                           <div
                             key={st._id}
                             onClick={() => handleOpenDossier(st)}
-                            className={`p-3.5 rounded-2xl bg-white dark:bg-[#14161c]/95 border shadow-2xs flex flex-col justify-between gap-3 transition cursor-pointer ${
+                            className={`p-3.5 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between gap-3 cursor-pointer ${
                               isSelected
-                                ? 'border-teal-600/80 ring-1 ring-teal-600/20 dark:border-teal-500/80'
-                                : 'border-slate-200/80 dark:border-white/[0.09] hover:border-teal-500/35'
+                                ? 'ring-1 ring-slate-900/20 dark:ring-white/28 border-slate-400/80 dark:border-white/28'
+                                : ''
                             } ${highlightedStaffId === st._id ? 'salon-atlas-target-ring' : ''}`}
                           >
                             <div>
@@ -1987,7 +1987,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                                 </span>
                               </div>
 
-                              <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] bg-slate-50/75 dark:bg-[#181920]/70 p-2.5 rounded-xl border border-slate-200/60 dark:border-white/[0.09] tabular-nums">
+                              <div className="mt-2.5 grid grid-cols-2 gap-2 text-[11px] salon-tahoe-inset-well p-2.5 rounded-xl tabular-nums">
                                 <div>
                                   <span className="text-slate-500 dark:text-slate-400 block text-[10.5px] font-semibold">Station &amp; Off</span>
                                   <span className="font-semibold text-slate-800 dark:text-slate-200 whitespace-normal break-words block">
@@ -2108,7 +2108,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
             {/* TAB 2: ATTENDANCE, SHIFTS & LEAVE LEDGER */}
             {activeTab === 'attendance' && (
               <div className="space-y-3 lg:space-y-0 lg:flex-1 lg:min-h-0 lg:flex lg:flex-col lg:overflow-hidden">
-                <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+                <div className="h-fit max-h-full lg:min-h-0 flex flex-col rounded-2xl salon-tahoe-table-shell overflow-hidden">
                   <div className="overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                     <table className="w-full text-left text-xs border-collapse">
                       <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -2296,7 +2296,7 @@ export const SalonStaffView: React.FC<SalonStaffViewProps> = ({
                 : null
             }
             onClose={closeInspector}
-            surface="slate"
+            surface={panelMode === 'form' ? 'glass' : 'slate'}
             size="wide"
             ariaLabel={
               panelMode === 'dossier'

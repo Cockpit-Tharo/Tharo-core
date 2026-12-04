@@ -72,7 +72,7 @@ import {
   Phone,
   FileText,
   PanelLeftClose,
-  Table as TableIcon,
+  List,
   LayoutGrid,
 } from 'lucide-react';
 
@@ -1166,7 +1166,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                   value: viewMode,
                   onChange: (next) => setViewMode(next as SalonViewMode),
                   options: appendAtlasViewOption([
-                    { value: 'table', label: 'Table View', icon: <TableIcon className="w-3.5 h-3.5 shrink-0" /> },
+                    { value: 'table', label: 'Table View', icon: <List className="w-3.5 h-3.5 shrink-0" /> },
                     { value: 'grid', label: 'Grid View', icon: <LayoutGrid className="w-3.5 h-3.5 shrink-0" /> },
                   ]),
                 }}
@@ -1238,7 +1238,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
             </div>
           ) : viewMode === 'table' ? (
             <div className="@container lg:flex-1 lg:min-h-0 lg:flex lg:flex-col">
-              <div className="h-fit max-h-full flex flex-col bg-white dark:bg-[#14161c]/95 rounded-2xl border border-slate-200/80 dark:border-white/[0.09] shadow-2xs overflow-hidden">
+              <div className="h-fit max-h-full flex flex-col salon-tahoe-table-shell rounded-2xl overflow-hidden">
                 <div className="hidden md:block overflow-x-auto lg:flex-1 lg:min-h-0 lg:overflow-y-auto overscroll-contain scrollbar-none">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead className="sticky top-0 z-10 bg-slate-50/95 dark:bg-[#16171e]/95 backdrop-blur-sm">
@@ -1375,7 +1375,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
                     <div
                       key={srv._id}
                       onClick={() => handleOpenDirectBook(srv)}
-                      className={`p-4 rounded-2xl bg-white dark:bg-[#14161c]/95 border border-slate-200/80 dark:border-white/[0.09] shadow-2xs hover:shadow-xs hover:border-teal-500/50 hover:bg-teal-50/10 dark:hover:bg-teal-950/5 transition duration-200 flex flex-col justify-between group h-full min-h-[168px] min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
+                      className={`p-4 rounded-2xl salon-tahoe-grid-card flex flex-col justify-between group h-full min-h-[168px] min-w-0 cursor-pointer ${highlightedServiceId === srv._id ? 'salon-atlas-target-ring' : ''}`}
                     >
                       {/* Card Header & Description */}
                       <div className="space-y-1.5">
@@ -1480,7 +1480,7 @@ export const SalonServicesView: React.FC<SalonServicesViewProps> = ({
           setIsModalOpen(false);
         }}
         ariaLabel="Service Inspector"
-        surface="slate"
+        surface="glass"
         size={isDirectBookOpen ? 'wide' : 'compact'}
       >
       {/* ── DIRECT BOOKING INSPECTOR / SHEET ── */}

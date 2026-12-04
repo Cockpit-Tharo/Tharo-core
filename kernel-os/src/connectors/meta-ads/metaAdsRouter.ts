@@ -1,12 +1,17 @@
 import { Router, Request, Response } from 'express';
-import { requireAuth } from '../../core/auth/authMiddleware';
-import Tenant from '../../core/tenant/Tenant';
+import crypto from 'node:crypto';
+import { requireAuth, requireRole } from '../../core/auth/authMiddleware';
+import Tenant, { invalidateTenantCache } from '../../core/tenant/Tenant';
 import Customer from '../../core/messaging/Customer';
+import { encryptSecret, decryptSecret } from '../../core/security/secretCrypto';
 import { processInboundMetaLead } from './leadAdsIngestor';
-import { sendMetaCAPIEvent, IMetaCAPIEventOptions } from './capiConnector';
+import { sendMetaCAPIEvent } from './capiConnector';
 
 const router = Router();
-const META_VERIFY_TOKEN = process.env.META_WEBHOOK_VERIFY_TOKEN || 'tharo_meta_verify_token_secure';
+
+function getMetaVerifyToken(): string {
+  return process.env.META_WEBHOOK_VERIFY_TOKEN || 'tharo_meta_verify_token_secure';
+}
 
 /**
  * GET /api/meta-ads/webhook
@@ -17,7 +22,7 @@ router.get('/webhook', (req: Request, res: Response) => {
   const token = req.query['hub.verify_token'];
   const challenge = req.query['hub.challenge'];
 
-  if (mode === 'subscribe' && token === META_VERIFY_TOKEN) {
+  if (mode === 'subscribe' && token === getMetaVerifyToken()) {
     console.log('[Meta Ads Webhook] Challenge verified successfully.');
     return res.status(200).send(challenge);
   }
@@ -32,6 +37,23 @@ router.get('/webhook', (req: Request, res: Response) => {
  */
 router.post('/webhook', async (req: Request, res: Response) => {
   try {
+    const appSecret = (process.env.META_APP_SECRET || '').trim();
+    const sigHeader = String(req.headers['x-hub-signature-256'] || '');
+    if (appSecret) {
+      if (!sigHeader || !sigHeader.startsWith('sha256=')) {
+        console.warn('[Meta Ads Webhook] Missing or malformed X-Hub-Signature-256 header.');
+        return res.status(401).json({ error: 'Missing or invalid Meta webhook signature.' });
+      }
+      const rawBody = (req as any).rawBody || JSON.stringify(req.body || {});
+      const expected = `sha256=${crypto.createHmac('sha256', appSecret).update(rawBody).digest('hex')}`;
+      const expectedBuf = Buffer.from(expected, 'utf8');
+      const providedBuf = Buffer.from(sigHeader, 'utf8');
+      if (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {
+        console.warn('[Meta Ads Webhook] Invalid X-Hub-Signature-256 signature.');
+        return res.status(401).json({ error: 'Invalid Meta webhook signature.' });
+      }
+    }
+
     const body = req.body;
 
     if (body.object === 'page') {
@@ -40,13 +62,39 @@ router.post('/webhook', async (req: Request, res: Response) => {
           if (change.field === 'leadgen') {
             const leadgenId = change.value?.leadgen_id;
             const formId = change.value?.form_id;
-            const pageId = change.value?.page_id;
+            const pageId = change.value?.page_id || entry.id;
+            const adAccountId = change.value?.ad_account_id || change.value?.adaccount_id;
 
             console.log(`[Meta Ads Webhook] Inbound Leadgen Event detected: ${leadgenId} from Page ${pageId}`);
 
-            // Find tenant matching this page or system user token
-            const tenant = await Tenant.findOne({ 'channels.0': { $exists: true } });
-            const accessToken = tenant?.channels?.[0]?.accessToken || process.env.META_SYSTEM_USER_TOKEN || '';
+            // Resolve tenant cleanly via pageId / adAccountId before falling back
+            let tenant = null;
+            const lookupOr: Record<string, any>[] = [];
+            if (pageId) {
+              const pageIdStr = String(pageId);
+              lookupOr.push(
+                { 'integrations.metaAds.pageId': pageIdStr },
+                { 'channels.wabaId': pageIdStr },
+                { 'channels.phoneNumberId': pageIdStr }
+              );
+            }
+            if (adAccountId) {
+              lookupOr.push({ 'integrations.metaAds.adAccountId': String(adAccountId) });
+            }
+            if (lookupOr.length > 0) {
+              tenant = await Tenant.findOne({ $or: lookupOr });
+            }
+            if (!tenant) {
+              tenant =
+                (await Tenant.findOne({ 'integrations.metaAds.enabled': true })) ||
+                (await Tenant.findOne({ 'channels.0': { $exists: true } }));
+            }
+
+            const accessToken =
+              decryptSecret(tenant?.integrations?.metaAds?.accessToken) ||
+              decryptSecret(tenant?.channels?.[0]?.accessToken) ||
+              process.env.META_SYSTEM_USER_TOKEN ||
+              '';
 
             if (leadgenId && accessToken) {
               await processInboundMetaLead({
@@ -76,11 +124,29 @@ router.post('/webhook', async (req: Request, res: Response) => {
  */
 router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
   try {
-    const { eventName, userPhone, userEmail, value, currency, customData, pixelId, accessToken, leadId, customerId } = req.body;
+    const {
+      eventName,
+      userPhone,
+      userEmail,
+      value,
+      currency,
+      customData,
+      pixelId,
+      accessToken,
+      testEventCode,
+      leadId,
+      customerId
+    } = req.body;
 
     if (!eventName || (!userPhone && !customerId)) {
       return res.status(400).json({ error: 'eventName and userPhone or customerId are required.' });
     }
+
+    const tenantId = req.user?.tenantId;
+    const tenant = tenantId
+      ? await Tenant.findById(tenantId).select('integrations.metaAds').lean()
+      : null;
+    const tenantMeta = tenant?.integrations?.metaAds;
 
     let resolvedPhone = userPhone;
     let resolvedEmail = userEmail;
@@ -88,7 +154,10 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
     const resolvedCustomData = { ...(customData || {}) };
 
     if (customerId) {
-      const customer = await Customer.findById(customerId);
+      const customer = await Customer.findOne({
+        _id: customerId,
+        ...(tenantId ? { tenantId } : {})
+      });
       if (customer) {
         if (!resolvedPhone) resolvedPhone = customer.phone;
         if (!resolvedEmail && customer.email) resolvedEmail = customer.email;
@@ -98,8 +167,18 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
       }
     }
 
-    const resolvedPixelId = pixelId || process.env.META_PIXEL_ID;
-    const resolvedAccessToken = accessToken || process.env.META_SYSTEM_USER_TOKEN;
+    const resolvedPixelId =
+      (typeof pixelId === 'string' && pixelId.trim()) ||
+      tenantMeta?.pixelId ||
+      process.env.META_PIXEL_ID;
+    const resolvedAccessToken =
+      (typeof accessToken === 'string' && accessToken.trim()) ||
+      decryptSecret(tenantMeta?.accessToken) ||
+      process.env.META_SYSTEM_USER_TOKEN;
+    const resolvedTestEventCode =
+      (typeof testEventCode === 'string' && testEventCode.trim()) ||
+      tenantMeta?.testEventCode ||
+      undefined;
 
     if (!resolvedPixelId || !resolvedAccessToken) {
       return res.status(400).json({ error: 'Meta Pixel ID or Access Token is missing.' });
@@ -114,8 +193,19 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
       leadId: resolvedLeadId,
       value: value || 0,
       currency: currency || 'INR',
+      testEventCode: resolvedTestEventCode,
       customData: resolvedCustomData
     });
+
+    if (!result.success) {
+      const status =
+        result.statusCode && result.statusCode >= 400 && result.statusCode < 500 ? 400 : 502;
+      return res.status(status).json({
+        success: false,
+        error: result.error || 'Meta Conversions API rejected the event.',
+        result
+      });
+    }
 
     return res.json({
       success: true,
@@ -133,19 +223,26 @@ router.post('/capi/event', requireAuth, async (req: Request, res: Response) => {
 router.get('/config', requireAuth, async (req: Request, res: Response) => {
   try {
     const tenantId = req.user!.tenantId;
-    const tenant = tenantId ? await Tenant.findById(tenantId) : null;
+    const tenant = tenantId ? await Tenant.findById(tenantId).lean() : null;
     const metaConfig = tenant?.integrations?.metaAds;
 
-    const pixelId = metaConfig?.pixelId || process.env.META_PIXEL_ID || '';
-    const hasToken = Boolean(metaConfig?.accessToken || process.env.META_SYSTEM_USER_TOKEN);
+    const rawPixelId = metaConfig?.pixelId || process.env.META_PIXEL_ID || '';
+    const hasAccessToken = Boolean(
+      decryptSecret(metaConfig?.accessToken) || process.env.META_SYSTEM_USER_TOKEN
+    );
+    const configured = Boolean(rawPixelId && hasAccessToken);
+    const publicBackendUrl = (process.env.PUBLIC_BACKEND_URL || 'https://api.tharo.tech').replace(/\/+$/, '');
 
     return res.json({
       success: true,
-      configured: Boolean(pixelId && hasToken),
-      pixelId: pixelId ? `${pixelId.slice(0, 4)}••••${pixelId.slice(-4)}` : '',
+      configured,
+      enabled: metaConfig?.enabled === false ? false : configured,
+      pixelId: rawPixelId ? `${rawPixelId.slice(0, 4)}••••${rawPixelId.slice(-4)}` : '',
+      rawPixelId: metaConfig?.pixelId || '',
       testEventCode: metaConfig?.testEventCode || '',
-      webhookUrl: 'https://api.tharo.tech/api/meta-ads/webhook',
-      verifyToken: 'tharo_meta_verify_token_secure'
+      hasAccessToken,
+      webhookUrl: `${publicBackendUrl}/api/meta-ads/webhook`,
+      verifyToken: getMetaVerifyToken()
     });
   } catch (err: any) {
     return res.status(500).json({ error: err.message });
@@ -156,35 +253,52 @@ router.get('/config', requireAuth, async (req: Request, res: Response) => {
  * PUT /api/meta-ads/config
  * Saves merchant Meta Pixel ID and Conversions API System User Access Token
  */
-router.put('/config', requireAuth, async (req: Request, res: Response) => {
-  try {
-    const tenantId = req.user!.tenantId;
-    if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
+router.put(
+  '/config',
+  requireAuth,
+  requireRole('TENANT_ADMIN', 'SUPER_ADMIN'),
+  async (req: Request, res: Response) => {
+    try {
+      const tenantId = req.user!.tenantId;
+      if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
 
-    const { pixelId, accessToken, testEventCode } = req.body;
-    const tenant = await Tenant.findById(tenantId);
-    if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
+      const { pixelId, accessToken, testEventCode, enabled } = req.body;
+      const tenant = await Tenant.findById(tenantId);
+      if (!tenant) return res.status(404).json({ error: 'Tenant not found.' });
 
-    if (!tenant.integrations) {
-      tenant.integrations = {};
+      if (!tenant.integrations) {
+        tenant.integrations = {};
+      }
+
+      const prev = tenant.integrations.metaAds || { enabled: false };
+      const nextPixelId = pixelId !== undefined ? String(pixelId).trim() : prev.pixelId;
+      const incomingToken = typeof accessToken === 'string' ? accessToken.trim() : '';
+      const nextAccessToken =
+        incomingToken && !incomingToken.startsWith('••')
+          ? encryptSecret(incomingToken)
+          : prev.accessToken;
+      const nextTestEventCode =
+        testEventCode !== undefined ? String(testEventCode).trim() : prev.testEventCode;
+
+      tenant.integrations.metaAds = {
+        enabled:
+          enabled !== undefined ? Boolean(enabled) : Boolean(nextPixelId && nextAccessToken),
+        pixelId: nextPixelId,
+        accessToken: nextAccessToken,
+        testEventCode: nextTestEventCode
+      };
+
+      await tenant.save();
+      await invalidateTenantCache(tenant).catch(() => {});
+
+      return res.json({
+        success: true,
+        message: 'Meta Ads & Conversions API credentials saved successfully.'
+      });
+    } catch (err: any) {
+      return res.status(500).json({ error: err.message });
     }
-
-    tenant.integrations.metaAds = {
-      enabled: Boolean(pixelId && accessToken),
-      pixelId: pixelId?.trim(),
-      accessToken: accessToken?.trim(),
-      testEventCode: testEventCode?.trim()
-    };
-
-    await tenant.save();
-
-    return res.json({
-      success: true,
-      message: 'Meta Ads & Conversions API credentials saved successfully.'
-    });
-  } catch (err: any) {
-    return res.status(500).json({ error: err.message });
   }
-});
+);
 
 export default router;

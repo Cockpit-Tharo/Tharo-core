@@ -1,6 +1,6 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import mongoose from 'mongoose';
-import { requireAuth } from '../auth/authMiddleware';
+import { requireAuth, requireRole } from '../auth/authMiddleware';
 import Workflow from './Workflow';
 import WorkflowRun from './WorkflowRun';
 import Tenant, { isSmallSeedMode } from '../tenant/Tenant';
@@ -13,6 +13,29 @@ import { validateWorkflowGraph } from './workflowValidator';
 
 const router = Router();
 router.use(requireAuth);
+
+const VALID_VERTICALS = ['dental', 'salon', 'developer_os', 'broker_os'] as const;
+type ActiveVertical = (typeof VALID_VERTICALS)[number];
+
+function resolveActiveVertical(req: Request): ActiveVertical | undefined {
+  const rawVert = (req.body?.vertical || req.query.vertical || req.headers['x-active-vertical']) as
+    | string
+    | undefined;
+  if (!rawVert || typeof rawVert !== 'string') return undefined;
+  const normalized = rawVert.trim().toLowerCase();
+  return (VALID_VERTICALS as readonly string[]).includes(normalized)
+    ? (normalized as ActiveVertical)
+    : undefined;
+}
+
+const blockViewer = (req: Request, res: Response, next: NextFunction) => {
+  if (req.user?.role === 'VIEWER') {
+    return res.status(403).json({
+      error: 'Access denied. Viewers are not permitted to execute or modify workflow runs.'
+    });
+  }
+  return next();
+};
 
 async function resolveTenantId(req: Request): Promise<string | null> {
   if (req.user?.tenantId) return req.user.tenantId;
@@ -114,11 +137,7 @@ router.get('/', async (req: Request, res: Response) => {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
 
-    const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
-    const vertical =
-      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
-        ? (rawVert.trim().toLowerCase() as 'dental' | 'salon' | 'developer_os' | 'broker_os')
-        : undefined;
+    const vertical = resolveActiveVertical(req);
 
     const query: any = { tenantId: new mongoose.Types.ObjectId(tenantId) };
     if (vertical === 'dental') {
@@ -154,11 +173,7 @@ router.get('/health', async (req: Request, res: Response) => {
 
     const tenantObjId = new mongoose.Types.ObjectId(tenantId);
     const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-    const rawVert = (req.query.vertical || req.headers['x-active-vertical']) as string | undefined;
-    const vertical =
-      rawVert && ['dental', 'salon', 'developer_os', 'broker_os'].includes(rawVert.trim().toLowerCase())
-        ? rawVert.trim().toLowerCase()
-        : undefined;
+    const vertical = resolveActiveVertical(req);
     const wfQuery: any = { tenantId: tenantObjId };
     if (vertical === 'dental') {
       wfQuery.$or = [{ vertical: 'dental' }, { vertical: { $exists: false } }];
@@ -166,24 +181,31 @@ router.get('/health', async (req: Request, res: Response) => {
       wfQuery.vertical = vertical;
     }
 
-    const [workflows, recentFailures, activeRuns] = await Promise.all([
-      Workflow.find(wfQuery).sort({ updatedAt: -1 }).lean(),
-      WorkflowRun.find({
-        tenantId: tenantObjId,
-        status: 'failed',
-        $or: [{ completedAt: { $gte: since24h } }, { createdAt: { $gte: since24h } }]
-      })
-        .sort({ createdAt: -1 })
-        .limit(50)
-        .lean(),
-      WorkflowRun.find({
-        tenantId: tenantObjId,
-        status: { $in: ['running', 'waiting_reply', 'scheduled_delay'] }
-      })
-        .sort({ updatedAt: 1 })
-        .limit(100)
-        .lean()
-    ]);
+    const workflows = await Workflow.find(wfQuery).sort({ updatedAt: -1 }).lean();
+    const workflowIds = workflows.map((wf) => wf._id);
+
+    const [recentFailures, activeRuns] =
+      workflowIds.length === 0
+        ? [[], []]
+        : await Promise.all([
+            WorkflowRun.find({
+              tenantId: tenantObjId,
+              workflowId: { $in: workflowIds },
+              status: 'failed',
+              $or: [{ completedAt: { $gte: since24h } }, { createdAt: { $gte: since24h } }]
+            })
+              .sort({ createdAt: -1 })
+              .limit(50)
+              .lean(),
+            WorkflowRun.find({
+              tenantId: tenantObjId,
+              workflowId: { $in: workflowIds },
+              status: { $in: ['running', 'waiting_reply', 'scheduled_delay'] }
+            })
+              .sort({ updatedAt: 1 })
+              .limit(100)
+              .lean()
+          ]);
 
     const failureMap = new Map<string, typeof recentFailures>();
     for (const run of recentFailures) {
@@ -283,7 +305,7 @@ router.get('/runs/customer/:customerId', async (req: Request, res: Response) => 
  * POST /api/workflows/runs/:runId/retry
  * Retries a failed workflow run from the exact step that failed.
  */
-router.post('/runs/:runId/retry', async (req: Request, res: Response) => {
+router.post('/runs/:runId/retry', blockViewer, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -302,7 +324,7 @@ router.post('/runs/:runId/retry', async (req: Request, res: Response) => {
  * POST /api/workflows/runs/:runId/cancel
  * Cancels an active waiting/scheduled workflow run and its pending timer jobs.
  */
-router.post('/runs/:runId/cancel', async (req: Request, res: Response) => {
+router.post('/runs/:runId/cancel', blockViewer, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -387,7 +409,7 @@ function normalizeIncomingNodes(rawNodes: unknown): any[] {
 /**
  * POST /api/workflows
  */
-router.post('/', async (req: Request, res: Response) => {
+router.post('/', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -397,6 +419,7 @@ router.post('/', async (req: Request, res: Response) => {
       return res.status(400).json({ error: 'Workflow name is required.' });
     }
 
+    const vertical = resolveActiveVertical(req);
     const sanitizedNodes = normalizeIncomingNodes(nodes);
     const inferredTrigger =
       triggerType ||
@@ -405,6 +428,7 @@ router.post('/', async (req: Request, res: Response) => {
 
     const workflow = await Workflow.create({
       tenantId: new mongoose.Types.ObjectId(tenantId),
+      ...(vertical ? { vertical } : {}),
       name: String(name).trim(),
       description: description || '',
       enabled: enabled !== undefined ? Boolean(enabled) : true,
@@ -423,7 +447,7 @@ router.post('/', async (req: Request, res: Response) => {
 /**
  * PUT /api/workflows/:id
  */
-router.put('/:id', async (req: Request, res: Response) => {
+router.put('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -479,7 +503,7 @@ router.put('/:id', async (req: Request, res: Response) => {
 /**
  * POST /api/workflows/:id/duplicate
  */
-router.post('/:id/duplicate', async (req: Request, res: Response) => {
+router.post('/:id/duplicate', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -494,8 +518,10 @@ router.post('/:id/duplicate', async (req: Request, res: Response) => {
 
     if (!source) return res.status(404).json({ error: 'Workflow not found.' });
 
+    const vertical = source.vertical || resolveActiveVertical(req);
     const clone = await Workflow.create({
       tenantId: new mongoose.Types.ObjectId(tenantId),
+      ...(vertical ? { vertical } : {}),
       name: `${source.name} (Copy)`,
       description: source.description || '',
       enabled: false,
@@ -514,7 +540,7 @@ router.post('/:id/duplicate', async (req: Request, res: Response) => {
 /**
  * DELETE /api/workflows/:id
  */
-router.delete('/:id', async (req: Request, res: Response) => {
+router.delete('/:id', requireRole('TENANT_ADMIN', 'SUPER_ADMIN'), async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
@@ -595,7 +621,7 @@ router.get('/:id/runs', async (req: Request, res: Response) => {
  * POST /api/workflows/:id/enroll
  * Triggers workflow manually for one or more selected contacts (Contacts / Chats).
  */
-router.post('/:id/enroll', async (req: Request, res: Response) => {
+router.post('/:id/enroll', blockViewer, async (req: Request, res: Response) => {
   try {
     const tenantId = await resolveTenantId(req);
     if (!tenantId) return res.status(400).json({ error: 'Tenant context required.' });
