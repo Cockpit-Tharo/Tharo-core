@@ -19,7 +19,12 @@ import {
   Menu,
   X,
   Phone,
-  Settings
+  Settings,
+  MessageSquare,
+  Users,
+  FileText,
+  Megaphone,
+  Check
 } from 'lucide-react';
 import styles from './TahoeShell.module.css';
 
@@ -184,6 +189,8 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [searchAnchorEl, setSearchAnchorEl] = useState<HTMLDivElement | null>(null);
   const [walletAnchorEl, setWalletAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [waButtonAnchorEl, setWaButtonAnchorEl] = useState<HTMLButtonElement | null>(null);
+  const [isMobileWaMenuOpen, setIsMobileWaMenuOpen] = useState(false);
   const inlineSearchInputRef = useRef<HTMLInputElement>(null);
 
   const { activeVertical } = useBranch();
@@ -279,6 +286,10 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   const toggleWhatsAppPill = () => {
+    if (!isDesktopSearchBar) {
+      setIsMobileWaMenuOpen((prev) => !prev);
+      return;
+    }
     setIsWhatsAppExpanded((prev) => !prev);
   };
 
@@ -355,24 +366,89 @@ export const Header: React.FC<HeaderProps> = ({
         {/* WhatsApp Toggle Icon + Inline Collapsible Segmented Capsule */}
         <div className="flex items-center gap-1.5 shrink-0 pr-0.5">
           <button
+            ref={setWaButtonAnchorEl}
             type="button"
             onClick={toggleWhatsAppPill}
-            aria-expanded={isWhatsAppExpanded}
-            aria-label={isWhatsAppExpanded ? 'Collapse WhatsApp suite' : 'Expand WhatsApp suite'}
-            title={isWhatsAppExpanded ? 'Collapse WhatsApp tools' : 'Expand WhatsApp tools'}
+            aria-expanded={!isDesktopSearchBar ? isMobileWaMenuOpen : isWhatsAppExpanded}
+            aria-label={
+              !isDesktopSearchBar
+                ? 'Open WhatsApp Suite'
+                : isWhatsAppExpanded
+                ? 'Collapse WhatsApp suite'
+                : 'Expand WhatsApp suite'
+            }
+            title={
+              !isDesktopSearchBar
+                ? 'WhatsApp Suite (Chats, Contacts, Templates, Broadcast)'
+                : isWhatsAppExpanded
+                ? 'Collapse WhatsApp tools'
+                : 'Expand WhatsApp tools'
+            }
             data-testid="whatsapp-pill-toggle"
             className={`w-[30px] h-[30px] rounded-[8.5px] flex items-center justify-center shrink-0 transition-all duration-150 cursor-pointer active:scale-95 ${
               isDarkMode
                 ? 'shadow-[0_3px_10px_-2px_rgba(0,0,0,0.68)]'
                 : 'shadow-[0_2px_7px_-1px_rgba(20,182,78,0.36)]'
             } ${
-              isWhatsAppExpanded || isWhatsAppTabActive
+              isWhatsAppExpanded || isWhatsAppTabActive || isMobileWaMenuOpen
                 ? 'opacity-100'
                 : 'opacity-90 hover:opacity-100'
             }`}
           >
             <TahoeWhatsAppAppIcon isDarkMode={isDarkMode} className="w-[30px] h-[30px]" />
           </button>
+
+          {/* Phone (< 640px) WhatsApp Suite Popover Menu */}
+          <TahoeAnchoredPopover
+            open={isMobileWaMenuOpen && !isDesktopSearchBar}
+            onClose={() => setIsMobileWaMenuOpen(false)}
+            anchorEl={waButtonAnchorEl}
+            preferredPlacement="bottom-start"
+            width={232}
+            mobileMode="popover"
+            showArrow
+            zIndex={265}
+            role="menu"
+            ariaLabel="WhatsApp Suite"
+            className="p-2 space-y-1"
+          >
+            <div className="px-2 pt-0.5 pb-1 text-[11px] font-semibold text-slate-500 dark:text-zinc-400">
+              WhatsApp Suite
+            </div>
+            {WHATSAPP_TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const IconComp =
+                tab.id === 'chats'
+                  ? MessageSquare
+                  : tab.id === 'contacts'
+                  ? Users
+                  : tab.id === 'templates'
+                  ? FileText
+                  : Megaphone;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    onTabChange(tab.id);
+                    setIsMobileWaMenuOpen(false);
+                  }}
+                  className={`w-full min-h-[40px] px-2.5 rounded-xl flex items-center justify-between gap-2.5 text-[12.5px] transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[#25D366]/14 text-[#008069] dark:text-[#25D366] font-semibold'
+                      : 'text-slate-700 dark:text-zinc-200 hover:bg-slate-900/5 dark:hover:bg-white/[0.08] font-medium'
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <IconComp className="w-4 h-4 shrink-0" />
+                    <span>{tab.label}</span>
+                  </span>
+                  {isActive && <Check className="w-3.5 h-3.5 shrink-0" />}
+                </button>
+              );
+            })}
+          </TahoeAnchoredPopover>
 
           <AnimatePresence initial={false}>
             {isWhatsAppExpanded && (

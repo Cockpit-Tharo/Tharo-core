@@ -1106,71 +1106,69 @@ function HomeContent() {
         <TahoeDelegatedTooltips />
         </div>
 
-        {/* Mobile Navigation Dock (Strictly hidden on Laptop & Desktop to prevent duplicate navigation) */}
+        {/* Mobile Navigation Dock: Physically Separated WhatsApp Suite Pill + Workspace Tools Pill (< lg) */}
         {!(activeTab === 'chats' && activeCustomer !== null) && (
-          <nav className="lg:hidden mx-3 mb-[max(0.75rem,env(safe-area-inset-bottom))] h-14 bg-white/95 dark:bg-[#121216]/95 backdrop-blur-md border border-slate-200/90 dark:border-white/10 rounded-full flex items-center justify-around text-[#54656f] dark:text-zinc-400 shrink-0 z-30 select-none shadow-xl px-2">
-            <button
-              onClick={() => handleNavigateTab('chats')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'chats' ? 'text-white bg-[#111b21] dark:bg-emerald-600 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[9px] truncate">Chats</span>
-            </button>
+          <nav
+            aria-label="Mobile Navigation"
+            className="lg:hidden mx-2.5 mb-[max(0.75rem,env(safe-area-inset-bottom))] flex items-center gap-2 shrink-0 z-30 select-none"
+          >
+            {/* 1. Dedicated WhatsApp Communication Suite Capsule */}
+            <div className="flex-1 min-w-0 h-14 px-1.5 rounded-full bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl border border-emerald-500/25 dark:border-emerald-400/20 shadow-lg flex items-center justify-around gap-0.5">
+              {(
+                [
+                  { id: 'chats', label: 'Chats', icon: MessageSquare },
+                  { id: 'contacts', label: 'Contacts', icon: Users },
+                  { id: 'templates', label: 'Templates', icon: FileText },
+                  { id: 'broadcast', label: 'Broadcast', icon: Megaphone }
+                ] as const
+              ).map((item) => {
+                const IconComp = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigateTab(item.id)}
+                    className={`flex-1 min-w-0 min-h-[42px] px-1 rounded-full flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
+                      isActive
+                        ? 'bg-[#008069] dark:bg-emerald-600 text-white font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white font-medium'
+                    }`}
+                  >
+                    <IconComp className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
-            <button
-              onClick={() => handleNavigateTab('automation')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'automation' ? 'text-white bg-[#008069] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                }`}
-            >
-              <Workflow className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[9px] truncate">Studio</span>
-            </button>
-
-            <button
-              onClick={() => handleNavigateTab('contacts')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'contacts' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                }`}
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[9px] truncate">Contacts</span>
-            </button>
-
-            <button
-              onClick={() => handleNavigateTab('templates')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'templates' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                }`}
-            >
-              <FileText className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[9px] truncate">Templates</span>
-            </button>
-
-            <button
-              onClick={() => handleNavigateTab('broadcast')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'broadcast' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                }`}
-            >
-              <Megaphone className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[9px] truncate">Campaigns</span>
-            </button>
-
-            <button
-              onClick={() => handleNavigateTab('connectors')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'connectors' ? 'text-white bg-[#111b21] dark:bg-white dark:text-[#111b21] px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                }`}
-            >
-              <Plug className="w-3.5 h-3.5 shrink-0" />
-              <span className="text-[9px] truncate">Connect</span>
-            </button>
-
-            <button
-              onClick={() => handleNavigateTab('suggestions')}
-              className={`flex flex-col items-center justify-center gap-0.5 transition py-1 px-2.5 rounded-full min-w-0 ${activeTab === 'suggestions' ? 'text-white bg-amber-500 px-3 font-bold shadow-xs' : 'text-slate-500 hover:text-[#111b21] dark:hover:text-white'
-                }`}
-            >
-              <Sparkles className="w-3.5 h-3.5 shrink-0 text-amber-400" />
-              <span className="text-[9px] truncate">Tips</span>
-            </button>
+            {/* 2. Separate Platform Tools Capsule (Automate & Connectors) */}
+            <div className="shrink-0 h-14 px-1.5 rounded-full bg-white/95 dark:bg-[#121216]/95 backdrop-blur-xl border border-slate-200/90 dark:border-white/12 shadow-lg flex items-center gap-1">
+              {(
+                [
+                  { id: 'automation', label: 'Automate', icon: Workflow },
+                  { id: 'connectors', label: 'Connect', icon: Plug }
+                ] as const
+              ).map((item) => {
+                const IconComp = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNavigateTab(item.id)}
+                    className={`min-w-[50px] min-h-[42px] px-2 rounded-full flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
+                      isActive
+                        ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-semibold shadow-xs'
+                        : 'text-slate-600 dark:text-zinc-300 hover:text-slate-950 dark:hover:text-white font-medium'
+                    }`}
+                  >
+                    <IconComp className="w-4 h-4 shrink-0" />
+                    <span className="text-[10px] leading-tight">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </nav>
         )}
       </div>
