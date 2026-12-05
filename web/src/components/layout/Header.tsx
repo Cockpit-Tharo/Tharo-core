@@ -282,6 +282,23 @@ export const Header: React.FC<HeaderProps> = ({
     setIsWhatsAppExpanded((prev) => !prev);
   };
 
+  // Track sm+ viewport so the top bar only renders the inline expanded search input on >= 640px;
+  // phones (< 640px) use the compact 32x32 Search trigger to keep the WhatsApp icon unclipped.
+  const [isDesktopSearchBar, setIsDesktopSearchBar] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 640px)');
+    const sync = () => setIsDesktopSearchBar(mq.matches);
+    sync();
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', sync);
+      return () => mq.removeEventListener('change', sync);
+    }
+    mq.addListener(sync);
+    return () => mq.removeListener(sync);
+  }, []);
+
   // Global ⌘K / Ctrl+K keyboard shortcut
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -301,7 +318,7 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const isWhatsAppTabActive = WHATSAPP_TABS.some((t) => t.id === activeTab);
-  const showExpandedSearchInput = !isWhatsAppExpanded || isSearchOpen;
+  const showExpandedSearchInput = isDesktopSearchBar && (!isWhatsAppExpanded || isSearchOpen);
 
   const actionPillClass = (isActiveState = false) =>
     `h-8 rounded-full flex items-center transition-colors duration-150 cursor-pointer shrink-0 ${
@@ -323,7 +340,7 @@ export const Header: React.FC<HeaderProps> = ({
       }`}
     >
       {/* Leading Group: Mobile Trigger + WhatsApp Collapsible Pill + Partition + Automate / Connectors */}
-      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-x-auto pr-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         {/* Mobile & Tablet Features Drawer Trigger */}
         <button
           type="button"
@@ -336,7 +353,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* WhatsApp Toggle Icon + Inline Collapsible Segmented Capsule */}
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1.5 shrink-0 pr-0.5">
           <button
             type="button"
             onClick={toggleWhatsAppPill}
@@ -476,7 +493,7 @@ export const Header: React.FC<HeaderProps> = ({
           className={`${actionPillClass(isWalletOpen)} px-2 group`}
         >
           <Wallet className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-          <span className="text-[12px] font-semibold tabular-nums whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[110px] group-hover:opacity-100 group-hover:ml-1.5">
+          <span className="text-[12px] font-semibold tabular-nums whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 sm:group-hover:max-w-[110px] sm:group-hover:opacity-100 sm:group-hover:ml-1.5">
             {walletQuota?.pipoCredits
               ? `${walletQuota.pipoCredits.totalAvailable.toLocaleString('en-IN')} Cr`
               : 'Credits'}
@@ -642,8 +659,8 @@ export const Header: React.FC<HeaderProps> = ({
           <span
             className={`text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out ${
               activeTab === 'suggestions'
-                ? 'max-w-[96px] opacity-100 ml-1.5'
-                : 'max-w-0 opacity-0 group-hover:max-w-[96px] group-hover:opacity-100 group-hover:ml-1.5'
+                ? 'max-w-0 opacity-0 sm:max-w-[96px] sm:opacity-100 sm:ml-1.5'
+                : 'max-w-0 opacity-0 sm:group-hover:max-w-[96px] sm:group-hover:opacity-100 sm:group-hover:ml-1.5'
             }`}
           >
             Suggestions
@@ -690,15 +707,16 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => {
-                setIsSearchOpen(true);
+                setIsSearchOpen((prev) => !prev);
                 setTimeout(() => inlineSearchInputRef.current?.focus(), 40);
               }}
               aria-label="Search workspace (⌘K)"
+              aria-expanded={isSearchOpen}
               data-testid="topbar-search-btn"
-              className={`${actionPillClass(false)} px-2 group`}
+              className={`${actionPillClass(isSearchOpen)} px-2 group`}
             >
               <Search className="w-4 h-4 shrink-0" />
-              <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 group-hover:max-w-[76px] group-hover:opacity-100 group-hover:ml-1.5">
+              <span className="text-[12px] font-medium whitespace-nowrap overflow-hidden transition-all duration-200 ease-out max-w-0 opacity-0 sm:group-hover:max-w-[76px] sm:group-hover:opacity-100 sm:group-hover:ml-1.5">
                 Search
               </span>
             </button>
